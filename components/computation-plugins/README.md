@@ -24,6 +24,7 @@ checks every native library independently, including its build dependencies.
 | Bootstrap | [drasi-computation-bootstrap-sqlite](bootstrappers/sqlite) | `drasi.sqlite/file-bootstrap`, `drasi.sqlite/coordinated-bootstrap`, `drasi.sqlite/shared-bootstrap` | Dynamic or Rust SDK |
 | Source | [drasi-computation-source-counter](sources/counter) | `drasi.standard/volatile-counter` | Dynamic or Rust SDK |
 | Source | [drasi-computation-source-http](sources/http) | `drasi.network/http-source` | Dynamic or Rust SDK |
+| Source and bootstrap | [drasi-computation-source-mock](sources/mock) | `drasi.standard/mock`, `drasi.standard/mock-bootstrap` | Dynamic or Rust SDK; volatile synthetic data for tests and demos |
 | Source | [drasi-computation-source-grpc](sources/grpc) | `drasi.network/grpc-source` | Dynamic or Rust SDK |
 | Source | [drasi-computation-source-otel](sources/otel) | `drasi.network/otel-source` | Dynamic or Rust SDK |
 | Source | [drasi-computation-source-mysql](sources/mysql) | [Row and transaction source factories](sources/mysql/README.md) | Dynamic or Rust SDK |

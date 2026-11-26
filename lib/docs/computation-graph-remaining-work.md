@@ -3198,7 +3198,7 @@ The shared README states wire version 1 although the protocol is version 2, and 
 
 ### Counter and mock sources
 
-`drasi-core/components/computation-plugins/sources/counter` (`drasi.standard/volatile-counter`, dynamic and Rust hosting) is the minimal reference source plugin authors copy; it has management and `configuration_details` but known management bugs, three tests and no `DESIGN.md`/`CONFIGURATION.md`. No native equivalent of the ordinary `components/sources/mock` exists.
+`drasi-core/components/computation-plugins/sources/counter` (`drasi.standard/volatile-counter`, dynamic and Rust hosting) is the minimal reference source plugin authors copy; it has management and `configuration_details` but known management bugs, three tests and no `DESIGN.md`/`CONFIGURATION.md`. The native mock source `drasi-core/components/computation-plugins/sources/mock` (`drasi.standard/mock` with `drasi.standard/mock-bootstrap`) replaces the ordinary `components/sources/mock` ([MK-01](#mk-01)).
 
 <a id="mk-01"></a>
 <a id="ct-01"></a>
@@ -3206,24 +3206,24 @@ The shared README states wire version 1 although the protocol is version 2, and 
 
 #### Provide a native mock source (MK-01, CT-01, Source D-4)
 
-**Kind:** Issue. **Priority:** High. **Effort:** Large.
+**Kind:** Issue. **Priority:** High. **Effort:** Large. **Status:** Resolved.
 
-The ordinary mock source offers sensor and generic generators, update and relation events, a published schema and a paired bootstrap provider. The native counter emits only inserts of one node label, so tests, demos and examples that rely on mock cannot move to native plugins. The recommended choice (not yet taken) is a separate plugin, keeping counter minimal; the alternative is to extend counter.
+**Decision (Source D-4):** a separate plugin, keeping counter minimal.
 
-**What remains:** a new crate `computation-plugins/sources/mock` (`drasi.standard/mock`) with:
+`drasi-core/components/computation-plugins/sources/mock` (`drasi-computation-source-mock`, dynamic or Rust SDK hosting through `plugin()`) provides `drasi.standard/mock` and, in the same library through `PluginDefinition::new_with_bootstrap`, `drasi.standard/mock-bootstrap`:
 
-- generators `counter`, `sensor_reading { sensor_count, mesh }` (Insert then Update per sensor; `CONNECTED_TO` relations with strength updates and rewiring) and `generic`;
-- a `timestamp` property, unbounded runs, interval default and validation;
-- `source_schema_reader` ported from `describe_schema`;
-- a paired bootstrap factory emitting 10 deterministic nodes via `PluginDefinition::new_with_bootstrap`, keeping the FFI bootstrap-regression role of issue #602;
-- `inject_event` as a test-support feature;
-- lifecycle, conformance-kit and documentation compliance from the start.
+- generators `counter`, `generic` and `sensorReading { sensorCount, mesh }` with the ordinary mock's labels, element IDs and properties (including `timestamp`): sensors are inserted once and then updated; the mesh adds a `CONNECTED_TO` ring and chords once every sensor exists, updates strengths on every third tick and rewires a chord on every seventh;
+- unbounded runs at `intervalMs` (default 5000, `1..=86400000`, applied in place) on a `tokio::time::interval` whose missed ticks are delayed rather than bursted; camelCase configuration with a required `stream`;
+- a fixed `source_schema_reader` ported from `describe_schema`;
+- a quiescent provider serving its source's namespace that emits the ten deterministic `Bootstrap` nodes of the ordinary provider;
+- injection behind the `test-support` feature (`injection::injector`, and the `drasi.mock.inject` control notification for loaded libraries);
+- real start/pause/resume/stop/dispose behaviour, declared no-op erase, interval management that also applies on a stopped object with typed refusals, `DESIGN.md` and `CONFIGURATION.md`.
 
-**Example:** the ordinary configuration `{ "data_type": { "type": "sensor_reading", "sensor_count": 5, "mesh": true }, "interval_ms": 1000 }` should, in its native form, emit five sensor nodes, then updates and `CONNECTED_TO` relations, exactly as the ordinary mock does.
+**Example:** `{ "stream": "sensors", "dataType": { "type": "sensorReading", "sensorCount": 5, "mesh": true }, "intervalMs": 1000 }` emits five sensor nodes, then the `CONNECTED_TO` relations, sensor updates, strength updates and rewired chords.
 
-**Evidence:** `drasi-core/components/sources/mock/src/config.rs:40-58`, `mock.rs:190-275,631`, `bootstrap.rs:15-36`; `drasi-core/components/computation-plugins/sources/` (no `mock`).
+**Evidence:** crate tests (generators with seeded randomness, the sensor-mesh example under paused Tokio time, lifecycle and injection gating, management, bootstrap, and the SDK conformance kit on both Tokio flavours); `drasi-core/components/host-sdk/tests/computation_mock_source.rs` runs the probe-free conformance scenarios, generation through the lifecycle, the schema reader and the bootstrap batch through the loaded library.
 
-**Done when:** the decision is recorded, and every ordinary mock capability above is available natively with tests, including the bootstrap path through the loaded library.
+**Remaining:** move tests, demos and examples that use the ordinary mock to it, and retire `components/sources/mock` with the ordinary plugin family. The kit's probe-driven lifecycle scenarios run linked only, because a loaded library's injection is reachable only through a graph control channel; the loaded test drives the same lifecycle directly.
 
 <a id="ct-02"></a>
 

@@ -139,6 +139,7 @@ members = [
   "components/computation-plugins/sources/counter",
   "components/computation-plugins/sources/grpc",
   "components/computation-plugins/sources/http",
+  "components/computation-plugins/sources/mock",
   "components/computation-plugins/sources/mysql",
   "components/computation-plugins/sources/otel",
   "components/computation-plugins/sources/mssql",

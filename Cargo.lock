@@ -3474,6 +3474,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-computation-source-mock"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
+ "drasi-core-types",
+ "futures",
+ "ordered-float 3.9.2",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-computation-source-mssql"
 version = "0.11.3"
 dependencies = [

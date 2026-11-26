@@ -1,6 +1,6 @@
-# Counter, middleware, view, capture and arithmetic components
+# Counter, mock, middleware, view, capture and arithmetic components
 
-These five [independent component crates](README.md) supply real graph components through native ABI
+These six [independent component crates](README.md) supply real graph components through native ABI
 **0.2.0**, independently of the Source/Reaction/Bootstrap ABI **0.19**.
 Earlier layouts are rejected; rebuild the host and the required libraries together.
 The package uses the workspace version; that version is not its ABI version.
@@ -10,6 +10,7 @@ are `"1"` and configuration versions are `1`.
 | Implementation | Role | Configuration |
 |---|---|---|
 | `drasi.standard/volatile-counter` | `EnvelopeSource` | `stream` required; `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false` |
+| `drasi.standard/mock` | `EnvelopeSource` | `stream` required; `dataType={"type":"generic"}` (`counter`, `generic`, `sensorReading` with `sensorCount=5`, `mesh=false`), `intervalMs=5000` |
 | `drasi.standard/middleware` | `Transformer` | Required `stream`, `middleware`, `pipeline`; declared stateless kinds `decoder`, `map`, `parse_json`, `promote`, `relabel` (the schema rejects others at binding) |
 | `drasi.standard/stateful-middleware` | `Transformer` | The same pipeline configuration and kinds, plus the stateful transformer options `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration`, `outboxCapacity`; maintains the transformed current state |
 | `drasi.standard/view` | `Transformer` | Required `stream`, `middleware`, `pipeline`; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful transformer |
@@ -21,6 +22,14 @@ expose `in`, and transformers expose both. Configuration getters return the
 complete normalized configuration, including defaults, never transient counters.
 Construction performs validation only; file/timer work begins in host-owned
 lifecycle/data operations.
+
+## Mock source
+
+The [mock source](sources/mock/README.md) generates synthetic `counter`,
+`generic` or `sensorReading` data (optionally with a `CONNECTED_TO` sensor
+mesh) until it is stopped, publishes the data schema of its data type, and
+ships the `drasi.standard/mock-bootstrap` provider in the same library. Like
+the counter it is volatile. Its `intervalMs` applies in place.
 
 ## Volatile example pipeline
 
