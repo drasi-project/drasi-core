@@ -865,7 +865,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "drasi-core-types",
- "drasi-source-mapping",
+ "drasi-mapping-common",
  "hex",
  "hmac 0.12.1",
  "log",
@@ -920,6 +920,20 @@ dependencies = [
  "tracing-log",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "drasi-mapping-common"
+version = "0.1.7"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "drasi-core-types",
+ "handlebars",
+ "ordered-float",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1041,20 +1055,6 @@ version = "0.11.3"
 dependencies = [
  "drasi-computation-contracts",
  "serde",
-]
-
-[[package]]
-name = "drasi-source-mapping"
-version = "0.1.7"
-dependencies = [
- "anyhow",
- "chrono",
- "drasi-core-types",
- "handlebars",
- "ordered-float",
- "regex",
- "serde",
- "serde_json",
 ]
 
 [[package]]

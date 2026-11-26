@@ -19,7 +19,7 @@ workspace = true
 [dependencies]
 drasi-lib.workspace = true
 drasi-core.workspace = true
-drasi-source-mapping.workspace = true
+drasi-mapping-common.workspace = true
 drasi-source-kafka.workspace = true
 drasi-plugin-sdk = { workspace = true }
 utoipa = { workspace = true }

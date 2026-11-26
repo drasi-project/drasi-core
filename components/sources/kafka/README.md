@@ -6,7 +6,7 @@
 
 - Multi-partition replay position encoding with per-partition comparator
 - Custom `KafkaPositionComparator` for partition-aware replay filtering
-- Template-based mapping via `drasi-source-mapping`
+- Template-based mapping via `drasi-mapping-common`
 - Tombstone (`null` payload) support as Delete events
 - SASL/security protocol passthrough (`security.protocol`, `sasl.*`)
 

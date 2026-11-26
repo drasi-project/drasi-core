@@ -30,7 +30,7 @@
 use std::{collections::HashSet, fmt};
 
 use anyhow::{ensure, Context, Result};
-use drasi_source_mapping::SourceMapping;
+use drasi_mapping_common::SourceMapping;
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use tokio_tungstenite::tungstenite::http::header::{HeaderName, HeaderValue};
@@ -389,7 +389,7 @@ const fn default_buffer_capacity() -> usize {
 mod tests {
     use std::collections::HashMap;
 
-    use drasi_source_mapping::{
+    use drasi_mapping_common::{
         ElementTemplate, ElementType, MappingCondition, OperationType, SourceMapping,
     };
 

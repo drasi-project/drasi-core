@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use drasi_source_mapping::{
+pub use drasi_mapping_common::{
     EffectiveFromConfig, ElementTemplate, ElementType, MappingCondition, OperationType,
     SourceMapping as WebhookMapping, TimestampFormat,
 };

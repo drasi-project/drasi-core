@@ -15,8 +15,8 @@
 //! Kafka source plugin descriptor and configuration DTOs.
 
 use crate::{AutoOffsetReset, KafkaSource};
+use drasi_mapping_common::SourceMappingDto;
 use drasi_plugin_sdk::prelude::*;
-use drasi_source_mapping::SourceMappingDto;
 use std::collections::HashMap;
 use std::str::FromStr;
 use utoipa::OpenApi;

@@ -52,7 +52,7 @@ use consumer::KafkaConsumerTask;
 use drasi_lib::context::SourceRuntimeContext;
 use drasi_lib::sources::{SourceBase, SourceBaseParams};
 use drasi_lib::{ComponentStatus, DispatchMode, Source, SubscriptionResponse};
-use drasi_source_mapping::{SourceMapping, SourceMappingEngine};
+use drasi_mapping_common::{SourceMapping, SourceMappingEngine};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{watch, RwLock};
@@ -96,7 +96,7 @@ impl KafkaSource {
 
     /// Build the default mapping when no explicit mappings are configured.
     fn default_mapping(&self) -> SourceMapping {
-        use drasi_source_mapping::{ElementTemplate, ElementType, OperationType};
+        use drasi_mapping_common::{ElementTemplate, ElementType, OperationType};
 
         SourceMapping {
             operation: Some(OperationType::Insert),

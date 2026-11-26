@@ -21,7 +21,7 @@ use drasi_core::models::{ElementMetadata, ElementReference, SourceChange};
 use drasi_lib::channels::events::{SourceEvent, SourceEventWrapper};
 use drasi_lib::observability::{ExecutionContext, ExecutionScope};
 use drasi_lib::sources::SourceBase;
-use drasi_source_mapping::{SourceMapping, SourceMappingEngine};
+use drasi_mapping_common::{SourceMapping, SourceMappingEngine};
 use rdkafka::consumer::{Consumer, StreamConsumer};
 use rdkafka::message::{Headers, Message};
 use rdkafka::{ClientConfig, Offset, TopicPartitionList};
@@ -455,7 +455,7 @@ mod tests {
     use crate::config::AutoOffsetReset;
     use drasi_lib::sources::SourceBaseParams;
     use drasi_lib::DispatchMode;
-    use drasi_source_mapping::{ElementTemplate, ElementType, OperationType};
+    use drasi_mapping_common::{ElementTemplate, ElementType, OperationType};
 
     /// Helper to create a minimal KafkaConsumerTask for testing.
     fn test_task(mappings: Vec<SourceMapping>) -> KafkaConsumerTask {

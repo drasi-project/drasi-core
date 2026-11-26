@@ -269,7 +269,7 @@ async fn test_kafka_source_detects_changes() {
 #[tokio::test]
 #[ignore] // Requires Docker
 async fn test_kafka_source_custom_mapping() {
-    use drasi_source_mapping::{ElementTemplate, ElementType, OperationType, SourceMapping};
+    use drasi_mapping_common::{ElementTemplate, ElementType, OperationType, SourceMapping};
 
     let _logging = drasi_lib::init_default_subscriber().expect("initialize component logging");
 

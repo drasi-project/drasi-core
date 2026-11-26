@@ -17,7 +17,7 @@
 //!
 //! The source connects to one `ws://` or `wss://` endpoint, adds configured
 //! upgrade headers, sends fixed JSON messages after each handshake, and maps
-//! JSON text messages into Drasi graph changes with `drasi-source-mapping`.
+//! JSON text messages into Drasi graph changes with `drasi-mapping-common`.
 //!
 //! # Configuration
 //!
@@ -92,7 +92,7 @@ mod transport;
 pub use config::{HeaderConfig, ReconnectConfig, WebSocketSourceConfig};
 pub use source::{WebSocketSource, WebSocketSourceBuilder};
 
-pub use drasi_source_mapping::{
+pub use drasi_mapping_common::{
     EffectiveFromConfig, ElementTemplate, ElementType, MappingCondition, OperationType,
     SourceMapping, TimestampFormat,
 };

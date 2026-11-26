@@ -33,8 +33,8 @@ use drasi_lib::bootstrap::{
     BootstrapContext, BootstrapProvider, BootstrapRequest, BootstrapResult,
 };
 use drasi_lib::channels::{BootstrapEvent, BootstrapEventSender};
+use drasi_mapping_common::{SourceMapping, SourceMappingEngine};
 use drasi_source_kafka::encode_partition_offsets;
-use drasi_source_mapping::{SourceMapping, SourceMappingEngine};
 use rdkafka::consumer::{Consumer, StreamConsumer};
 use rdkafka::message::Message;
 use rdkafka::{ClientConfig, Offset, TopicPartitionList};
@@ -507,7 +507,7 @@ impl Default for KafkaBootstrapProviderBuilder {
 
 /// Build the default mapping: key → ID, node_label → label, payload → properties, op = insert.
 fn default_mapping(node_label: &str) -> SourceMapping {
-    use drasi_source_mapping::{ElementTemplate, ElementType, OperationType};
+    use drasi_mapping_common::{ElementTemplate, ElementType, OperationType};
 
     SourceMapping {
         operation: Some(OperationType::Insert),
@@ -541,7 +541,7 @@ drasi_plugin_sdk::export_plugin!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_source_mapping::{ElementTemplate, ElementType, OperationType, SourceMapping};
+    use drasi_mapping_common::{ElementTemplate, ElementType, OperationType, SourceMapping};
 
     fn test_provider() -> KafkaBootstrapProvider {
         let config = KafkaBootstrapConfig {

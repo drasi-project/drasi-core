@@ -2404,7 +2404,7 @@ one consistent representation, and avoid lossy float coercion for values that mu
 stay exact.
 
 If your source ingests arbitrary JSON-like payloads, you usually do **not** need
-to hand-write this. The published `drasi-source-mapping` crate is a
+to hand-write this. The published `drasi-mapping-common` crate is a
 configuration-driven engine that turns JSON into `Element`/`ElementValue` with
 conditional mappings, operation maps (insert/update/delete), node and relation
 templates with endpoint validation, and explicit timestamp formats

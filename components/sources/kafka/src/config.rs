@@ -14,7 +14,7 @@
 
 use drasi_lib::sources::SourceBaseParams;
 use drasi_lib::DispatchMode;
-use drasi_source_mapping::SourceMapping;
+use drasi_mapping_common::SourceMapping;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

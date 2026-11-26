@@ -2680,9 +2680,9 @@ dependencies = [
  "chrono",
  "drasi-core",
  "drasi-lib",
+ "drasi-mapping-common",
  "drasi-plugin-sdk",
  "drasi-source-kafka",
- "drasi-source-mapping",
  "rdkafka",
  "serde",
  "serde_json",
@@ -3970,8 +3970,8 @@ dependencies = [
  "chrono",
  "drasi-computation-contracts",
  "drasi-core-types",
+ "drasi-mapping-common",
  "drasi-reaction-common",
- "drasi-source-mapping",
  "handlebars 5.1.2",
  "hex",
  "hmac 0.12.1",
@@ -4208,6 +4208,20 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid 1.29.0",
+]
+
+[[package]]
+name = "drasi-mapping-common"
+version = "0.1.7"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "drasi-core-types",
+ "handlebars 6.4.4",
+ "ordered-float 3.9.2",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5201,9 +5215,9 @@ dependencies = [
  "drasi-core",
  "drasi-http-common",
  "drasi-lib",
+ "drasi-mapping-common",
  "drasi-plugin-sdk",
  "drasi-reaction-application",
- "drasi-source-mapping",
  "drasi-wal-redb",
  "env_logger 0.11.11",
  "handlebars 6.4.4",
@@ -5270,9 +5284,9 @@ dependencies = [
  "drasi-bootstrap-kafka",
  "drasi-core",
  "drasi-lib",
+ "drasi-mapping-common",
  "drasi-plugin-sdk",
  "drasi-reaction-application",
- "drasi-source-mapping",
  "env_logger 0.11.11",
  "log",
  "rdkafka",
@@ -5319,20 +5333,6 @@ dependencies = [
  "tokio-test",
  "tracing",
  "utoipa",
-]
-
-[[package]]
-name = "drasi-source-mapping"
-version = "0.1.7"
-dependencies = [
- "anyhow",
- "chrono",
- "drasi-core-types",
- "handlebars 6.4.4",
- "ordered-float 3.9.2",
- "regex",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -5720,8 +5720,8 @@ dependencies = [
  "async-trait",
  "drasi-core",
  "drasi-lib",
+ "drasi-mapping-common",
  "drasi-plugin-sdk",
- "drasi-source-mapping",
  "futures-util",
  "rcgen",
  "regex",

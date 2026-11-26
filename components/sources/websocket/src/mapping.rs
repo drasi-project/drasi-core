@@ -17,7 +17,7 @@ use std::{error::Error, fmt};
 
 use drasi_core::models::SourceChange;
 use drasi_lib::schema::{NodeSchema, PropertySchema, RelationSchema, SourceSchema};
-use drasi_source_mapping::{ElementType, SourceMapping, SourceMappingEngine};
+use drasi_mapping_common::{ElementType, SourceMapping, SourceMappingEngine};
 use serde_json::{json, Value};
 use tracing::warn;
 
@@ -283,7 +283,7 @@ fn property_schemas(properties: Option<&Value>) -> Vec<PropertySchema> {
 #[cfg(test)]
 mod tests {
     use drasi_core::models::{Element, SourceChange};
-    use drasi_source_mapping::{
+    use drasi_mapping_common::{
         EffectiveFromConfig, ElementTemplate, ElementType, MappingCondition, OperationType,
         SourceMapping, TimestampFormat,
     };

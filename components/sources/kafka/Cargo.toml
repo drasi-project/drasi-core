@@ -34,7 +34,7 @@ workspace = true
 drasi-lib.workspace = true
 drasi-core.workspace = true
 drasi-plugin-sdk = { workspace = true }
-drasi-source-mapping.workspace = true
+drasi-mapping-common.workspace = true
 utoipa = { workspace = true }
 anyhow = "1.0"
 async-trait = "0.1"
@@ -55,7 +55,7 @@ testcontainers = "0.27"
 testcontainers-modules = { version = "0.15", features = ["kafka"] }
 rdkafka = { version = "0.36" }
 serde_json = "1.0"
-drasi-source-mapping.workspace = true
+drasi-mapping-common.workspace = true
 drasi-bootstrap-kafka = { path = "../../bootstrappers/kafka" }
 
 [features]

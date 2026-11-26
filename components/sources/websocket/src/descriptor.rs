@@ -16,8 +16,8 @@
 
 use std::fmt;
 
+use drasi_mapping_common::SourceMappingDto;
 use drasi_plugin_sdk::prelude::*;
-use drasi_source_mapping::SourceMappingDto;
 use utoipa::OpenApi;
 
 use crate::{
@@ -574,7 +574,7 @@ mod tests {
     }
 
     mod schema_validation {
-        use drasi_source_mapping::{
+        use drasi_mapping_common::{
             EffectiveFromConfigDto, ElementTemplateDto, ElementTypeDto, MappingConditionDto,
             OperationTypeDto, TimestampFormatDto,
         };

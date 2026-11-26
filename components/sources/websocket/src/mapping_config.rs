@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use drasi_source_mapping::{
+use drasi_mapping_common::{
     EffectiveFromConfig, EffectiveFromConfigDto, ElementTemplate, ElementTemplateDto, ElementType,
     ElementTypeDto, MappingCondition, MappingConditionDto, OperationType, OperationTypeDto,
     SourceMapping, SourceMappingDto, TimestampFormat, TimestampFormatDto,

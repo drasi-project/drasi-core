@@ -5,7 +5,7 @@
 //! types without importing the legacy plugin SDK or its secret resolver.
 
 use super::config::*;
-use drasi_source_mapping::SourceMappingDto;
+use drasi_mapping_common::SourceMappingDto;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]

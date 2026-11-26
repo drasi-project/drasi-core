@@ -212,7 +212,7 @@ Standard events use the shared `HttpSourceChange` conversion from
 - labels and element IDs must be non-empty and contain no control characters;
 - the element namespace is the source's component UUID.
 
-Webhook mappings use the shared `drasi-source-mapping` template engine.
+Webhook mappings use the shared `drasi-mapping-common` template engine.
 
 ## Source schema
 

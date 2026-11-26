@@ -13,6 +13,7 @@ members = [
 
   # Shared component libraries
   "components/http-common",
+  "components/mapping-common",
   "components/grpc-common",
   "components/mssql-common",
   "components/mysql-common",
@@ -22,7 +23,6 @@ members = [
   "components/reaction-common",
   "components/query-common",
   "components/sqlite-common",
-  "components/sources/mapping",
 
   # Bootstrap Plugins
   "components/bootstrappers/postgres",
@@ -283,7 +283,7 @@ drasi-bootstrap-oracle = { version = "0.1.10", path = "components/bootstrappers/
 drasi-oracle-common = { version = "0.1.9", path = "components/oracle-common" }
 drasi-postgres-common = { version = "0.1.2", path = "components/postgres-common" }
 drasi-sqlite-common = { version = "0.11.3", path = "components/sqlite-common" }
-drasi-source-mapping = { version = "0.1.7", path = "components/sources/mapping" }
+drasi-mapping-common = { version = "0.1.7", path = "components/mapping-common" }
 drasi-source-kafka = { version = "0.1.9", path = "components/sources/kafka" }
 drasi-source-gtfs-rt = { version = "0.1.10", path = "components/sources/gtfs-rt" }
 drasi-source-open511 = { version = "0.1.1", path = "components/sources/open511" }

@@ -4,7 +4,7 @@
 //! The one template engine for HTTP source mappings, shared by webhook
 //! routes and the REST bootstrap reader (HTA-14).
 //!
-//! It delegates to the shared [`SourceMappingEngine`] (`drasi-source-mapping`):
+//! It delegates to the shared [`SourceMappingEngine`] (`drasi-mapping-common`):
 //! the same Handlebars configuration, helpers (`lowercase`, `uppercase`,
 //! `concat`, `default`, `json`, ...) and value rules apply on both paths:
 //!
@@ -22,8 +22,8 @@ use drasi_core_types::models::ElementValue;
 #[cfg(feature = "webhook")]
 use drasi_core_types::models::SourceChange;
 use drasi_core_types::ComponentId;
-pub use drasi_source_mapping::json_to_element_value;
-use drasi_source_mapping::SourceMappingEngine;
+pub use drasi_mapping_common::json_to_element_value;
+use drasi_mapping_common::SourceMappingEngine;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;

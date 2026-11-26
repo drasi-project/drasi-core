@@ -211,7 +211,7 @@ impl WebSocketSourceBuilder {
     }
 
     /// Adds one payload mapping.
-    pub fn with_mapping(mut self, mapping: drasi_source_mapping::SourceMapping) -> Self {
+    pub fn with_mapping(mut self, mapping: drasi_mapping_common::SourceMapping) -> Self {
         self.config.mappings.push(mapping);
         self
     }
@@ -582,7 +582,7 @@ mod tests {
         channels::BootstrapEventSender,
         component_graph::ComponentUpdate,
     };
-    use drasi_source_mapping::{ElementTemplate, ElementType, OperationType, SourceMapping};
+    use drasi_mapping_common::{ElementTemplate, ElementType, OperationType, SourceMapping};
     use tokio::time::timeout;
 
     use super::*;
