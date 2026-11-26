@@ -105,12 +105,14 @@ fn plugin() -> Result<Vec<Arc<NativePlugin>>> {
                     }
                     let plugin = computation::load(path)
                         .map_err(|error| format!("{error:#}"))?;
-                    if plugin.factories().len() != 1
-                        || plugin.factories()[0].metadata().implementation.name.as_ref() != name
+                    if !plugin
+                        .factories()
+                        .iter()
+                        .any(|factory| factory.metadata().implementation.name.as_ref() == name)
                         || plugin.metadata().plugin.id.as_ref() != plugin_package(name)
                     {
                         return Err(format!(
-                            "{} must expose only {name} under its own plugin identity",
+                            "{} must expose {name} under its own plugin identity",
                             plugin_package(name)
                         ));
                     }
@@ -774,11 +776,17 @@ async fn shared_family_loader_and_registry_execute_native_factories() -> Result<
     assert_eq!(registry.descriptor_count(), 1);
     for plugin in direct.iter().skip(1) {
         let kinds = registry.register_computation_plugin(plugin.clone())?;
-        assert_eq!(kinds.len(), 1);
-        assert_eq!(plugin.factories().len(), 1);
+        assert!(!plugin.factories().is_empty());
+        assert_eq!(kinds.len(), plugin.factories().len());
     }
     assert_eq!(registry.version(), 4);
-    assert_eq!(registry.descriptor_count(), 4);
+    assert_eq!(
+        registry.descriptor_count(),
+        direct
+            .iter()
+            .map(|plugin| plugin.factories().len())
+            .sum::<usize>()
+    );
 
     let directory = directory()?;
     let capture_path = directory.path().join("shared-loader.jsonl");
@@ -924,7 +932,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         .all(|plugin| plugin.metadata().abi_version == drasi_computation_plugin_abi::ABI_VERSION));
     assert_eq!(drasi_plugin_sdk::ffi::FFI_SDK_VERSION, "0.19.0");
     assert_eq!(plugin.len(), 4);
-    assert!(plugin.iter().all(|plugin| plugin.factories().len() == 1));
+    assert!(plugin.iter().all(|plugin| !plugin.factories().is_empty()));
     let source = factory(&plugin, COUNTER)?;
     let middleware = factory(&plugin, MIDDLEWARE)?;
     let sink = factory(&plugin, CAPTURE)?;

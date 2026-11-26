@@ -435,4 +435,3 @@ pub fn output_capacity(request: &CreateRequest) -> Result<NonZeroUsize> {
         .context("invalid output retention capacity")?
         .unwrap_or(NonZeroUsize::MIN))
 }
-
