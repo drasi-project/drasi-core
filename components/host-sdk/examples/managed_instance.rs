@@ -8,9 +8,9 @@
 use std::{path::Path, sync::Arc};
 
 use anyhow::{Context, Result};
+use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_host_sdk::{computation, management::HostManagementResources, PluginRegistry};
 use drasi_lib::{management::DesiredInstance, DrasiLib};
-use drasi_state_store_redb::RedbConfigurationStore;
 
 #[tokio::main(flavor = "current_thread")]
 #[allow(clippy::print_stdout)]

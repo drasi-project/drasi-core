@@ -552,6 +552,7 @@ dependencies = [
  "drasi-core-types",
  "futures-core",
  "futures-util",
+ "imbl",
  "log",
  "metrics",
  "rmp-serde",
@@ -562,6 +563,22 @@ dependencies = [
  "tracing",
  "tracing-core",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "drasi-config-store-redb"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chacha20poly1305",
+ "drasi-lib",
+ "log",
+ "redb",
+ "serde",
+ "serde_json",
+ "tokio",
  "uuid",
 ]
 
@@ -739,6 +756,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
@@ -918,24 +936,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "drasi-state-store-redb"
-version = "0.2.8"
-dependencies = [
- "anyhow",
- "async-trait",
- "chacha20poly1305",
- "drasi-core-types",
- "drasi-lib",
- "log",
- "redb",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
  "tokio",
  "uuid",
 ]
@@ -2789,13 +2789,13 @@ dependencies = [
  "async-trait",
  "bytes",
  "drasi-computation-contracts",
+ "drasi-config-store-redb",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-reaction-application",
  "drasi-source-sqlite",
- "drasi-state-store-redb",
  "rand 0.8.8",
  "serde",
  "serde_json",

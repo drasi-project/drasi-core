@@ -318,14 +318,13 @@ an arbitrary native call.
 
 ## Shared encrypted redb storage
 
-The external `drasi-state-store-redb` crate exposes `RedbConfigurationStore` under
-its opt-in `configuration` feature:
+The external `drasi-config-store-redb` crate exposes `RedbConfigurationStore`:
 
 ```toml
-drasi-state-store-redb = { version = "0.2", features = ["configuration"] }
+drasi-config-store-redb = "0.1"
 ```
 
-Use the matching local workspace dependency until the feature is released.
+Use the matching local workspace dependency until the crate is released.
 
 ```rust,ignore
 let store = Arc::new(RedbConfigurationStore::new("graphs.redb", key_from_host)?);

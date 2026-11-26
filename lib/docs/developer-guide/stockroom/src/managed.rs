@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_lib::management::{ConfigurationStore, ManagementResourceResolver};
-use drasi_state_store_redb::RedbConfigurationStore;
 
 struct FileFactory(FactoryDescriptor);
 struct AlertFactory(FactoryDescriptor);

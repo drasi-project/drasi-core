@@ -38,7 +38,8 @@ drasi-reaction-grpc.workspace = true
 drasi-index-rocksdb = { workspace = true, features = ["plugin-descriptor", "computation"] }
 drasi-index-garnet.workspace = true
 drasi-plugin-sdk.workspace = true
-drasi-state-store-redb = { workspace = true, features = ["configuration"] }
+drasi-config-store-redb.workspace = true
+drasi-state-store-redb.workspace = true
 drasi-wal-redb.workspace = true
 
 tokio = { version = "1.6", features = ["full", "test-util"] }

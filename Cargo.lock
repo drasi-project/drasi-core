@@ -3760,6 +3760,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-config-store-redb"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chacha20poly1305",
+ "drasi-lib",
+ "log",
+ "redb",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid 1.29.0",
+]
+
+[[package]]
 name = "drasi-core"
 version = "0.5.10"
 dependencies = [
@@ -3905,6 +3922,7 @@ dependencies = [
  "drasi-computation-source-postgres",
  "drasi-computation-source-sqlite",
  "drasi-computation-transformer-query",
+ "drasi-config-store-redb",
  "drasi-core",
  "drasi-core-types",
  "drasi-ffi-primitives",
@@ -4124,12 +4142,12 @@ dependencies = [
  "drasi-computation-plugin-sdk",
  "drasi-computation-sink-bridge",
  "drasi-computation-source-bridge",
+ "drasi-config-store-redb",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-middleware",
- "drasi-state-store-redb",
  "libc",
  "serde",
  "serde_json",
@@ -5765,19 +5783,14 @@ dependencies = [
 name = "drasi-state-store-redb"
 version = "0.2.8"
 dependencies = [
- "anyhow",
  "async-trait",
- "chacha20poly1305",
  "drasi-core-types",
  "drasi-lib",
  "log",
  "redb",
- "serde",
- "serde_json",
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
- "uuid 1.29.0",
 ]
 
 [[package]]
@@ -7867,6 +7880,7 @@ dependencies = [
  "drasi-computation-contracts",
  "drasi-computation-plugin-sdk",
  "drasi-computation-transformer-query",
+ "drasi-config-store-redb",
  "drasi-core",
  "drasi-core-types",
  "drasi-host-sdk",

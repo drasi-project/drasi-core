@@ -1,0 +1,38 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Redb-based configuration store for managed DrasiLib instances.
+//!
+//! [`RedbConfigurationStore`] is a transactional, encrypted desired-state store
+//! for DrasiLib management. One cloned store supports multiple instance IDs.
+//! The application supplies an external encryption key; definitions, receipts
+//! and snapshots are protected, and commits use immediate durability.
+//!
+//! Accepted component-update plans and operation identities are committed with
+//! the target definition. Their pending records survive receipt expiry and are
+//! removed only by an exact, revision-checked completion acknowledgment. Completion
+//! does not rewrite retry receipts or saved snapshots. Configuration formats 7
+//! (indefinite receipts) and 8 (opt-in receipt expiry) include this update journal;
+//! older formats are rejected without migration or deletion of existing records.
+//!
+//! ```ignore
+//! use drasi_config_store_redb::RedbConfigurationStore;
+//! use std::sync::Arc;
+//!
+//! let store = Arc::new(RedbConfigurationStore::new("configuration.redb", key)?);
+//! ```
+
+mod configuration;
+
+pub use configuration::{ConfigurationStoreOptions, RedbConfigurationStore};

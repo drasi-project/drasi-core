@@ -95,7 +95,8 @@ drasi-reaction-http = { workspace = true }
 drasi-reaction-grpc = { workspace = true }
 drasi-source-sqlite = { path = "../sources/sqlite" }
 drasi-index-rocksdb = { workspace = true, features = ["computation"] }
-drasi-state-store-redb = { workspace = true, features = ["configuration"] }
+drasi-config-store-redb = { workspace = true }
+drasi-state-store-redb = { workspace = true }
 drasi-wal-redb = { workspace = true }
 tempfile = "3"
 libloading = "0.8"

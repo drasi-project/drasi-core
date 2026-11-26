@@ -12,13 +12,13 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_core::{
     computation::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::{computation::v1::*, management::*, DrasiLib};
-use drasi_state_store_redb::RedbConfigurationStore;
 
 fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")

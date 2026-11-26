@@ -1442,9 +1442,9 @@ rotated there. Today both need custom application code around
 
 **Evidence:**
 
-- `drasi-core/components/state_stores/redb/src/configuration/housekeeping.rs:10-16`
+- `drasi-core/components/config_stores/redb/src/configuration/housekeeping.rs:10-16`
   (`ConfigurationStoreOptions`), `:374` (`rotate_key`).
-- `drasi-core/components/state_stores/redb/src/configuration.rs:132`: the store
+- `drasi-core/components/config_stores/redb/src/configuration.rs:132`: the store
   takes a raw 32-byte key.
 - `drasi-core/lib/src/management/mod.rs:398-450`: snapshot list/delete/restore API.
 

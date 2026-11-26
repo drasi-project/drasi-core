@@ -767,7 +767,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
         .with_component_factories(factories)
         .with_management_resources(resources);
     if let Some(storage) = &shared.config.configuration_store {
-        let store = Arc::new(drasi_state_store_redb::RedbConfigurationStore::new(
+        let store = Arc::new(drasi_config_store_redb::RedbConfigurationStore::new(
             shared.config.state_dir.join("configuration.redb"),
             state::read_key(&storage.key_file)?,
         )?);

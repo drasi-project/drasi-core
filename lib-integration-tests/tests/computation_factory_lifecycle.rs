@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_core::{
     computation::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
@@ -14,7 +15,7 @@ use drasi_lib::{
     wal::{WalProvider, WriteAheadLogConfig},
     DrasiLib,
 };
-use drasi_state_store_redb::{RedbConfigurationStore, RedbStateStoreProvider};
+use drasi_state_store_redb::RedbStateStoreProvider;
 use drasi_wal_redb::RedbWalProvider;
 use serde_json::{json, Value};
 use std::{

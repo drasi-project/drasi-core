@@ -6047,11 +6047,11 @@ Here `factories` is the registered `FactoryRegistry`, `MemoryResources` implemen
 is an `Arc<dyn ConfigurationStore>`. Use the same enclosing identity in all
 processing and provider recipes for this managed instance.
 
-The separate `drasi-state-store-redb` crate provides encrypted configuration
+The separate `drasi-config-store-redb` crate provides encrypted configuration
 persistence. Add:
 
 ```toml
-drasi-state-store-redb = { path = "../drasi-core/components/state_stores/redb", features = ["configuration"] }
+drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb" }
 ```
 
 Open `RedbConfigurationStore::new(path, key)` with an externally supplied

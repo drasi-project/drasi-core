@@ -190,8 +190,8 @@ fn codec() -> Result<EnvelopeCodec> {
 #[tokio::test(flavor = "current_thread")]
 async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_definitions(
 ) -> Result<()> {
+    use drasi_config_store_redb::RedbConfigurationStore;
     use drasi_lib::{management::*, DrasiLib};
-    use drasi_state_store_redb::RedbConfigurationStore;
     let plugin = plugin()?;
     let directory = directory()?;
     let output_path = directory.path().join("managed.jsonl");
@@ -421,8 +421,8 @@ fn captured(path: &Path) -> Result<Vec<ChangeEnvelope>> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recipes() -> Result<()> {
+    use drasi_config_store_redb::RedbConfigurationStore;
     use drasi_lib::{management::*, DrasiLib};
-    use drasi_state_store_redb::RedbConfigurationStore;
     struct Sink {
         descriptor: ComponentDescriptor,
         values: Arc<Mutex<Vec<Value>>>,

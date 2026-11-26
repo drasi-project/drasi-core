@@ -476,7 +476,7 @@ an encrypted `ConfigurationStore` when persisting them. `HostConfigurationResolv
 is shared with Server rather than duplicating its secret/environment resolution.
 
 Persistence is a separate opt-in provider, such as
-`drasi-state-store-redb` with its `configuration` feature. Share one provider
+`RedbConfigurationStore` from the `drasi-config-store-redb` crate. Share one provider
 across multiple instance IDs, and register the required factories on each
 restart. Missing factories remain visible as failed declarations, not silently
 removed components. See [managed configuration](../../lib/docs/managed-configuration.md)

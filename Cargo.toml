@@ -110,6 +110,9 @@ members = [
   # State Store Plugins
   "components/state_stores/redb",
 
+  # Configuration Stores
+  "components/config_stores/redb",
+
   # WAL Plugins
   "components/wals/redb",
 
@@ -259,6 +262,7 @@ utoipa = { version = "4", features = ["chrono"] }
 drasi-index-rocksdb = { version = "0.6.4", path = "components/indexes/rocksdb" }
 drasi-index-garnet = { version = "0.3.7", path = "components/indexes/garnet" }
 drasi-state-store-redb = { version = "0.2.8", path = "components/state_stores/redb" }
+drasi-config-store-redb = { version = "0.1.0", path = "components/config_stores/redb" }
 drasi-wal-redb = { version = "0.2.10", path = "components/wals/redb" }
 drasi-bootstrap-mssql = { version = "0.2.15", path = "components/bootstrappers/mssql" }
 drasi-bootstrap-here-traffic = { version = "0.1.0", path = "components/bootstrappers/here-traffic" }

@@ -12,8 +12,8 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
+use drasi_config_store_redb::{ConfigurationStoreOptions, RedbConfigurationStore};
 use drasi_lib::{computation::v1::*, management::*, DrasiLib};
-use drasi_state_store_redb::{ConfigurationStoreOptions, RedbConfigurationStore};
 use serde_json::{json, Value};
 
 struct IdleQueryInput(ComponentDescriptor);
