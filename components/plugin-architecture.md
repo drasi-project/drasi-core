@@ -46,7 +46,8 @@ shared by both families belongs in the relevant `*-common` crate.
 Convert remaining families in separately qualified changes, then remove an
 ordinary entry point only after its required callers and behavior are covered.
 The already removed application-bootstrap descriptor is an explicit breaking
-change, documented in its [migration note](bootstrappers/application/README.md#breaking-change-from-descriptor-based-bootstrap).
+change; the provider is now DrasiLib's built-in
+[application bootstrap provider](../lib/docs/application-components.md#application-bootstrap-provider).
 Package versions follow workspace release tooling; native ABI metadata and
 configuration versions are independently checked and are not inferred from
 the package version.

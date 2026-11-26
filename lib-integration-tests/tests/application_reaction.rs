@@ -3,9 +3,9 @@
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
+use drasi_lib::application::ApplicationReaction;
 use drasi_lib::computation::v1::*;
 use drasi_lib::{DrasiLib, Query};
-use drasi_reaction_application::NativeApplicationReaction;
 use shared_tests::{mock_source::MockSource, recovery_test_helpers::insert_person};
 use tokio::sync::{Mutex, Notify};
 
@@ -19,7 +19,7 @@ fn query_output() -> Endpoint {
 }
 
 async fn instance(
-    reaction: NativeApplicationReaction,
+    reaction: ApplicationReaction,
 ) -> (DrasiLib, shared_tests::mock_source::MockSourceHandle) {
     tokio::time::timeout(Duration::from_secs(10), build_instance(reaction))
         .await
@@ -27,7 +27,7 @@ async fn instance(
 }
 
 async fn build_instance(
-    reaction: NativeApplicationReaction,
+    reaction: ApplicationReaction,
 ) -> (DrasiLib, shared_tests::mock_source::MockSourceHandle) {
     let source_id =
         ComponentId::try_new("6bdd092c-a72d-57ed-b567-7023f22e60ad").expect("source ID");
@@ -137,7 +137,7 @@ fn assert_result(envelope: &ChangeEnvelope, name: &str) {
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_query_delivers_envelopes_without_legacy_reaction_adapter() {
-    let (reaction, mut receiver) = NativeApplicationReaction::channel(
+    let (reaction, mut receiver) = ApplicationReaction::channel(
         drasi_lib::ComponentId::try_new("32606929-f479-52cb-a21c-afcd2651a9bd")
             .expect("fixture UUID"),
         QueryChangeCodec::schema().descriptor().clone(),
@@ -181,7 +181,7 @@ async fn native_query_awaits_application_callback_completion() {
     let callback_entered = entered.clone();
     let callback_release = release.clone();
     let callback_results = results.clone();
-    let reaction = NativeApplicationReaction::callback(
+    let reaction = ApplicationReaction::callback(
         drasi_lib::ComponentId::try_new("32606929-f479-52cb-a21c-afcd2651a9bd")
             .expect("fixture UUID"),
         QueryChangeCodec::schema().descriptor().clone(),

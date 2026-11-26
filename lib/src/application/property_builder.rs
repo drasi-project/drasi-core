@@ -37,7 +37,7 @@ use std::sync::Arc;
 /// ## Basic Usage
 ///
 /// ```
-/// use drasi_source_application::PropertyMapBuilder;
+/// use drasi_lib::application::PropertyMapBuilder;
 ///
 /// let properties = PropertyMapBuilder::new()
 ///     .with_string("name", "Alice")
@@ -50,13 +50,18 @@ use std::sync::Arc;
 /// ## With Application Source
 ///
 /// ```no_run
-/// use drasi_lib::ComponentId;
-/// use drasi_source_application::{ApplicationSource, ApplicationSourceConfig, PropertyMapBuilder};
-/// use std::collections::HashMap;
+/// use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
+/// use drasi_lib::computation::v1::{ComponentId, StreamId};
+/// use std::num::NonZeroUsize;
 ///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let config = ApplicationSourceConfig { properties: HashMap::new(), durability: None };
-/// let (source, handle) = ApplicationSource::new(ComponentId::generate(), config)?;
+/// # async fn example() -> anyhow::Result<()> {
+/// let (source, handle) = ApplicationSource::channel(
+///     "instance",
+///     "graph",
+///     ComponentId::generate(),
+///     StreamId::try_new("users/out")?,
+///     NonZeroUsize::new(64).expect("non-zero capacity"),
+/// )?;
 ///
 /// // Create a user node with multiple properties
 /// let properties = PropertyMapBuilder::new()
@@ -75,7 +80,7 @@ use std::sync::Arc;
 /// ## Null Values
 ///
 /// ```
-/// use drasi_source_application::PropertyMapBuilder;
+/// use drasi_lib::application::PropertyMapBuilder;
 ///
 /// let properties = PropertyMapBuilder::new()
 ///     .with_string("name", "Bob")
@@ -92,7 +97,7 @@ impl PropertyMapBuilder {
     /// # Examples
     ///
     /// ```
-    /// use drasi_source_application::PropertyMapBuilder;
+    /// use drasi_lib::application::PropertyMapBuilder;
     ///
     /// let builder = PropertyMapBuilder::new();
     /// let properties = builder.build();
@@ -113,7 +118,7 @@ impl PropertyMapBuilder {
     /// # Examples
     ///
     /// ```
-    /// use drasi_source_application::PropertyMapBuilder;
+    /// use drasi_lib::application::PropertyMapBuilder;
     ///
     /// let properties = PropertyMapBuilder::new()
     ///     .with_string("name", "Alice")
@@ -138,7 +143,7 @@ impl PropertyMapBuilder {
     /// # Examples
     ///
     /// ```
-    /// use drasi_source_application::PropertyMapBuilder;
+    /// use drasi_lib::application::PropertyMapBuilder;
     ///
     /// let properties = PropertyMapBuilder::new()
     ///     .with_integer("age", 30)
@@ -161,7 +166,7 @@ impl PropertyMapBuilder {
     /// # Examples
     ///
     /// ```
-    /// use drasi_source_application::PropertyMapBuilder;
+    /// use drasi_lib::application::PropertyMapBuilder;
     ///
     /// let properties = PropertyMapBuilder::new()
     ///     .with_float("rating", 4.5)
@@ -184,7 +189,7 @@ impl PropertyMapBuilder {
     /// # Examples
     ///
     /// ```
-    /// use drasi_source_application::PropertyMapBuilder;
+    /// use drasi_lib::application::PropertyMapBuilder;
     ///
     /// let properties = PropertyMapBuilder::new()
     ///     .with_bool("active", true)
@@ -209,7 +214,7 @@ impl PropertyMapBuilder {
     /// # Examples
     ///
     /// ```
-    /// use drasi_source_application::PropertyMapBuilder;
+    /// use drasi_lib::application::PropertyMapBuilder;
     ///
     /// let properties = PropertyMapBuilder::new()
     ///     .with_string("first_name", "Alice")
@@ -229,7 +234,7 @@ impl PropertyMapBuilder {
     /// # Examples
     ///
     /// ```
-    /// use drasi_source_application::PropertyMapBuilder;
+    /// use drasi_lib::application::PropertyMapBuilder;
     ///
     /// let properties = PropertyMapBuilder::new()
     ///     .with_string("name", "Alice")

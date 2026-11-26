@@ -3,13 +3,12 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_bootstrap_application::ApplicationBootstrapProvider;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
-use drasi_lib::{computation::v1::*, DrasiLib};
-use drasi_reaction_application::NativeApplicationReaction;
-use drasi_source_application::{
-    ApplicationSourceHandle, NativeApplicationSource, PropertyMapBuilder,
+use drasi_lib::application::{
+    ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource, ApplicationSourceHandle,
+    PropertyMapBuilder,
 };
+use drasi_lib::{computation::v1::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -75,7 +74,7 @@ impl Application {
         core.start().await?;
         let control = core.computation_control()?;
         let source_id = component_id(113);
-        let (source, input) = NativeApplicationSource::channel(
+        let (source, input) = ApplicationSource::channel(
             scope,
             control.desired_snapshot().id.to_string(),
             source_id.clone(),
@@ -181,7 +180,7 @@ impl Application {
             .await?;
         let query = self.core.component_by_id(&query_id)?;
         let reaction_name = ComponentName::try_new(format!("{name}-application"))?;
-        let (reaction, receiver) = NativeApplicationReaction::channel(
+        let (reaction, receiver) = ApplicationReaction::channel(
             ComponentId::generate(),
             QueryChangeCodec::schema().descriptor().clone(),
             NonZeroUsize::new(16).context("reaction capacity")?,
@@ -780,7 +779,7 @@ async fn late_source_case(
             }
         }
         let later_id = component_id(778);
-        let (source, input) = NativeApplicationSource::channel(
+        let (source, input) = ApplicationSource::channel(
             scope,
             core.computation_control()?
                 .desired_snapshot()
@@ -875,7 +874,7 @@ impl drasi_core::computation::ComputationIndexProvider for CountingIndexes {
 
 struct PrimaryApplicationSource {
     descriptor: ComponentDescriptor,
-    inner: NativeApplicationSource,
+    inner: ApplicationSource,
 }
 
 #[async_trait]
@@ -920,7 +919,7 @@ impl EnvelopeSource for PrimaryApplicationSource {
 
 struct PrimaryApplicationFactory {
     descriptor: FactoryDescriptor,
-    source: Mutex<Option<NativeApplicationSource>>,
+    source: Mutex<Option<ApplicationSource>>,
     created: AtomicUsize,
 }
 
@@ -1001,7 +1000,7 @@ async fn deferred_native_primary_preserves_resources() -> Result<()> {
             )
             .build()?;
         app.core.add_components(batch).await?;
-        let (reaction, receiver) = NativeApplicationReaction::channel(
+        let (reaction, receiver) = ApplicationReaction::channel(
             ComponentId::generate(),
             QueryChangeCodec::schema().descriptor().clone(),
             NonZeroUsize::new(16).context("reaction capacity")?,
@@ -1074,7 +1073,7 @@ async fn deferred_native_primary_preserves_resources() -> Result<()> {
             before_resume, 0,
             "waiting declarations must not open processing state"
         );
-        let (source, input) = NativeApplicationSource::channel(
+        let (source, input) = ApplicationSource::channel(
             "native-deferred-primary",
             control.desired_snapshot().id.to_string(),
             later_id.clone(),
@@ -1110,7 +1109,7 @@ async fn deferred_native_primary_preserves_resources() -> Result<()> {
                 .collect::<Result<Vec<_>>>()?,
         )?;
         let unused_id = component_id(783);
-        let (sink, _unused) = NativeApplicationReaction::channel(
+        let (sink, _unused) = ApplicationReaction::channel(
             unused_id.clone(),
             GraphChangeCodec::schema().descriptor().clone(),
             NonZeroUsize::new(4).context("capacity")?,

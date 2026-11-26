@@ -10,16 +10,15 @@ use std::{
 
 use anyhow::Context;
 use async_trait::async_trait;
+use drasi_lib::application::{
+    ApplicationReaction, ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder,
+};
 use drasi_lib::{
     channels::ResultDiff,
     computation::v1::*,
     config::QueryInputConfig,
     management::{AcceptanceReceipt, DesiredInstance},
     DrasiLib, Query,
-};
-use drasi_reaction_application::NativeApplicationReaction;
-use drasi_source_application::{
-    ApplicationSourceHandle, NativeApplicationSource, PropertyMapBuilder,
 };
 use tokio::sync::mpsc;
 
@@ -133,7 +132,7 @@ impl ComponentFactory for ApplicationFactory {
         let construct = || -> anyhow::Result<_> {
             let capacity = NonZeroUsize::new(8).expect("configuration native wiring fixture");
             if self.descriptor.role == ComponentRole::Source {
-                let (source, handle) = NativeApplicationSource::channel(
+                let (source, handle) = ApplicationSource::channel(
                     context.instance_id.to_string(),
                     context.graph_id.to_string(),
                     context.component_id.clone(),
@@ -148,7 +147,7 @@ impl ComponentFactory for ApplicationFactory {
                     .is_none());
                 Ok(ConstructedComponent::source(Box::new(source)))
             } else {
-                let (reaction, receiver) = NativeApplicationReaction::channel(
+                let (reaction, receiver) = ApplicationReaction::channel(
                     context.component_id.clone(),
                     QueryChangeCodec::schema().descriptor().clone(),
                     capacity,

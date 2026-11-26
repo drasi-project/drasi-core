@@ -407,7 +407,7 @@ async fn factory_graph() -> Result<()> {
                 query = query.with_bootstrap(snapshots.for_consumer(owner.component_id())?);
             }
             results.push(query.results());
-            let (sink, receiver) = drasi_reaction_application::NativeApplicationReaction::channel(
+            let (sink, receiver) = drasi_lib::application::ApplicationReaction::channel(
                 sink_id.clone(),
                 QueryChangeCodec::schema().descriptor().clone(),
                 size(4),

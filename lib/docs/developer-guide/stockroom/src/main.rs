@@ -713,8 +713,8 @@ async fn finish<T>(core: &DrasiLib, work: anyhow::Result<T>) -> anyhow::Result<T
 #[cfg(feature = "callbacks")]
 // ANCHOR: application-callback
 fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<dyn EnvelopeSink>> {
-    use drasi_reaction_application::NativeApplicationReaction;
-    let sink = NativeApplicationReaction::callback(
+    use drasi_lib::application::ApplicationReaction;
+    let sink = ApplicationReaction::callback(
         component_id(759),
         QueryChangeCodec::schema().descriptor().clone(),
         move |input: InputEnvelope| {

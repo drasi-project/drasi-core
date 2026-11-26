@@ -16,8 +16,8 @@
 //! Run: cargo run -p drasi-lib --example computation_instance
 
 use anyhow::{Context, Result};
+use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
 use drasi_lib::{computation::v1::*, error::OperationFailures, DrasiLib, Query};
-use drasi_source_application::{NativeApplicationSource, PropertyMapBuilder};
 use futures::StreamExt;
 use std::{num::NonZeroUsize, time::Duration};
 
@@ -52,7 +52,7 @@ async fn main() -> Result<()> {
 #[allow(clippy::print_stdout)]
 async fn run(drasi: &DrasiLib) -> Result<()> {
     let stream = StreamId::try_new("orders/out")?;
-    let (source, input) = NativeApplicationSource::channel(
+    let (source, input) = ApplicationSource::channel(
         INSTANCE,
         drasi
             .computation_control()?

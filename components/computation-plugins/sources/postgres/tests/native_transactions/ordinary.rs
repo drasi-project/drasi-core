@@ -118,7 +118,7 @@ async fn row_graph(
         )?);
     }
     let results = query.results();
-    let (sink, received) = drasi_reaction_application::NativeApplicationReaction::channel(
+    let (sink, received) = drasi_lib::application::ApplicationReaction::channel(
         component_id(101).clone(),
         QueryChangeCodec::schema().descriptor().clone(),
         size(8),
@@ -741,7 +741,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             )?,
             receiver,
         };
-        let (sink, mut received) = drasi_reaction_application::NativeApplicationReaction::channel(
+        let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
             component_id(101).clone(),
             QueryChangeCodec::schema().descriptor().clone(),
             size(1),

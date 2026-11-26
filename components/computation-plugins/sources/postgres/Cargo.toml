@@ -48,7 +48,6 @@ drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true, features = ["computation"] }
 drasi-lib.workspace = true
-drasi-reaction-application.workspace = true
 native-tls = "0.2"
 rcgen = "0.13"
 tempfile = "3"

@@ -9,7 +9,7 @@ The `Reaction`/`ReactionBase` requirements below apply to the **ordinary
 Source/Reaction family** and `drasi-plugin-sdk`. Native plugin authors use
 `NativeComponent` and `NativeSink` from the
 [native SDK](../computation-plugin-sdk/README.md), not `ReactionBase` or ordinary
-vtables. The [native application reaction](application/README.md#native-application-delivery)
+vtables. DrasiLib's built-in [application reaction](../../lib/docs/application-components.md#application-reaction)
 is a linked ComputationGraph example without an ordinary adapter.
 
 Reactions are the component of Drasi that act when Continuous Query results change.
@@ -164,7 +164,7 @@ declaration still does not imply durable or once-only external effects:
 
 | Native sink | Declared boundary and remaining limitation |
 |---|---|
-| [Application](application/README.md#native-application-delivery) | Bounded channel is `Accepted`; awaited callback is `Handled` only after its future succeeds. Interrupted callback work stays owned through cleanup. Neither has automatic durable recovery, atomic external effects or serializable application bindings. |
+| [Application](../../lib/docs/application-components.md#delivery-modes) | Bounded channel is `Accepted`; awaited callback is `Handled` only after its future succeeds. Interrupted callback work stays owned through cleanup. Neither has automatic durable recovery, atomic external effects or serializable application bindings. |
 | [Native capture](../computation-plugins/sinks/capture) | `Handled` after file write and flush; errors propagate. No `sync_all`, atomic receipt, or deduplication; append replay may duplicate and non-append startup truncates. |
 | [Native HTTP](../computation-plugins/sinks/http) | `Handled` after notification attempts. Strict propagates exhausted failure; explicit Skip logs and succeeds. Any successful HTTP status, including 202, is accepted; remote business completion is not established. |
 | [Native gRPC](../computation-plugins/sinks/grpc) | `Handled` after the receiver reports success. Strict propagates exhausted failure; explicit Skip logs and succeeds. The remote effect/receipt transaction is not established. |

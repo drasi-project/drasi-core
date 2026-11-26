@@ -16,9 +16,8 @@
 //! Run: cargo run -p drasi-lib --example computation_runtime
 
 use drasi_core::computation::InMemoryComputationProvider;
+use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
 use drasi_lib::{computation::v1::*, DrasiLib};
-use drasi_reaction_application::NativeApplicationReaction;
-use drasi_source_application::{NativeApplicationSource, PropertyMapBuilder};
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 fn component_id(value: u128) -> ComponentId {
@@ -41,7 +40,7 @@ async fn main() -> anyhow::Result<()> {
         let capacity = NonZeroUsize::new(16).expect("nonzero capacity");
         let source_stream = StreamId::try_new("orders/out")?;
         let query_stream = StreamId::try_new("orders-query/out")?;
-        let (source, input) = NativeApplicationSource::channel(
+        let (source, input) = ApplicationSource::channel(
             INSTANCE,
             graph_id.clone(),
             component_id(227).clone(),
@@ -63,7 +62,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .await?
         .with_recovery_scope(INSTANCE)?;
-        let (reaction, mut receiver) = NativeApplicationReaction::channel(
+        let (reaction, mut receiver) = ApplicationReaction::channel(
             component_id(311).clone(),
             QueryChangeCodec::schema().descriptor().clone(),
             capacity,

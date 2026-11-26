@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use super::super::lifecycle_ctx;
 use super::*;
-use crate::lifecycle_ctx;
-use drasi_lib::computation::v1::*;
+use crate::computation::v1::*;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -21,7 +21,7 @@ fn schema() -> SchemaDescriptor {
 
 fn input(sequence: u64) -> InputEnvelope {
     let changes = ChangeSet::try_new(
-        ChangeSetId::try_new("native-application", sequence.to_be_bytes().to_vec().into()).unwrap(),
+        ChangeSetId::try_new("application", sequence.to_be_bytes().to_vec().into()).unwrap(),
         schema(),
         vec![],
     )
@@ -30,8 +30,7 @@ fn input(sequence: u64) -> InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new(INPUT_PORT).unwrap(),
         envelope: ChangeEnvelope::new(
-            EnvelopeId::try_new("native-application", sequence.to_be_bytes().to_vec().into())
-                .unwrap(),
+            EnvelopeId::try_new("application", sequence.to_be_bytes().to_vec().into()).unwrap(),
             changes,
             SystemMetadata::new(StreamId::try_new("query").unwrap(), sequence)
                 .with_source_position(sequence.to_be_bytes().to_vec().into()),

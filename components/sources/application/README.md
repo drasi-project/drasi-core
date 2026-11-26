@@ -1,98 +1,9 @@
 # Application Source
 
-## Native graph input
-
-`NativeApplicationSource::channel` provides bounded, volatile input directly to
-ComputationGraph. It reuses `ApplicationSourceHandle` and its graph-value builders,
-but the graph polls input itself: there is no `SourceBase`, dispatcher, forwarding
-task or second graph.
-
-```rust
-use std::num::NonZeroUsize;
-use drasi_lib::computation::v1::StreamId;
-use drasi_source_application::NativeApplicationSource;
-
-let (source, handle) = NativeApplicationSource::channel(
-    "my-instance",
-    "my-graph",
-    "input",
-    StreamId::try_new("input/out")?,
-    NonZeroUsize::new(64).unwrap(),
-)?;
-let output = source.output();
-// Add `source` to the graph and bind `output` to the same "input/out" stream.
-```
-
-Handles can be cloned, accept input before startup and while stopped, and apply
-backpressure at the actual configured capacity. Stop/start preserves the queued
-input and emission sequence. Cancelled reads do not consume the next event;
-encoding failures retain the admitted event for inspection/recovery.
-Custom immutable properties can be supplied with `with_properties`.
-Supply the actual owning instance/construction scope and graph ID. Each
-constructed source has a fresh volatile producer incarnation, retained across
-soft restarts but never presented as a restart-stable durable identity.
-
-This constructor is explicitly **volatile**. It does not claim WAL durability or
-process-restart replay. Use the separate durable constructor below when input
-acceptance must survive the configured failure scope.
-
-## Native durable input
-
-`NativeApplicationSource::durable` binds an existing `SourceAdmission` service.
-The graph owns acceptance, producer sessions, retry receipts, replay and retention
-through the existing persistent QoS channel. The application source adds no second
-WAL, publication task or pruning worker.
-
-Given an admission-enabled persistent `QosChannel`, bind its service to the source:
-
-```rust,ignore
-use drasi_lib::computation::v1::{ComponentId, PortId, SourceAdmission};
-use drasi_source_application::NativeApplicationSource;
-
-let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
-let source = NativeApplicationSource::durable("input", admission.clone())?;
-let output = source.output();
-```
-
-The configured admission identity must name this source, its actual construction
-scope/graph and its `out` port/stream. Every outgoing edge must use this same
-channel, not another journal with equivalent settings or a memory-only bypass.
-See [graph-owned source binding](../../../lib/docs/computation-graph-qos.md#graph-owned-source-binding)
-for channel configuration and lifecycle requirements.
-
-After the graph activates the source, producers submit native graph-change
-envelopes through the retained service:
-
-```rust,ignore
-let application = ComponentId::try_new("35b53f3e-8373-49ab-b7dc-cd2072429890")?;
-let producer = ComponentId::derive_owned(&application, "client")?;
-let session = admission.register_producer(producer).await?;
-let receipt = admission.admit(&session, 1, &envelope).await?;
-```
-
-**Durable calls reject before activation and while stopped.** This deliberately
-differs from the volatile handle's stopped-buffering behavior. Soft restart
-preserves sessions and receipts; persistent reopen preserves accepted input and
-its producer identity. Retrying a retained sequence with identical content returns
-the same receipt without appending again. Changed content is a conflict. Resolve
-unknown acceptance with the same session and sequence before advancing; only a
-definite rejection such as `Busy` permits a new submission attempt.
-
-Receipts prove input acceptance for the channel's configured failure scope, not
-query completion or an application's external side effect. Durable callers use
-the admission service; `get_handle()` returns `None` in this mode.
-
-Live graph removal does not bypass queued-work drain. An attempted removal with
-unhandled input retains the nodes, journal and subscriber obligations; drain the
-input before retrying. Removing stopped, drained components does not shut down a
-borrowed journal or erase its producer receipts. A new admission binding can reuse
-that journal, while the old component/admission handles remain inactive.
-Producer retirement is separate: it rejects pending subscriber obligations and
-invalidates the old session even if the producer name is registered again.
-
-The native source, bootstrap and reaction implementations are available, but
-their host/API cutover is still in progress. Existing `ApplicationSource` callers
-below have not yet been retired.
+This crate is the `Source`-plugin application source. The built-in
+ComputationGraph application source (`drasi_lib::application::ApplicationSource`),
+its bootstrap provider and the application reaction are part of DrasiLib; see
+[application components](../../../lib/docs/application-components.md).
 
 ## Overview
 
@@ -472,15 +383,13 @@ The Application Source supports pluggable bootstrap providers via the `Bootstrap
 ```rust
 use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
 // Bootstrap providers are separate crates - add the one you need to your Cargo.toml
-// use drasi_bootstrap_application::ApplicationBootstrapProvider;
 // use drasi_bootstrap_scriptfile::ScriptFileBootstrapProvider;
 
 // Create source
 let config = ApplicationSourceConfig { properties: HashMap::new() };
 let (source, handle) = ApplicationSource::new("my-source", config)?;
 
-// Configure bootstrap provider (example with ApplicationBootstrapProvider)
-// let bootstrap_provider = ApplicationBootstrapProvider::new();
+// Configure a bootstrap provider (example with ScriptFileBootstrapProvider)
 // source.set_bootstrap_provider(Box::new(bootstrap_provider)).await;
 ```
 
@@ -488,7 +397,6 @@ let (source, handle) = ApplicationSource::new("my-source", config)?;
 
 Bootstrap providers are independent crates that you can add as dependencies:
 
-- `ApplicationBootstrapProvider` (`drasi-bootstrap-application`) - Replays stored insert events from shared state
 - `ScriptFileBootstrapProvider` (`drasi-bootstrap-scriptfile`) - Loads initial data from JSONL files
 - `NoopBootstrapProvider` (`drasi-bootstrap-noop`) - Skips bootstrap entirely
 - Custom implementations of the `BootstrapProvider` trait from `drasi-lib`

@@ -22,7 +22,7 @@ use drasi_lib::{
     },
     DrasiLib,
 };
-use drasi_reaction_application::NativeApplicationReaction;
+use drasi_lib::application::ApplicationReaction;
 use metrics_exporter_prometheus::PrometheusBuilder;
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_otlp::WithExportConfig;
@@ -357,7 +357,7 @@ async fn run(
             let observation = lab.clone();
             let callback_logging = logging.clone();
             let component = output.clone();
-            let reaction = NativeApplicationReaction::callback(
+            let reaction = ApplicationReaction::callback(
                 output.clone(),
                 QueryChangeCodec::schema().descriptor().clone(),
                 move |input| {

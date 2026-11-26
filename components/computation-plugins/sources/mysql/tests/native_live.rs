@@ -1012,7 +1012,7 @@ async fn native_factory_and_direct_sources_deliver_transactions_through_graph_pi
         if let Some(bootstrap) = &bootstrap {
             query = query.with_bootstrap(bootstrap.clone());
         }
-        let (sink, mut received) = drasi_reaction_application::NativeApplicationReaction::channel(
+        let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
             drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
             QueryChangeCodec::schema().descriptor().clone(),

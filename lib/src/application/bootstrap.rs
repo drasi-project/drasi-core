@@ -20,7 +20,7 @@ use drasi_core::models::{Element, SourceChange};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use drasi_lib::computation::v1::{
+use crate::computation::v1::{
     ComputationBootstrapProvider, ComputationBootstrapSnapshot, GraphChangeCodec, StreamId,
 };
 
@@ -51,19 +51,19 @@ impl ApplicationBootstrapProvider {
         }
     }
 
-    /// Select the native snapshot stream. It is not a live-source checkpoint.
+    /// Select the snapshot stream. It is not a live-source checkpoint.
     pub fn with_stream(mut self, stream: StreamId) -> Self {
         self.stream = stream;
         self
     }
 
-    /// Limit native snapshots to nodes with any selected label. Empty means all nodes.
+    /// Limit snapshots to nodes with any selected label. Empty means all nodes.
     pub fn with_node_labels(mut self, labels: Vec<String>) -> Self {
         self.node_labels = labels;
         self
     }
 
-    /// Limit native snapshots to relations with any selected label. Empty means all relations.
+    /// Limit snapshots to relations with any selected label. Empty means all relations.
     pub fn with_relation_labels(mut self, labels: Vec<String>) -> Self {
         self.relation_labels = labels;
         self
@@ -86,7 +86,7 @@ impl Default for ApplicationBootstrapProvider {
 /// # Example
 ///
 /// ```no_run
-/// use drasi_bootstrap_application::ApplicationBootstrapProvider;
+/// use drasi_lib::application::ApplicationBootstrapProvider;
 ///
 /// // Create with isolated storage
 /// let provider = ApplicationBootstrapProvider::builder().build();
@@ -229,3 +229,6 @@ impl ComputationBootstrapProvider for ApplicationBootstrapProvider {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

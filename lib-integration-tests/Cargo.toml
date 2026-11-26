@@ -30,7 +30,6 @@ drasi-source-grpc = { path = "../components/sources/grpc" }
 drasi-source-otel = { path = "../components/sources/otel" }
 drasi-bootstrap-noop = { path = "../components/bootstrappers/noop" }
 drasi-reaction-application.workspace = true
-drasi-bootstrap-application.workspace = true
 drasi-source-sqlite.workspace = true
 drasi-bootstrap-sqlite.workspace = true
 drasi-reaction-http.workspace = true

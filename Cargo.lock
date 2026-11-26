@@ -2560,19 +2560,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
 
 [[package]]
-name = "drasi-bootstrap-application"
-version = "0.2.15"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "drasi-core",
- "drasi-lib",
- "tokio",
- "tokio-stream",
-]
-
-[[package]]
 name = "drasi-bootstrap-cloudflare-radar"
 version = "0.1.10"
 dependencies = [
@@ -3525,7 +3512,6 @@ dependencies = [
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-mysql-common",
- "drasi-reaction-application",
  "futures-util",
  "log",
  "mysql_common",
@@ -3584,7 +3570,6 @@ dependencies = [
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-postgres-common",
- "drasi-reaction-application",
  "futures",
  "log",
  "native-tls",
@@ -4492,12 +4477,10 @@ dependencies = [
  "async-trait",
  "chrono",
  "drasi-lib",
- "futures",
  "log",
  "serde",
  "serde_json",
  "shared-tests",
- "thiserror 2.0.20",
  "tokio",
 ]
 
@@ -7874,7 +7857,6 @@ dependencies = [
  "bincode",
  "bytes",
  "chrono",
- "drasi-bootstrap-application",
  "drasi-bootstrap-noop",
  "drasi-bootstrap-sqlite",
  "drasi-computation-contracts",

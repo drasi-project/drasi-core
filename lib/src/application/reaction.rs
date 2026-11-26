@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native, in-process ComputationGraph application delivery.
+//! In-process ComputationGraph application delivery.
 //!
-//! The graph polls this sink directly: there is no legacy Reaction adapter,
+//! The graph polls this sink directly: there is no Reaction trait adapter,
 //! extra processing queue, subscription forwarder or callback task. Channel
 //! delivery is acceptance-only; callbacks complete at their returned future.
 //! Neither boundary establishes durable or exactly-once external effects.
@@ -12,32 +12,32 @@ use std::{
     any::Any, collections::HashMap, future::Future, num::NonZeroUsize, panic::AssertUnwindSafe,
 };
 
-use anyhow::{Context, Result};
-use async_trait::async_trait;
-use drasi_lib::computation::v1::{
+use crate::computation::v1::{
     ComponentDescriptor, ComponentId, ComponentPanic, ComponentSemanticKind, ComputationComponent,
     DisposeContext, Endpoint, EnvelopeSink, InputEnvelope, PipeRequirements, PortDescriptor,
     PortDirection, PortId, SchemaDescriptor, SinkCompletion, StartContext, StopContext,
 };
+use anyhow::{Context, Result};
+use async_trait::async_trait;
 use futures::{future::BoxFuture, FutureExt};
 use tokio::sync::{mpsc, Mutex};
 
-pub const INPUT_PORT: &str = "in";
+const INPUT_PORT: &str = "in";
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ApplicationReactionError {
     #[error("application channel capacity {capacity} exceeds the runtime maximum {maximum}")]
     Capacity { capacity: usize, maximum: usize },
-    #[error("native application reaction is not running")]
+    #[error("application reaction is not running")]
     NotRunning,
-    #[error("native application reaction must finish stop before starting or handling more input")]
+    #[error("application reaction must finish stop before starting or handling more input")]
     CleanupRequired,
-    #[error("native application reaction received an undeclared input port: {0}")]
+    #[error("application reaction received an undeclared input port: {0}")]
     InputPort(PortId),
-    #[error("input schema differs from the native application reaction's full schema descriptor")]
+    #[error("input schema differs from the application reaction's full schema descriptor")]
     SchemaMismatch,
-    #[error("native application receiver is closed")]
+    #[error("application receiver is closed")]
     ReceiverClosed,
     #[error("application callback panicked: {0}")]
     CallbackPanicked(String),
@@ -60,7 +60,7 @@ struct Callback {
 
 enum Delivery {
     Channel(mpsc::Sender<InputEnvelope>),
-    // Native component calls are exclusively borrowed. get_mut avoids a lock
+    // Component calls are exclusively borrowed. get_mut avoids a lock
     // on the data path while allowing Send-only futures in a Sync component.
     Callback(Mutex<Callback>),
 }
@@ -71,7 +71,7 @@ enum Delivery {
 /// complete batch, use `ComponentBatch::builder().sink(Box::new(reaction))`;
 /// when connecting to an existing node, use the node-first API below.
 /// The schema is explicit; use `QueryChangeCodec::schema().descriptor().clone()`
-/// for query results. Queries use the same native transformer; connect their
+/// for query results. Queries use the same transformer; connect their
 /// declared output and read initial rows through the query snapshot API.
 /// The external receiver/callback binding is deliberately not reconstructible
 /// from a configuration snapshot and never crosses a plugin ABI.
@@ -83,13 +83,13 @@ enum Delivery {
 /// ```no_run
 /// use std::num::NonZeroUsize;
 /// use drasi_lib::{ComponentName, DrasiLib, computation::v1::*};
-/// use drasi_reaction_application::NativeApplicationReaction;
+/// use drasi_lib::application::ApplicationReaction;
 ///
 /// async fn connect(
 ///     drasi: &DrasiLib,
 ///     query_output: Endpoint,
 /// ) -> anyhow::Result<(ComponentHandle, tokio::sync::mpsc::Receiver<InputEnvelope>)> {
-///     let (reaction, receiver) = NativeApplicationReaction::channel(
+///     let (reaction, receiver) = ApplicationReaction::channel(
 ///         ComponentId::generate(), QueryChangeCodec::schema().descriptor().clone(),
 ///         NonZeroUsize::new(64).unwrap(),
 ///     )?;
@@ -244,8 +244,8 @@ async fn finish_callback(callback: &mut Callback) -> Result<()> {
 
 #[async_trait]
 impl ComputationComponent for ApplicationReaction {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> crate::computation::v1::ComponentDescription {
+        crate::computation::v1::ComponentDescription::undeclared()
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         let properties = self
@@ -262,9 +262,9 @@ impl ComputationComponent for ApplicationReaction {
         &self.descriptor
     }
 
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    crate::passive_component_lifecycle!(@hook pause, PauseContext);
+    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
 
     async fn start(&mut self, _context: &StartContext) -> Result<()> {
         if self.state != State::Stopped {

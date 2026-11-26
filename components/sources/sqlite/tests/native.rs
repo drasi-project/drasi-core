@@ -649,7 +649,7 @@ async fn native_sqlite_connected_graph_delivers_only_the_final_transaction_resul
         let results = query.results();
         let client = Arc::new(SqliteClientResource::new(id(SOURCE_ID), settings.clone())?);
         let handle = client.handle();
-        let (sink, mut received) = drasi_reaction_application::NativeApplicationReaction::channel(
+        let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
             QueryChangeCodec::schema().descriptor().clone(),

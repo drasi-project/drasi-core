@@ -103,7 +103,7 @@ async fn graph_recovery_rejects_external_and_same_named_substitute_readers() -> 
             reader,
         )?;
         let consumer = query(directory.path(), owner).await?;
-        let (sink, _received) = drasi_reaction_application::NativeApplicationReaction::channel(
+        let (sink, _received) = drasi_lib::application::ApplicationReaction::channel(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
             QueryChangeCodec::schema().descriptor().clone(),

@@ -63,11 +63,9 @@
 //!
 //! # Bootstrap Support
 //!
-//! Native application input uses query-owned bootstrap: attach an
-//! `ApplicationBootstrapProvider` through `ContinuousQueryTransformer::with_bootstrap`.
-//! Application code owns its snapshot data; live input does not maintain it.
-//! The existing Source-plugin implementation still accepts its separate
-//! `BootstrapProvider` interface, not the native application snapshot provider.
+//! This Source-plugin implementation accepts the separate `BootstrapProvider`
+//! interface. The built-in `drasi_lib::application` components use query-owned
+//! bootstrap through `drasi_lib::application::ApplicationBootstrapProvider`.
 //!
 //! # Example Configuration (YAML)
 //!
@@ -137,16 +135,13 @@
 
 pub mod config;
 pub use config::ApplicationSourceConfig;
-pub mod native;
-pub use native::ApplicationSource as NativeApplicationSource;
 
-mod property_builder;
 mod time;
 
 #[cfg(test)]
 mod tests;
 
-pub use property_builder::PropertyMapBuilder;
+pub use drasi_lib::application::PropertyMapBuilder;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -810,49 +805,5 @@ impl Source for ApplicationSource {
         provider: Box<dyn drasi_lib::bootstrap::BootstrapProvider + 'static>,
     ) {
         self.base.set_bootstrap_provider(provider).await;
-    }
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-pub(crate) mod lifecycle_ctx {
-    use drasi_lib::computation::v1::{
-        ApplyContext, CancellationToken, DisposeContext, DisposeReason, InitializeContext,
-        OperationScope, PauseContext, ResumeContext, StartContext, StateIntent, StopContext,
-        StopMode, UpdateBoundary,
-    };
-
-    /// Keeps a context alive for futures that outlive the calling statement.
-    pub(crate) fn held<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
-    pub(crate) fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-    pub(crate) fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
-    }
-    pub(crate) fn start() -> StartContext {
-        StartContext::new(scope())
-    }
-    pub(crate) fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-    pub(crate) fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-    pub(crate) fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-    pub(crate) fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("valid dispose context")
-    }
-    pub(crate) fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("valid dispose context")
-    }
-    pub(crate) fn apply(boundary: UpdateBoundary) -> ApplyContext {
-        ApplyContext::new(scope(), boundary)
     }
 }

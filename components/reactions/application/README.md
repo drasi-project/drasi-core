@@ -1,115 +1,15 @@
 # Application reaction
 
-The application reaction delivers changes to Rust code in-process. Choose
-`NativeApplicationReaction` for direct ComputationGraph delivery, or the existing
-`ApplicationReaction` for the legacy `QueryResult` interface. Both run under
-ComputationGraph; the legacy implementation is unchanged.
+This crate is the `Reaction`-plugin application reaction, which delivers
+`QueryResult` values to Rust code in-process under ComputationGraph. For direct
+ComputationGraph envelope delivery, use DrasiLib's built-in
+`drasi_lib::application::ApplicationReaction`; see
+[application components](../../../lib/docs/application-components.md).
 
 Application reactions are host-linked Rust objects whose receiver or callback
 belongs to the application. The old Server descriptor, which discarded the
 receiver it created, has been removed along with this crate's old plugin-SDK
 dependency. No YAML factory can supply an application-owned callback.
-
-Native reactions may expose explicitly supplied application metadata with
-`with_properties`. This makes the properties inspectable; it does not serialize
-or make the receiver/callback reconstructible. Without supplied metadata,
-configuration remains unavailable.
-
-## Native application delivery
-
-`NativeApplicationReaction` implements `ComputationComponent` and `EnvelopeSink`
-directly. It has one `in` port with an explicit schema and no processor task,
-subscription forwarder, legacy adapter, journal, or automatic recovery service.
-Connect it to any native output with the same full schema.
-
-| Mode | Successful handling means | Ownership |
-|---|---|---|
-| `channel(id, schema, NonZeroUsize)` | **Accepted** into the bounded application queue, not processed by the application | Application owns the returned single-consumer receiver |
-| `callback(id, schema, handler)` | **Handled**: the returned callback future completed successfully | Graph invokes and awaits one callback at a time |
-
-The pipe and application channel have separate, explicit capacities. A full
-channel backpressures; cancelling a capacity wait publishes nothing. Stop does
-not drain or close the application-owned queue. Queued values and the receiver
-survive a soft component restart; explicitly close/drain the receiver when done.
-A closed receiver produces a typed error, never successful delivery.
-
-Callbacks receive `InputEnvelope`, including its unchanged event, metadata and
-context. They must cooperate with the async runtime and retain any submitted
-work until it completes. No callback task is spawned by the reaction. If graph
-processing is cancelled, the reaction retains the **same** callback future and
-resumes it during cleanup. A cancelled or timed-out stop retains that work and
-blocks restart. Callback errors preserve their original causes; a panic poisons
-the binding permanently, requiring component replacement after cleanup.
-
-Neither mode promises durable or exactly-once external effects. `Handled` does
-not make a callback's remote writes transactional, and returning after merely
-queuing work confirms only that queuing. Channel mode rejects completed-handling
-acknowledgement claims. Recovery evidence remains unknown unless a separate,
-properly integrated service supplies it.
-
-### Query readers without a reaction node
-
-Use `DrasiLib::subscribe_query_results(query_id)` when Rust code only needs a
-snapshot followed by query-result changes. This reads the query's existing native result outlet
-without an application reaction, forwarding task or asynchronous drop cleanup.
-It honors the query's bounded delivery settings and replays Broadcast gaps from
-retained query output, failing explicitly if that history is unavailable.
-Apply the returned `snapshot` first, then consume `stream`; its changes are
-strictly after that snapshot's sequence. Dropping the stream unregisters it
-immediately. It has no durable consumer checkpoint, and each new connection
-starts from a fresh snapshot.
-
-Use `NativeApplicationReaction` instead when the application is a graph
-destination with an explicit schema, pipe and acceptance/handling boundary.
-See the [query-reader example](../../../lib/docs/computation-graph-usage.md#read-live-query-results-without-a-reaction).
-
-### Native query wiring
-
-Ordinary `.with_query(...)` declarations and explicit native query pipelines
-both create query components in the instance graph with declared `out` ports.
-Connect using the actual query component ID and its port, not a private graph.
-The following example explicitly assembles a native query pipeline on an
-initialized, not-yet-started instance with a native source named `source`:
-
-```rust,ignore
-use drasi_lib::{Query, computation::v1::*};
-
-let application = ComponentId::try_new("f3575e54-d6d6-4b5c-90de-44858521dbe0")?;
-let query = ComponentId::derive_owned(&application, "q1")?;
-let source = drasi.component_by_name("source")?;
-let pipeline = drasi.computation_pipeline()?
-    .native_source(Endpoint::new(
-        source.id().clone(),
-        PortId::try_new("out")?,
-    ))?
-    .query(Query::cypher("q1")
-        .query("MATCH (p:Person) RETURN p.name AS name")
-        .from_input("source")
-        .enable_bootstrap(false)
-        .build()?
-        .with_assigned_id(query))
-    .build()?;
-drasi.add_components(pipeline).await?;
-```
-
-Create the native reaction with `QueryChangeCodec::schema().descriptor().clone()`.
-Add it using `add_computation_component(ComponentAddition::new(
-ConstructedComponent::sink(Box::new(reaction))))`, then connect the native
-`q1/out` to `reaction.input()` using `computation_control()?.connect(...)`.
-Capture the input endpoint before moving the reaction. **Connect before awaiting
-creation**: an unbound input can legitimately keep the node uncreated.
-Check the connection report, start the instance, and await the reaction handle's
-`wait_started()` with a caller-selected deadline before sending input.
-
-The [compiled registration example](src/native.rs) shows the exact APIs;
-[real-query tests](tests/native.rs) demonstrate both delivery modes and three
-reaction-only restarts without restarting the source. Use `QueryChangeCodec`
-to read query metadata and decode row changes from native envelopes.
-
-The callback and receiver are external Rust bindings, not serializable
-configuration or FFI values. Reconstructing a graph must explicitly supply them.
-This addition does not change the legacy plugin's configuration, callbacks,
-dynamic-plugin ABI, or Server registration.
 
 ## Legacy application delivery
 

@@ -2,14 +2,14 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{Context, Result};
-use drasi_bootstrap_application::ApplicationBootstrapProvider;
 use drasi_core::{
     computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
+use drasi_lib::application::{
+    ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource, PropertyMapBuilder,
+};
 use drasi_lib::computation::v1::*;
-use drasi_reaction_application::NativeApplicationReaction;
-use drasi_source_application::{NativeApplicationSource, PropertyMapBuilder};
 use serde_json::{json, Value};
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, RwLock};
@@ -57,7 +57,7 @@ async fn scenario() -> Result<()> {
     let reaction_id = ComponentId::try_new("945a2ccb-cea7-5d8f-a0cb-428b3aaf0a30")?;
     let source_stream = StreamId::try_new("input/out")?;
     let query_stream = StreamId::try_new("query/out")?;
-    let (source, input) = NativeApplicationSource::channel(
+    let (source, input) = ApplicationSource::channel(
         "application-test",
         "native-application-trio",
         source_id.clone(),
@@ -94,7 +94,7 @@ async fn scenario() -> Result<()> {
     .await?
     .with_bootstrap(bootstrap);
     let results = query.results();
-    let (reaction, mut received) = NativeApplicationReaction::channel(
+    let (reaction, mut received) = ApplicationReaction::channel(
         reaction_id.clone(),
         QueryChangeCodec::schema().descriptor().clone(),
         NonZeroUsize::new(16).context("application capacity")?,

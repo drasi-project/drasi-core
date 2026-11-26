@@ -24,6 +24,7 @@
 //! |---|---|
 //! | Embed Drasi and configure ordinary queries | [`DrasiLib`], [`DrasiLibBuilder`], [`Query`], [`config`] |
 //! | Assemble in-process native components | [`computation::v1`]: component traits, factories, ports, resources and graph control |
+//! | Exchange data with application code in process | [`application`]: built-in source, reaction and bootstrap provider |
 //! | Read component state, logs or events | [`component_graph::ComponentGraphView`], [`observability`], [`metrics`] |
 //! | Supply host-owned storage or configuration services | [`indexes`], [`management`], [`state_store`], [`wal`] |
 //! | Maintain an ordinary Source/Reaction plugin | [`sources`], [`reactions`], [`bootstrap`], [`channels`], [`context`] |
@@ -156,6 +157,8 @@ pub mod wal;
 /// Error types for drasi-lib
 pub mod error;
 
+/// Built-in application source, reaction and bootstrap provider.
+pub mod application;
 /// Computation contracts and the authoritative DAG runtime.
 pub mod computation;
 /// Optional desired-configuration management and host-supplied storage contracts.

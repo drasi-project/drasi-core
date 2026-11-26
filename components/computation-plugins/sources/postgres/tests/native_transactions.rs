@@ -741,7 +741,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
         } else {
             Some(source(settings_value.clone(), progress.clone())?)
         };
-        let (sink, mut received) = drasi_reaction_application::NativeApplicationReaction::channel(
+        let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
             component_id(101).clone(),
             QueryChangeCodec::schema().descriptor().clone(),
             size(1),

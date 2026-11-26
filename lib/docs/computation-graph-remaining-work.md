@@ -4791,7 +4791,7 @@ match it.
 
 **Kind:** Issue. **Priority:** High. **Effort:** Small.
 
-`NativeApplicationReaction` already exists. It is in-process and
+`drasi_lib::application::ApplicationReaction` already exists. It is in-process and
 acceptance-only. Examples still use the ordinary `ApplicationReaction`, which
 blocks [CW-63](#cw-63). This is the "Application components" row of
 [CW-44](#cw-44).
@@ -4808,8 +4808,8 @@ blocks [CW-63](#cw-63). This is the "Application components" row of
 **Example:** `examples/lib/ris-live-getting-started` still builds an ordinary
 `ApplicationReaction`.
 
-**Evidence:** `drasi-core/components/reactions/application/src/lib.rs:46`;
-`drasi-core/components/reactions/application/src/native.rs:254-256`.
+**Evidence:** `drasi-core/lib/src/application/mod.rs`;
+`drasi-core/lib/src/application/reaction.rs` (passive lifecycle macro).
 
 **Done when:** no example or consumer uses the ordinary type, and it is
 removed.

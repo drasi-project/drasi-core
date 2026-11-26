@@ -9,9 +9,8 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_lib::application::{ApplicationReaction, ApplicationSource};
 use drasi_lib::computation::v1::*;
-use drasi_reaction_application::NativeApplicationReaction;
-use drasi_source_application::NativeApplicationSource;
 use std::{
     collections::BTreeMap, future::Future, num::NonZeroUsize, path::Path, sync::Arc, time::Duration,
 };
@@ -112,7 +111,7 @@ fn graph(
     admission: &Arc<SourceAdmission>,
     block: bool,
 ) -> Result<(ComputationGraph, mpsc::Receiver<ChangeEnvelope>)> {
-    let source = NativeApplicationSource::durable(
+    let source = ApplicationSource::durable(
         ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
         admission.clone(),
     )?;
@@ -236,14 +235,14 @@ async fn lifecycle_contract() -> Result<()> {
     ));
     assert_eq!(admission.admission_receipt(&parked, 1).await?, None);
     admission.retire_producer(&parked).await?;
-    assert!(NativeApplicationSource::durable(
+    assert!(ApplicationSource::durable(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000135")
             .expect("fixture UUID"),
         admission.clone()
     )
     .is_err());
     let wrong_port = SourceAdmission::new(channel.clone(), PortId::try_new("elsewhere")?).await?;
-    assert!(NativeApplicationSource::durable(
+    assert!(ApplicationSource::durable(
         ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
         wrong_port
     )
@@ -553,7 +552,7 @@ async fn query_contract() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let journal = channel(directory.path()).await?;
     let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
-    let source = NativeApplicationSource::durable(
+    let source = ApplicationSource::durable(
         ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
         admission.clone(),
     )?;
@@ -577,7 +576,7 @@ async fn query_contract() -> Result<()> {
     .with_recovery_scope(GRAPH)?
     .with_delivery_tracking();
     let rows = query.results();
-    let (reaction, mut received) = NativeApplicationReaction::channel(
+    let (reaction, mut received) = ApplicationReaction::channel(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000136")
             .expect("fixture UUID"),
         QueryChangeCodec::schema().descriptor().clone(),

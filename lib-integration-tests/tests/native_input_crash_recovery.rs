@@ -24,8 +24,8 @@ use drasi_core::{
     interface::{FailureMode, IndexError, IndexSet, OutboxPageLimits, OutboxWriter},
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
+use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
 use drasi_lib::computation::v1::*;
-use drasi_source_application::{NativeApplicationSource, PropertyMapBuilder};
 use persistent_faults::{
     process::{write_boundary, OwnedChild},
     provider, Fault, FaultProvider,
@@ -509,7 +509,7 @@ async fn fixture(
     )
     .await?;
     let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
-    let source = NativeApplicationSource::durable(input_id.clone(), admission.clone())?;
+    let source = ApplicationSource::durable(input_id.clone(), admission.clone())?;
     let progress = Arc::new(QuerySourceProgress::new(GRAPH, query_id.clone())?);
     let query = ContinuousQueryTransformer::new(
         ContinuousQueryDefinition {

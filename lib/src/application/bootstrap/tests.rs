@@ -1,14 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::ApplicationBootstrapProvider;
+use super::ApplicationBootstrapProvider;
+use crate::computation::v1::{
+    ComponentId, ComputationBootstrapProvider, ComputationComponent, ComputationQueryLanguage,
+    ContinuousQueryDefinition, ContinuousQueryTransformer, GraphChangeCodec, StreamId,
+};
 use drasi_core::{
     computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
-};
-use drasi_lib::computation::v1::{
-    ComponentId, ComputationBootstrapProvider, ComputationComponent, ComputationQueryLanguage,
-    ContinuousQueryDefinition, ContinuousQueryTransformer, GraphChangeCodec, StreamId,
 };
 use std::{future::Future, num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
@@ -81,7 +81,7 @@ async fn rows(provider: &ApplicationBootstrapProvider) -> Vec<SourceChange> {
 }
 
 #[test]
-fn native_bootstrap_streams_stored_elements_instead_of_only_counting_them() {
+fn bootstrap_streams_stored_elements_instead_of_only_counting_them() {
     both_runtimes(|| async {
         let provider = ApplicationBootstrapProvider::builder().build();
         let one = node("one", "Person");
@@ -98,7 +98,7 @@ fn native_bootstrap_streams_stored_elements_instead_of_only_counting_them() {
 }
 
 #[test]
-fn native_snapshot_uses_shared_storage_and_independent_node_relation_filters() {
+fn snapshot_uses_shared_storage_and_independent_node_relation_filters() {
     both_runtimes(|| async {
         let one = node("one", "Person");
         let edge = relation("knows", "KNOWS");
@@ -199,7 +199,7 @@ fn snapshot_errors_are_not_reported_as_empty_success() {
 }
 
 #[test]
-fn a_native_query_receives_the_application_snapshot() {
+fn a_query_receives_the_application_snapshot() {
     both_runtimes(|| async {
         let data = Arc::new(RwLock::new(vec![
             node("one", "Person"),
@@ -221,23 +221,23 @@ fn a_native_query_receives_the_application_snapshot() {
         .unwrap()
         .with_bootstrap(bootstrap);
         let scope = || {
-            drasi_lib::computation::v1::OperationScope::new(
+            crate::computation::v1::OperationScope::new(
                 "test",
                 "component",
                 1,
                 None,
-                drasi_lib::computation::v1::CancellationToken::new(),
+                crate::computation::v1::CancellationToken::new(),
             )
         };
         query
-            .start(&drasi_lib::computation::v1::StartContext::new(scope()))
+            .start(&crate::computation::v1::StartContext::new(scope()))
             .await
             .unwrap();
         assert_eq!(query.results().snapshot().unwrap().rows.len(), 2);
         query
-            .stop(&drasi_lib::computation::v1::StopContext::new(
+            .stop(&crate::computation::v1::StopContext::new(
                 scope(),
-                drasi_lib::computation::v1::StopMode::Drain,
+                crate::computation::v1::StopMode::Drain,
             ))
             .await
             .unwrap();

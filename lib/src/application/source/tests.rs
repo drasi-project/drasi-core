@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::lifecycle_ctx;
+use super::super::lifecycle_ctx;
 
+use super::super::PropertyMapBuilder;
 use super::*;
-use crate::PropertyMapBuilder;
+use crate::computation::v1::*;
 use anyhow::Result;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
-use drasi_lib::computation::v1::*;
 use std::{future::Future, time::Duration};
 
 const SOURCE_ID: &str = "64ae0536-16da-5306-9137-453be5793209";
@@ -32,7 +32,7 @@ where
 fn source(capacity: usize) -> (ApplicationSource, ApplicationSourceHandle) {
     ApplicationSource::channel(
         "test-instance",
-        "native-application-input",
+        "application-input",
         drasi_core::ComponentId::try_new("64ae0536-16da-5306-9137-453be5793209")
             .expect("fixture UUID"),
         StreamId::try_new("input/out").unwrap(),
@@ -54,7 +54,7 @@ async fn next(source: &mut ApplicationSource) -> ChangeEnvelope {
 fn construction_validates_identity_and_real_channel_capacity() {
     assert!(ApplicationSource::channel(
         "test-instance",
-        "native-application-input",
+        "application-input",
         drasi_core::ComponentId::try_new("64ae0536-16da-5306-9137-453be5793209")
             .expect("fixture UUID"),
         StreamId::try_new("out").unwrap(),
@@ -70,7 +70,7 @@ fn construction_validates_identity_and_real_channel_capacity() {
         source.configuration().unwrap(),
         serde_json::json!({
             "kind":"application",
-            "constructionScope":"test-instance","graphId":"native-application-input",
+            "constructionScope":"test-instance","graphId":"application-input",
             "stream":"input/out","durable":false,"capacity":7,"properties":{"name":"example"}
         })
     );
@@ -311,26 +311,26 @@ struct Capture {
 
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> crate::computation::v1::ComponentDescription {
+        crate::computation::v1::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &crate::computation::v1::StartContext) -> Result<()> {
         Ok(())
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, _context: &crate::computation::v1::StopContext) -> Result<()> {
         Ok(())
     }
 
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    crate::passive_component_lifecycle!(@hook pause, PauseContext);
+    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
 
     async fn dispose(
         &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
+        context: &crate::computation::v1::DisposeContext,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             !context.erases_owned_state(),
@@ -372,14 +372,14 @@ fn the_graph_polls_application_input_without_an_adapter_or_processing_task() {
             .unwrap(),
             output: sender,
         };
-        let mut graph = ComputationGraph::builder("native-application-input")
+        let mut graph = ComputationGraph::builder("application-input")
             .source(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+                crate::computation::v1::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),
                 Box::new(source),
             )
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+                crate::computation::v1::ComponentName::try_new("fixture-sink-1")
                     .expect("fixture component name"),
                 Box::new(sink),
             )

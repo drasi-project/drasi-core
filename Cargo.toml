@@ -29,7 +29,6 @@ members = [
   "components/bootstrappers/sqlite",
   "components/bootstrappers/platform",
   "components/bootstrappers/scriptfile",
-  "components/bootstrappers/application",
   "components/bootstrappers/noop",
   "components/bootstrappers/mssql",
   "components/bootstrappers/dataverse",
@@ -272,7 +271,6 @@ drasi-reaction-application = { version = "0.3.13", path = "components/reactions/
 drasi-source-postgres = { version = "0.2.12", path = "components/sources/postgres" }
 drasi-source-here-traffic = { version = "0.1.0", path = "components/sources/here-traffic" }
 drasi-source-application = { version = "0.2.11", path = "components/sources/application" }
-drasi-bootstrap-application = { version = "0.2.15", path = "components/bootstrappers/application" }
 drasi-reaction-http = { version = "0.3.5", path = "components/reactions/http" }
 drasi-reaction-grpc = { version = "0.4.5", path = "components/reactions/grpc" }
 drasi-mssql-common = { version = "0.2.11", path = "components/mssql-common", default-features = false }

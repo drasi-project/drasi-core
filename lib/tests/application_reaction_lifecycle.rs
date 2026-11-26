@@ -11,8 +11,8 @@ use std::{
 };
 
 use async_trait::async_trait;
+use drasi_lib::application::{ApplicationReaction, ApplicationReactionError};
 use drasi_lib::computation::v1::*;
-use drasi_reaction_application::{native::ApplicationReactionError, NativeApplicationReaction};
 use tokio::sync::oneshot;
 
 fn schema() -> SchemaDescriptor {
@@ -110,7 +110,7 @@ impl EnvelopeSource for OneEvent {
     }
 }
 
-fn graph(reaction: NativeApplicationReaction, source: OneEvent) -> ComputationGraphBuilder {
+fn graph(reaction: ApplicationReaction, source: OneEvent) -> ComputationGraphBuilder {
     let input = reaction.input();
     let output = Endpoint::new(
         source.descriptor.id().clone(),
@@ -169,7 +169,7 @@ async fn graph_drop_and_cancellation_retain_callback_through_cleanup_deadlines()
         let finished = completed.clone();
         let mut job = Some((started, blocked));
         let reaction =
-            NativeApplicationReaction::callback(component_id(290).clone(), schema(), move |_| {
+            ApplicationReaction::callback(component_id(290).clone(), schema(), move |_| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 let (started, blocked) = job.take().expect("one callback invocation");
                 let finished = finished.clone();
@@ -244,17 +244,15 @@ struct ApplicationFailure;
 
 #[tokio::test(flavor = "current_thread")]
 async fn graph_preserves_callback_errors_panics_and_receiver_closure() {
-    let failed =
-        NativeApplicationReaction::callback(component_id(53).clone(), schema(), |_| async {
-            Err(ApplicationFailure.into())
-        })
-        .unwrap();
-    let panicked =
-        NativeApplicationReaction::callback(component_id(784).clone(), schema(), |_| async {
-            panic!("actual application panic");
-        })
-        .unwrap();
-    let (closed, mut receiver) = NativeApplicationReaction::channel(
+    let failed = ApplicationReaction::callback(component_id(53).clone(), schema(), |_| async {
+        Err(ApplicationFailure.into())
+    })
+    .unwrap();
+    let panicked = ApplicationReaction::callback(component_id(784).clone(), schema(), |_| async {
+        panic!("actual application panic");
+    })
+    .unwrap();
+    let (closed, mut receiver) = ApplicationReaction::channel(
         component_id(785).clone(),
         schema(),
         NonZeroUsize::new(1).unwrap(),
@@ -334,7 +332,7 @@ fn graph_rejects_acknowledgement_claims_for_application_channel() {
         PipeCapability::Transactions,
         PipeCapability::ExactlyOnce,
     ] {
-        let (reaction, _receiver) = NativeApplicationReaction::channel(
+        let (reaction, _receiver) = ApplicationReaction::channel(
             component_id(297).clone(),
             schema(),
             NonZeroUsize::new(1).unwrap(),

@@ -865,21 +865,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-reaction-application"
-version = "0.3.13"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-lib",
- "futures",
- "log",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "drasi-reaction-common"
 version = "0.11.3"
 dependencies = [
@@ -2794,7 +2779,6 @@ dependencies = [
  "drasi-host-sdk",
  "drasi-index-rocksdb",
  "drasi-lib",
- "drasi-reaction-application",
  "drasi-source-sqlite",
  "rand 0.8.8",
  "serde",

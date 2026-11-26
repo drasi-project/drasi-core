@@ -163,7 +163,7 @@ dependencies = [
  "serde_urlencoded",
  "sync_wrapper",
  "tokio",
- "tower",
+ "tower 0.5.3",
  "tower-layer",
  "tower-service",
  "tracing",
@@ -612,6 +612,7 @@ dependencies = [
  "drasi-query-ast",
  "futures-core",
  "imbl",
+ "jsonschema",
  "log",
  "metrics",
  "opentelemetry 0.33.1",
@@ -624,6 +625,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-opentelemetry",
  "uuid",
@@ -634,16 +636,26 @@ name = "drasi-computation-network-common"
 version = "0.11.3"
 dependencies = [
  "anyhow",
+ "axum",
  "chrono",
  "drasi-computation-contracts",
  "drasi-computation-plugin-sdk",
  "drasi-core-types",
  "drasi-http-common",
  "futures-util",
+ "hyper",
+ "hyper-util",
+ "log",
+ "rustls",
+ "rustls-pemfile",
  "serde",
  "serde_json",
+ "subtle",
+ "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
+ "tower 0.4.13",
 ]
 
 [[package]]
@@ -662,6 +674,7 @@ dependencies = [
  "drasi-core-types",
  "futures-core",
  "futures-util",
+ "imbl",
  "log",
  "metrics",
  "rmp-serde",
@@ -687,6 +700,7 @@ dependencies = [
  "drasi-computation-plugin-sdk",
  "drasi-core-types",
  "drasi-http-common",
+ "http-body-util",
  "serde",
  "serde_json",
  "tokio",
@@ -699,14 +713,18 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
+ "bytes",
+ "chrono",
  "drasi-computation-contracts",
  "drasi-computation-plugin-sdk",
  "drasi-core-types",
  "drasi-postgres-common",
+ "futures",
  "log",
  "serde",
  "serde_json",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -779,8 +797,10 @@ dependencies = [
  "rand 0.8.8",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 1.0.69",
  "time",
+ "uuid",
 ]
 
 [[package]]
@@ -813,6 +833,7 @@ dependencies = [
  "drasi-computation-plugin-abi",
  "drasi-computation-plugin-sdk",
  "drasi-core",
+ "drasi-core-types",
  "drasi-ffi-primitives",
  "drasi-lib",
  "drasi-plugin-sdk",
@@ -823,6 +844,7 @@ dependencies = [
  "libloading",
  "log",
  "ordered-float",
+ "rmp-serde",
  "semver",
  "serde",
  "serde_json",
@@ -856,6 +878,7 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "subtle",
+ "thiserror 2.0.21",
  "tokio",
  "tower-http 0.5.2",
 ]
@@ -889,6 +912,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
@@ -908,6 +932,7 @@ dependencies = [
  "bytes",
  "chrono",
  "drasi-core",
+ "drasi-core-types",
  "drasi-ffi-primitives",
  "drasi-lib",
  "jsonschema",
@@ -935,6 +960,7 @@ dependencies = [
  "bytes",
  "chrono",
  "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
  "drasi-core-types",
  "hmac 0.12.1",
  "log",
@@ -1010,24 +1036,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-reaction-application"
-version = "0.3.13"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-lib",
- "futures",
- "log",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "drasi-reaction-common"
 version = "0.11.3"
 dependencies = [
+ "drasi-computation-contracts",
  "serde",
 ]
 
@@ -1059,7 +1071,6 @@ dependencies = [
  "drasi-host-sdk",
  "drasi-http-common",
  "drasi-lib",
- "drasi-reaction-application",
  "metrics-exporter-prometheus",
  "opentelemetry 0.33.1",
  "opentelemetry-otlp",
@@ -1320,6 +1331,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2"
+version = "0.4.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b634322c4924093fe6a6e05ecbe5717cd3c6014934455f4ae8e5cf14ba3264a8"
+dependencies = [
+ "atomic-waker",
+ "bytes",
+ "fnv",
+ "futures-core",
+ "futures-sink",
+ "http",
+ "indexmap 2.14.2",
+ "slab",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "handlebars"
 version = "6.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1451,7 +1481,9 @@ checksum = "2c3e324da4c95177d6291d4c8730197c0d1822f8a9766814a4a44fa5ab797c9c"
 dependencies = [
  "atomic-waker",
  "bytes",
+ "futures-channel",
  "futures-core",
+ "h2",
  "http",
  "http-body",
  "httparse",
@@ -2461,6 +2493,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "pin-project"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6c2123f4708bbd422630a6dae7c03f678b1ce1f1c99e4c4b3beac69c8174cc9"
+dependencies = [
+ "pin-project-internal",
+]
+
+[[package]]
+name = "pin-project-internal"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "358938fd6df944c1e44bb328b60fb275f13c804aac47ba26a1165d45a3f87756"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2958,7 +3010,7 @@ dependencies = [
  "serde_urlencoded",
  "sync_wrapper",
  "tokio",
- "tower",
+ "tower 0.5.3",
  "tower-http 0.6.11",
  "tower-service",
  "url",
@@ -2989,7 +3041,7 @@ dependencies = [
  "pin-project-lite",
  "sync_wrapper",
  "tokio",
- "tower",
+ "tower 0.5.3",
  "tower-http 0.6.11",
  "tower-service",
  "url",
@@ -3079,6 +3131,15 @@ dependencies = [
  "rustls-webpki",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "rustls-pemfile"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]
@@ -3577,7 +3638,6 @@ dependencies = [
  "bytes",
  "libc",
  "mio",
- "parking_lot",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
@@ -3630,6 +3690,16 @@ dependencies = [
  "tokio",
  "tokio-util",
  "whoami",
+]
+
+[[package]]
+name = "tokio-rustls"
+version = "0.26.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
+dependencies = [
+ "rustls",
+ "tokio",
 ]
 
 [[package]]
@@ -3731,6 +3801,21 @@ checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 
 [[package]]
 name = "tower"
+version = "0.4.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8fa9be0de6cf49e536ce1851f987bd21a43b771b09473c3549a6c853db37c1c"
+dependencies = [
+ "futures-core",
+ "futures-util",
+ "pin-project",
+ "pin-project-lite",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+]
+
+[[package]]
+name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4"
@@ -3773,7 +3858,7 @@ dependencies = [
  "http",
  "http-body",
  "pin-project-lite",
- "tower",
+ "tower 0.5.3",
  "tower-layer",
  "tower-service",
  "url",

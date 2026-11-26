@@ -1134,8 +1134,8 @@ updates the view, and completes directly in the graph's owned task.
 <!-- excerpt: stockroom/src/main.rs#application-callback -->
 ```rust
 fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<dyn EnvelopeSink>> {
-    use drasi_reaction_application::NativeApplicationReaction;
-    let sink = NativeApplicationReaction::callback(
+    use drasi_lib::application::ApplicationReaction;
+    let sink = ApplicationReaction::callback(
         component_id(759),
         QueryChangeCodec::schema().descriptor().clone(),
         move |input: InputEnvelope| {
@@ -1157,7 +1157,7 @@ fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<d
 }
 ```
 
-`NativeApplicationReaction::callback` reports Handled after the callback future
+`ApplicationReaction::callback` reports Handled after the callback future
 finishes. If the future returns an error, the graph treats it as a delivery
 failure. `apply` fails only when the change itself cannot be read, and calling
 again with the same change would fail the same way, so the callback marks that
@@ -1169,20 +1169,20 @@ because each attempt starts from the published view and publishes only after
 printing. Chapter 5 explains [delivery failures](#handle-delivery-failures) in
 full.
 
-`NativeApplicationReaction::channel` instead returns a bounded
+`ApplicationReaction::channel` instead returns a bounded
 `mpsc::Receiver<InputEnvelope>` for an application-owned consumer and reports
 Accepted when the message enters that channel. Choose the channel when your
 application needs to control its receiving loop; choose a callback for a direct
-asynchronous action. Both are native interfaces despite the package's
-`Reaction` name.
+asynchronous action. Both are built into DrasiLib as
+`drasi_lib::application::ApplicationReaction`; it is a graph sink, not a plugin.
 
 The channel alternative uses the same declared schema:
 
 <!-- illustration: application-channel -->
 ```rust
-use drasi_reaction_application::NativeApplicationReaction;
+use drasi_lib::application::ApplicationReaction;
 
-let (sink, mut receiver) = NativeApplicationReaction::channel(
+let (sink, mut receiver) = ApplicationReaction::channel(
     component_id(759),
     QueryChangeCodec::schema().descriptor().clone(),
     NonZeroUsize::new(64).expect("positive capacity"),
@@ -7480,7 +7480,7 @@ to the source it pairs with
 | [Profiler](../../../components/computation-plugins/sinks/profiler/README.md) | `drasi.standard/profiler` | Latency statistics from query profiling metadata, as log records | `Handled` |
 | Stored procedures: [PostgreSQL](../../../components/computation-plugins/sinks/storedproc-postgres/README.md), [MySQL](../../../components/computation-plugins/sinks/storedproc-mysql/README.md), [SQL Server](../../../components/computation-plugins/sinks/storedproc-mssql/README.md) | `drasi.{postgres,mysql,mssql}/storedproc` | One parameter-bound procedure call per change | A `DeliveryRunner` consumer. Each call commits with the sink's cursor row in one transaction, so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
 | [Bridge](../../../components/computation-plugins/sinks/bridge/README.md) | `drasi.bridge/sink` | Data to another instance's bridge source | Volatile acceptance or durable receiver admission; a statically linked factory only |
-| [Application callback or channel](../../../components/reactions/application/src/native.rs) | In-process only | Changes to a callback or channel in the embedding application | Callback completion or bounded channel acceptance |
+| [Application callback or channel](../../../lib/src/application/reaction.rs) | In-process only | Changes to a callback or channel in the embedding application | Callback completion or bounded channel acceptance |
 
 Registering a factory does not qualify it. Selected MySQL and SQLite factories
 are qualified statically linked, as rebuilt libraries and through Drasi Server,

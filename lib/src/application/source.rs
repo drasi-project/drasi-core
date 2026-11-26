@@ -5,17 +5,18 @@
 
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
-use anyhow::{Context, Result};
-use async_trait::async_trait;
-use drasi_lib::computation::v1::{
+use crate::computation::v1::{
     ComponentDescriptor, ComponentId, ComponentRecovery, ComponentSemanticKind,
     ComputationComponent, DisposeContext, Endpoint, EnvelopeSource, GraphChangeCodec,
     GraphProducerIdentity, GraphProducerProgress, OutputEnvelope, PipeRequirements, PortDescriptor,
     PortDirection, PortId, SourceAdmission, StartContext, StopContext, StreamId,
 };
-use tokio::sync::{mpsc, Mutex, RwLock};
+use anyhow::{Context, Result};
+use async_trait::async_trait;
+use drasi_core::models::SourceChange;
+use tokio::sync::mpsc;
 
-use crate::{ApplicationSourceHandle, InternalEvent};
+use super::ApplicationSourceHandle;
 
 /// Application input driven directly by the graph.
 ///
@@ -38,9 +39,9 @@ enum Input {
 }
 
 struct ChannelInput {
-    receiver: mpsc::Receiver<InternalEvent>,
+    receiver: mpsc::Receiver<SourceChange>,
     handle: ApplicationSourceHandle,
-    pending: Option<InternalEvent>,
+    pending: Option<SourceChange>,
     sequence: u64,
 }
 
@@ -77,13 +78,7 @@ impl ApplicationSource {
         )?;
         let descriptor = descriptor(id.clone())?;
         let (sender, receiver) = mpsc::channel(capacity.get());
-        let handle = ApplicationSourceHandle {
-            tx: sender,
-            source_id: id.clone(),
-            requires_wal: false,
-            wal: Arc::new(RwLock::new(None)),
-            enqueue_order: Arc::new(Mutex::new(())),
-        };
+        let handle = ApplicationSourceHandle::new(sender, id.clone());
         Ok((
             Self {
                 descriptor,
@@ -102,7 +97,7 @@ impl ApplicationSource {
         ))
     }
 
-    /// Bind an existing native persistent admission service, not another WAL.
+    /// Bind an existing persistent admission service, not another WAL.
     ///
     /// Register producer sessions and submit envelopes through `admission`.
     /// The graph owns admission validation, journal commits, replay and receipts.
@@ -132,7 +127,7 @@ impl ApplicationSource {
         self
     }
 
-    /// Volatile channel handle. Durable callers use their native admission service.
+    /// Volatile channel handle. Durable callers use their admission service.
     pub fn get_handle(&self) -> Option<ApplicationSourceHandle> {
         match &self.input {
             Input::Channel(input) => Some(input.handle.clone()),
@@ -153,8 +148,8 @@ impl ComputationComponent for ApplicationSource {
     /// Admitted input publishes under the admission channel's restart-stable
     /// producer identity; channel input publishes under a new volatile
     /// identity on every construction.
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        use drasi_lib::computation::v1::{
+    fn description(&self) -> crate::computation::v1::ComponentDescription {
+        use crate::computation::v1::{
             ComponentDescription, OutputDescription, ProgressPersistence,
         };
         match &self.input {
@@ -190,15 +185,12 @@ impl ComputationComponent for ApplicationSource {
         }))
     }
 
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    crate::passive_component_lifecycle!(@hook pause, PauseContext);
+    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
 
     async fn start(&mut self, _context: &StartContext) -> Result<()> {
-        anyhow::ensure!(
-            !self.running,
-            "native application source is already running"
-        );
+        anyhow::ensure!(!self.running, "application source is already running");
         self.running = true;
         Ok(())
     }
@@ -227,26 +219,25 @@ impl EnvelopeSource for ApplicationSource {
     }
 
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
-        anyhow::ensure!(self.running, "native application source is not running");
+        anyhow::ensure!(self.running, "application source is not running");
         let Input::Channel(input) = &mut self.input else {
-            anyhow::bail!("the graph must drive native durable admission instead of next")
+            anyhow::bail!("the graph must drive durable admission instead of next")
         };
         if input.pending.is_none() {
             input.pending = input.receiver.recv().await;
         }
-        let Some(event) = &input.pending else {
+        let Some(change) = &input.pending else {
             return Ok(None);
         };
         let sequence = input
             .sequence
             .checked_add(1)
             .context("application sequence exhausted")?;
-        let timestamp = chrono::DateTime::from_timestamp_millis(i64::try_from(
-            event.change.get_transaction_time(),
-        )?)
-        .context("application event timestamp cannot be represented")?;
+        let timestamp =
+            chrono::DateTime::from_timestamp_millis(i64::try_from(change.get_transaction_time())?)
+                .context("application event timestamp cannot be represented")?;
         let mut envelope = GraphChangeCodec::encode_changes(
-            std::slice::from_ref(&event.change),
+            std::slice::from_ref(change),
             self.identity.stream().clone(),
             sequence,
             Some(timestamp),
