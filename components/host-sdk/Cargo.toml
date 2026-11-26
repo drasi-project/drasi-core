@@ -93,7 +93,6 @@ drasi-source-http = { path = "../sources/http" }
 drasi-source-grpc = { path = "../sources/grpc" }
 drasi-reaction-http = { workspace = true }
 drasi-reaction-grpc = { workspace = true }
-drasi-source-sqlite = { path = "../sources/sqlite" }
 drasi-index-rocksdb = { workspace = true, features = ["computation"] }
 drasi-config-store-redb = { workspace = true }
 drasi-state-store-redb = { workspace = true }

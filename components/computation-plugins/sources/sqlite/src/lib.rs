@@ -116,7 +116,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
     }
 }
 
-/// The declared description (shared with the in-process wrapper): the
+/// The declared description: the
 /// journal factories require durable progress; the others keep none.
 pub fn describe(
     mode: Mode,
@@ -299,5 +299,9 @@ impl Factory for SqliteFactory {
 #[cfg(feature = "dynamic-plugin")]
 drasi_computation_plugin_sdk::export_computation_plugin!(plugin());
 
+#[cfg(test)]
+mod consumer_snapshot_tests;
+#[cfg(test)]
+mod engine_tests;
 #[cfg(test)]
 mod tests;

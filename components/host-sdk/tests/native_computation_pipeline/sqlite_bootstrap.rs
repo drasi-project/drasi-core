@@ -5,15 +5,12 @@ use super::*;
 use drasi_computation_plugin_abi as abi;
 use drasi_computation_plugin_sdk::Scope;
 use drasi_host_sdk::computation::NativeBootstrapProxy;
-use drasi_source_sqlite::{
-    native::{SqliteConfig, SqliteOutput, SqliteSource},
-    TableKeyConfig,
-};
 use futures_util::{StreamExt, TryStreamExt};
-use std::{collections::BTreeMap, num::NonZeroU64};
+use std::{collections::BTreeMap, net::TcpListener};
 
 const KIND: &str = "drasi.sqlite/file-bootstrap";
 const INSTANCE: &str = "native-file-bootstrap";
+const REST_TOKEN: &str = "sqlite-bootstrap-rest-token";
 
 fn plugin() -> Result<Arc<NativePlugin>> {
     let path = plugin_path(KIND);
@@ -217,8 +214,76 @@ async fn sqlite_bootstrap_binary_preserves_errors_cancellation_and_stream_genera
     Ok(())
 }
 
+/// The statically linked SQLite source plugin's changes factory, registered
+/// with the instance.
+fn source_factories() -> Result<(FactoryRegistry, Arc<dyn ComponentFactory>)> {
+    let mut factories = FactoryRegistry::standard();
+    NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+        .register_factories(&mut factories)?;
+    let factory = factories
+        .get_by_name(drasi_computation_source_sqlite::SQLITE_CHANGES, Some("1"))?
+        .clone();
+    Ok((factories, factory))
+}
+
+/// Run statements in one transaction through the source's authenticated REST API.
+async fn execute(port: u16, statements: &[&str]) -> Result<()> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(TIMEOUT)
+        .build()?
+        .post(format!("http://127.0.0.1:{port}/api/sql"))
+        .bearer_auth(REST_TOKEN)
+        .json(&json!({
+            "execute": statements.iter().map(|sql| json!({"sql": sql})).collect::<Vec<_>>()
+        }))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
+}
+
+/// Supply the REST token as a secret reference, resolved from an in-memory
+/// secret store bound to the batch.
+fn bind_rest_token(
+    builder: ComponentBatchBuilder,
+    source: &mut ComponentSpecification,
+) -> Result<ComponentBatchBuilder> {
+    let resource = ResourceId::try_new("rest-token")?;
+    source.configuration.insert(
+        "authToken".into(),
+        ConfigurationValue::Reference {
+            resource: resource.clone(),
+            key: "secret:rest-token".into(),
+            secret: true,
+        },
+    );
+    let secrets = drasi_lib::secret_store::MemorySecretStoreProvider::new()
+        .with_secret("rest-token", REST_TOKEN);
+    Ok(builder
+        .declare_resource(ResourceSpecification {
+            id: resource.clone(),
+            role: ResourceRole::SecretStore,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "rest-token".into(),
+        })?
+        .provide_resource(
+            resource,
+            ResourceHandle::new(
+                ResourceRole::SecretStore,
+                Arc::new(ConfigurationResolverResource(Arc::new(
+                    drasi_host_sdk::management::HostConfigurationResolver::new(Some(Arc::new(
+                        secrets,
+                    ))),
+                ))),
+            ),
+        )?)
+}
+
 async fn hosted_file_snapshot() -> Result<()> {
     let native = plugin()?;
+    let (factories, source_factory) = source_factories()?;
+    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("source.db");
     rusqlite::Connection::open(&path)?.execute_batch(
@@ -239,36 +304,33 @@ async fn hosted_file_snapshot() -> Result<()> {
                 .expect("reference query factory")
                 .clone(),
         )
+        .with_component_factories(factories)
         .with_id(INSTANCE)
         .build()
         .await?;
     let result = async {
-        let positive = |value| NonZeroUsize::new(value).expect("positive test bound");
-        let source = SqliteSource::new(id("source"), stream("source/out"), SqliteConfig {
-            path: Some(path.clone()),
-            tables: vec!["items".into()],
-            table_keys: vec![TableKeyConfig { table: "items".into(), key_columns: vec!["code".into()] }],
-            output: SqliteOutput::Changes,
-            replay: None,
-            transactions: SourceTransactionLimits {
-                max_changes: positive(32),
-                max_bytes: positive(1 << 20),
-                max_duration_ms: NonZeroU64::new(5000).expect("deadline"),
-            },
-            max_sql_bytes: positive(65536),
-            command_capacity: positive(4),
-            output_capacity: positive(2),
-            shutdown_timeout_ms: NonZeroU64::new(5000).expect("cleanup deadline"),
-        })?;
-        let sql = source.handle();
-        let output = Endpoint::new(source.descriptor().id().clone(), PortId::try_new("out")?);
+        let mut source = source_factory.specification_from_config(
+            id("source"),
+            json!({
+                "stream": "source/out", "path": path, "tables": ["items"],
+                "tableKeys": [{"table": "items", "keyColumns": ["code"]}],
+                "maxTransactionChanges": 32, "maxTransactionBytes": 1 << 20,
+                "maxTransactionDurationMs": 5000, "maxSqlBytes": 65536, "commandCapacity": 4,
+                "outputCapacity": 2, "shutdownTimeoutMs": 5000,
+                "pageSize": 32, "restApi": true, "restPort": port, "sqlApi": true,
+            }),
+        )?;
+        let output = Endpoint::new(id("source"), PortId::try_new("out")?);
         // One local provider node serves both queries over separate bootstrap edges.
-        let node = Arc::new(computation::NativeBootstrapNodeFactory::new(file_factory(&native)?.clone()));
+        let node = Arc::new(computation::NativeBootstrapNodeFactory::new(
+            file_factory(&native)?.clone(),
+        ));
         let provider = id("provider");
-        let specification = node.specification_from_config(provider.clone(), configuration(&path))?;
+        let specification =
+            node.specification_from_config(provider.clone(), configuration(&path))?;
         core.add_components(
-            ComponentBatch::builder()
-                .source(name("source"), Box::new(source))
+            bind_rest_token(ComponentBatch::builder(), &mut source)?
+                .component(name("source"), source, source_factory)
                 .bind_stream(output.clone(), stream("source/out"))
                 .component(name("provider"), specification, node)
                 .build()?,
@@ -276,14 +338,16 @@ async fn hosted_file_snapshot() -> Result<()> {
         .await?;
         let mut pipeline = core.computation_pipeline()?.native_source(output.clone())?;
         for query in ["query", "observer"] {
-            let query_name = drasi_core_types::ComponentName::try_new(query)
-                .expect("fixture component name");
+            let query_name =
+                drasi_core_types::ComponentName::try_new(query).expect("fixture component name");
             pipeline = pipeline.query(
                 drasi_lib::Query::cypher(query_name)
                     .query("MATCH (n:items) RETURN n.id AS id,n.value AS value")
                     .from_input_port_by_id(output.component.clone(), output.port.clone())
                     .enable_bootstrap(true)
-                    .with_bootstrap_provider(drasi_lib::config::ComponentReference::by_id(provider.clone()))
+                    .with_bootstrap_provider(drasi_lib::config::ComponentReference::by_id(
+                        provider.clone(),
+                    ))
                     .build()?
                     .with_assigned_id(id(query)),
             );
@@ -298,47 +362,87 @@ async fn hosted_file_snapshot() -> Result<()> {
             .filter(|edge| edge.to.port.as_str() == "bootstrap")
             .map(|edge| (edge.from.component.clone(), edge.to.component.clone()))
             .collect();
-        let mut expected = vec![(provider.clone(), id("observer")), (provider.clone(), id("query"))];
+        let mut expected = vec![
+            (provider.clone(), id("observer")),
+            (provider.clone(), id("query")),
+        ];
         expected.sort();
         let mut actual = bootstrap_edges;
         actual.sort();
         assert_eq!(actual, expected);
         let mut subscriptions = Vec::new();
         for query in ["query", "observer"] {
-            let query = drasi_core_types::ComponentName::try_new(query)
-                .expect("fixture component name");
+            let query =
+                drasi_core_types::ComponentName::try_new(query).expect("fixture component name");
             tokio::time::timeout(TIMEOUT, core.component_by_name(&query)?.wait_started()).await??;
             let subscription = core.subscribe_query_results_by_name(&query).await?;
             let mut initial = subscription.snapshot.to_vec();
             initial.sort_by_key(Value::to_string);
-            assert_eq!(initial, vec![json!({"id":1,"value":"before"}), json!({"id":2,"value":"other"})]);
+            assert_eq!(
+                initial,
+                vec![
+                    json!({"id":1,"value":"before"}),
+                    json!({"id":2,"value":"other"})
+                ]
+            );
             subscriptions.push((query, subscription));
         }
-        for (statement, value, remove_primary) in [
-            ("UPDATE items SET code='new:key',value='after' WHERE id=1; DELETE FROM items WHERE id=2", "after", false),
-            ("UPDATE items SET value='after-removal' WHERE id=1", "after-removal", true),
+        for (statements, value, remove_primary) in [
+            (
+                &[
+                    "UPDATE items SET code='new:key',value='after' WHERE id=1",
+                    "DELETE FROM items WHERE id=2",
+                ][..],
+                "after",
+                false,
+            ),
+            (
+                &["UPDATE items SET value='after-removal' WHERE id=1"][..],
+                "after-removal",
+                true,
+            ),
         ] {
             if remove_primary {
-                core.remove_query_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?;
+                core.remove_query_by_name(
+                    &drasi_core_types::ComponentName::try_new("query")
+                        .expect("fixture component name"),
+                )
+                .await?;
                 let removed = drasi_core_types::ComponentName::try_new("query")
                     .expect("fixture component name");
                 subscriptions.retain(|(query, _)| query != &removed);
             }
-            sql.execute_batch(statement).await?;
+            execute(port, statements).await?;
             for (query, subscription) in &mut subscriptions {
                 tokio::time::timeout(TIMEOUT, async {
                     loop {
-                        if core.get_query_results_by_name(query).await? == vec![json!({"id":1,"value":value})] {
+                        if core.get_query_results_by_name(query).await?
+                            == vec![json!({"id":1,"value":value})]
+                        {
                             return Ok::<_, anyhow::Error>(());
                         }
-                        subscription.stream.next().await.context("query stream closed")??;
+                        subscription
+                            .stream
+                            .next()
+                            .await
+                            .context("query stream closed")??;
                     }
-                }).await??;
+                })
+                .await??;
             }
         }
-        assert_eq!(core.component_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name"))?.observed()?.lifecycle, ComponentLifecycle::Running);
+        assert_eq!(
+            core.component_by_name(
+                &drasi_core_types::ComponentName::try_new("source")
+                    .expect("fixture component name")
+            )?
+            .observed()?
+            .lifecycle,
+            ComponentLifecycle::Running
+        );
         Ok::<_, anyhow::Error>(())
-    }.await;
+    }
+    .await;
     let cleanup = core.shutdown().await;
     result?;
     cleanup?;

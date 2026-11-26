@@ -77,11 +77,20 @@ stronger initialization/recovery contract is needed; it is not provided by the
 file factory.
 
 Rust callers can use `SqliteBootstrapProvider` with the SDK's
-`QuiescentBootstrapProvider` interface. The existing host-linked
-`drasi_bootstrap_sqlite::native` binding delegates to this implementation without
-Source-plugin event conversion. Its
-[usage and bounds](../../../bootstrappers/sqlite/README.md#native-file-snapshots)
-apply to both paths.
+`QuiescentBootstrapProvider` interface.
+
+Element IDs preserve SQLite key types and delimiters: BLOB and TEXT keys cannot
+collide. Tables without a primary key use an unshadowed physical-rowid alias,
+not an application column named `rowid`; shadowing every alias requires explicit
+keys. Source capture, this provider and the coordinated snapshot all use
+`drasi-sqlite-common`. Invalid schema, null keys, byte limits and worker failures
+remain errors, not successful empty snapshots.
+
+Dropping a stream requests cancellation; the query awaits `stop` for actual
+cleanup. Cancelled/timed-out cleanup retains the worker. Retired streams cannot
+read from, cancel or join a replacement. This provider returns no source
+watermark or persisted handover state, and never fabricates a sequence-zero
+checkpoint.
 
 The production dependency graph contains no query evaluator, parser, graph
 runtime or legacy SDK. The Host publishes this factory as a bootstrap provider
@@ -146,7 +155,7 @@ The source's `initSql` also runs on the snapshot connection, so tables it
 creates exist before the snapshot reads them.
 
 See the [source binding](../../sources/sqlite/README.md#host-bindings)
-for `single`/`shared` configurations and the
-[existing Rust initialization contract](../../../sources/sqlite/README.md#coordinated-native-initial-loading)
+for `single`/`shared` configurations and the source's
+[recovery contract](../../sources/sqlite/DESIGN.md#ordering-checkpoints-and-recovery)
 for recovery limits. There is no public DrasiLib SQL API, SQL service across the
 ABI, or cold undrained-persistent-pipe reconstruction guarantee.

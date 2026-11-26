@@ -1,12 +1,145 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::*;
-use crate::lifecycle_ctx;
-use tokio::{sync::oneshot, time::timeout};
+//! The shared SQLite engine driven through the source's Rust handle: identity,
+//! transaction isolation, the authorizer, bounds, deadlines and worker
+//! fencing. Coordinated snapshots are in `consumer_snapshot_tests`.
 
-fn component_id(value: u128) -> ComponentId {
-    ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
+use super::*;
+use drasi_computation_contracts::{
+    lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
+    workers::WorkerCleanupError,
+    ComponentId, ConsumerProgressProvider, ConsumerProgressSnapshot, ConsumerProgressUpdates,
+    OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot, SourceProgressUpdates,
+    SourceProgressView, SourceTransactionCodec, SourceTransactionLimits, StreamId,
+};
+use drasi_computation_plugin_sdk::{
+    lifecycle::{StartContext, StopContext},
+    NativeComponent, NativeSource,
+};
+use drasi_core_types::models::SourceChange;
+use drasi_sqlite_common::native::journal;
+use std::{
+    num::{NonZeroU64, NonZeroUsize},
+    time::Duration,
+};
+use tokio::{
+    sync::{oneshot, watch},
+    time::timeout,
+};
+
+pub(crate) const SOURCE_ID: &str = "64bf4c56-178d-5ff8-940a-9748059b65fe";
+
+/// A query's committed progress, owned by the test.
+pub(crate) struct Owner {
+    graph: String,
+    id: ComponentId,
+    state: watch::Sender<Arc<SourceProgressSnapshot>>,
+}
+
+impl Owner {
+    pub(crate) fn view(
+        graph: &str,
+        id: ComponentId,
+        state: SourceProgressSnapshot,
+    ) -> SourceProgressView {
+        SourceProgressView::new(Arc::new(Self {
+            graph: graph.into(),
+            id,
+            state: watch::channel(Arc::new(state)).0,
+        }))
+    }
+}
+
+impl SourceProgressProvider for Owner {
+    fn graph_id(&self) -> &str {
+        &self.graph
+    }
+    fn component_id(&self) -> &ComponentId {
+        &self.id
+    }
+    fn snapshot(&self) -> Result<Arc<SourceProgressSnapshot>> {
+        Ok(self.state.borrow().clone())
+    }
+    fn subscribe(&self) -> Result<Box<dyn SourceProgressUpdates>> {
+        Ok(Box::new(self.state.subscribe()))
+    }
+}
+
+/// A fixed consumer set observing its members' progress.
+pub(crate) struct Group {
+    graph: String,
+    producer: ComponentId,
+    members: Vec<SourceProgressView>,
+}
+
+impl Group {
+    pub(crate) fn view(
+        graph: &str,
+        producer: ComponentId,
+        members: Vec<SourceProgressView>,
+    ) -> drasi_computation_contracts::ConsumerProgressView {
+        drasi_computation_contracts::ConsumerProgressView::new(Arc::new(Self {
+            graph: graph.into(),
+            producer,
+            members,
+        }))
+    }
+}
+
+struct GroupUpdates(Vec<SourceProgressView>);
+
+fn observe(members: &[SourceProgressView]) -> Result<ConsumerProgressSnapshot> {
+    Ok(ConsumerProgressSnapshot {
+        consumers: members
+            .iter()
+            .map(|member| Ok((member.component_id().clone(), member.snapshot()?)))
+            .collect::<Result<_>>()?,
+    })
+}
+
+#[async_trait::async_trait]
+impl ConsumerProgressUpdates for GroupUpdates {
+    fn snapshot(&mut self) -> Result<ConsumerProgressSnapshot> {
+        observe(&self.0)
+    }
+    async fn changed(&mut self) -> Result<()> {
+        std::future::pending().await
+    }
+}
+
+impl ConsumerProgressProvider for Group {
+    fn graph_id(&self) -> &str {
+        &self.graph
+    }
+    fn producer_id(&self) -> &ComponentId {
+        &self.producer
+    }
+    fn snapshot(&self) -> Result<ConsumerProgressSnapshot> {
+        observe(&self.members)
+    }
+    fn subscribe(&self) -> Result<Box<dyn ConsumerProgressUpdates>> {
+        Ok(Box::new(GroupUpdates(self.members.clone())))
+    }
+}
+
+fn scope(name: &str, deadline: Option<Duration>) -> OperationScope {
+    OperationScope::new(
+        name,
+        "sqlite-engine-test",
+        1,
+        deadline.map(|deadline| tokio::time::Instant::now() + deadline),
+        CancellationToken::new(),
+    )
+}
+
+fn start_ctx() -> StartContext {
+    StartContext::new(scope("start", Some(Duration::from_secs(10))), None)
+}
+
+/// A Drain without a host deadline, so the configured shutdown timeout bounds it.
+fn stop_ctx() -> StopContext {
+    StopContext::new(scope("stop", None), StopMode::Drain)
 }
 
 fn config(output: SqliteOutput) -> SqliteConfig {
@@ -29,7 +162,7 @@ fn config(output: SqliteOutput) -> SqliteConfig {
 }
 fn source(config: SqliteConfig) -> Result<SqliteSource> {
     SqliteSource::new(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
+        ComponentId::try_new(SOURCE_ID)?,
         StreamId::try_new("changes")?,
         config,
     )
@@ -43,6 +176,18 @@ async fn no_output(source: &mut SqliteSource) {
     assert!(timeout(Duration::from_millis(20), source.next())
         .await
         .is_err());
+}
+fn decode(
+    output: &OutputEnvelope,
+    mode: SqliteOutput,
+    limits: SourceTransactionLimits,
+) -> Result<Vec<SourceChange>> {
+    Ok(match mode {
+        SqliteOutput::Changes => GraphChangeCodec::decode_changes(&output.envelope)?,
+        SqliteOutput::Transactions => {
+            SourceTransactionCodec::decode(&output.envelope, limits)?.into_changes()
+        }
+    })
 }
 
 async fn worker_schema_is_actual_bounded_and_generation_scoped() -> Result<()> {
@@ -59,7 +204,7 @@ async fn worker_schema_is_actual_bounded_and_generation_scoped() -> Result<()> {
         sql.describe_schema().await.is_err(),
         "constructor must not open SQLite"
     );
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     assert!(sql.describe_schema().await?.is_empty());
     sql.execute(
         "CREATE TABLE items(id INTEGER PRIMARY KEY,code TEXT NOT NULL,value REAL,raw BLOB)",
@@ -90,14 +235,14 @@ async fn worker_schema_is_actual_bounded_and_generation_scoped() -> Result<()> {
         .as_ref()
         .is_some_and(|description| description.contains("element key")));
     let old_worker = sql.bind_to_current_worker().await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.stop(&stop_ctx()).await?;
+    source.start(&mut start_ctx()).await?;
     assert!(
         old_worker.describe_schema().await.is_err(),
         "retired schema client cannot rebind"
     );
     assert_eq!(sql.describe_schema().await?, schema);
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
@@ -109,133 +254,6 @@ async fn worker_schema_current_thread() -> Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn worker_schema_multi_thread() -> Result<()> {
     worker_schema_is_actual_bounded_and_generation_scoped().await
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn shared_factory_requires_exact_scope_resources_and_exclusive_progress() -> Result<()> {
-    use std::collections::BTreeMap;
-    let directory = tempfile::tempdir()?;
-    let mut settings = config(SqliteOutput::Transactions);
-    settings.path = Some(directory.path().join("source.db"));
-    settings.replay = Some(SqliteReplayConfig {
-        max_transactions: NonZeroUsize::new(8).unwrap(),
-        max_bytes: NonZeroUsize::new(1 << 20).unwrap(),
-    });
-    let id = component_id;
-    let owner = Arc::new(QuerySourceProgress::new("graph", id(46))?);
-    let consumers = Arc::new(ConsumerProgressSet::new("graph", id(832), [owner.clone()])?);
-    let (producer, snapshots) = SqliteSource::coordinated_with_consumers(
-        id(832),
-        StreamId::try_new("changes")?,
-        settings.clone(),
-        consumers.clone(),
-    )?;
-    assert_eq!(
-        producer.recovery_contract(),
-        producer.recovery_contract(),
-        "cursor policy must be stable"
-    );
-    assert!(
-        !settings.path.as_ref().unwrap().exists(),
-        "construction must not touch SQLite"
-    );
-    assert!(snapshots.for_consumer(&id(738)).is_err());
-    let snapshot = snapshots.for_consumer(&id(46))?;
-    snapshot.validate_query_scope("instance", "graph", &id(46))?;
-    assert!(snapshot
-        .validate_query_scope("instance", "wrong", &id(46))
-        .is_err());
-    assert!(snapshot
-        .validate_query_scope("instance", "graph", &id(666))
-        .is_err());
-    let substitute = Arc::new(ConsumerProgressSet::new("graph", id(832), [owner])?);
-    let substitute_source = SqliteSource::new_replayable_with_consumers(
-        id(832),
-        StreamId::try_new("changes")?,
-        settings.clone(),
-        substitute,
-    )?;
-    assert!(snapshots.validate_source(&substitute_source).is_err());
-    let client = Arc::new(SqliteClientResource::new(id(832), settings.clone())?);
-    let factory = SqliteSourceFactory::default();
-    let mut specification = ComponentSpecification {
-        descriptor: producer.descriptor().clone(),
-        role: ComponentRole::Source,
-        completion: None,
-        implementation: factory.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: producer
-            .configuration()?
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(key, value)| {
-                (
-                    Arc::from(key.as_str()),
-                    ConfigurationValue::Literal(value.clone()),
-                )
-            })
-            .collect(),
-        dependencies: BTreeMap::from([
-            (Arc::from("client"), vec![ResourceId::try_new("client")?]),
-            (
-                Arc::from("consumer_progress"),
-                vec![ResourceId::try_new("consumers")?],
-            ),
-            (
-                Arc::from("consumer_snapshots"),
-                vec![ResourceId::try_new("snapshots")?],
-            ),
-        ]),
-    };
-    let mut declarations = BTreeMap::new();
-    let mut resources = BTreeMap::new();
-    for (name, role, handle) in [
-        (
-            "client",
-            ResourceRole::Component,
-            ResourceHandle::new(ResourceRole::Component, client),
-        ),
-        (
-            "consumers",
-            ResourceRole::Checkpoint,
-            ResourceHandle::new(ResourceRole::Checkpoint, consumers),
-        ),
-        (
-            "snapshots",
-            ResourceRole::Bootstrap,
-            ResourceHandle::new(ResourceRole::Bootstrap, snapshots),
-        ),
-    ] {
-        let resource = ResourceId::try_new(name)?;
-        declarations.insert(
-            resource.clone(),
-            ResourceSpecification {
-                id: resource.clone(),
-                role,
-                ownership: ResourceOwnership::Borrowed,
-                binding: name.into(),
-            },
-        );
-        resources.insert(resource, handle);
-    }
-    factory.validate(&specification)?;
-    factory.validate_scope("graph", &specification, &declarations, &resources)?;
-    assert!(factory
-        .validate_scope("wrong", &specification, &declarations, &resources)
-        .is_err());
-    specification.dependencies.insert(
-        "source_progress".into(),
-        vec![ResourceId::try_new("single")?],
-    );
-    assert!(factory.validate(&specification).is_err());
-    specification.dependencies.remove("source_progress");
-    specification.dependencies.insert(
-        "snapshot".into(),
-        vec![ResourceId::try_new("single-snapshot")?],
-    );
-    assert!(factory.validate(&specification).is_err());
-    Ok(())
 }
 
 #[test]
@@ -258,8 +276,8 @@ fn shared_cursor_order_validates_journal_epochs_and_logical_positions() -> Resul
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn native_configuration_and_factory_reject_incompatible_bounds_and_resources() -> Result<()> {
+#[test]
+fn configuration_rejects_incompatible_bounds() {
     for invalid in [
         "commands",
         "outputs",
@@ -289,139 +307,6 @@ async fn native_configuration_and_factory_reject_incompatible_bounds_and_resourc
         assert!(settings.validate().is_err(), "{invalid}");
         assert!(source(settings).is_err(), "{invalid}");
     }
-    let factory = SqliteSourceFactory::default();
-    let settings = config(SqliteOutput::Transactions);
-    let specification = ComponentSpecification {
-        descriptor: SqliteSource::describe(
-            ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-            settings.output,
-        )?,
-        role: ComponentRole::Source,
-        completion: None,
-        implementation: factory.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: std::collections::BTreeMap::from([
-            (
-                Arc::from("stream"),
-                ConfigurationValue::Literal("changes".into()),
-            ),
-            (
-                Arc::from("settings"),
-                ConfigurationValue::Literal(serde_json::to_value(&settings)?),
-            ),
-        ]),
-        dependencies: std::collections::BTreeMap::from([(
-            Arc::from("client"),
-            vec![ResourceId::try_new("client")?],
-        )]),
-    };
-    factory.validate(&specification)?;
-    // Both outputs publish the standard graph schema, so the descriptor cannot
-    // select (or contradict) transaction mode; the configured output does.
-    let mut same_schema = specification.clone();
-    same_schema.descriptor = SqliteSource::describe(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-        SqliteOutput::Changes,
-    )?;
-    factory.validate(&same_schema)?;
-    for invalid in ["progress", "snapshot", "flag", "rest-shape", "rest-host"] {
-        let mut specification = specification.clone();
-        match invalid {
-            "progress" => {
-                specification.dependencies.insert(
-                    Arc::from("source_progress"),
-                    vec![ResourceId::try_new("progress")?],
-                );
-            }
-            "snapshot" => {
-                specification.configuration.insert(
-                    Arc::from("coordinated_snapshot"),
-                    ConfigurationValue::Literal(true.into()),
-                );
-            }
-            "flag" => {
-                specification.configuration.insert(
-                    Arc::from("coordinated_snapshot"),
-                    ConfigurationValue::Literal("true".into()),
-                );
-            }
-            "rest-shape" => {
-                specification.configuration.insert(
-                    Arc::from("rest_api"),
-                    ConfigurationValue::Literal("not-an-object".into()),
-                );
-            }
-            "rest-host" => {
-                specification.configuration.insert(
-                    Arc::from("rest_api"),
-                    ConfigurationValue::Literal(serde_json::json!({"host":"","port":0})),
-                );
-            }
-            _ => unreachable!(),
-        }
-        assert!(factory.validate(&specification).is_err(), "{invalid}");
-    }
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn paired_snapshot_requires_the_actual_source_configuration_and_progress_owner() -> Result<()>
-{
-    let owner = || -> Result<_> {
-        Ok(Arc::new(QuerySourceProgress::new(
-            "test",
-            ComponentId::try_new("25bb17f9-d478-549e-8d5b-dfcc952a37a1")?,
-        )?))
-    };
-    let progress = owner()?;
-    let mut settings = config(SqliteOutput::Transactions);
-    settings.path = Some("not-opened-by-construction.db".into());
-    settings.replay = Some(SqliteReplayConfig {
-        max_transactions: NonZeroUsize::new(8).expect("positive"),
-        max_bytes: NonZeroUsize::new(8 << 20).expect("positive"),
-    });
-    let make = |settings, progress| {
-        SqliteSource::new_replayable(
-            ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-            StreamId::try_new("changes")?,
-            settings,
-            progress,
-        )
-    };
-    let (producer, snapshot) = SqliteSource::coordinated(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-        StreamId::try_new("changes")?,
-        settings.clone(),
-        progress.clone(),
-    )?;
-    snapshot.validate_source(&producer)?;
-    snapshot.validate_source(&make(settings.clone(), progress.clone())?)?;
-    assert!(snapshot
-        .validate_source(&make(settings.clone(), owner()?)?)
-        .is_err());
-    let mut changed = settings.clone();
-    changed.tables = vec!["items".into()];
-    assert!(snapshot
-        .validate_source(&make(changed.clone(), progress.clone())?)
-        .is_err());
-    let mismatched = Arc::new(SqliteClientResource::new(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-        changed,
-    )?);
-    assert!(make(settings.clone(), progress.clone())?
-        .with_client_resource(mismatched)
-        .is_err());
-    let client = Arc::new(SqliteClientResource::new(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-        settings.clone(),
-    )?);
-    let bound = producer.with_client_resource(client.clone())?;
-    assert!(make(settings.clone(), progress.clone())?
-        .with_client_resource(client.clone())
-        .is_err());
-    drop(bound);
-    make(settings, progress)?.with_client_resource(client)?;
-    Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -430,14 +315,14 @@ async fn rest_sql_handles_are_fenced_to_their_original_database_worker() -> Resu
     let mut settings = config(SqliteOutput::Changes);
     settings.path = Some(directory.path().join("source.db"));
     let mut source = source(settings)?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let live = source.handle();
     let bound = live.bind_to_current_worker().await?;
     bound
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
         .await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.stop(&stop_ctx()).await?;
+    source.start(&mut start_ctx()).await?;
     assert!(bound.execute("INSERT INTO items VALUES(1)").await.is_err());
     live.execute("INSERT INTO items VALUES(2)").await?;
     assert_eq!(
@@ -446,12 +331,12 @@ async fn rest_sql_handles_are_fenced_to_their_original_database_worker() -> Resu
     );
     let output = next(&mut source).await?;
     assert_eq!(GraphChangeCodec::decode_changes(&output.envelope)?.len(), 1);
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn explicit_key_configuration_is_validated_without_changing_default_bindings() -> Result<()> {
+#[test]
+fn explicit_key_configuration_is_validated_without_changing_default_bindings() -> Result<()> {
     let settings = config(SqliteOutput::Changes);
     let serialized = serde_json::to_value(&settings)?;
     assert!(serialized.get("table_keys").is_none());
@@ -462,9 +347,7 @@ async fn explicit_key_configuration_is_validated_without_changing_default_bindin
     let source_id = ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?;
     let output = StreamId::try_new("changes")?;
     let query_id = ComponentId::try_new("25bb17f9-d478-549e-8d5b-dfcc952a37a1")?;
-    let owner: SourceProgressReader =
-        Arc::new(QuerySourceProgress::new("test", query_id.clone())?).into();
-    let owner = owner.read_only();
+    let owner = Owner::view("test", query_id.clone(), SourceProgressSnapshot::default());
     let original = serde_json::to_string(&(
         1u32,
         source_id.as_str(),
@@ -516,7 +399,6 @@ async fn explicit_key_configuration_is_validated_without_changing_default_bindin
 }
 
 async fn configured_keys() -> Result<()> {
-    use drasi_core::models::SourceChange;
     for mode in [SqliteOutput::Changes, SqliteOutput::Transactions] {
         for primary_key in [false, true] {
             let mut settings = config(mode);
@@ -526,7 +408,7 @@ async fn configured_keys() -> Result<()> {
             }];
             let limits = settings.transactions;
             let mut source = source(settings)?;
-            source.start(&lifecycle_ctx::start()).await?;
+            source.start(&mut start_ctx()).await?;
             let handle = source.handle();
             let result = async {
                 let primary_key = if primary_key { "PRIMARY KEY" } else { "" };
@@ -536,17 +418,7 @@ async fn configured_keys() -> Result<()> {
                      INSERT INTO items VALUES(1,'first:key','one');"
                 ))
                     .await?;
-                let decode = |output: OutputEnvelope| -> Result<Vec<SourceChange>> {
-                    match mode {
-                        SqliteOutput::Changes => {
-                            Ok(GraphChangeCodec::decode_changes(&output.envelope)?)
-                        }
-                        SqliteOutput::Transactions => {
-                            Ok(SourceTransactionCodec::decode(&output.envelope, limits)?
-                                .into_changes())
-                        }
-                    }
-                };
+                let decode = |output: OutputEnvelope| decode(&output, mode, limits);
                 let inserted = decode(next(&mut source).await?)?;
                 assert_eq!(inserted.len(), 1);
                 let reference = inserted[0].get_reference().clone();
@@ -582,7 +454,7 @@ async fn configured_keys() -> Result<()> {
                 Ok::<_, anyhow::Error>(())
             }
             .await;
-            let cleanup = source.stop(&lifecycle_ctx::stop()).await;
+            let cleanup = source.stop(&stop_ctx()).await;
             result?;
             cleanup?;
         }
@@ -600,20 +472,20 @@ async fn all_shadowed_rowid_aliases_require_explicit_keys() -> Result<()> {
     settings.path = Some(path);
     let mut rejected = source(settings.clone())?;
     let error = rejected
-        .start(&lifecycle_ctx::start())
+        .start(&mut start_ctx())
         .await
         .expect_err("rowid must not be confused with a user column");
     assert!(
         format!("{error:#}").contains("configure explicit key columns"),
         "{error:#}"
     );
-    rejected.stop(&lifecycle_ctx::stop()).await?;
+    rejected.stop(&stop_ctx()).await?;
     settings.table_keys = vec![crate::TableKeyConfig {
         table: "items".into(),
         key_columns: vec!["id".into()],
     }];
     let mut source = source(settings)?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     source
         .handle()
         .execute("INSERT INTO items VALUES(1,'rowid','_rowid_','oid')")
@@ -624,32 +496,27 @@ async fn all_shadowed_rowid_aliases_require_explicit_keys() -> Result<()> {
         .get_reference()
         .element_id
         .starts_with("sqlite:v1:"));
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
 async fn keyless_rowids() -> Result<()> {
-    use drasi_core::models::{Element, SourceChange};
+    use drasi_core_types::models::Element;
     for mode in [SqliteOutput::Changes, SqliteOutput::Transactions] {
         let settings = config(mode);
         let limits = settings.transactions;
         let mut source = source(settings)?;
-        source.start(&lifecycle_ctx::start()).await?;
+        source.start(&mut start_ctx()).await?;
         let handle = source.handle();
         let result = async {
             handle.execute_batch(
                 "CREATE TABLE items(id INTEGER, rowid TEXT, _rowid_ TEXT, value TEXT);
                  INSERT INTO items(oid,id,rowid,_rowid_,value) VALUES(-7,1,'user-rowid','user-alias','before');",
             ).await?;
-            let decode = |output: OutputEnvelope| -> Result<Vec<SourceChange>> {
-                match mode {
-                    SqliteOutput::Changes => Ok(GraphChangeCodec::decode_changes(&output.envelope)?),
-                    SqliteOutput::Transactions => Ok(SourceTransactionCodec::decode(&output.envelope, limits)?.into_changes()),
-                }
-            };
+            let decode = |output: OutputEnvelope| decode(&output, mode, limits);
             let inserted = decode(next(&mut source).await?)?;
             let [SourceChange::Insert { element: Element::Node { metadata, properties } }] = &inserted[..] else {
-                anyhow::bail!("expected one native rowid insert");
+                anyhow::bail!("expected one rowid insert");
             };
             assert_eq!(metadata.reference.element_id.as_ref(), "sqlite:rowid:v1:[\"items\",-7]");
             assert_eq!(properties.get("rowid").map(serde_json::Value::from), Some("user-rowid".into()));
@@ -671,7 +538,7 @@ async fn keyless_rowids() -> Result<()> {
                 if metadata.reference.element_id.as_ref() == "sqlite:rowid:v1:[\"items\",42]"));
             Ok::<_, anyhow::Error>(())
         }.await;
-        let cleanup = source.stop(&lifecycle_ctx::stop()).await;
+        let cleanup = source.stop(&stop_ctx()).await;
         result?;
         cleanup?;
     }
@@ -679,13 +546,12 @@ async fn keyless_rowids() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_rowids_preserve_keyless_rows_and_shadowed_properties_current_thread() -> Result<()>
-{
+async fn rowids_preserve_keyless_rows_and_shadowed_properties_current_thread() -> Result<()> {
     keyless_rowids().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_rowids_preserve_keyless_rows_and_shadowed_properties_multi_thread() -> Result<()> {
+async fn rowids_preserve_keyless_rows_and_shadowed_properties_multi_thread() -> Result<()> {
     keyless_rowids().await
 }
 
@@ -707,7 +573,7 @@ async fn configured_keys_validate_actual_columns_before_admission() -> Result<()
     }];
     let mut source = source(settings)?;
     let error = source
-        .start(&lifecycle_ctx::start())
+        .start(&mut start_ctx())
         .await
         .expect_err("unknown key column cannot be ignored");
     assert!(
@@ -719,7 +585,7 @@ async fn configured_keys_validate_actual_columns_before_admission() -> Result<()
         .execute("UPDATE items SET value='lost'")
         .await
         .is_err());
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     let retained: String = rusqlite::Connection::open(&path)?.query_row(
         "SELECT value FROM items WHERE id=1",
         [],
@@ -740,12 +606,12 @@ async fn explicit_keys_drive_live_identity_and_key_changes_multi_thread() -> Res
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn both_native_modes_publish_only_after_the_isolated_scope_commits() -> Result<()> {
+async fn both_modes_publish_only_after_the_isolated_scope_commits() -> Result<()> {
     for mode in [SqliteOutput::Changes, SqliteOutput::Transactions] {
         let config = config(mode);
         let limits = config.transactions;
         let mut source = source(config)?;
-        source.start(&lifecycle_ctx::start()).await?;
+        source.start(&mut start_ctx()).await?;
         let handle = source.handle();
         handle
             .execute("CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT)")
@@ -774,14 +640,9 @@ async fn both_native_modes_publish_only_after_the_isolated_scope_commits() -> Re
             serde_json::json!([{"value":"final"}])
         );
         let output = next(&mut source).await?;
-        let changes = match mode {
-            SqliteOutput::Changes => GraphChangeCodec::decode_changes(&output.envelope)?,
-            SqliteOutput::Transactions => {
-                SourceTransactionCodec::decode(&output.envelope, limits)?.into_changes()
-            }
-        };
+        let changes = decode(&output, mode, limits)?;
         assert_eq!(changes.len(), 2);
-        source.stop(&lifecycle_ctx::stop()).await?;
+        source.stop(&stop_ctx()).await?;
     }
     Ok(())
 }
@@ -789,7 +650,7 @@ async fn both_native_modes_publish_only_after_the_isolated_scope_commits() -> Re
 #[tokio::test(flavor = "current_thread")]
 async fn cancellation_rolls_back_and_revokes_escaped_handles_before_other_work() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -807,20 +668,19 @@ async fn cancellation_rolls_back_and_revokes_escaped_handles_before_other_work()
         assert!(timeout(Duration::from_millis(5), &mut query).await.is_err());
         pending.push(query);
     }
-    assert_eq!(source.commands.read().await.as_ref().unwrap().capacity(), 0);
     drop(pending);
     drop(transaction);
     assert!(tx.execute("INSERT INTO items VALUES(2)").await.is_err());
     assert!(handle.query("SELECT id FROM items").await?.is_empty());
     no_output(&mut source).await;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn caught_statement_errors_and_failed_commits_never_publish_or_leave_rows() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle.execute_batch(
         "CREATE TABLE items(id INTEGER PRIMARY KEY);
@@ -846,7 +706,7 @@ async fn caught_statement_errors_and_failed_commits_never_publish_or_leave_rows(
     no_output(&mut source).await;
     handle.execute("INSERT INTO items VALUES(3)").await?;
     next(&mut source).await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
@@ -855,7 +715,7 @@ async fn parsed_savepoints_and_key_changes_preserve_exact_committed_changes() ->
     let config = config(SqliteOutput::Transactions);
     let limits = config.transactions;
     let mut source = source(config)?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id TEXT PRIMARY KEY, value TEXT)")
@@ -883,22 +743,16 @@ async fn parsed_savepoints_and_key_changes_preserve_exact_committed_changes() ->
     let output = next(&mut source).await?;
     let changes = SourceTransactionCodec::decode(&output.envelope, limits)?.into_changes();
     assert_eq!(changes.len(), 5);
-    assert!(matches!(
-        &changes[3],
-        drasi_core::models::SourceChange::Delete { .. }
-    ));
-    assert!(matches!(
-        &changes[4],
-        drasi_core::models::SourceChange::Insert { .. }
-    ));
-    source.stop(&lifecycle_ctx::stop()).await?;
+    assert!(matches!(&changes[3], SourceChange::Delete { .. }));
+    assert!(matches!(&changes[4], SourceChange::Insert { .. }));
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn authorizer_denies_raw_boundaries_and_query_mutations() -> Result<()> {
     let mut source = source(config(SqliteOutput::Changes))?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -940,7 +794,7 @@ async fn authorizer_denies_raw_boundaries_and_query_mutations() -> Result<()> {
         .is_err());
     assert!(handle.query("SELECT * FROM items").await?.is_empty());
     no_output(&mut source).await;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
@@ -950,7 +804,7 @@ async fn stop_rolls_back_a_scope_and_old_handles_cannot_reach_replacement() -> R
     let mut config = config(SqliteOutput::Transactions);
     config.path = Some(directory.path().join("source.db"));
     let mut source = source(config)?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -965,15 +819,18 @@ async fn stop_rolls_back_a_scope_and_old_handles_cannot_reach_replacement() -> R
         Ok(())
     }));
     let tx = tokio::select! { result = &mut transaction => panic!("{result:?}"), result = captured => result? };
-    source.stop(&lifecycle_ctx::stop()).await?;
-    source.start(&lifecycle_ctx::start()).await?;
+    // Drain would let the open scope finish; Abort rolls it back.
+    source
+        .stop(&StopContext::new(scope("abort", None), StopMode::Abort))
+        .await?;
+    source.start(&mut start_ctx()).await?;
     assert!(tx.execute("INSERT INTO items VALUES(3)").await.is_err());
     finish.send(()).unwrap();
     assert!(transaction.await.is_err());
     assert!(handle.query("SELECT id FROM items").await?.is_empty());
     handle.execute("INSERT INTO items VALUES(4)").await?;
     next(&mut source).await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
@@ -984,7 +841,7 @@ async fn oversized_capture_is_rejected_atomically_and_increased_limits_allow_ret
     config.path = Some(directory.path().join("source.db"));
     config.transactions.max_changes = NonZeroUsize::new(1).unwrap();
     let mut first = source(config.clone())?;
-    first.start(&lifecycle_ctx::start()).await?;
+    first.start(&mut start_ctx()).await?;
     first
         .handle()
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -1000,23 +857,23 @@ async fn oversized_capture_is_rejected_atomically_and_increased_limits_allow_ret
         .await?
         .is_empty());
     no_output(&mut first).await;
-    first.stop(&lifecycle_ctx::stop()).await?;
+    first.stop(&stop_ctx()).await?;
     config.transactions.max_changes = NonZeroUsize::new(2).unwrap();
     let mut second = source(config)?;
-    second.start(&lifecycle_ctx::start()).await?;
+    second.start(&mut start_ctx()).await?;
     second
         .handle()
         .execute("INSERT INTO items VALUES(1),(2)")
         .await?;
     next(&mut second).await?;
-    second.stop(&lifecycle_ctx::stop()).await?;
+    second.stop(&stop_ctx()).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn local_validation_errors_also_abort_a_scope_even_when_caught() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -1033,7 +890,7 @@ async fn local_validation_errors_also_abort_a_scope_even_when_caught() -> Result
         assert!(handle.query("SELECT * FROM items").await?.is_empty());
     }
     no_output(&mut source).await;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
@@ -1042,7 +899,7 @@ async fn idle_scopes_and_expensive_queries_obey_real_execution_deadlines() -> Re
     let mut config = config(SqliteOutput::Transactions);
     config.transactions.max_duration_ms = NonZeroU64::new(60).unwrap();
     let mut source = source(config)?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -1079,16 +936,16 @@ async fn idle_scopes_and_expensive_queries_obey_real_execution_deadlines() -> Re
     assert!(error.to_string().contains("deadline"));
     assert!(began.elapsed() >= Duration::from_millis(60));
     no_output(&mut source).await;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_keys_cover_without_rowid_composites_blobs_and_cascades() -> Result<()> {
+async fn keys_cover_without_rowid_composites_blobs_and_cascades() -> Result<()> {
     let config = config(SqliteOutput::Transactions);
     let limits = config.transactions;
     let mut source = source(config)?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle.execute_batch(
         "CREATE TABLE items(a TEXT,b TEXT,PRIMARY KEY(a,b)) WITHOUT ROWID;
@@ -1127,14 +984,14 @@ async fn native_keys_cover_without_rowid_composites_blobs_and_cascades() -> Resu
         .await
         .is_err());
     no_output(&mut source).await;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn panicked_callback_rolls_back_before_the_next_handle_operation() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -1144,7 +1001,7 @@ async fn panicked_callback_rolls_back_before_the_next_handle_operation() -> Resu
         writer
             .transaction(|tx| async move {
                 tx.execute("INSERT INTO items VALUES(1)").await?;
-                panic!("native SQLite callback panic");
+                panic!("SQLite callback panic");
                 #[allow(unreachable_code)]
                 Result::<()>::Ok(())
             })
@@ -1153,23 +1010,19 @@ async fn panicked_callback_rolls_back_before_the_next_handle_operation() -> Resu
     assert!(callback.await.unwrap_err().is_panic());
     assert!(handle.query("SELECT * FROM items").await?.is_empty());
     no_output(&mut source).await;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cancelled_and_timed_out_stop_retains_a_submitted_commit_and_client_owner() -> Result<()> {
+async fn cancelled_and_timed_out_stop_retains_a_submitted_commit() -> Result<()> {
     let directory = tempfile::TempDir::new()?;
     let mut config = config(SqliteOutput::Changes);
     config.path = Some(directory.path().join("source.db"));
     config.shutdown_timeout_ms = NonZeroU64::new(30).unwrap();
-    let client = Arc::new(SqliteClientResource::new(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-        config.clone(),
-    )?);
-    let mut source = source(config.clone())?.with_client_resource(client.clone())?;
-    source.start(&lifecycle_ctx::start()).await?;
-    let handle = client.handle();
+    let mut source = source(config)?;
+    source.start(&mut start_ctx()).await?;
+    let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
         .await?;
@@ -1182,44 +1035,34 @@ async fn cancelled_and_timed_out_stop_retains_a_submitted_commit_and_client_owne
     assert!(timeout(Duration::from_millis(30), &mut write)
         .await
         .is_err());
-    assert!(timeout(
-        Duration::from_millis(1),
-        source.stop(&lifecycle_ctx::stop())
-    )
-    .await
-    .is_err());
+    assert!(timeout(Duration::from_millis(1), source.stop(&stop_ctx()))
+        .await
+        .is_err());
     let began = tokio::time::Instant::now();
-    let error = source.stop(&lifecycle_ctx::stop()).await.unwrap_err();
-    assert!(error.is::<drasi_lib::context::workers::WorkerCleanupError>());
+    let error = source.stop(&stop_ctx()).await.unwrap_err();
+    assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+    assert!(
+        matches!(
+            error.source_error().downcast_ref::<WorkerCleanupError>(),
+            Some(WorkerCleanupError::TimedOut { .. })
+        ),
+        "{error:#}"
+    );
     assert!(began.elapsed() >= Duration::from_millis(30));
-    assert!(source.runtime.owns_database_worker().await);
-    assert!(source.start(&lifecycle_ctx::start()).await.is_err());
-    assert_eq!(client.owner.available_permits(), 0);
-    assert!(SqliteSource::new(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-        StreamId::try_new("changes")?,
-        config.clone()
-    )?
-    .with_client_resource(client.clone())
-    .is_err());
+    assert!(
+        source.start(&mut start_ctx()).await.is_err(),
+        "a retained worker must be joined before restart"
+    );
     reader.execute_batch("COMMIT")?;
     assert_eq!(timeout(Duration::from_secs(2), &mut write).await??, 1);
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     assert_eq!(
         reader.query_row("SELECT count(*) FROM items", [], |row| row
             .get::<_, usize>(0))?,
         1
     );
-    drop(source);
-    assert_eq!(client.owner.available_permits(), 1);
-    let mut replacement = SqliteSource::new(
-        ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?,
-        StreamId::try_new("changes")?,
-        config,
-    )?
-    .with_client_resource(client)?;
-    replacement.start(&lifecycle_ctx::start()).await?;
+    source.start(&mut start_ctx()).await?;
     assert_eq!(handle.query("SELECT * FROM items").await?.len(), 1);
-    replacement.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&stop_ctx()).await?;
     Ok(())
 }

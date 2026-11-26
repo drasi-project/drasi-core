@@ -1058,7 +1058,7 @@ async fn native_indexed_processing_linked_plugin_uses_host_transaction() -> anyh
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_indexed_processing_separately_loaded_plugin_uses_host_transaction(
 ) -> anyhow::Result<()> {
-    let plugin = super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     loaded_plugin_case(&plugin).await
 }
 
@@ -1117,7 +1117,7 @@ impl EnvelopeSink for OneSink {
 }
 
 async fn graph_case() -> anyhow::Result<()> {
-    let plugin = super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     let factory = plugin
         .factories()
         .iter()

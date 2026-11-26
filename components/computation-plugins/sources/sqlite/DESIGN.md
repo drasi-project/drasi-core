@@ -8,8 +8,7 @@ SQLite's pre-update hook inside the same transaction. A committed transaction
 becomes one output envelope; a rolled-back one produces nothing.
 
 The engine (worker, capture, journal, snapshots, REST routes) lives in
-`drasi-sqlite-common` (feature `native-runtime`, `rest`) and is shared with
-the host-linked native source in `drasi-source-sqlite`. This crate adds the
+`drasi-sqlite-common` (feature `native-runtime`, `rest`). This crate adds the
 four factories, the flat configuration, lifecycle, management, the hardened
 REST listener and the source/bootstrap coordinator.
 
@@ -34,9 +33,7 @@ The journal factories require their progress binding (`source_progress` or
 `consumer_progress`) to declare durability, so the graph refuses wiring them
 to volatile or undeclared progress (an `Incompatible` binding failure on the
 source node) before the database is opened; the source does not check
-durability itself. The volatile factories keep no progress. The in-process
-wrapper in `drasi-source-sqlite` declares the same description
-(`drasi_sqlite_common::native::description`).
+durability itself. The volatile factories keep no progress.
 
 - **changes** emits each committed transaction's row changes as one graph
   change envelope. Nothing is retained: output not taken by the host before
@@ -410,8 +407,3 @@ through a loaded library.
 | Legacy element IDs | Versioned typed IDs (`sqlite:v1:`, `sqlite:rowid:v1:`) |
 | No pause | Pause gates writes and output at a transaction boundary |
 | No erase | Erase drops the journal tables |
-
-The host-linked native source (`drasi_source_sqlite::native::SqliteSource`)
-uses the same engine. It now forwards pause, resume, initialize and dispose
-(erase) like this plugin; its Drain rolls back an open Rust transaction
-callback instead of waiting for it, as before.

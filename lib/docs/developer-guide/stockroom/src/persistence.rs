@@ -5,16 +5,21 @@ use super::*;
 use drasi_core::{
     computation::ComputationIndexProvider, interface::FailureMode, models::ElementValue,
 };
+use drasi_host_sdk::{computation::NativePlugin, management::HostConfigurationResolver};
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_source_sqlite::native::{
-    SqliteConfig, SqliteHandle, SqliteOutput, SqliteParam, SqliteReplayConfig, SqliteSource,
-};
+use drasi_lib::secret_store::MemorySecretStoreProvider;
+use rand::{distributions::Alphanumeric, Rng};
 use std::num::NonZeroU64;
 use tokio::sync::Mutex;
 
 pub(super) const INSTANCE: &str = "stockroom-persistent";
+
+const PRODUCT_TABLE: &str = "CREATE TABLE IF NOT EXISTS Product (
+    sku TEXT PRIMARY KEY, quantity INTEGER NOT NULL,
+    minimum INTEGER NOT NULL, warehouse TEXT NOT NULL
+)";
 
 fn size(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("positive example bound")
@@ -25,6 +30,51 @@ fn codec() -> anyhow::Result<EnvelopeCodec> {
     codec.register_schema(QueryChangeCodec::schema())?;
     Ok(codec)
 }
+
+// ANCHOR: inventory-client
+/// The inventory source's authenticated SQL endpoint. Each request runs in
+/// one SQLite transaction on the source's own connection.
+struct InventoryClient {
+    client: reqwest::Client,
+    url: String,
+    token: String,
+}
+
+impl InventoryClient {
+    async fn sql(&self, request: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        let response = self
+            .client
+            .post(&self.url)
+            .bearer_auth(&self.token)
+            .json(&request)
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response.text().await?;
+        ensure!(
+            status.is_success(),
+            "inventory SQL failed with {status}: {body}"
+        );
+        Ok(serde_json::from_str(&body)?)
+    }
+
+    async fn query(
+        &self,
+        sql: &str,
+    ) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
+        let mut response = self
+            .sql(serde_json::json!({ "query": { "sql": sql } }))
+            .await?;
+        Ok(serde_json::from_value(response["rows"].take())?)
+    }
+
+    async fn execute(&self, statements: Vec<serde_json::Value>) -> anyhow::Result<()> {
+        self.sql(serde_json::json!({ "execute": statements }))
+            .await?;
+        Ok(())
+    }
+}
+// ANCHOR_END: inventory-client
 
 struct SaveReorder;
 
@@ -248,7 +298,7 @@ impl EnvelopeSink for DurableAlerts {
 
 pub(super) struct PersistentStockroom {
     core: DrasiLib,
-    sql: SqliteHandle,
+    inventory: InventoryClient,
     hold: bool,
     #[cfg(test)]
     results: QueryResults,
@@ -279,27 +329,77 @@ impl PersistentStockroom {
             max_duration_ms: NonZeroU64::new(5_000).expect("positive duration"),
         };
         let progress = Arc::new(QuerySourceProgress::new(GRAPH, component_id(757))?);
-        let (source, bootstrap) = SqliteSource::coordinated(
+        // ANCHOR: sqlite-plugins
+        let mut factories = FactoryRegistry::standard();
+        NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+            .register_factories(&mut factories)?;
+        NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)?
+            .register_factories(&mut factories)?;
+        let source_factory = factories
+            .get_by_name(drasi_computation_source_sqlite::SQLITE_REPLAY, Some("1"))?
+            .clone();
+        let bootstrap_factory = factories
+            .get_by_name(
+                drasi_computation_bootstrap_sqlite::COORDINATED_BOOTSTRAP,
+                Some("1"),
+            )?
+            .clone();
+        // ANCHOR_END: sqlite-plugins
+        // ANCHOR: sqlite-source
+        let port = std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port();
+        let mut source = source_factory.specification_from_config(
             component_id(758),
-            StreamId::try_new("inventory/out")?,
-            SqliteConfig {
-                path: Some(directory.join("inventory.sqlite")),
-                tables: vec!["Product".into()],
-                table_keys: Vec::new(),
-                output: SqliteOutput::Transactions,
-                replay: Some(SqliteReplayConfig {
-                    max_transactions: size(128),
-                    max_bytes: size(8 * 1024 * 1024),
-                }),
-                transactions: limits,
-                max_sql_bytes: size(65536),
-                command_capacity: size(8),
-                output_capacity: size(8),
-                shutdown_timeout_ms: NonZeroU64::new(5_000).expect("positive duration"),
-            },
-            progress.clone(),
+            serde_json::json!({
+                "stream": "inventory/out",
+                "path": directory.join("inventory.sqlite"),
+                "tables": ["Product"],
+                "initSql": PRODUCT_TABLE,
+                "coordinatedSnapshot": true,
+                "maxJournalTransactions": 128,
+                "maxJournalBytes": 8 * 1024 * 1024,
+                "maxTransactionChanges": limits.max_changes,
+                "maxTransactionBytes": limits.max_bytes,
+                "maxTransactionDurationMs": limits.max_duration_ms,
+                "maxSqlBytes": 65536,
+                "commandCapacity": 8,
+                "outputCapacity": 8,
+                "shutdownTimeoutMs": 5_000,
+                "pageSize": limits.max_changes,
+                "restApi": true,
+                "restPort": port,
+                "sqlApi": true,
+            }),
         )?;
-        let sql = source.handle();
+        let token: String = rand::thread_rng()
+            .sample_iter(&Alphanumeric)
+            .take(32)
+            .map(char::from)
+            .collect();
+        let secrets_id = ResourceId::try_new("inventory-secrets")?;
+        source.configuration.insert(
+            "authToken".into(),
+            ConfigurationValue::Reference {
+                resource: secrets_id.clone(),
+                key: "secret:inventory-token".into(),
+                secret: true,
+            },
+        );
+        let progress_id = ResourceId::try_new("inventory-progress")?;
+        source.dependencies =
+            BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
+        let bootstrap = bootstrap_factory
+            .specification_from_config(component_id(760), serde_json::json!({}))?;
+        let inventory = InventoryClient {
+            client: reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(10))
+                .build()?,
+            url: format!("http://127.0.0.1:{port}/api/sql"),
+            token: token.clone(),
+        };
+        // ANCHOR_END: sqlite-source
         // ANCHOR: persistent-query
         let query = ContinuousQueryTransformer::new_configured(
             ContinuousQueryDefinition {
@@ -320,8 +420,7 @@ impl PersistentStockroom {
         )
         .await?
         .with_recovery_scope(INSTANCE)?
-        .with_source_progress(progress)?
-        .with_bootstrap(bootstrap)
+        .with_source_progress(progress.clone())?
         .with_delivery_tracking();
         // ANCHOR_END: persistent-query
         let results = query.results();
@@ -373,7 +472,44 @@ impl PersistentStockroom {
         let handle = journal.resource();
         let journal_id = ResourceId::try_new("output-journal")?;
         let batch = ComponentBatch::builder()
-            .source(ComponentName::try_new("inventory")?, Box::new(source))
+            .declare_resource(ResourceSpecification {
+                id: secrets_id.clone(),
+                role: ResourceRole::SecretStore,
+                ownership: ResourceOwnership::Borrowed,
+                binding: "inventory-secrets".into(),
+            })?
+            .provide_resource(
+                secrets_id,
+                ResourceHandle::new(
+                    ResourceRole::SecretStore,
+                    Arc::new(ConfigurationResolverResource(Arc::new(
+                        HostConfigurationResolver::new(Some(Arc::new(
+                            MemorySecretStoreProvider::new().with_secret("inventory-token", token),
+                        ))),
+                    ))),
+                ),
+            )?
+            .declare_resource(ResourceSpecification {
+                id: progress_id.clone(),
+                role: ResourceRole::Checkpoint,
+                ownership: ResourceOwnership::Borrowed,
+                binding: "inventory-progress".into(),
+            })?
+            .provide_resource(
+                progress_id,
+                // The query keeps its progress in its RocksDB indexes.
+                ResourceHandle::new(
+                    ResourceRole::Checkpoint,
+                    Arc::new(QuerySourceProgressResource(progress)),
+                )
+                .with_capabilities(ResourceCapabilities::DURABLE),
+            )?
+            .component(
+                ComponentName::try_new("inventory-snapshot")?,
+                bootstrap,
+                bootstrap_factory,
+            )
+            .component(ComponentName::try_new("inventory")?, source, source_factory)
             .transformer(ComponentName::try_new("low-stock")?, Box::new(query))
             .sink(
                 ComponentName::try_new("alerts")?,
@@ -404,6 +540,13 @@ impl PersistentStockroom {
                 endpoint(component_id(758), "out")?,
                 StreamId::try_new("inventory/out")?,
             )
+            .connect(
+                EdgeDefinition::new(
+                    endpoint(component_id(760), "snapshot")?,
+                    endpoint(component_id(758), "bootstrap")?,
+                ),
+                Box::new(BoundedPipeConfig { capacity: 8 }),
+            )
             .bind_stream(
                 endpoint(component_id(757), "out")?,
                 StreamId::try_new("low-stock/out")?,
@@ -425,6 +568,7 @@ impl PersistentStockroom {
             .build()?;
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
+            .with_component_factories(factories)
             .with_id(INSTANCE)
             .with_component_logging(crate::component_logging()?)
             .with_components(batch)
@@ -439,13 +583,6 @@ impl PersistentStockroom {
             tokio::time::timeout(Duration::from_secs(10), results.wait_ready())
                 .await
                 .context("wait for query 'low-stock' readiness")??;
-            sql.execute(
-                "CREATE TABLE IF NOT EXISTS Product (
-                sku TEXT PRIMARY KEY, quantity INTEGER NOT NULL,
-                minimum INTEGER NOT NULL, warehouse TEXT NOT NULL
-            )",
-            )
-            .await?;
             let rows = results
                 .snapshot()?
                 .rows
@@ -473,7 +610,7 @@ impl PersistentStockroom {
         };
         Ok(Self {
             core,
-            sql,
+            inventory,
             hold,
             #[cfg(test)]
             results,
@@ -534,9 +671,10 @@ impl PersistentStockroom {
         if self.last_file.as_ref() == Some(&desired) {
             return Ok(false);
         }
+        // ANCHOR: apply-file
         let mut current = BTreeMap::new();
         for row in self
-            .sql
+            .inventory
             .query("SELECT sku, quantity, minimum, warehouse FROM Product")
             .await?
         {
@@ -547,42 +685,31 @@ impl PersistentStockroom {
             self.last_file = Some(desired);
             return Ok(false);
         }
-        let desired_for_transaction = desired.clone();
-        self.sql
-            .transaction(|tx| async move {
-                for (sku, product) in &desired_for_transaction {
-                    ensure!(
-                        product.payload.is_none(),
-                        "persistent inventory expects plain products"
-                    );
-                    if current.get(sku) != Some(product) {
-                        tx.execute_parameterized(
-                            "INSERT INTO Product(sku,quantity,minimum,warehouse) VALUES(?,?,?,?)
+        let mut statements = Vec::new();
+        for (sku, product) in &desired {
+            ensure!(
+                product.payload.is_none(),
+                "persistent inventory expects plain products"
+            );
+            if current.get(sku) != Some(product) {
+                statements.push(serde_json::json!({
+                    "sql": "INSERT INTO Product(sku,quantity,minimum,warehouse) VALUES(?,?,?,?)
                          ON CONFLICT(sku) DO UPDATE SET quantity=excluded.quantity,
                          minimum=excluded.minimum, warehouse=excluded.warehouse",
-                            vec![
-                                SqliteParam::Text(sku.clone()),
-                                SqliteParam::Integer(product.quantity),
-                                SqliteParam::Integer(product.minimum),
-                                SqliteParam::Text(product.warehouse.clone()),
-                            ],
-                        )
-                        .await?;
-                    }
-                }
-                for sku in current
-                    .keys()
-                    .filter(|sku| !desired_for_transaction.contains_key(*sku))
-                {
-                    tx.execute_parameterized(
-                        "DELETE FROM Product WHERE sku=?",
-                        vec![SqliteParam::Text(sku.clone())],
-                    )
-                    .await?;
-                }
-                Ok(())
-            })
-            .await?;
+                    "params": [sku, product.quantity, product.minimum, product.warehouse],
+                }));
+            }
+        }
+        for sku in current.keys().filter(|sku| !desired.contains_key(*sku)) {
+            statements.push(serde_json::json!({
+                "sql": "DELETE FROM Product WHERE sku=?",
+                "params": [sku],
+            }));
+        }
+        // One request is one SQLite transaction: the query sees all of these
+        // changes as a single source transaction, or none of them.
+        self.inventory.execute(statements).await?;
+        // ANCHOR_END: apply-file
         self.last_file = Some(desired);
         Ok(true)
     }

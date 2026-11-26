@@ -1,53 +1,76 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The standard SQLite source and file bootstrap plugins, linked statically,
+//! behind ordinary hosted queries. Writes go through the source's
+//! authenticated REST API.
+
 use anyhow::{Context, Result};
-use drasi_bootstrap_sqlite::native::{SqliteBootstrapConfig, SqliteBootstrapProvider};
-use drasi_lib::{computation::v1::*, DrasiLib, Query};
-use drasi_source_sqlite::{
-    native::{SqliteConfig, SqliteOutput, SqliteSource},
-    TableKeyConfig,
-};
+use drasi_computation_plugin_sdk::{BootstrapSession, Scope, ServedSource};
+use drasi_host_sdk::computation::NativePlugin;
+use drasi_lib::{computation::v1::*, Query};
 use futures::StreamExt;
 use serde_json::{json, Value};
-use std::{
-    num::{NonZeroU64, NonZeroUsize},
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
+use std::{net::TcpListener, sync::Arc, time::Duration};
 
-fn size(value: usize) -> NonZeroUsize {
-    NonZeroUsize::new(value).expect("positive test bound")
+const REST_TOKEN: &str = "sqlite-host-rest-token";
+
+/// Run one statement through the source's authenticated REST API.
+async fn execute(port: u16, sql: &str) -> Result<()> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()?
+        .post(format!("http://127.0.0.1:{port}/api/sql"))
+        .bearer_auth(REST_TOKEN)
+        .json(&json!({"execute": [{"sql": sql}]}))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
 }
 
-fn millis(value: u64) -> NonZeroU64 {
-    NonZeroU64::new(value).expect("positive test duration")
-}
-
-fn settings(path: &Path, keys: Vec<TableKeyConfig>) -> SqliteConfig {
-    SqliteConfig {
-        path: Some(path.to_path_buf()),
-        tables: vec!["items".into()],
-        table_keys: keys,
-        output: SqliteOutput::Changes,
-        replay: None,
-        transactions: SourceTransactionLimits {
-            max_changes: size(32),
-            max_bytes: size(1 << 20),
-            max_duration_ms: millis(5000),
+/// Supply the REST token as a secret reference, resolved from an in-memory
+/// secret store bound to the batch.
+fn bind_rest_token(
+    builder: ComponentBatchBuilder,
+    source: &mut ComponentSpecification,
+) -> Result<ComponentBatchBuilder> {
+    let resource = ResourceId::try_new("rest-token")?;
+    source.configuration.insert(
+        "authToken".into(),
+        ConfigurationValue::Reference {
+            resource: resource.clone(),
+            key: "secret:rest-token".into(),
+            secret: true,
         },
-        max_sql_bytes: size(65536),
-        command_capacity: size(4),
-        output_capacity: size(2),
-        shutdown_timeout_ms: millis(5000),
-    }
+    );
+    let secrets = drasi_lib::secret_store::MemorySecretStoreProvider::new()
+        .with_secret("rest-token", REST_TOKEN);
+    Ok(builder
+        .declare_resource(ResourceSpecification {
+            id: resource.clone(),
+            role: ResourceRole::SecretStore,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "rest-token".into(),
+        })?
+        .provide_resource(
+            resource,
+            ResourceHandle::new(
+                ResourceRole::SecretStore,
+                Arc::new(ConfigurationResolverResource(Arc::new(
+                    drasi_host_sdk::management::HostConfigurationResolver::new(Some(Arc::new(
+                        secrets,
+                    ))),
+                ))),
+            ),
+        )?)
 }
 
 async fn snapshot_then_live(
     name: &str,
     seed: &str,
-    keys: Vec<TableKeyConfig>,
+    keys: Value,
     mutation: &str,
     initial: Vec<Value>,
     updated: Value,
@@ -55,47 +78,80 @@ async fn snapshot_then_live(
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("source.db");
     rusqlite::Connection::open(&path)?.execute_batch(seed)?;
+    let mut factories = FactoryRegistry::standard();
+    NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+        .register_factories(&mut factories)?;
+    let source_factory = factories
+        .get_by_name(drasi_computation_source_sqlite::SQLITE_CHANGES, Some("1"))?
+        .clone();
+    let bootstrap_plugin =
+        NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)?;
+    let file_bootstrap = bootstrap_plugin
+        .bootstrap_factories()
+        .iter()
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/file-bootstrap"
+        })
+        .context("missing SQLite file bootstrap factory")?;
+    let instance = format!("sqlite-file-{name}");
     let core = lib_integration_tests::query_builder()
-        .with_allow_external_component_ids(true)
-        .with_id(format!("sqlite-file-{name}"))
+        .with_component_factories(factories)
+        .with_id(instance.clone())
         .build()
         .await?;
     let result = async {
         let source_id = ComponentId::try_new("112d9eea-2f2c-5bdd-b4cb-39779bace319")?;
         let stream = StreamId::try_new("source/out")?;
-        let config = settings(&path, keys);
-        let source = SqliteSource::new(source_id.clone(), stream.clone(), config.clone())?;
-        let input = source.handle();
+        let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+        let mut source = source_factory.specification_from_config(
+            source_id.clone(),
+            json!({
+                "stream": stream, "path": path, "tables": ["items"], "tableKeys": keys,
+                "maxTransactionChanges": 32, "maxTransactionBytes": 1 << 20,
+                "maxTransactionDurationMs": 5000, "maxSqlBytes": 65536, "commandCapacity": 4,
+                "outputCapacity": 2, "shutdownTimeoutMs": 5000,
+                "pageSize": 32, "restApi": true, "restPort": port, "sqlApi": true,
+            }),
+        )?;
         let output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
         core.add_components(
-            ComponentBatch::builder()
-                .source(
+            bind_rest_token(ComponentBatch::builder(), &mut source)?
+                .component(
                     drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
                         .expect("fixture component name"),
-                    Box::new(source),
+                    source,
+                    source_factory,
                 )
                 .bind_stream(output.clone(), stream.clone())
                 .build()?,
         )
         .await?;
+        let graph_id = core.output_catalogue()?.graph_id().to_string();
         let mut pipeline = core.computation_pipeline()?.native_source(output)?;
         for query in ["primary", "observer"] {
             let query_name = ComponentName::try_new(query)?;
-            let bootstrap = Arc::new(SqliteBootstrapProvider::new(
-                source_id.clone(),
-                stream.clone(),
-                SqliteBootstrapConfig {
-                    path: path.clone(),
-                    tables: config.tables.clone(),
-                    table_keys: config.table_keys.clone(),
-                    max_tables: size(8),
-                    max_bytes: size(1 << 16),
-                    max_duration_ms: millis(5000),
-                    output_capacity: size(1),
-                    shutdown_timeout_ms: millis(5000),
-                },
-            )?);
             let query_id = ComponentId::derive_owned(&source_id, &format!("query/{query}"))?;
+            let bootstrap = file_bootstrap.create_provider(
+                query_id.clone(),
+                json!({
+                    "path": path, "tables": ["items"], "tableKeys": keys,
+                    "maxTables": 8, "maxBytes": 1 << 16, "maxDurationMs": 5000,
+                    "outputCapacity": 1, "shutdownTimeoutMs": 5000,
+                }),
+                Some(Scope {
+                    instance_id: instance.clone(),
+                    graph_id: graph_id.clone(),
+                    generation: 1,
+                }),
+                None,
+                BootstrapSession::new(
+                    Some(ServedSource {
+                        source: source_id.clone(),
+                        stream: stream.clone(),
+                    }),
+                    None,
+                ),
+            )?;
             let mut query_config = Query::cypher(query_name)
                 .query("MATCH (n:items) RETURN n.id AS id,n.value AS value")
                 .from_input_by_name(
@@ -129,7 +185,7 @@ async fn snapshot_then_live(
             subscriptions.push((query_name, subscription));
         }
         for (sql, expected) in [(mutation, vec![updated]), ("DELETE FROM items", Vec::new())] {
-            input.execute(sql).await?;
+            execute(port, sql).await?;
             for (query_name, subscription) in &mut subscriptions {
                 tokio::time::timeout(Duration::from_secs(5), async {
                     loop {
@@ -184,7 +240,7 @@ async fn snapshot_then_live(
         )?;
         assert_eq!(
             journals, 0,
-            "ordinary bootstrap must not invent a journal or durable source boundary"
+            "file bootstrap must not invent a journal or durable source boundary"
         );
         Ok::<_, anyhow::Error>(())
     }
@@ -196,7 +252,7 @@ async fn snapshot_then_live(
 }
 
 #[test]
-fn native_file_bootstrap_and_live_sql_share_identity_in_ordinary_hosted_queries() -> Result<()> {
+fn file_bootstrap_and_live_sql_share_identity_in_hosted_queries() -> Result<()> {
     for threaded in [false, true] {
         let mut runtime = if threaded {
             tokio::runtime::Builder::new_multi_thread()
@@ -218,8 +274,8 @@ fn native_file_bootstrap_and_live_sql_share_identity_in_ordinary_hosted_queries(
                 ("empty", "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT)",
                     None, "INSERT INTO items VALUES(1,'after')", 1, true),
             ] {
-                let keys = key.map(|key| TableKeyConfig { table: "items".into(), key_columns: vec![key.into()] })
-                    .into_iter().collect();
+                let keys = json!(key.map(|key| json!({"table": "items", "keyColumns": [key]}))
+                    .into_iter().collect::<Vec<_>>());
                 let initial = if empty { Vec::new() } else { vec![json!({"id":1,"value":"before"})] };
                 snapshot_then_live(name, schema, keys, mutation, initial, json!({"id":updated_id,"value":"after"})).await?;
             }

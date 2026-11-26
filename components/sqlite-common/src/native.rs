@@ -84,8 +84,7 @@ pub enum SqliteProgress {
     Group,
 }
 
-/// The description a SQLite source declares, for the loaded plugin and the
-/// in-process wrapper alike. Outputs carry only source replay progress. A
+/// The description a SQLite source declares. Outputs carry only source replay progress. A
 /// journal replays from cursors kept in the bound progress, so it requires
 /// that progress to be durable and the graph refuses a volatile binding;
 /// without a journal the source keeps no progress.

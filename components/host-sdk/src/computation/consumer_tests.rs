@@ -396,7 +396,7 @@ async fn native_consumer_transactional_state_and_completion_commit_together() ->
 }
 #[tokio::test(flavor = "current_thread")]
 async fn native_consumer_separate_library_preserves_both_completion_modes() -> anyhow::Result<()> {
-    let plugin = super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     external_reconstruction(&plugin).await?;
     transactional_reconstruction(&plugin).await
 }
@@ -849,7 +849,7 @@ async fn native_consumer_recipe_preserves_progress_and_isolates_instance_owners(
     use crate::management::HostManagementResources;
     use drasi_lib::management::ManagementResourceResolver;
     let directory = tempfile::tempdir()?;
-    let plugin = super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     let resolver = HostManagementResources::new(
         &crate::PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),

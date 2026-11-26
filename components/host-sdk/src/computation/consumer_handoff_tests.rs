@@ -113,7 +113,7 @@ async fn native_consumer_completion_crash_worker() -> anyhow::Result<()> {
         _ => anyhow::bail!("unknown crash mode"),
     };
     let after: bool = std::env::var("DRASI_CONSUMER_CRASH_AFTER")?.parse()?;
-    let plugin = super::super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     let boundary = Arc::new(Boundary {
         remaining: AtomicUsize::new(0),
         after,
@@ -152,7 +152,7 @@ async fn native_consumer_completion_crash_worker() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_consumer_completion_recovers_after_process_exit() -> anyhow::Result<()> {
-    let plugin = super::super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
         sdk::ConsumerMode::External,
         sdk::ConsumerMode::Transactional,
@@ -241,7 +241,7 @@ async fn native_consumer_completion_recovers_after_process_exit() -> anyhow::Res
 #[tokio::test(flavor = "current_thread")]
 async fn native_consumer_real_library_recovers_uncertain_completion_without_losing_operations(
 ) -> anyhow::Result<()> {
-    let plugin = super::super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
         sdk::ConsumerMode::External,
         sdk::ConsumerMode::Transactional,
@@ -399,7 +399,7 @@ impl EnvelopeSource for HandedSource {
 async fn native_consumer_storage_failure_is_retryable_and_resumes_without_loss(
 ) -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let plugin = super::super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
         sdk::ConsumerMode::External,
         sdk::ConsumerMode::Transactional,

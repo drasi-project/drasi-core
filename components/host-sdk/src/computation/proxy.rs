@@ -800,7 +800,7 @@ mod consumer_position_tests {
             fixture::factories(),
             vec![GraphChangeCodec::schema()],
         )?)?;
-        let dynamic = super::super::factory::recovery_tests::sqlite_plugin()?;
+        let dynamic = super::super::factory::recovery_tests::recovery_fixture()?;
         for plugin in [linked, dynamic] {
             for role in [ComponentRole::Source, ComponentRole::Transformer] {
                 let factory = plugin

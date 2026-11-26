@@ -68,7 +68,8 @@ fn named_id(value: &str) -> ComponentId {
     })
 }
 
-pub(crate) fn sqlite_plugin() -> Result<Arc<super::super::NativePlugin>> {
+/// The test-only recovery fixture library (`tests/fixtures/native_recovery.rs`).
+pub(crate) fn recovery_fixture() -> Result<Arc<super::super::NativePlugin>> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -98,16 +99,61 @@ pub(crate) fn sqlite_plugin() -> Result<Arc<super::super::NativePlugin>> {
     );
     super::super::load(path)
 }
-fn sqlite_configuration(path: &Path) -> serde_json::Value {
-    serde_json::json!({
-        "stream": "changes",
-        "settings": {
-            "path": path.join("source.db"), "tables": [], "output": "transactions",
-            "replay": {"max_transactions":8, "max_bytes":8 << 20},
-            "transactions":limits(), "max_sql_bytes":65536,
-            "command_capacity":4, "output_capacity":2, "shutdown_timeout_ms":5000,
-        },
-    })
+const REST_TOKEN: &str = "native-recovery-rest-token";
+
+/// The separately built standard SQLite source library's replaying factory.
+fn sqlite_replay_factory() -> Result<Arc<NativeFactory>> {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            match std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from) {
+                Some(path) if path.is_absolute() => path,
+                Some(path) => workspace.join(path),
+                None => workspace.join("target"),
+            }
+            .join("debug/plugins")
+        });
+    let path = directory.join(format!(
+        "{}drasi_computation_source_sqlite{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ));
+    anyhow::ensure!(
+        path.is_file(),
+        "missing {}; first run make build-test-plugins",
+        path.display()
+    );
+    super::super::load(path)?
+        .factories()
+        .iter()
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_computation_source_sqlite::SQLITE_REPLAY
+        })
+        .cloned()
+        .context("missing replaying SQLite source factory")
+}
+fn sqlite_configuration(path: &Path, rest_port: Option<u16>) -> serde_json::Value {
+    let mut configuration = serde_json::json!({
+        "stream": "changes", "path": path.join("source.db"), "tables": [],
+        "maxJournalTransactions": 8, "maxJournalBytes": 8 << 20,
+        "maxTransactionChanges": 64, "maxTransactionBytes": 1 << 20,
+        "maxTransactionDurationMs": 5000, "maxSqlBytes": 65536,
+        "commandCapacity": 4, "outputCapacity": 2, "shutdownTimeoutMs": 5000,
+        "pageSize": 64,
+    });
+    if let Some(port) = rest_port {
+        configuration["restApi"] = true.into();
+        configuration["restPort"] = port.into();
+        configuration["authToken"] = REST_TOKEN.into();
+        configuration["sqlApi"] = true.into();
+    }
+    configuration
 }
 async fn query(
     path: &Path,
@@ -143,25 +189,26 @@ async fn query(
     .await?
     .with_source_progress(progress)
 }
-fn command(kind: &str, payload: serde_json::Value) -> Result<Vec<u8>> {
-    wire::encode(&sdk::ControlMessage {
-        from: id(46),
-        generation: 1,
-        direction: sdk::ControlDirection::Upstream,
-        notification: sdk::ControlNotification::Custom {
-            kind: kind.into(),
-            payload,
-        },
-    })
+/// Run one `/api/sql` request through the source's authenticated REST API.
+async fn sql(port: u16, request: serde_json::Value) -> Result<()> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(TIMEOUT)
+        .build()?
+        .post(format!("http://127.0.0.1:{port}/api/sql"))
+        .bearer_auth(REST_TOKEN)
+        .json(&request)
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
 }
-async fn sql(source: &NativeComponentProxy, text: &str) -> Result<()> {
-    source
-        .inner
-        .unit(
-            abi::operation::CONTROL,
-            &command("fixture.sql", text.into())?,
-        )
-        .await
+async fn execute(port: u16, statements: &[&str]) -> Result<()> {
+    let statements = statements
+        .iter()
+        .map(|sql| serde_json::json!({ "sql": sql }))
+        .collect::<Vec<_>>();
+    sql(port, serde_json::json!({ "execute": statements })).await
 }
 async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
     tokio::time::timeout(TIMEOUT, source.next())
@@ -172,16 +219,18 @@ async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
 #[tokio::test(flavor = "current_thread")]
 async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit(
 ) -> Result<()> {
-    let plugin = sqlite_plugin()?;
-    let factory = &plugin.factories()[0];
+    let factory = &sqlite_replay_factory()?;
     let directory = tempfile::tempdir()?;
+    let port = std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
     consumer
         .start(&crate::computation::test_hooks::start_ctx())
         .await?;
     let mut source = factory.construct(
-        request(factory, sqlite_configuration(directory.path())),
+        request(factory, sqlite_configuration(directory.path(), Some(port))),
         Bindings {
             source_progress: Some(progress.clone()),
             ..Default::default()
@@ -195,15 +244,19 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
     source
         .start(&crate::computation::test_hooks::start_ctx())
         .await?;
-    sql(
-        &source,
-        "CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT)",
+    execute(
+        port,
+        &["CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT)"],
     )
     .await?;
-    sql(
-        &source,
-        "INSERT INTO items VALUES(1,'first'); UPDATE items SET value='final';
-        INSERT INTO items VALUES(2,'temporary'); DELETE FROM items WHERE id=2;",
+    execute(
+        port,
+        &[
+            "INSERT INTO items VALUES(1,'first')",
+            "UPDATE items SET value='final'",
+            "INSERT INTO items VALUES(2,'temporary')",
+            "DELETE FROM items WHERE id=2",
+        ],
     )
     .await?;
     let original = next(&mut source).await?;
@@ -217,24 +270,7 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
     source
         .stop(&crate::computation::test_hooks::stop_ctx())
         .await?;
-    let retained = source.inner.clone();
     drop(source);
-    let error = retained
-        .unit(
-            abi::operation::CONTROL,
-            &command("fixture.progress", serde_json::Value::Null)?,
-        )
-        .await
-        .expect_err("old callbacks must be revoked");
-    assert_eq!(
-        error
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<sdk::transport::Failure>())
-            .unwrap()
-            .code,
-        abi::status::CLOSED
-    );
-    drop(retained);
     consumer
         .stop(&crate::computation::test_hooks::stop_ctx())
         .await?;
@@ -247,7 +283,7 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
         .start(&crate::computation::test_hooks::start_ctx())
         .await?;
     let mut source = factory.construct(
-        request(factory, sqlite_configuration(directory.path())),
+        request(factory, sqlite_configuration(directory.path(), Some(port))),
         Bindings {
             source_progress: Some(progress.clone()),
             ..Default::default()
@@ -300,13 +336,11 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
         })
         .await?
         .is_empty());
-    source
-        .inner
-        .unit(
-            abi::operation::CONTROL,
-            &command("fixture.flush", serde_json::Value::Null)?,
-        )
-        .await?;
+    sql(
+        port,
+        serde_json::json!({ "query": { "sql": "SELECT id FROM items" } }),
+    )
+    .await?;
     source
         .stop(&crate::computation::test_hooks::stop_ctx())
         .await?;
@@ -330,7 +364,7 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
         .start(&crate::computation::test_hooks::start_ctx())
         .await?;
     let mut source = factory.construct(
-        request(factory, sqlite_configuration(directory.path())),
+        request(factory, sqlite_configuration(directory.path(), Some(port))),
         Bindings {
             source_progress: Some(progress),
             ..Default::default()
@@ -347,9 +381,9 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
             .await
             .is_err()
     );
-    sql(
-        &source,
-        "UPDATE items SET value='after-recovery' WHERE id=1",
+    execute(
+        port,
+        &["UPDATE items SET value='after-recovery' WHERE id=1"],
     )
     .await?;
     let output = consumer
@@ -407,8 +441,7 @@ fn endpoint(component: &str, port: &str) -> Endpoint {
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_recovery_graph_requires_the_actual_host_owner_not_matching_names() -> Result<()> {
-    let plugin = sqlite_plugin()?;
-    let factory = &plugin.factories()[0];
+    let factory = &sqlite_replay_factory()?;
     for substitute in [false, true] {
         let directory = tempfile::tempdir()?;
         let progress = owner();
@@ -418,7 +451,7 @@ async fn native_recovery_graph_requires_the_actual_host_owner_not_matching_names
             progress.clone()
         };
         let source = factory.construct(
-            request(factory, sqlite_configuration(directory.path())),
+            request(factory, sqlite_configuration(directory.path(), None)),
             Bindings {
                 source_progress: Some(bound),
                 ..Default::default()
@@ -466,14 +499,13 @@ async fn native_recovery_graph_requires_the_actual_host_owner_not_matching_names
 #[tokio::test(flavor = "current_thread")]
 async fn native_recovery_cancelled_start_retains_no_sqlite_worker_and_rejects_absent_service(
 ) -> Result<()> {
-    let plugin = sqlite_plugin()?;
-    let factory = &plugin.factories()[0];
+    let factory = &sqlite_replay_factory()?;
     let directory = tempfile::tempdir()?;
     assert!(factory
-        .create_component(id(77), sqlite_configuration(directory.path()))
+        .create_component(id(77), sqlite_configuration(directory.path(), None))
         .is_err());
     let mut source = factory.construct(
-        request(factory, sqlite_configuration(directory.path())),
+        request(factory, sqlite_configuration(directory.path(), None)),
         Bindings {
             source_progress: Some(owner()),
             ..Default::default()

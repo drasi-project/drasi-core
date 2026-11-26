@@ -2732,7 +2732,7 @@ No case has run against a real SQL Server ([CW-78](#cw-78)); an owner deferred l
 
 ### SQLite source
 
-`drasi-core/components/computation-plugins/sources/sqlite` (engine in `drasi-core/components/sqlite-common/src/native`; in-process wrapper `drasi-core/components/sources/sqlite/src/native.rs`). Production-ready: four factories that own the database connection (REST or Rust handle writes, hook-based capture, optional journal) with source/bootstrap coordination, real Pause, a two-phase stop, erase of journal tables, managed updates, published defaults, `initSql` and an authenticated `/api/sql`, and a hardened REST API; behaviour is in its [DESIGN.md](../../components/computation-plugins/sources/sqlite/DESIGN.md) and [CONFIGURATION.md](../../components/computation-plugins/sources/sqlite/CONFIGURATION.md). The items below remain.
+`drasi-core/components/computation-plugins/sources/sqlite` (engine in `drasi-core/components/sqlite-common/src/native`; the static in-process wrapper `drasi_source_sqlite::native` was removed). Production-ready: four factories that own the database connection (REST or Rust handle writes, hook-based capture, optional journal) with source/bootstrap coordination, real Pause, a two-phase stop, erase of journal tables, managed updates, published defaults, `initSql` and an authenticated `/api/sql`, and a hardened REST API; behaviour is in its [DESIGN.md](../../components/computation-plugins/sources/sqlite/DESIGN.md) and [CONFIGURATION.md](../../components/computation-plugins/sources/sqlite/CONFIGURATION.md). The items below remain.
 
 <a id="sq-05"></a>
 

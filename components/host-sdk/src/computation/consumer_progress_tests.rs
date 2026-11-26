@@ -147,7 +147,7 @@ async fn consumer_progress_static_and_dynamic_producers_observe_actual_independe
 ) -> anyhow::Result<()> {
     for plugin in [
         plugin()?,
-        super::super::factory::recovery_tests::sqlite_plugin()?,
+        super::super::factory::recovery_tests::recovery_fixture()?,
     ] {
         for role in [ComponentRole::Source, ComponentRole::Transformer] {
             let factory = factory(&plugin, role);
@@ -440,7 +440,7 @@ async fn consumer_progress_failed_and_cancelled_lifecycle_requires_successful_cl
 ) -> anyhow::Result<()> {
     for plugin in [
         plugin()?,
-        super::super::factory::recovery_tests::sqlite_plugin()?,
+        super::super::factory::recovery_tests::recovery_fixture()?,
     ] {
         failed_and_cancelled_lifecycle_requires_successful_cleanup(plugin).await?;
     }
@@ -452,7 +452,7 @@ async fn consumer_progress_failed_and_cancelled_lifecycle_requires_successful_cl
 ) -> anyhow::Result<()> {
     for plugin in [
         plugin()?,
-        super::super::factory::recovery_tests::sqlite_plugin()?,
+        super::super::factory::recovery_tests::recovery_fixture()?,
     ] {
         failed_and_cancelled_lifecycle_requires_successful_cleanup(plugin).await?;
     }
@@ -791,7 +791,7 @@ fn consumer_progress_sdk_rejects_unbound_base_creation_even_without_host_negotia
 fn native_input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<()> {
     for plugin in [
         plugin()?,
-        super::super::factory::recovery_tests::sqlite_plugin()?,
+        super::super::factory::recovery_tests::recovery_fixture()?,
     ] {
         let handled = sink_factory(&plugin, SinkCompletion::Handled);
         let requirement = &handled.descriptor().dependencies["input_progress"];
@@ -1573,7 +1573,7 @@ mod graph_fanout {
     async fn native_input_progress_proxy_never_publishes_on_its_own() -> anyhow::Result<()> {
         for native in [
             plugin()?,
-            super::super::super::factory::recovery_tests::sqlite_plugin()?,
+            super::super::super::factory::recovery_tests::recovery_fixture()?,
         ] {
             let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
             let before = sdk::progress::encode_snapshot(&owner.snapshot())?;
@@ -1623,7 +1623,7 @@ mod graph_fanout {
     ) -> anyhow::Result<()> {
         for native in [
             plugin()?,
-            super::super::super::factory::recovery_tests::sqlite_plugin()?,
+            super::super::super::factory::recovery_tests::recovery_fixture()?,
         ] {
             for wrong_type in [false, true] {
                 let factory = sink_factory(&native, SinkCompletion::Handled);
@@ -1718,7 +1718,7 @@ mod graph_fanout {
             (true, plugin()?),
             (
                 false,
-                super::super::super::factory::recovery_tests::sqlite_plugin()?,
+                super::super::super::factory::recovery_tests::recovery_fixture()?,
             ),
         ] {
             for binding in [

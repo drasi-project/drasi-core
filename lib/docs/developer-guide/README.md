@@ -3568,19 +3568,198 @@ The implementation is [persistence.rs](stockroom/src/persistence.rs):
 
 ```mermaid
 flowchart LR
-    File["inventory.json"] --> Sync["Apply changed products through SqliteHandle"]
-    Sync --> SQLite["Native SQLite source and transaction journal"]
+    File["inventory.json"] --> Sync["Apply changed products through the SQL endpoint"]
+    Sync --> SQLite["SQLite source plugin and transaction journal"]
     SQLite --> Query["Query, checkpoints and outbox"]
     Query --> Journal["Persistent QoS output"]
     Journal --> Reorder["Transactional reorder state and completion"]
 ```
 
 This is the whole pipeline, not a query backend substituted into an otherwise
-volatile source. Native SQLite captures committed changes made through its
-owned `SqliteHandle`. The file synchronization step performs one SQL transaction
-per changed snapshot; it does not implement change capture itself.
-Use that handle for writes while the source is running. Independent SQLite
+volatile source. The SQLite source is the standard
+[SQLite source plugin](../../../components/computation-plugins/sources/sqlite/README.md),
+linked into the application and registered with the instance. It captures the
+committed changes made through its own connection, and its authenticated REST
+API is the way to write to that connection. The file synchronization step reads
+the saved rows and sends all changed products as one `/api/sql` request, which
+the source runs as one SQL transaction; it does not implement change capture
+itself. Write through the source while it is running. Independent SQLite
 connections do not run this connection's capture hooks.
+
+Register both SQLite plugins, the source and its paired bootstrap provider,
+with the instance's factory registry:
+
+<!-- excerpt: stockroom/src/persistence.rs#sqlite-plugins -->
+```rust
+let mut factories = FactoryRegistry::standard();
+NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+    .register_factories(&mut factories)?;
+NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)?
+    .register_factories(&mut factories)?;
+let source_factory = factories
+    .get_by_name(drasi_computation_source_sqlite::SQLITE_REPLAY, Some("1"))?
+    .clone();
+let bootstrap_factory = factories
+    .get_by_name(
+        drasi_computation_bootstrap_sqlite::COORDINATED_BOOTSTRAP,
+        Some("1"),
+    )?
+    .clone();
+```
+
+The source uses the journal factory, `drasi.sqlite/replay-transactions`, with
+`coordinatedSnapshot: true`. `initSql` creates the `Product` table on every
+connection the source opens, including the snapshot connection. The REST token
+is a secret: the configuration refers to it, and a secret-store resource in the
+same batch resolves it. This lesson generates a new token and a free loopback
+port on every start; a real application keeps both in its own configuration.
+
+<!-- excerpt: stockroom/src/persistence.rs#sqlite-source -->
+```rust
+let port = std::net::TcpListener::bind("127.0.0.1:0")?
+    .local_addr()?
+    .port();
+let mut source = source_factory.specification_from_config(
+    component_id(758),
+    serde_json::json!({
+        "stream": "inventory/out",
+        "path": directory.join("inventory.sqlite"),
+        "tables": ["Product"],
+        "initSql": PRODUCT_TABLE,
+        "coordinatedSnapshot": true,
+        "maxJournalTransactions": 128,
+        "maxJournalBytes": 8 * 1024 * 1024,
+        "maxTransactionChanges": limits.max_changes,
+        "maxTransactionBytes": limits.max_bytes,
+        "maxTransactionDurationMs": limits.max_duration_ms,
+        "maxSqlBytes": 65536,
+        "commandCapacity": 8,
+        "outputCapacity": 8,
+        "shutdownTimeoutMs": 5_000,
+        "pageSize": limits.max_changes,
+        "restApi": true,
+        "restPort": port,
+        "sqlApi": true,
+    }),
+)?;
+let token: String = rand::thread_rng()
+    .sample_iter(&Alphanumeric)
+    .take(32)
+    .map(char::from)
+    .collect();
+let secrets_id = ResourceId::try_new("inventory-secrets")?;
+source.configuration.insert(
+    "authToken".into(),
+    ConfigurationValue::Reference {
+        resource: secrets_id.clone(),
+        key: "secret:inventory-token".into(),
+        secret: true,
+    },
+);
+let progress_id = ResourceId::try_new("inventory-progress")?;
+source.dependencies =
+    BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
+let bootstrap = bootstrap_factory
+    .specification_from_config(component_id(760), serde_json::json!({}))?;
+let inventory = InventoryClient {
+    client: reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(10))
+        .build()?,
+    url: format!("http://127.0.0.1:{port}/api/sql"),
+    token: token.clone(),
+};
+```
+
+The application talks to the source through a small client for the SQL
+endpoint:
+
+<!-- excerpt: stockroom/src/persistence.rs#inventory-client -->
+```rust
+/// The inventory source's authenticated SQL endpoint. Each request runs in
+/// one SQLite transaction on the source's own connection.
+struct InventoryClient {
+    client: reqwest::Client,
+    url: String,
+    token: String,
+}
+
+impl InventoryClient {
+    async fn sql(&self, request: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        let response = self
+            .client
+            .post(&self.url)
+            .bearer_auth(&self.token)
+            .json(&request)
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response.text().await?;
+        ensure!(
+            status.is_success(),
+            "inventory SQL failed with {status}: {body}"
+        );
+        Ok(serde_json::from_str(&body)?)
+    }
+
+    async fn query(
+        &self,
+        sql: &str,
+    ) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
+        let mut response = self
+            .sql(serde_json::json!({ "query": { "sql": sql } }))
+            .await?;
+        Ok(serde_json::from_value(response["rows"].take())?)
+    }
+
+    async fn execute(&self, statements: Vec<serde_json::Value>) -> anyhow::Result<()> {
+        self.sql(serde_json::json!({ "execute": statements }))
+            .await?;
+        Ok(())
+    }
+}
+```
+
+<!-- excerpt: stockroom/src/persistence.rs#apply-file -->
+```rust
+let mut current = BTreeMap::new();
+for row in self
+    .inventory
+    .query("SELECT sku, quantity, minimum, warehouse FROM Product")
+    .await?
+{
+    let product: Product = serde_json::from_value(serde_json::Value::Object(row))?;
+    current.insert(product.sku.clone(), product);
+}
+if current == desired {
+    self.last_file = Some(desired);
+    return Ok(false);
+}
+let mut statements = Vec::new();
+for (sku, product) in &desired {
+    ensure!(
+        product.payload.is_none(),
+        "persistent inventory expects plain products"
+    );
+    if current.get(sku) != Some(product) {
+        statements.push(serde_json::json!({
+            "sql": "INSERT INTO Product(sku,quantity,minimum,warehouse) VALUES(?,?,?,?)
+                 ON CONFLICT(sku) DO UPDATE SET quantity=excluded.quantity,
+                 minimum=excluded.minimum, warehouse=excluded.warehouse",
+            "params": [sku, product.quantity, product.minimum, product.warehouse],
+        }));
+    }
+}
+for sku in current.keys().filter(|sku| !desired.contains_key(*sku)) {
+    statements.push(serde_json::json!({
+        "sql": "DELETE FROM Product WHERE sku=?",
+        "params": [sku],
+    }));
+}
+// One request is one SQLite transaction: the query sees all of these
+// changes as a single source transaction, or none of them.
+self.inventory.execute(statements).await?;
+```
 
 The file remains a sampled current-state input. Saves missed between reads
 are not retained history. Once its changes commit in SQLite, the source journal
@@ -3662,9 +3841,9 @@ For directly constructed queries, bind the stable enclosing scope before
 registration or activation:
 
 The running native query combines scope, transaction mode and the bound
-progress/bootstrap owners. `limits` is the same `SourceTransactionLimits` used
+progress owner. `limits` is the same `SourceTransactionLimits` used
 by SQLite; the source's paired bootstrap and progress bindings are explained in
-[Chapter 10](#follow-stockrooms-native-source).
+[Chapter 10](#follow-stockrooms-sqlite-source).
 
 <!-- excerpt: stockroom/src/persistence.rs#persistent-query -->
 ```rust
@@ -3687,8 +3866,7 @@ let query = ContinuousQueryTransformer::new_configured(
 )
 .await?
 .with_recovery_scope(INSTANCE)?
-.with_source_progress(progress)?
-.with_bootstrap(bootstrap)
+.with_source_progress(progress.clone())?
 .with_delivery_tracking();
 ```
 
@@ -3872,8 +4050,8 @@ A query receives its initial data in one of two ways: over bootstrap edges from
 other components in the graph, or from a provider object attached to the query
 itself. Loaded native sources, including shared database sources, and query
 chains use bootstrap edges, so this chapter explains them first. Stockroom's
-persistent SQLite lesson uses the attached form, described in
-[Follow Stockroom's native source](#follow-stockrooms-native-source).
+persistent SQLite lesson pairs a provider node with its source, described in
+[Follow Stockroom's SQLite source](#follow-stockrooms-sqlite-source).
 
 #### Connect a bootstrap provider
 
@@ -4079,14 +4257,16 @@ children of one `CompositeBootstrapProvider`, described in
 The registered query factory accepts the same provider as a
 `QueryBootstrapResource` under its `bootstrap` dependency.
 
-#### Follow Stockroom's native source
+#### Follow Stockroom's SQLite source
 
-Stockroom's persistent lesson uses the attached form. Its source,
-`drasi_source_sqlite::native::SqliteSource`, declares only the `out` data port
-and relays no sessions. `SqliteSource::coordinated` returns the source together
-with a provider bound to the same database, configuration and progress owner,
-and the lesson attaches that provider to `low-stock` with `with_bootstrap`.
-Both use the one `QuerySourceProgress` owner for `low-stock`:
+Stockroom's persistent lesson does not attach a provider to its query. Its
+source, the SQLite plugin's `drasi.sqlite/replay-transactions` factory with
+`coordinatedSnapshot: true`, coordinates its own initialization: one
+`drasi.sqlite/coordinated-bootstrap` provider node is connected to the source's
+`bootstrap` input, and `low-stock` has only its ordinary data edge from the
+source, which it asks for its initial state. Both use the one
+`QuerySourceProgress` owner for `low-stock`: the query binds it directly, and
+the source receives it as its `source_progress` dependency:
 
 <!-- illustration: sqlite-bootstrap -->
 ```rust
@@ -4094,23 +4274,45 @@ let progress = Arc::new(QuerySourceProgress::new(
     GRAPH,
     component_id(757),
 )?);
-let (source, bootstrap) = SqliteSource::coordinated(
-    component_id(758),
-    StreamId::try_new("inventory/out")?,
-    sqlite_config,
-    progress.clone(),
-)?;
 let query = query
-    .with_source_progress(progress)?
-    .with_bootstrap(bootstrap)
+    .with_source_progress(progress.clone())?
     .with_delivery_tracking();
+let progress_id = ResourceId::try_new("inventory-progress")?;
+source.dependencies =
+    BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
+let batch = ComponentBatch::builder()
+    .declare_resource(ResourceSpecification {
+        id: progress_id.clone(),
+        role: ResourceRole::Checkpoint,
+        ownership: ResourceOwnership::Borrowed,
+        binding: "inventory-progress".into(),
+    })?
+    .provide_resource(
+        progress_id,
+        ResourceHandle::new(
+            ResourceRole::Checkpoint,
+            Arc::new(QuerySourceProgressResource(progress)),
+        )
+        .with_capabilities(ResourceCapabilities::DURABLE),
+    )?
+    .component(ComponentName::try_new("inventory-snapshot")?, bootstrap, bootstrap_factory)
+    .component(ComponentName::try_new("inventory")?, source, source_factory)
+    .transformer(ComponentName::try_new("low-stock")?, Box::new(query))
+    .connect(
+        EdgeDefinition::new(
+            endpoint(component_id(760), "snapshot")?,
+            endpoint(component_id(758), "bootstrap")?,
+        ),
+        Box::new(BoundedPipeConfig { capacity: 8 }),
+    );
 ```
 
-`SqliteSource` here is imported from `drasi_source_sqlite::native`.
-`sqlite_config` is the bounded `SqliteConfig` in the companion: a file path,
-the Product table, complete-transaction output, source-journal limits, and
-operation/cleanup bounds. `query` was constructed with
-`QueryExecutionSettings.source_transactions` using the same transaction limits.
+`source` and `bootstrap` are the specifications built from the registered
+factories in the companion: the source's file path, the Product table, source
+journal limits and operation/cleanup bounds, and an empty configuration for the
+paired provider, which uses everything from its source. `query` was constructed
+with `QueryExecutionSettings.source_transactions` using the same transaction
+limits.
 
 On first use, the query records the initialization identity in its own storage
 before the provider touches the database. The provider then creates or binds the
@@ -4119,12 +4321,12 @@ commits the completed handover with the source watermark. On reopen the
 provider verifies that handover and the query's progress. The source admits no
 SQL writes until the handover is committed, so no change can fall between the
 snapshot and the journal; the lesson also waits for query readiness before its
-first write. The application then applies file changes through
-`source.handle()`. This is source-specific bootstrap code supplied by the
-native component, not an application-owned snapshot race.
+first write. The application then applies file changes through the source's SQL
+endpoint. This is source-specific bootstrap code supplied by the SQLite
+plugins, not an application-owned snapshot race.
 
 **Try it.** Run `cargo test --locked --features persistence held_alert_recovers`.
-It closes and reconstructs the same native source, query, journal, and consumer,
+It closes and reconstructs the same SQLite source, query, journal, and consumer,
 including a reopen that submits no new input.
 
 #### Establish the handover before consuming rows
@@ -4318,12 +4520,9 @@ resets or recreates that slot. Each query commits its own handover before the
 source resumes. Whole transactions remain whole inputs; row-mode fan-out is not
 a substitute for transaction-preserving processing.
 
-Stockroom's lesson keeps its single-owner `SqliteSource::coordinated` path.
-Shared modes have their own source identities and recovery records; do not
-reopen single-owner state as shared state. In Rust, the shared counterpart is
-`SqliteSource::coordinated_with_consumers`, whose `SqliteConsumerSnapshots`
-returns each query's provider through `for_consumer`; each query attaches its
-provider with `with_bootstrap`.
+Stockroom's lesson keeps its single-owner `drasi.sqlite/replay-transactions`
+source. Shared modes have their own source identities and recovery records; do
+not reopen single-owner state as shared state.
 See the [PostgreSQL](../../../components/computation-plugins/sources/postgres/DESIGN.md#cursors-and-feedback),
 [MySQL](../../../components/computation-plugins/sources/mysql/DESIGN.md#cursors-and-binding) and
 [SQLite](../../../components/computation-plugins/sources/sqlite/DESIGN.md#ordering-checkpoints-and-recovery)
@@ -5226,8 +5425,8 @@ a shared producer/journal commit.
 #### Observe the source transaction in Stockroom
 
 Run the persistent lesson and put two different products into one saved
-`inventory.json`. The file synchronization step uses one
-`SqliteHandle::transaction` for that snapshot's changes. Native capture emits
+`inventory.json`. The file synchronization step sends that snapshot's changes as one `/api/sql`
+request, which the source runs as one SQL transaction. Its capture emits
 one complete source transaction, and the query publishes the resulting batch
 after applying both product mutations.
 

@@ -224,7 +224,7 @@ fn nodes() -> anyhow::Result<Vec<Arc<NativeBootstrapNodeFactory>>> {
         })],
         vec![GraphChangeCodec::schema()],
     )?)?;
-    let dynamic = super::super::factory::recovery_tests::sqlite_plugin()?;
+    let dynamic = super::super::factory::recovery_tests::recovery_fixture()?;
     Ok(vec![
         Arc::new(NativeBootstrapNodeFactory::new(
             linked.bootstrap_factories()[0].clone(),
@@ -258,7 +258,7 @@ async fn static_and_dynamic_provider_nodes_bootstrap_a_query_over_its_edge() -> 
 
 #[tokio::test(flavor = "current_thread")]
 async fn durable_provider_node_does_not_rebootstrap_a_query_with_progress() -> anyhow::Result<()> {
-    let plugin = super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     let node = Arc::new(NativeBootstrapNodeFactory::new(
         plugin.bootstrap_factories()[1].clone(),
     ));
@@ -281,7 +281,7 @@ async fn durable_provider_node_does_not_rebootstrap_a_query_with_progress() -> a
 
 #[test]
 fn provider_nodes_validate_their_progress_dependencies() -> anyhow::Result<()> {
-    let plugin = super::super::factory::recovery_tests::sqlite_plugin()?;
+    let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     let node = NativeBootstrapNodeFactory::new(plugin.bootstrap_factories()[1].clone());
     assert_eq!(node.descriptor().role, ComponentRole::BootstrapProvider);
     let mut specification = node.specification_from_config(

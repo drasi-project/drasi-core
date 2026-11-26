@@ -2,13 +2,14 @@
 
 This guide explains how to create custom bootstrap provider plugins for Drasi. Bootstrap providers handle initial data delivery when queries first subscribe to sources, providing the current state before streaming changes begin.
 
-The application provider has moved to the native `ComputationBootstrapProvider`
-interface and is a host-linked Rust helper, not a Source-plugin callback or
-configuration factory. See its [native usage guide](application/README.md).
+The application provider is DrasiLib's built-in
+`drasi_lib::application::ApplicationBootstrapProvider`, not a Source-plugin
+callback or configuration factory. See
+[application components](../../lib/docs/application-components.md#application-bootstrap-provider).
 The callback instructions below apply to the provider family still awaiting
 replacement.
-SQLite file snapshots also have a native SDK library and direct Rust graph
-binding; see [native SQLite bootstrap](sqlite/README.md#native-file-snapshots).
+SQLite file snapshots for ComputationGraph come from the standard
+[SQLite bootstrap plugin](../computation-plugins/bootstrappers/sqlite/README.md).
 
 ## Table of Contents
 

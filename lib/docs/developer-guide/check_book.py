@@ -146,7 +146,7 @@ def compile_contexts(project):
         "native-index-provider": "",
         "delivery-tracking": query,
         "recovery-requirement": "",
-        "sqlite-bootstrap": f"sqlite_config: drasi_source_sqlite::native::SqliteConfig, {query}",
+        "sqlite-bootstrap": f"{query}, mut source: ComponentSpecification, bootstrap: ComponentSpecification, source_factory: Arc<dyn ComponentFactory>, bootstrap_factory: Arc<dyn ComponentFactory>",
         "bootstrap-binding": f"{query}, bootstrap_provider: Arc<dyn ComputationBootstrapProvider>",
         "channel-definition": "items",
         "envelope-codec": "items",
@@ -183,7 +183,6 @@ def compile_contexts(project):
 use crate::*;
 use crate::persistence::INSTANCE;
 use drasi_core::interface::FailureMode;
-use drasi_source_sqlite::native::SqliteSource;
 """
     # These shared helper functions are also taken directly from their fences.
     common += illustrations["channel-definition"] + "\n" + illustrations["envelope-codec"] + "\n"

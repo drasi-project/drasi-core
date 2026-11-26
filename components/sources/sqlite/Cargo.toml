@@ -37,8 +37,7 @@ dynamic-plugin = []
 drasi-lib.workspace = true
 drasi-core.workspace = true
 drasi-core-types.workspace = true
-drasi-computation-contracts.workspace = true
-drasi-sqlite-common = { workspace = true, features = ["native-runtime", "rest"] }
+drasi-sqlite-common = { workspace = true, features = ["rest"] }
 drasi-plugin-sdk = { workspace = true }
 utoipa = { workspace = true }
 anyhow = "1.0"
@@ -63,7 +62,6 @@ tower-http = { version = "0.5", features = ["trace"] }
 futures = "0.3"
 
 [dev-dependencies]
-drasi-index-rocksdb = { workspace = true, features = ["computation"] }
 drasi-bootstrap-sqlite = { workspace = true }
 drasi-reaction-application.workspace = true
 tokio-test = "0.4"

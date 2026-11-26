@@ -31,7 +31,6 @@ use rusqlite::{Connection, OpenFlags};
 use std::sync::Arc;
 
 pub mod descriptor;
-pub mod native;
 
 pub use drasi_sqlite_common::TableKeyConfig;
 
