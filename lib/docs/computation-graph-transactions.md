@@ -328,7 +328,7 @@ From the drasi-core repository root:
 
 ```bash
 cargo test --locked -p drasi-lib \
-  --features computation-rocksdb-tests,middleware-all \
+  --features computation-rocksdb-tests \
   --test computation_transaction_transformer
 ```
 

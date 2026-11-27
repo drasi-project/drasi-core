@@ -14,8 +14,6 @@
 
 #![cfg(test)]
 
-#![cfg(feature = "computation-middleware-tests")]
-
 use anyhow::{Context, Result};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,

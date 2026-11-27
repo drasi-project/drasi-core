@@ -135,7 +135,7 @@ jobs:
             --exclude drasi-ffi-primitives --exclude drasi-plugin-sdk \
             --exclude drasi-mssql-common \
             --exclude xtask --exclude query-perf --exclude query-example \
-            --features drasi-lib/computation-rocksdb-tests,lib-integration-tests/computation-middleware-tests,lib-integration-tests/garnet-tests \
+            --features drasi-lib/computation-rocksdb-tests,lib-integration-tests/garnet-tests \
             --no-report -- --test-threads=1
           cargo llvm-cov --locked --no-report -p drasi-index-rocksdb \
             --features computation --test computation_result_transactions --test outbox_live_results_tests

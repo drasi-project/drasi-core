@@ -121,7 +121,8 @@ pub(crate) async fn build(
     } = declarations;
     let mut core = DrasiLib::new_with_observability(
         config.clone(),
-        DrasiLib::default_middleware_registry(),
+        // Query plugins own their middleware implementations.
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
         wal,
         observability,
     );

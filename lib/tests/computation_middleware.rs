@@ -158,29 +158,17 @@ impl SourceMiddlewareFactory for FixtureFactory {
 fn registry() -> Arc<MiddlewareTypeRegistry> {
     let mut registry = MiddlewareTypeRegistry::new();
     registry.register(Arc::new(FixtureFactory));
-    #[cfg(any(feature = "middleware-decoder", feature = "middleware-all"))]
     registry.register(Arc::new(drasi_middleware::decoder::DecoderFactory::new()));
-    #[cfg(any(feature = "middleware-parse-json", feature = "middleware-all"))]
     registry.register(Arc::new(
         drasi_middleware::parse_json::ParseJsonFactory::new(),
     ));
-    #[cfg(any(feature = "middleware-promote", feature = "middleware-all"))]
     registry.register(Arc::new(
         drasi_middleware::promote::PromoteMiddlewareFactory::new(),
     ));
-    #[cfg(any(feature = "middleware-relabel", feature = "middleware-all"))]
     registry.register(Arc::new(
         drasi_middleware::relabel::RelabelMiddlewareFactory::new(),
     ));
-    #[cfg(any(feature = "middleware-map", feature = "middleware-all"))]
     registry.register(Arc::new(drasi_middleware::map::MapFactory::new()));
-    #[cfg(any(
-        feature = "middleware-jq",
-        feature = "middleware-bundled-jq",
-        feature = "middleware-all"
-    ))]
-    registry.register(Arc::new(drasi_middleware::jq::JQFactory::new()));
-    #[cfg(any(feature = "middleware-unwind", feature = "middleware-all"))]
     registry.register(Arc::new(drasi_middleware::unwind::UnwindFactory::new()));
     Arc::new(registry)
 }
@@ -555,23 +543,11 @@ fn setup_rejects_unknown_kinds_unknown_names_and_duplicate_definitions() {
 #[test]
 fn setup_rejects_invalid_configuration_for_every_enabled_factory() {
     let mut cases = vec![("fixture", json!({"operation": "unknown"}))];
-    #[cfg(any(feature = "middleware-decoder", feature = "middleware-all"))]
     cases.push(("decoder", json!({"encoding_type": "not-an-encoding"})));
-    #[cfg(any(feature = "middleware-parse-json", feature = "middleware-all"))]
     cases.push(("parse_json", json!({"target_property": ""})));
-    #[cfg(any(feature = "middleware-promote", feature = "middleware-all"))]
     cases.push(("promote", json!({"mappings": []})));
-    #[cfg(any(feature = "middleware-relabel", feature = "middleware-all"))]
     cases.push(("relabel", json!({"labelMappings": {}})));
-    #[cfg(any(feature = "middleware-map", feature = "middleware-all"))]
     cases.push(("map", json!({"Raw": {"insert": true}})));
-    #[cfg(any(
-        feature = "middleware-jq",
-        feature = "middleware-bundled-jq",
-        feature = "middleware-all"
-    ))]
-    cases.push(("jq", json!({"Raw": {"insert": true}})));
-    #[cfg(any(feature = "middleware-unwind", feature = "middleware-all"))]
     cases.push((
         "unwind",
         json!({"Parent": [{"selector": 7, "label": "Child"}]}),
@@ -1197,7 +1173,6 @@ async fn two_producer_graph_multi_thread() {
     custom_graph_scenario().await;
 }
 
-#[cfg(any(feature = "middleware-decoder", feature = "middleware-all"))]
 mod decoder {
     use super::*;
 
@@ -1318,7 +1293,6 @@ mod decoder {
     }
 }
 
-#[cfg(any(feature = "middleware-parse-json", feature = "middleware-all"))]
 mod parse_json {
     use super::*;
 
@@ -1440,7 +1414,6 @@ mod parse_json {
     }
 }
 
-#[cfg(any(feature = "middleware-promote", feature = "middleware-all"))]
 mod promote {
     use super::*;
 
@@ -1614,7 +1587,6 @@ mod promote {
     }
 }
 
-#[cfg(any(feature = "middleware-relabel", feature = "middleware-all"))]
 mod relabel {
     use super::*;
 
@@ -1675,7 +1647,6 @@ mod relabel {
     }
 }
 
-#[cfg(any(feature = "middleware-map", feature = "middleware-all"))]
 mod map {
     use super::*;
 
@@ -1794,162 +1765,6 @@ mod map {
     }
 }
 
-#[cfg(any(
-    feature = "middleware-jq",
-    feature = "middleware-bundled-jq",
-    feature = "middleware-all"
-))]
-mod jq {
-    use super::*;
-
-    #[tokio::test]
-    async fn jq_expands_arrays_in_order_maps_update_delete_and_filters_empty_arrays() {
-        let mut subject = running(
-            vec![config(
-                "jq",
-                "jq",
-                json!({
-                    "Reading": {
-                        "insert": [{
-                            "query": "[.items[] | {id: .id, value: (.value * 2)}]",
-                            "id": ".id",
-                            "label": "\"Mapped\"",
-                            "haltOnError": true
-                        }],
-                        "update": [{"query": "{value: .value + 1}", "label": "\"Mapped\"", "haltOnError": true}],
-                        "delete": [{"query": "{}", "label": "\"Gone\"", "haltOnError": true}]
-                    }
-                }),
-            )],
-            &["jq"],
-        )
-        .await;
-        let input = event(
-            "producer",
-            40,
-            SourceChange::Insert {
-                element: node(
-                    "database",
-                    "item",
-                    "Reading",
-                    100,
-                    json!({"items": [{"id": "first", "value": 3}, {"id": "second", "value": 7}]}),
-                ),
-            },
-        );
-        let expanded = transform_one(&mut subject, &input).await;
-        assert_eq!(
-            decoded(&expanded),
-            [
-                SourceChange::Insert {
-                    element: node(
-                        "database",
-                        "first",
-                        "Mapped",
-                        100,
-                        json!({"id": "first", "value": 6})
-                    ),
-                },
-                SourceChange::Insert {
-                    element: node(
-                        "database",
-                        "second",
-                        "Mapped",
-                        100,
-                        json!({"id": "second", "value": 14})
-                    ),
-                },
-            ]
-        );
-        let update = event(
-            "producer",
-            50,
-            SourceChange::Update {
-                removed_properties: Default::default(),
-                element: node("database", "item", "Reading", 200, json!({"value": 4})),
-            },
-        );
-        let output = transform_one(&mut subject, &update).await;
-        assert_eq!(
-            decoded(&output),
-            [SourceChange::Update {
-                removed_properties: Default::default(),
-                element: node("database", "item", "Mapped", 200, json!({"value": 5})),
-            }]
-        );
-        assert!(output.system().sequence() > expanded.system().sequence());
-        let delete = event(
-            "producer",
-            60,
-            SourceChange::Delete {
-                metadata: metadata("database", "item", "Reading", 300),
-            },
-        );
-        let output = transform_one(&mut subject, &delete).await;
-        assert_eq!(
-            decoded(&output),
-            [SourceChange::Delete {
-                metadata: metadata("database", "item", "Gone", 300),
-            }]
-        );
-        let empty = event(
-            "producer",
-            70,
-            SourceChange::Insert {
-                element: node("database", "empty", "Reading", 400, json!({"items": []})),
-            },
-        );
-        let filtered = transform_one(&mut subject, &empty).await;
-        assert!(filtered.changes().is_empty());
-        assert!(filtered.system().sequence() > output.system().sequence());
-        assert_future_passthrough(&mut subject).await;
-        subject
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop");
-    }
-
-    #[tokio::test]
-    async fn jq_halt_on_error_fails_instead_of_silently_dropping_a_record() {
-        let invalid = event(
-            "producer",
-            40,
-            SourceChange::Insert {
-                element: node("database", "item", "Reading", 100, json!({"fail": true})),
-            },
-        );
-        let valid = event(
-            "producer",
-            50,
-            SourceChange::Insert {
-                element: node("database", "item", "Reading", 100, json!({"value": 7})),
-            },
-        );
-        let output = assert_processing_failure(
-            config(
-                "jq",
-                "jq",
-                json!({"Reading": {"insert": [{
-                    "query": "if .fail then error(\"jq fixture failure\") else {value: .value} end",
-                    "label": "\"Mapped\"",
-                    "haltOnError": true
-                }]}}),
-            ),
-            &invalid,
-            &valid,
-            "JQ",
-        )
-        .await;
-        assert_eq!(
-            decoded(&output),
-            [SourceChange::Insert {
-                element: node("database", "item", "Mapped", 100, json!({"value": 7})),
-            }]
-        );
-    }
-}
-
-#[cfg(any(feature = "middleware-unwind", feature = "middleware-all"))]
 mod unwind {
     use super::*;
 
@@ -2600,12 +2415,6 @@ mod unwind {
     }
 }
 
-#[cfg(all(
-    any(feature = "middleware-decoder", feature = "middleware-all"),
-    any(feature = "middleware-parse-json", feature = "middleware-all"),
-    any(feature = "middleware-promote", feature = "middleware-all"),
-    any(feature = "middleware-relabel", feature = "middleware-all")
-))]
 #[tokio::test]
 async fn ordered_decoder_parse_json_promote_relabel_chain_uses_configured_names() {
     let middleware = vec![
@@ -2700,10 +2509,6 @@ async fn ordered_decoder_parse_json_promote_relabel_chain_uses_configured_names(
         .expect("stop failed chain");
 }
 
-#[cfg(all(
-    any(feature = "middleware-relabel", feature = "middleware-all"),
-    any(feature = "middleware-map", feature = "middleware-all")
-))]
 mod ordered_mapping {
     use super::*;
 

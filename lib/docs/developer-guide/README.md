@@ -323,10 +323,12 @@ Stockroom implements a small native source and sink directly in Rust.
 "Native" means that they implement the computation graph's processing traits;
 they need not be separately loaded libraries. Each `DrasiLib` owns one graph.
 
-Stockroom deliberately selects the supported Rust-linked query reference in
-its source examples; it is not an implicit runtime fallback. Ordinary
-Source/Query/Reaction applications explicitly register the native query plugin
-with `with_query_factory`, `register_query_factory` or pipeline `query_factory`.
+Stockroom runs its queries through the continuous query plugin
+(`drasi-computation-transformer-query`), loaded statically with
+`NativePlugin::from_definition`; `DrasiLib` has no built-in query runtime.
+Ordinary Source/Query/Reaction applications explicitly register the plugin's
+query factory with `with_query_factory`, `register_query_factory` or pipeline
+`query_factory`.
 The [query plugin guide](../../../components/computation-plugins/transformers/query/README.md)
 shows both static plugin registration and dynamic loading. Both paths reuse
 the same Core evaluator and shared query implementation.
@@ -358,24 +360,21 @@ identities, not a way to turn names into UUIDs. Keep them unchanged when reopeni
 the persistent lesson's state. The saved-configuration lesson instead uses
 library-assigned IDs and preserves them in its configuration store.
 
-The first lesson explicitly constructs one linked `ContinuousQueryTransformer` for the low-stock
-query. The companion's `low_stock_query` function creates it and obtains its
-result handle:
+The first lesson declares one query for the low-stock answer. The companion's
+`query_factory` loads the query plugin once and returns its query factory; its
+`PluginQuery` helper builds the query's specification from that factory and
+declares the resources the query uses. `low_stock_query` creates it and obtains
+its result handle:
 
 <!-- excerpt: stockroom/src/main.rs#query-construction -->
 ```rust
-let query = ContinuousQueryTransformer::new(
-    ContinuousQueryDefinition {
-        graph_id: GRAPH.into(),
-        id: component_id(757),
-        query: LOW_STOCK.into(),
-        language: ComputationQueryLanguage::Cypher,
-        output_stream: StreamId::try_new("low-stock/out")?,
-        outbox_capacity: NonZeroUsize::new(128).expect("positive capacity"),
-    },
+let query = PluginQuery::new(
+    component_id(757),
+    LOW_STOCK,
+    "low-stock/out",
+    &QueryExecutionSettings::default(),
     Arc::new(InMemoryComputationProvider),
-)
-.await?;
+)?;
 let results = query.results();
 ```
 
@@ -386,18 +385,20 @@ provider supplies the state needed to evaluate the query.
 `outbox_capacity` bounds retained query emissions for result replay; it is not the
 capacity of the connecting pipe. Chapter 6 separates the buffers and Part III
 adds durable delivery tracking.
-`query.results()` supplies the read handle used to await readiness and inspect
-the maintained answer. Obtain it before moving the query into the component
-batch. Later lessons introduce configurable construction and query settings.
+`query.results()` returns a `QueryReader` over the query's result catalogue,
+used to await readiness and inspect the maintained answer. Obtain it before
+adding the query to the component batch. Later lessons introduce configurable
+construction and query settings.
 
-`ComponentBatch` groups components and their connections. After constructing
-the source and sink, the program adds them with the query:
+`ComponentBatch` groups components and their connections. The query's `add`
+declares the query component and its resources; the program adds the source and
+sink to the same batch:
 
 <!-- illustration: component-members -->
 ```rust
-let mut batch = ComponentBatch::builder()
+let mut batch = query
+    .add(ComponentBatch::builder(), "low-stock")?
     .source(ComponentName::try_new("inventory")?, Box::new(inventory))
-    .transformer(ComponentName::try_new("low-stock")?, Box::new(query))
     .sink(ComponentName::try_new("alerts")?, Box::new(alerts));
 ```
 
@@ -1005,9 +1006,8 @@ WHERE p.quantity < p.minimum
 RETURN p.sku AS sku, p.quantity AS quantity, w.name AS warehouse
 ```
 
-Construct it with `ContinuousQueryTransformer::new_configured`, passing the
-definition, index provider, `QueryOptions::default()`, these execution settings,
-and `None` for the optional middleware registry. The join is maintained when
+Pass these execution settings to `PluginQuery::new`; the query factory
+receives them as its `execution` configuration. The join is maintained when
 either side changes.
 
 The join declaration describes a relationship between equal key values. It does
@@ -1104,7 +1104,7 @@ Choose a starting-state and completion contract before choosing an API:
 
 | Need | Interface | Starting state and failure policy |
 |---|---|---|
-| Inspect current rows once | `QueryResults::snapshot` or output-catalogue `snapshot()` | A point read, not a subscription |
+| Inspect current rows once | `QueryReader::snapshot` or output-catalogue `snapshot()` | A point read, not a subscription |
 | Observe future query changes | Native callback/channel, or `QueryResultsCatalog` plus connected outlet | No automatic current-state load; volatile channel/broadcast gaps need an explicit policy |
 | Display current contents and then follow changes | Output catalogue `snapshot_and_follow` | One coordinated snapshot/live cut, bounded volatile lease; rebuild on gap/expiry |
 | Restore a durable materialized view | `QueryReplayTransformer` plus `CheckpointedSink` and persisted view/progress | Strict replay or explicitly authorized snapshot replacement; Chapter 11 |
@@ -1352,12 +1352,12 @@ adequately represent.
 
 #### Read current results without rerunning the query
 
-Keep `query.results()` before transferring the query into the batch. After
+Keep `query.results()` before adding the query to the batch. After
 readiness:
 
 <!-- illustration: query-snapshot -->
 ```rust
-let snapshot = results.snapshot()?;
+let snapshot = results.snapshot().await?;
 let sequence = snapshot.as_of_sequence;
 for record in snapshot.rows.values() {
     let row = QueryChangeCodec::decode_row(record)?;
@@ -1383,14 +1383,13 @@ Run `cargo run --locked -- stream`. Save a low-stock edit and see a logical
 query sequence and operation count. The application is reading query envelopes
 asynchronously rather than polling snapshots.
 
-Construction registers the existing query with a catalog and connects an
-outlet:
+The query already publishes its rows to its result catalogue. Construction
+subscribes to that catalogue and connects an outlet:
 
 <!-- illustration: live-catalog -->
 ```rust
-let catalog = QueryResultsCatalog::new(GRAPH)?;
+let catalog = query.catalog.clone();
 let mut events = catalog.subscribe();
-let query = query.with_result_catalog(&catalog)?;
 let outlet = QueryResultsOutlet::new(
     component_id(761),
     catalog,
@@ -1994,12 +1993,7 @@ async fn add_low_stock_count(
     bootstrap: bool,
 ) -> anyhow::Result<Vec<serde_json::Value>> {
     // `add_query` constructs queries with the instance's registered query factory.
-    let reference = ImplementationIdentity::try_new("drasi/continuous-query", "1")?;
-    let factory = FactoryRegistry::standard()
-        .get(&reference)
-        .context("reference query factory")?
-        .clone();
-    core.register_query_factory(factory)?;
+    core.register_query_factory(query_factory()?)?;
     let name = ComponentName::try_new("low-stock-count")?;
     let query = core
         .add_query_with_handle(
@@ -2091,8 +2085,10 @@ is low stock because normalization overwrites quantity with the parsed value.
 Edit the string to `"{\"quantity\":8}"`, save, and watch the result retract.
 Keep the surrounding JSON and its escaped string valid.
 
-The `normalize` feature enables `middleware-parse-json` and
-`middleware-promote`. A normalization component has this construction:
+The `normalize` feature enables the optional `drasi-middleware` dependency
+with its `parse_json` and `promote` features. The companion builds its
+middleware registry from `drasi_middleware::source_middleware_factories()`, not
+from `DrasiLib`. A normalization component has this construction:
 
 <!-- excerpt: stockroom/src/main.rs#normalization -->
 ```rust
@@ -2113,8 +2109,17 @@ fn normalization() -> anyhow::Result<MiddlewareTransformer> {
             ]))?,
             pipeline: vec!["read-payload".into(), "quantity-at-root".into()],
         },
-        DrasiLib::default_middleware_registry(),
+        middleware_registry(),
     )
+}
+
+#[cfg(feature = "normalize")]
+fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> {
+    let mut registry = drasi_core::middleware::MiddlewareTypeRegistry::new();
+    for factory in drasi_middleware::source_middleware_factories() {
+        registry.register(factory);
+    }
+    Arc::new(registry)
 }
 ```
 
@@ -2173,8 +2178,8 @@ and do not confuse declaration metadata with maintained filtering semantics.
 | `jq` | Express more elaborate selection and reshaping | A stateless event mapper; jq expressions have their own quoting and error behavior |
 | `unwind` | Expand warehouse bins into maintained child nodes and relationships | Stable child keys and previous-element state are essential |
 
-Each kind has a corresponding `middleware-*` Cargo feature.
-`middleware-jq` uses system libjq; `middleware-bundled-jq` builds it.
+Each kind has a corresponding `drasi-middleware` Cargo feature.
+`jq` uses system libjq; `bundled-jq` builds it.
 Enable just the transformations the application uses.
 
 `map` and `jq` are **event mappers**. Each rule looks only at the data in the
@@ -2797,7 +2802,7 @@ Follow the missing-edge exercise through its distinct boundaries:
 |---|---|---|
 | `wait_created` | The requested generation is present as Created in a coherent registry publication | A connection, running worker or loaded query |
 | `wait_started` | That generation completed activation | Continuing health, queue drain, or business completion |
-| `QueryResults::wait_ready` | Query recovery/bootstrap initialization and output-delivery preparation completed | All pending input replay, output handoffs or consumer work completed |
+| `QueryReader::wait_ready` | Query recovery/bootstrap initialization completed and its result catalogue serves its rows | All pending input replay, output handoffs or consumer work completed |
 | Business-state predicate with a deadline | The particular answer/state the application awaited | Completion of unrelated inputs, other branches or timers |
 
 In the exercise, the inventory object can be realized while its required output
@@ -3847,27 +3852,18 @@ by SQLite; the source's paired bootstrap and progress bindings are explained in
 
 <!-- excerpt: stockroom/src/persistence.rs#persistent-query -->
 ```rust
-let query = ContinuousQueryTransformer::new_configured(
-    ContinuousQueryDefinition {
-        graph_id: GRAPH.into(),
-        id: component_id(757),
-        query: LOW_STOCK.into(),
-        language: ComputationQueryLanguage::Cypher,
-        output_stream: StreamId::try_new("low-stock/out")?,
-        outbox_capacity: size(128),
-    },
-    provider.clone(),
-    QueryOptions::default(),
-    QueryExecutionSettings {
+let query = PluginQuery::new(
+    component_id(757),
+    LOW_STOCK,
+    "low-stock/out",
+    &QueryExecutionSettings {
         source_transactions: Some(limits),
         ..Default::default()
     },
-    None,
-)
-.await?
-.with_recovery_scope(INSTANCE)?
-.with_source_progress(progress.clone())?
-.with_delivery_tracking();
+    provider.clone(),
+)?
+// The query commits its source positions in the progress the source reads.
+.with_dependency("source_progress", progress_id.clone());
 ```
 
 Keep the instance scope, graph ID, query ID, output stream, and storage directory
@@ -3918,20 +3914,11 @@ can commit core state before publishing output; incomplete publication then
 requires recovery. It is not a way to obtain atomic behavior from an
 incomplete provider.
 
-The direct query reader can restore maintained results, but **saved results
-are not automatic delivery confirmation**. To track and replay pending outgoing
-handoffs, use the registered `ContinuousQueryFactory`, or enable delivery
-tracking on a directly constructed query:
-
-<!-- illustration: delivery-tracking -->
-```rust
-let query = query.with_delivery_tracking();
-```
-
-It remains one query component in the batch. The recoverable companion uses
-this direct construction. The factory form is introduced in Chapter 15.
-Both require the real retained connections and consumer contracts described
-in the next chapters; neither makes an arbitrary external action atomic.
+The query reader can restore maintained results, but **saved results are not
+automatic delivery confirmation**. The query plugin tracks its own pending
+outgoing handoffs and replays them after a restart. That requires the real
+retained connections and consumer contracts described in the next chapters;
+it does not make an arbitrary external action atomic.
 
 #### Choose recovery policy instead of hiding corruption
 
@@ -4071,7 +4058,7 @@ A bootstrap input is conventionally named `bootstrap` and a bootstrap output
 |---|---|---|
 | Bootstrap provider | None | `snapshot` output |
 | Source that relays snapshots | `out` | `bootstrap` input and `snapshot` output |
-| Query (`ContinuousQueryTransformer`) | `in` and `out` | `bootstrap` input and `snapshot` output |
+| Query (query plugin) | `in` and `out` | `bootstrap` input and `snapshot` output |
 
 Every source loaded through the Host SDK has both bootstrap ports. A source
 written in Rust declares them only when it relays snapshots, as described in
@@ -4265,8 +4252,8 @@ source, the SQLite plugin's `drasi.sqlite/replay-transactions` factory with
 `drasi.sqlite/coordinated-bootstrap` provider node is connected to the source's
 `bootstrap` input, and `low-stock` has only its ordinary data edge from the
 source, which it asks for its initial state. Both use the one
-`QuerySourceProgress` owner for `low-stock`: the query binds it directly, and
-the source receives it as its `source_progress` dependency:
+`QuerySourceProgress` owner for `low-stock`: both the query and the source
+receive it as their `source_progress` dependency:
 
 <!-- illustration: sqlite-bootstrap -->
 ```rust
@@ -4274,10 +4261,8 @@ let progress = Arc::new(QuerySourceProgress::new(
     GRAPH,
     component_id(757),
 )?);
-let query = query
-    .with_source_progress(progress.clone())?
-    .with_delivery_tracking();
 let progress_id = ResourceId::try_new("inventory-progress")?;
+let query = query.with_dependency("source_progress", progress_id.clone());
 source.dependencies =
     BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
 let batch = ComponentBatch::builder()
@@ -4645,7 +4630,7 @@ generation. A volatile query also has a per-object publication identity, because
 its data disappears with that object. A fully persistent query instead recovers
 its checkpoints, outbox and live results from storage. Equal projected values
 do not promise equal row IDs across every reset.
-These query examples use the linked or indexed query implementation. A plugin
+These query examples use the query plugin's indexed implementation. A plugin
 profile that explicitly discards its evaluator on stop has a different restart
 contract; consult that profile before reusing a cursor.
 
@@ -4953,7 +4938,7 @@ sequenceDiagram
 The library supplies this machinery through `QueryReplayTransformer` and
 `CheckpointedSink`; the next section connects them. `QueryResultsCatalog` with a
 connected `QueryResultsOutlet` supports live query-result subscriptions.
-A `QueryResults` reader alone is not such an outlet.
+A result reader alone is not such an outlet.
 
 `results.replay(after)` reads bounded retained output after a logical sequence.
 `recovery_view` reads a coherent recovery identity, snapshot, and optional
@@ -4983,7 +4968,7 @@ same progress store:
 ```rust
 fn recoverable_consumer(
     inner: Box<dyn EnvelopeSink>,
-    results: QueryResults,
+    results: Arc<dyn QueryRecoveryReader>,
     store: Arc<dyn drasi_lib::StateStoreProvider>,
 ) -> anyhow::Result<(QueryReplayTransformer, CheckpointedSink)> {
     ensure!(
@@ -4993,7 +4978,7 @@ fn recoverable_consumer(
     let progress: Arc<dyn ConsumerProgressStore> = Arc::new(
         StateStoreConsumerProgress::new(INSTANCE, &component_id(759), store)?,
     );
-    let replay = QueryReplayTransformer::new(
+    let replay = QueryReplayTransformer::with_reader(
         component_id(770),
         component_id(757),
         StreamId::try_new("alert-replay/out")?,
@@ -5786,16 +5771,15 @@ the application's data contracts.
 The [managed lesson](stockroom/src/managed.rs) reconstructs the same file source,
 query, and alert sink from specifications. It adds two small native factories:
 `FileFactory` validates the source descriptor and path setting, and `AlertFactory`
-creates the handled in-memory result view. The query uses the standard
-`drasi/continuous-query` linked-reference factory explicitly. For the native
-plugin path, obtain its authoring factory through `plugin.query_factory()` and
-register the plugin's factories when restoring recipes; do not silently
-substitute one implementation identity for the other.
+creates the handled in-memory result view. The query uses the query
+plugin's factory: the lesson registers the plugin's factories with
+`plugin.register_factories` so that restoring recipes resolves the query's
+implementation identity.
 
 Run `cargo test --locked --features management configuration_reopens` to build
 and exercise this path before changing it. The test saves a definition, closes
-its owner, opens it without resubmitting the seed, and verifies that an
-unsupported query change leaves the accepted definition unchanged. It also
+its owner, opens it without resubmitting the seed, and verifies that the query
+plugin accepts a changed query text as a planned update. It also
 renames a source and verifies that the name and its assigned UUID survive reopen.
 Construction support alone does not authorize updates. Chapter 16 runs the
 saved-configuration path interactively.
@@ -5840,13 +5824,14 @@ teach separate ownership choices; enabling one does not silently enable the othe
 
 #### Replace a constructor with a specification
 
-Use the lesson's explicitly selected linked-reference factory for `low-stock`:
+Use the query plugin's factory for `low-stock`:
 
 <!-- illustration: query-factory -->
 ```rust
-let factories = FactoryRegistry::standard();
+let mut factories = FactoryRegistry::standard();
+query_plugin()?.register_factories(&mut factories)?;
 let factory = factories
-    .get_by_name("drasi/continuous-query", Some("1"))?
+    .get_by_name("drasi.query/continuous", None)?
     .clone();
 let indexes = ResourceId::try_new("query-indexes")?;
 let mut specification = factory.specification_from_config(
@@ -6162,9 +6147,9 @@ cargo run --locked --features management -- managed ./state/managed stockroom.ke
 
 The threshold is still 10: the accepted definition, not a newly generated
 startup default, was restored. The printed configuration revision is unchanged.
-This lesson's linked-reference query factory supports construction, not managed
-query changes. Supplying the accepted threshold again is harmless; a different threshold is
-rejected with an explanation instead of being mistaken for a new component.
+This lesson preserves its saved query. Supplying the accepted threshold again
+is harmless; a different threshold is rejected with an explanation instead of
+being mistaken for a new component.
 Do not use a different threshold to update an existing deployment.
 To try a different initial threshold, stop and use a separate configuration
 directory, such as `./state/managed-five`, with threshold 5. Keep the original
@@ -6655,13 +6640,12 @@ to announce the new webhook as ready.
 Run `cargo test --locked --features management configuration_reopens`.
 The test renames the source, closes and reopens the configuration store, and
 verifies that both the new name and original UUID are restored. It then verifies
-that a raw graph mutation is rejected and an unsupported query-text update
-leaves the accepted definition and revision unchanged. Read this test in
-[managed.rs](stockroom/src/managed.rs).
+that a raw graph mutation is rejected and that a query-text update is accepted
+at the next revision. Read this test in [managed.rs](stockroom/src/managed.rs).
 
 Renaming is a metadata change: it neither reconstructs the component nor
-touches its configuration. The query-text change is rejected because this
-lesson's linked-reference query factory does not plan updates.
+touches its configuration. The query-text change is accepted because the
+query plugin's factory plans configuration updates.
 
 #### Change a component's configuration
 
@@ -7972,7 +7956,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Remove a component | `DrasiLib::remove_component`, `ComponentRemoval`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
 | Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
 | Change a running component's configuration | `ComponentFactory::plan_update`, `ComponentManagement`, `apply_desired_state`; native `UpdatePlanner`, `NativeManagement`; [assess and apply](#change-a-components-configuration) |
-| Configure and read a native query | `ContinuousQueryDefinition`, `QueryExecutionSettings`, `QueryOptions`, `QueryResults` |
+| Configure and read a native query | The query plugin's query factory, `QueryExecutionSettings`, `QueryResultsCatalog` |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/query_test_control.rs) |
 | Select inputs through the ordinary query API | `Query::from_input_by_name`, `from_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
 | Display current contents and follow changes | `DrasiLib::output_catalogue`, `snapshot_and_follow`; [volatile viewer](#open-a-current-plus-live-viewer) |

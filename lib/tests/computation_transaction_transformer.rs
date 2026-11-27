@@ -2059,7 +2059,6 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         .expect("stop");
 }
 
-#[cfg(any(feature = "middleware-unwind", feature = "middleware-all"))]
 #[tokio::test]
 async fn builtin_middleware_participates_and_unwind_state_survives_reconstruction() {
     use drasi_core::middleware::MiddlewareTypeRegistry;
@@ -2147,10 +2146,6 @@ async fn builtin_middleware_participates_and_unwind_state_survives_reconstructio
         .expect("stop");
 }
 
-#[cfg(all(
-    any(feature = "middleware-decoder", feature = "middleware-all"),
-    any(feature = "middleware-parse-json", feature = "middleware-all"),
-))]
 #[tokio::test]
 async fn documented_decoder_then_parser_configuration_runs_as_two_transactional_steps() {
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();

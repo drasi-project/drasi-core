@@ -333,16 +333,18 @@ the middleware's `QuerySourceProgressResource`.
 From the drasi-core repository root:
 
 ```bash
-cargo test --locked -p drasi-lib --features middleware-all \
+cargo test --locked -p drasi-lib --features test-support \
   --test computation_middleware --test computation_middleware_factory
 
-cargo test --locked -p drasi-lib --features computation-rocksdb-tests,middleware-all \
+cargo test --locked -p drasi-lib --features computation-rocksdb-tests \
   --test computation_middleware_recovery
 
-cargo test --locked -p lib-integration-tests --features computation-middleware-tests \
+cargo test --locked -p lib-integration-tests \
   --test computation_middleware_durability
 ```
 
-`middleware-all` includes jq and uses the system jq library. It does not require
-enabling `middleware-bundled-jq`; follow the middleware crate's prerequisite
-instructions if jq is unavailable.
+The tests use the middleware crate's decoder, map, parse_json, promote,
+relabel and unwind implementations, which drasi-lib's tests depend on
+directly; DrasiLib itself has no middleware features. jq middleware is a
+feature of the middleware crate and the query plugin (`middleware-jq`) and
+needs the system jq library.

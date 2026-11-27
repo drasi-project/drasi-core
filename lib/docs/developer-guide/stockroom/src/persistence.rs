@@ -300,7 +300,7 @@ pub(super) struct PersistentStockroom {
     inventory: InventoryClient,
     hold: bool,
     #[cfg(test)]
-    results: QueryResults,
+    results: QueryReader,
     #[cfg(test)]
     journal: Arc<QosChannel>,
     completion: watch::Receiver<u64>,
@@ -400,27 +400,18 @@ impl PersistentStockroom {
         };
         // ANCHOR_END: sqlite-source
         // ANCHOR: persistent-query
-        let query = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
-                graph_id: GRAPH.into(),
-                id: component_id(757),
-                query: LOW_STOCK.into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new("low-stock/out")?,
-                outbox_capacity: size(128),
-            },
-            provider.clone(),
-            QueryOptions::default(),
-            QueryExecutionSettings {
+        let query = PluginQuery::new(
+            component_id(757),
+            LOW_STOCK,
+            "low-stock/out",
+            &QueryExecutionSettings {
                 source_transactions: Some(limits),
                 ..Default::default()
             },
-            None,
-        )
-        .await?
-        .with_recovery_scope(INSTANCE)?
-        .with_source_progress(progress.clone())?
-        .with_delivery_tracking();
+            provider.clone(),
+        )?
+        // The query commits its source positions in the progress the source reads.
+        .with_dependency("source_progress", progress_id.clone());
         // ANCHOR_END: persistent-query
         let results = query.results();
         // ANCHOR: output-journal
@@ -506,8 +497,9 @@ impl PersistentStockroom {
                 bootstrap,
                 bootstrap_factory,
             )
-            .component(ComponentName::try_new("inventory")?, source, source_factory)
-            .transformer(ComponentName::try_new("low-stock")?, Box::new(query))
+            .component(ComponentName::try_new("inventory")?, source, source_factory);
+        let batch = query
+            .add(batch, "low-stock")?
             .sink(
                 ComponentName::try_new("alerts")?,
                 Box::new(DurableAlerts {
@@ -577,11 +569,13 @@ impl PersistentStockroom {
             for component in ["inventory", "low-stock", "alerts"] {
                 cli::wait_started(&core, component, Duration::from_secs(10)).await?;
             }
-            tokio::time::timeout(Duration::from_secs(10), results.wait_ready())
+            results
+                .wait_ready()
                 .await
-                .context("wait for query 'low-stock' readiness")??;
+                .context("wait for query 'low-stock' readiness")?;
             let rows = results
-                .snapshot()?
+                .snapshot()
+                .await?
                 .rows
                 .values()
                 .map(|record| {
@@ -810,7 +804,8 @@ mod tests {
             .await??;
             let envelope = app
                 .results
-                .replay(0)?
+                .replay(0)
+                .await?
                 .pop()
                 .context("missing saved query output")?;
             let mut runner = app.runner.lock().await;
@@ -840,7 +835,8 @@ mod tests {
             .await??;
             let record = app
                 .results
-                .snapshot()?
+                .snapshot()
+                .await?
                 .rows
                 .values()
                 .next()
@@ -945,7 +941,7 @@ mod tests {
                 }
             })
             .await??;
-            ensure!(!app.results.snapshot()?.rows.is_empty());
+            ensure!(!app.results.snapshot().await?.rows.is_empty());
             ensure!(saved_reorders(&mut *app.runner.lock().await).await? == Some(Vec::new()));
             Ok(())
         }

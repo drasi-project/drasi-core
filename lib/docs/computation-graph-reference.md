@@ -665,8 +665,7 @@ single runtime:
 cargo test --locked -p lib-integration-tests --test reaction_recovery_conformance
 cargo test --locked -p drasi-reaction-http -p drasi-reaction-grpc --test recovery_e2e
 
-cargo test --locked -p lib-integration-tests --features computation-middleware-tests \
-  --test computation_middleware_durability
+cargo test --locked -p lib-integration-tests --test computation_middleware_durability
 ```
 
 The subprocess fixtures verify distinct processes and actual graph-backed

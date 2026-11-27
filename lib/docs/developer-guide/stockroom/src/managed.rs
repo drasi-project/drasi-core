@@ -207,8 +207,9 @@ fn desired(
     let sink = factories
         .get_by_name("stockroom/alerts", Some("1"))?
         .clone();
+    // Registered from the query plugin in `open`.
     let query = factories
-        .get_by_name("drasi/continuous-query", Some("1"))?
+        .get_by_name("drasi.query/continuous", None)?
         .clone();
     let source_spec = ComponentSpecification {
         descriptor: source_descriptor(inventory_id.clone())?,
@@ -294,6 +295,7 @@ async fn open(
     let mut factories = FactoryRegistry::standard();
     factories.register(file_factory()?)?;
     factories.register(alert_factory()?)?;
+    crate::query_plugin()?.register_factories(&mut factories)?;
     // ANCHOR: managed-builder
     let core = DrasiLib::builder()
         .with_id("stockroom-managed")
@@ -506,17 +508,12 @@ mod tests {
             spec.configuration.insert("query".into(), ConfigurationValue::Literal(
                 serde_json::json!("MATCH (p:Product) WHERE p.quantity < 6 RETURN p.sku AS sku, p.quantity AS quantity"),
             ));
-            let error = core
+            // The query plugin plans its own configuration updates.
+            let receipt = core
                 .apply_desired_state(reopened.revision, "change-threshold", next)
-                .await
-                .expect_err("the creation-only query factory cannot assess semantic updates");
-            ensure!(
-                error.to_string().contains("query factory does not support configuration updates"),
-                "{error:#}"
-            );
-            let preserved = core.desired_configuration()?;
-            ensure!(preserved.revision == reopened.revision);
-            ensure!(preserved.desired == reopened.desired);
+                .await?;
+            ensure!(receipt.revision == reopened.revision + 1);
+            ensure!(core.desired_configuration()?.revision == receipt.revision);
             Ok(())
         }
         .await;

@@ -7,11 +7,11 @@ publish = false
 [workspace]
 
 [features]
-normalize = ["drasi-lib/middleware-parse-json", "drasi-lib/middleware-promote"]
-plugins = ["dep:drasi-host-sdk"]
+normalize = ["dep:drasi-middleware"]
+plugins = []
 callbacks = []
 persistence = [
-    "dep:drasi-index-rocksdb", "dep:drasi-host-sdk", "dep:drasi-computation-source-sqlite",
+    "dep:drasi-index-rocksdb", "dep:drasi-computation-source-sqlite",
     "dep:drasi-computation-bootstrap-sqlite", "dep:reqwest",
 ]
 management = ["dep:drasi-config-store-redb"]
@@ -26,7 +26,9 @@ tokio = { version = "1", features = ["rt", "macros", "sync", "time", "fs", "sign
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 drasi-core = { path = "../drasi-core/core", features = ["computation"] }
 drasi-lib = { path = "../drasi-core/lib" }
-drasi-host-sdk = { path = "../drasi-core/components/host-sdk", optional = true }
+drasi-host-sdk = { path = "../drasi-core/components/host-sdk" }
+drasi-computation-transformer-query = { path = "../drasi-core/components/computation-plugins/transformers/query" }
+drasi-middleware = { path = "../drasi-core/middleware", features = ["parse_json", "promote"], optional = true }
 drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb", features = ["computation"], optional = true }
 drasi-computation-source-sqlite = { path = "../drasi-core/components/computation-plugins/sources/sqlite", optional = true }
 drasi-computation-bootstrap-sqlite = { path = "../drasi-core/components/computation-plugins/bootstrappers/sqlite", optional = true }

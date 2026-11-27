@@ -15,8 +15,6 @@
 //! Ordinary Source/Reaction adapters and explicitly assembled components retain
 //! identical joins, middleware, output identities, and independent lifecycles.
 
-#![cfg(feature = "middleware-relabel")]
-
 use drasi_lib::{
     computation::v1::*,
     config::{ComponentReference, QueryJoinConfig, QueryJoinKeyConfig},

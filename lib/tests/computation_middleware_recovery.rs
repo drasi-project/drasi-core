@@ -13,10 +13,7 @@
 // limitations under the License.
 
 #![cfg(test)]
-#![cfg(all(
-    feature = "computation-rocksdb-tests",
-    any(feature = "middleware-unwind", feature = "middleware-all")
-))]
+#![cfg(feature = "computation-rocksdb-tests")]
 
 #[path = "support/mod.rs"]
 mod fixture_support;

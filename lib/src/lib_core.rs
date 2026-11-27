@@ -245,48 +245,6 @@ impl DrasiLib {
         self.computation_runtime.event_sender().subscribe()
     }
 
-    /// Standard middleware factories enabled by this build, for host-owned
-    /// reconstructible resource recipes as well as ordinary instance components.
-    pub fn default_middleware_registry() -> Arc<MiddlewareTypeRegistry> {
-        #[allow(
-            unused_mut,
-            reason = "Optional middleware features populate this registry"
-        )]
-        let mut middleware_registry = MiddlewareTypeRegistry::new();
-
-        #[cfg(any(
-            feature = "middleware-all",
-            feature = "middleware-jq",
-            feature = "middleware-bundled-jq",
-            feature = "middleware-map",
-            feature = "middleware-unwind",
-            feature = "middleware-relabel",
-            feature = "middleware-decoder",
-            feature = "middleware-parse-json",
-            feature = "middleware-promote",
-        ))]
-        for factory in drasi_middleware::source_middleware_factories() {
-            let enabled = cfg!(feature = "middleware-all")
-                || match factory.name().as_str() {
-                    "jq" => {
-                        cfg!(feature = "middleware-jq") || cfg!(feature = "middleware-bundled-jq")
-                    }
-                    "map" => cfg!(feature = "middleware-map"),
-                    "unwind" => cfg!(feature = "middleware-unwind"),
-                    "relabel" => cfg!(feature = "middleware-relabel"),
-                    "decoder" => cfg!(feature = "middleware-decoder"),
-                    "parse_json" => cfg!(feature = "middleware-parse-json"),
-                    "promote" => cfg!(feature = "middleware-promote"),
-                    _ => false,
-                };
-            if enabled {
-                middleware_registry.register(factory);
-            }
-        }
-
-        Arc::new(middleware_registry)
-    }
-
     #[cfg(test)]
     pub(crate) fn new_with_middleware(
         config: Arc<RuntimeConfig>,
@@ -1002,31 +960,6 @@ impl DrasiLib {
         &self.reaction_manager
     }
 
-    /// Get access to the middleware registry
-    ///
-    /// Returns a reference to the middleware type registry that contains all registered
-    /// middleware factories. The registry is pre-populated with all standard middleware
-    /// types (jq, map, unwind, relabel, decoder, parse_json, promote).
-    ///
-    /// # Thread Safety
-    ///
-    /// The returned Arc can be cloned and used across threads.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let core = DrasiLib::builder().build().await?;
-    /// let registry = core.middleware_registry();
-    /// // Use registry to create middleware instances
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn middleware_registry(&self) -> Arc<MiddlewareTypeRegistry> {
-        Arc::clone(&self.middleware_registry)
-    }
-
     /// Get access to the component log registry.
     ///
     /// The log registry captures structured log messages from components and
@@ -1228,109 +1161,6 @@ mod tests {
             .build()
             .await
             .expect("Failed to build server")
-    }
-
-    #[tokio::test]
-    async fn test_middleware_registry_is_initialized() {
-        let core = create_test_server().await;
-
-        let registry = core.middleware_registry();
-
-        for (kind, enabled) in [
-            (
-                "jq",
-                cfg!(any(
-                    feature = "middleware-jq",
-                    feature = "middleware-bundled-jq"
-                )),
-            ),
-            ("map", cfg!(feature = "middleware-map")),
-            ("unwind", cfg!(feature = "middleware-unwind")),
-            ("relabel", cfg!(feature = "middleware-relabel")),
-            ("decoder", cfg!(feature = "middleware-decoder")),
-            ("parse_json", cfg!(feature = "middleware-parse-json")),
-            ("promote", cfg!(feature = "middleware-promote")),
-        ] {
-            assert_eq!(
-                registry.get(kind).is_some(),
-                enabled || cfg!(feature = "middleware-all"),
-                "middleware availability for {kind}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn test_middleware_registry_arc_sharing() {
-        let core = create_test_server().await;
-
-        let registry1 = core.middleware_registry();
-        let registry2 = core.middleware_registry();
-
-        assert!(Arc::ptr_eq(&registry1, &registry2));
-    }
-
-    #[tokio::test]
-    async fn test_middleware_registry_accessible_before_start() {
-        let core = create_test_server().await;
-
-        // Should be accessible even before server is started
-        assert!(!core.is_running().await);
-        let registry = core.middleware_registry();
-
-        // Verify registry is accessible (test with any available middleware)
-        #[cfg(feature = "middleware-jq")]
-        assert!(registry.get("jq").is_some());
-        #[cfg(all(feature = "middleware-map", not(feature = "middleware-jq")))]
-        assert!(registry.get("map").is_some());
-
-        // If no middleware features are enabled, just verify the registry exists
-        #[cfg(not(any(
-            feature = "middleware-jq",
-            feature = "middleware-map",
-            feature = "middleware-decoder",
-            feature = "middleware-parse-json",
-            feature = "middleware-promote",
-            feature = "middleware-relabel",
-            feature = "middleware-unwind"
-        )))]
-        {
-            // Registry should exist even with no middleware
-            let _ = registry;
-        }
-    }
-
-    #[tokio::test]
-    async fn test_middleware_registry_accessible_after_start() {
-        let core = create_test_server().await;
-
-        core.start().await.expect("Failed to start server");
-
-        // Should be accessible after server is started
-        assert!(core.is_running().await);
-        let registry = core.middleware_registry();
-
-        // Verify registry is accessible (test with any available middleware)
-        #[cfg(feature = "middleware-jq")]
-        assert!(registry.get("jq").is_some());
-        #[cfg(all(feature = "middleware-map", not(feature = "middleware-jq")))]
-        assert!(registry.get("map").is_some());
-
-        // If no middleware features are enabled, just verify the registry exists
-        #[cfg(not(any(
-            feature = "middleware-jq",
-            feature = "middleware-map",
-            feature = "middleware-decoder",
-            feature = "middleware-parse-json",
-            feature = "middleware-promote",
-            feature = "middleware-relabel",
-            feature = "middleware-unwind"
-        )))]
-        {
-            // Registry should exist even with no middleware
-            let _ = registry;
-        }
-
-        let _ = core.stop().await;
     }
 
     // ========================================================================

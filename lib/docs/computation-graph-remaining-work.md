@@ -531,25 +531,28 @@ chapter shows it.
 
 <a id="cw-114"></a>
 
-### Reject label selections on native query inputs when the query is accepted (CW-114)
+### Reject label selections on query inputs when the query is accepted (CW-114)
 
 **Kind:** Issue. **Area:** Core query assembly and management validation.
 **Priority:** Low. **Effort:** Small.
 
-A query input can carry `nodes` and `relations` label selections, which are
-subscription settings for ordinary sources. For an input from a component in
-the graph, such as another query or a native source, the declaration is
-accepted and the query then fails at construction with "native input label
-selection belongs in the graph, not Source-plugin subscription settings". Drasi
-Server's API therefore answers 200 for a query that can never start.
+A query input can carry `nodes` and `relations` label selections, which were
+subscription settings for legacy Sources. Queries now read only graph inputs
+(legacy-removal activity 6), so a label selection is never valid: the query's
+declaration fails at assembly with "query input label selection belongs in the
+graph, not in query inputs". The declaration is still accepted first, so Drasi
+Server's API can answer 200 for a query that can never start.
 
 **Example:** learning-drasi-server's Curbside Pickup tutorial: adding `nodes` to
 a query-to-query input is accepted, then the query fails to construct.
 
-**Evidence:** `drasi-core/lib/src/computation/v1/pipeline.rs:556-573`.
+**Evidence:** `drasi-core/lib/src/computation/v1/pipeline.rs` (`build_inner`,
+query input checks); tests in `lib/tests/bootstrap_failure_e2e.rs` use the
+failed declaration as their fixture.
 
-**Done when:** such a declaration is rejected when it is accepted, with the same
-message, and a test covers it.
+**Done when:** `QueryConfig` validation rejects input label selections when the
+query is accepted, with the same message; the `nodes` and `relations` input
+fields are removed or documented as unsupported; a test covers it.
 
 <a id="cw-44"></a>
 <a id="hosting-connectors-server-and-examples"></a>
@@ -1769,41 +1772,57 @@ Aggregate queue/result memory quotas are [CW-29](#cw-29).
 ### Retire the remaining linked query runtime entry points (CW-80)
 
 **Kind:** Breaking-release cleanup. **Area:** Core library, tests, examples and Server.
-**Priority:** Medium; after parity evidence. **Effort:** Medium.
-**Depends on:** [CW-77](#cw-77) and [CW-79](#cw-79).
+**Status:** Done in drasi-core (legacy-removal activity 6); Drasi Server remains (phase 2).
 
-Queries normally run through the native query plugin, and there is no automatic
-fallback to the in-process (linked) query runtime. The linked runtime is still
-reachable through explicit constructors that many tests and examples use. Keeping
-two ways to run a query means two paths to maintain and test.
+Queries run only through a query plugin. The linked (in-process) query
+runtime is retired:
 
-**What remains:**
+- `ContinuousQueryFactory::default()` and the `drasi/continuous-query`
+  identity are removed; `FactoryRegistry::standard()` no longer contains a
+  query factory. `ContinuousQueryFactory::with_constructor` remains: it is the
+  `QueryConfig` authoring shell host-sdk wraps around the query plugin
+  (`NativePlugin::query_factory`, `drasi.query/continuous`).
+- `ContinuousQueryTransformer` is no longer public. It survives only as a
+  `#[cfg(test)]` fixture (`computation::v1::test_query_factory()`,
+  implementation `drasi.test/query`) because drasi-lib's own unit tests cannot
+  load the plugin; its exclusive support code is compiled only for tests.
+- Tests, examples and the developer guide use the query plugin
+  (`drasi-computation-transformer-query`, loaded statically with host-sdk
+  `NativePlugin::from_definition`). lib/tests use `tests/query_support`;
+  lib-integration-tests use `lib_integration_tests::query_factory()`.
+- DrasiLib's `middleware-*` features and `DrasiLib::default_middleware_registry()`
+  / `DrasiLib::middleware_registry()` are removed: the query plugin owns
+  middleware selection. Hosts that build graph middleware or the transactional
+  transformer registry take `drasi_computation_transformer_query::default_middleware_registry()`.
 
-- Inventory callers of the linked entry points: `ContinuousQueryFactory::default()`
-  (a factory with no constructor, which builds `ContinuousQueryTransformer`
-  in-process) and `ContinuousQueryTransformer::new`/`new_configured`/`construct`.
-  About 90 Rust files in drasi-core and 14 in drasi-server reference them
-  (mostly tests and examples, for example `drasi-core/lib/examples/stockroom.rs:119,380`).
-- Move each supported caller to the registered native query factory, then
-  remove the linked constructors and any dependency/build paths they alone use.
-- Keep `ContinuousQueryFactory::with_constructor`, or a renamed equivalent: the
-  Host uses it to wrap the native query plugin
-  (`drasi-core/components/host-sdk/src/computation/query.rs:154`).
-- Replace Server's use of `ContinuousQueryFactory::default()` to look up the
-  query implementation identity (`drasi-server/src/computation.rs:335`).
-- Keep the Core evaluator, shared query code and behavior assertions. Keep a
-  reproducible, pinned comparison baseline before removing executable reference
-  fixtures; do not delete tests just to shrink the change.
+The keep/port/delete decisions for the tests are recorded with the legacy
+removal plan (activity 6 test map). The port found query-plugin gaps that the
+old evaluator covered; each affected test is ignored with an
+`ignore = "query plugin gap: ..."` reason:
 
-**Evidence:** `drasi-core/lib/src/computation/v1/query.rs:186`
-(`ContinuousQueryTransformer`), `:1756-1942` (`ContinuousQueryFactory`,
-`with_constructor`), `:2232-2250` (linked construction when no constructor is
-set).
+- a plugin query does not check its committed-input owner against the source's
+  consumer progress set (an impostor owner is accepted);
+- a plugin query over `LegacyIndexProviderAdapter` (configured storage backends)
+  does not recover rows and checkpoints on reopen, while the same query over
+  `RocksDbComputationProvider` does;
+- bootstrap watermarks are validated after the snapshot's changes are read;
+- edge bootstrap requests do not carry the query's labels, a local bootstrap
+  seed does not take precedence over input bootstrap, a restarted volatile
+  query does not reset and rebootstrap under strict recovery, and a query added
+  before its input edges are connected cannot bootstrap over them;
+- bootstrap and processing-phase spans of the plugin do not reach the host's
+  tracing subscriber;
+- replacing a running plugin query through the QoS shared reconciliation fails
+  with "native update requires its declared pause/stop boundary";
+- Garnet declares no storage durability, so a persistent plugin query refuses it;
+- eleven `QueryReplayTransformer` recovery scenarios could not be expressed in
+  drasi-lib tests and need a home in host-sdk tests.
 
-**Done when:** Supported application and test paths no longer need the linked
-query runtime, a missing native registration still fails explicitly, and native
-behavior coverage is intact. This does not require removing the ordinary
-Source/Reaction stack ([CW-63](#cw-63)).
+**What remains:** Drasi Server's `ContinuousQueryFactory::default()` lookup
+(`drasi-server/src/computation.rs:335`) and its use of
+`DrasiLib::default_middleware_registry()` (`src/computation.rs:607`) move to the
+query plugin in phase 2; the gaps above; removing the test fixture when
+drasi-lib's unit tests move to plugin-backed tests.
 
 <a id="cw-108"></a>
 

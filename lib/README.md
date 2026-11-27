@@ -1326,7 +1326,7 @@ For one bounded blocking snapshot operation, preserve its context while keeping
 the join handle in the existing owner:
 
 ```rust,ignore
-drasi_lib::context::workers::spawn_owned_scoped_blocking_worker(
+drasi_lib::workers::spawn_owned_scoped_blocking_worker(
     &snapshot_worker,
     move || read_snapshot(),
 ).await?;
@@ -1373,26 +1373,34 @@ trace continuity through their unchanged ABI.
 
 ## Middleware
 
-Middleware transforms data between sources and queries. Each middleware is a Cargo feature that must be enabled explicitly.
+Middleware transforms data between sources and queries. DrasiLib has no
+middleware features: the query plugin (`drasi-computation-transformer-query`)
+owns the middleware implementations a query can use, and each middleware is a
+feature of that plugin.
 
 ```toml
 [dependencies]
-drasi-lib = { path = "../drasi-core/lib", features = ["middleware-promote", "middleware-decoder"] }
+drasi-computation-transformer-query = { path = "../drasi-core/components/computation-plugins/transformers/query", features = ["middleware-jq"] }
 ```
 
 ### Available Middleware
 
-| Feature | Kind | Description |
+| Query plugin feature | Kind | Description |
 |---------|------|-------------|
+| `middleware-map` (default) | Transform | Map properties using JSONPath selectors |
+| `middleware-promote` (default) | Transform | Copy nested values to top-level properties |
+| `middleware-relabel` (default) | Transform | Rename element labels |
+| `middleware-decoder` (default) | Transform | Decode base64, base64url, hex, URL-encoded or JSON-escaped strings |
+| `middleware-parse-json` (default) | Transform | Parse JSON strings into structured objects |
+| `middleware-unwind` (default) | Transform | Expand arrays into separate graph elements |
 | `middleware-jq` | Transform | Apply jq expressions to incoming data |
 | `middleware-bundled-jq` | Transform | Same as above, with jq compiled from source instead of the system `libjq` |
-| `middleware-map` | Transform | Map properties using JSONPath selectors |
-| `middleware-promote` | Transform | Copy nested values to top-level properties |
-| `middleware-relabel` | Transform | Rename element labels |
-| `middleware-decoder` | Transform | Decode base64, base64url, hex, URL-encoded or JSON-escaped strings |
-| `middleware-parse-json` | Transform | Parse JSON strings into structured objects |
-| `middleware-unwind` | Transform | Expand arrays into separate graph elements |
 | `middleware-all` | Convenience | Enable all middleware; jq links against the system `libjq` unless `middleware-bundled-jq` is also enabled |
+
+Hosts that construct graph middleware components themselves (for example the
+host-sdk `HostManagementResources` or the transactional transformer registry)
+take the registry from the plugin:
+`drasi_computation_transformer_query::default_middleware_registry()`.
 
 > **Note:** `middleware-jq` links against the system jq library
 > (macOS: `brew install jq` / Ubuntu: `sudo apt-get install libjq-dev`).
@@ -1875,15 +1883,6 @@ No feature is enabled by default.
 
 | Feature | Description |
 |---------|-------------|
-| `middleware-jq` | jq transformations; links against the system jq library |
-| `middleware-bundled-jq` | jq transformations with jq compiled from source; no system jq library needed |
-| `middleware-decoder` | Base64, base64url, hex, URL and JSON-escape decoding |
-| `middleware-map` | JSONPath property mapping |
-| `middleware-parse-json` | Parse JSON strings into objects |
-| `middleware-promote` | Promote nested properties to top level |
-| `middleware-relabel` | Rename element labels |
-| `middleware-unwind` | Expand arrays into elements |
-| `middleware-all` | Enable all middleware; jq links against the system jq library unless `middleware-bundled-jq` is also enabled |
 | `otel-context` | OpenTelemetry integration: `OpenTelemetryContextAdapter`, `OpenTelemetrySpanProcessor` and `TelemetrySampler`; the host owns exporters and shutdown |
 | `test-support` | [Managed-query test controls](docs/query-test-control.md): independent per-query clocks and awaited processing frontiers |
 | `computation-rocksdb-tests` | Enables drasi-lib's RocksDB-backed integration tests; does not enable a storage backend in the runtime |

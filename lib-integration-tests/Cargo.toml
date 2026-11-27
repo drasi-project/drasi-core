@@ -11,7 +11,6 @@ workspace = true
 [features]
 # Requires a Redis-compatible external service (or Docker through the test helper).
 garnet-tests = ["drasi-index-garnet/computation"]
-computation-middleware-tests = ["drasi-lib/middleware-unwind"]
 otel-context = ["drasi-lib/otel-context"]
 
 [dependencies]

@@ -2881,7 +2881,7 @@ Plugin-private clients, sockets and workers stay owned by the component.
 Declared storage, progress, bootstrap and identity services keep the graph's
 explicit ownership, borrowing and dependency rules. Independent native libraries
 use the worker ownership helpers in `drasi_computation_contracts::workers`;
-Host and ordinary code use `drasi_lib::context::workers`. A plugin should not
+Host code uses `drasi_lib::workers`. A plugin should not
 depend on the query runtime just to spawn and join an owned I/O worker.
 
 ### Native output read services

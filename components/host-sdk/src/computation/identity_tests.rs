@@ -751,7 +751,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     )?)?;
     let resolver = HostManagementResources::new(
         &registry,
-        drasi_lib::DrasiLib::default_middleware_registry(),
+        std::sync::Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?
     .with_provider_instance(
         "secrets",
