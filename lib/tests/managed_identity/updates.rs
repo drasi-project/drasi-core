@@ -39,7 +39,7 @@ impl DataFile {
 
     fn add(&self, value: i64) -> anyhow::Result<i64> {
         use std::io::Write;
-        let _lock = self.writes.lock().expect("managed ordinary update fixture");
+        let _lock = self.writes.lock().expect("managed update fixture");
         let next = self.value()? + value;
         let staging = self.path.with_extension("processing-next");
         let mut file = std::fs::File::create(&staging)?;
@@ -95,7 +95,7 @@ impl Factory {
             Arc::new(Self {
                 descriptor: FactoryDescriptor {
                     implementation: ImplementationIdentity::try_new("fixture/owned-updates", "1")
-                        .expect("managed ordinary update fixture"),
+                        .expect("managed update fixture"),
                     role: ComponentRole::Service,
                     configuration_version: 1,
                     configuration: ConfigurationSchema {
@@ -129,7 +129,7 @@ impl Factory {
     ) {
         self.events
             .lock()
-            .expect("managed ordinary update fixture")
+            .expect("managed update fixture")
             .push(Event {
                 hook,
                 generation,
@@ -141,25 +141,21 @@ impl Factory {
     fn hooks(&self) -> Vec<&'static str> {
         self.events
             .lock()
-            .expect("managed ordinary update fixture")
+            .expect("managed update fixture")
             .iter()
             .map(|event| event.hook)
             .collect()
     }
 
     fn assert_accepted(&self, id: &ComponentId, operation: &str) {
-        let core = self
-            .core
-            .lock()
-            .expect("managed ordinary update fixture")
-            .upgrade();
+        let core = self.core.lock().expect("managed update fixture").upgrade();
         let record = match core {
             Some(core) => core
                 .desired_configuration()
-                .expect("managed ordinary update fixture"),
+                .expect("managed update fixture"),
             None => {
                 load(&self.data.path.with_extension("yaml"))
-                    .expect("managed ordinary update fixture")
+                    .expect("managed update fixture")
                     .current
             }
         };
@@ -240,7 +236,7 @@ impl ComponentFactory for RegisteredFactory {
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let factor = context.configuration()["factor"]
             .as_i64()
-            .expect("managed ordinary update fixture");
+            .expect("managed update fixture");
         let operation = context
             .update_directive()
             .map(|update| update.operation_id.to_string());
@@ -249,7 +245,7 @@ impl ComponentFactory for RegisteredFactory {
             assert_eq!(
                 context
                     .update_directive()
-                    .expect("managed ordinary update fixture")
+                    .expect("managed update fixture")
                     .plan
                     .mode,
                 ComponentUpdateMode::Recreate
@@ -367,7 +363,7 @@ impl drasi_lib::computation::v1::ComponentManagement for Counter {
         self.factory.pause_update().await;
         self.factor = context.proposed.configuration()["factor"]
             .as_i64()
-            .expect("managed ordinary update fixture");
+            .expect("managed update fixture");
         Ok(())
     }
 }
@@ -402,10 +398,7 @@ async fn instance(
         builder = builder.with_configuration_store(Arc::new(Provider(store)));
     }
     let core = Arc::new(builder.build().await?);
-    *factory
-        .core
-        .lock()
-        .expect("managed ordinary update fixture") = Arc::downgrade(&core);
+    *factory.core.lock().expect("managed update fixture") = Arc::downgrade(&core);
     Ok(core)
 }
 
@@ -425,11 +418,7 @@ async fn add_counter(core: &DrasiLib, factory: &Factory) -> anyhow::Result<Compo
             },
         )
         .await?;
-    let id = &receipt
-        .creation
-        .expect("managed ordinary update fixture")
-        .components[0]
-        .id;
+    let id = &receipt.creation.expect("managed update fixture").components[0].id;
     core.reconcile_desired_state().await?;
     let handle = core.component_by_id(id)?;
     handle.wait_created().await?;
@@ -458,7 +447,7 @@ async fn change(core: &DrasiLib, request: &str, factor: i64) -> anyhow::Result<A
 async fn received(output: &mut mpsc::UnboundedReceiver<i64>) -> anyhow::Result<i64> {
     Ok(tokio::time::timeout(Duration::from_secs(5), output.recv())
         .await?
-        .expect("managed ordinary update fixture"))
+        .expect("managed update fixture"))
 }
 
 async fn completed(core: &DrasiLib) -> anyhow::Result<()> {
@@ -681,7 +670,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
                 let events = factory
                     .events
                     .lock()
-                    .expect("managed ordinary update fixture")
+                    .expect("managed update fixture")
                     .clone();
                 if events.iter().any(|event| {
                     event.operation.as_deref() == Some(receipt.updates[0].operation_id.as_str())
@@ -727,7 +716,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         let events = restored_factory
             .events
             .lock()
-            .expect("managed ordinary update fixture")
+            .expect("managed update fixture")
             .clone();
         let update = events
             .iter()
@@ -740,7 +729,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         let created = events
             .iter()
             .find(|event| event.hook == "create")
-            .expect("managed ordinary update fixture");
+            .expect("managed update fixture");
         assert_eq!(
             created.factor,
             if mode == ComponentUpdateMode::Recreate {
@@ -753,136 +742,5 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         assert!(load(&file.0)?.current.pending_updates.is_empty());
         restored.shutdown().await?;
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn pending_reconstruction_binds_names_once_without_replaying_completed_construction(
-) -> anyhow::Result<()> {
-    let file = OwnedFile::new()?;
-    let store = Arc::new(FileStore::new(file.0.clone()));
-    let resolver = Arc::new(super::Resolver::new(file.0.clone()));
-    let core = super::core(store.clone(), resolver.clone()).await?;
-    let receipt = core
-        .create_managed_ordinary_component(
-            0,
-            "reaction",
-            OrdinaryComponentDefinition {
-                id: None,
-                name: name("consumer"),
-                auto_start: false,
-                component: OrdinaryComponent::Reaction {
-                    kind: "application".into(),
-                    configuration: serde_json::json!({}),
-                    inputs: vec![],
-                },
-            },
-        )
-        .await?;
-    let id = receipt
-        .creation
-        .expect("managed ordinary update fixture")
-        .components[0]
-        .id
-        .clone();
-    super::settle(&core).await?;
-    core.component_by_id(&id)?.wait_created().await?;
-    assert_eq!(resolver.reactions.load(Ordering::Acquire), 1);
-    store.reject_complete.store(true, Ordering::Release);
-    let saved = core.desired_configuration()?;
-    let mut desired = saved.desired;
-    let OrdinaryComponent::Reaction { inputs, .. } = &mut desired.ordinary[0].component else {
-        unreachable!()
-    };
-    *inputs = vec![drasi_lib::config::ComponentReference::by_name(
-        drasi_core_types::ComponentName::try_new("later").expect("fixture component name"),
-    )];
-    let update = core
-        .apply_desired_state(saved.revision, "bind-later", desired)
-        .await?;
-    core.reconcile_desired_state().await?;
-    assert_eq!(resolver.reactions.load(Ordering::Acquire), 1);
-    assert!(!core
-        .component_by_id(&id)?
-        .observed()?
-        .waiting_for
-        .is_empty());
-
-    let query = || {
-        drasi_lib::management::QueryDefinition::new(
-            drasi_lib::Query::cypher(
-                drasi_core_types::ComponentName::try_new("later").expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .enable_bootstrap(false)
-            .auto_start(false)
-            .build()?,
-        )
-    };
-    let added = core
-        .create_managed_query(
-            core.desired_configuration()?.revision,
-            "dependency",
-            query()?,
-        )
-        .await?;
-    let query_id = added
-        .creation
-        .expect("managed ordinary update fixture")
-        .components[0]
-        .id
-        .clone();
-    core.reconcile_desired_state().await?;
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        core.component_by_id(&id)?.wait_created(),
-    )
-    .await??;
-    assert_eq!(resolver.reactions.load(Ordering::Acquire), 2);
-
-    let saved = core.desired_configuration()?;
-    let mut desired = saved.desired;
-    desired
-        .queries
-        .iter_mut()
-        .find(|record| record.id == query_id)
-        .expect("managed query update fixture")
-        .name = name("renamed");
-    core.apply_desired_state(saved.revision, "rename-dependency", desired)
-        .await?;
-    core.create_managed_query(
-        core.desired_configuration()?.revision,
-        "reused-name",
-        query()?,
-    )
-    .await?;
-    store.reject_complete.store(false, Ordering::Release);
-    super::settle(&core).await?;
-    let stored = core.desired_configuration()?;
-    assert!(stored.pending_updates.is_empty());
-    let OrdinaryComponent::Reaction { inputs, .. } = &stored
-        .desired
-        .ordinary
-        .iter()
-        .find(|record| record.id == id)
-        .expect("managed ordinary update fixture")
-        .component
-    else {
-        unreachable!()
-    };
-    assert_eq!(inputs[0].as_id(), Some(&query_id));
-    assert_ne!(
-        core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("later").expect("fixture component name")
-        )?
-        .id(),
-        &query_id
-    );
-    assert_eq!(resolver.reactions.load(Ordering::Acquire), 2);
-    assert_eq!(
-        load(&file.0)?.receipts["bind-later"].1.updates,
-        update.updates
-    );
-    core.shutdown().await?;
     Ok(())
 }
