@@ -1598,6 +1598,67 @@ impl ResourceCleanup for QosChannel {
     }
 }
 
+impl QosChannel {
+    /// Permanently delete this journal: retained records, subscriber cursors,
+    /// producer sessions, receipts and component state are removed in one
+    /// transaction, then the
+    /// channel closes and releases its storage like
+    /// [`ResourceCleanup::shutdown`]. Reconstructing over the same storage
+    /// opens an empty journal. Repeating the call after success is a no-op.
+    /// Shared journals belong to their storage group and are refused.
+    pub async fn erase(&self) -> Result<(), PipeError> {
+        if self.shared.is_some() {
+            return Err(backend(
+                "a shared QoS journal is erased only with its storage group",
+            ));
+        }
+        self.closed.store(true, Ordering::Release);
+        self.changed.notify_waiters();
+        let mut state = self.state.lock().await;
+        if let Some(store) = self.storage()? {
+            store
+                .transaction
+                .run(async {
+                    let resources = store.transaction.resources();
+                    resources
+                        .outbox_writer()
+                        .expect("validated transaction")
+                        .clear(&store.key)
+                        .await?;
+                    resources
+                        .checkpoint_store()
+                        .expect("validated transaction")
+                        .stage_clear_checkpoints()
+                        .await?;
+                    resources.indexes().element_index.clear().await?;
+                    Ok(())
+                })
+                .await
+                .map_err(|error| PipeError::Backend(error.into()))?;
+            store
+                .transaction
+                .cancel_retirement()
+                .map_err(|error| PipeError::Backend(error.into()))?;
+            store
+                .transaction
+                .shutdown()
+                .await
+                .map_err(|error| PipeError::Backend(error.into()))?;
+        }
+        state.entries.clear();
+        state.contexts.clear();
+        state.timing_floor = None;
+        state.oldest = None;
+        state.retained = 0;
+        state.source_position = None;
+        self.persistent
+            .lock()
+            .map_err(|_| backend("QoS storage poisoned"))?
+            .take();
+        Ok(())
+    }
+}
+
 struct Endpoint {
     channel: Arc<QosChannel>,
     subscriber: String,

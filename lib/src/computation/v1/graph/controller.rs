@@ -5850,6 +5850,13 @@ impl Operations {
                         .map_err(|source| component_error(&node, "dispose", source.into()))?;
                         lease.component.dispose(&context).await
                             .map_err(|source| component_error(&node, "dispose", source))?;
+                        // The component may read admission-backed state while
+                        // erasing; its graph-owned journal goes after, and a
+                        // failed erase retries the (idempotent) disposal.
+                        if retirement.intent == crate::computation::v1::StateIntent::Erase {
+                            super::erase_owned_admission(&lease.component, &resources).await
+                                .map_err(|source| component_error(&node, "erase admission journal", source.into()))?;
+                        }
                         lease.disposed = true;
                         lease.initialized = false;
                     }

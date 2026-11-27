@@ -3096,6 +3096,29 @@ fn validate_source_progress(
     Ok(())
 }
 
+/// Erase a source's admission journal when the graph owns its channel
+/// resource (it holds the resource's cleanup). Borrowed journals are kept.
+async fn erase_owned_admission(
+    component: &Component,
+    resources: &BTreeMap<ResourceId, ResourceHandle>,
+) -> Result<(), super::PipeError> {
+    let Component::Source(source) = component else {
+        return Ok(());
+    };
+    let Some(admission) = source.admission() else {
+        return Ok(());
+    };
+    if resources.values().any(|handle| {
+        handle.has_cleanup()
+            && handle
+                .get::<super::QosChannel>()
+                .is_ok_and(|channel| Arc::ptr_eq(&channel, admission.channel()))
+    }) {
+        admission.erase_journal().await?;
+    }
+    Ok(())
+}
+
 fn validate_admission(
     admission: &super::SourceAdmission,
     node: &NodeSnapshot,

@@ -200,11 +200,10 @@ impl ComputationComponent for ApplicationSource {
         Ok(())
     }
 
-    async fn dispose(&mut self, context: &DisposeContext) -> Result<()> {
-        anyhow::ensure!(
-            !context.erases_owned_state(),
-            "this component does not support permanent state removal"
-        );
+    /// The source keeps no state of its own: queued channel input is volatile
+    /// and admitted input lives in the admission journal, which the graph
+    /// erases with its owning source when the journal is graph-owned.
+    async fn dispose(&mut self, _context: &DisposeContext) -> Result<()> {
         Ok(())
     }
 }

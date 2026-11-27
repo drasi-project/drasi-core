@@ -722,3 +722,376 @@ fn native_durable_application_input_runs_through_a_persistent_query_and_native_r
 ) -> Result<()> {
     both_runtimes(query_contract)
 }
+
+/// The durable input journal of a DrasiLib instance's application source,
+/// held as a graph-owned resource.
+async fn instance_channel(directory: &Path, instance: &str) -> Result<Arc<QosChannel>> {
+    let provider = LegacyIndexProviderAdapter::new(Arc::new(
+        RocksDbIndexProvider::new(directory, false, false).with_memory_budget_bytes(32 << 20)?,
+    ));
+    let mut codec = EnvelopeCodec::new(size(1024 * 1024));
+    codec.register_schema(GraphChangeCodec::schema())?;
+    Ok(QosChannel::persistent_with_recovery(
+        QosChannelDefinition {
+            stream: StreamId::try_new("input/out")?,
+            capacity: size(4),
+            durable: true,
+            retention: RetentionPolicy::Backpressure,
+            subscribers: BTreeMap::from([("capture".into(), SubscriptionStart::Earliest)]),
+        },
+        provider
+            .create_indexes(
+                ComponentBatch::GRAPH_ID,
+                &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000133")
+                    .expect("fixture UUID"),
+            )
+            .await?,
+        codec,
+        "application",
+        QosRecoveryOptions::Admission(AdmissionOptions {
+            construction_scope: instance.into(),
+            graph_id: ComponentBatch::GRAPH_ID.into(),
+            component_id: ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
+            failure_scope: FailureMode::ProcessRestart,
+            max_producers: size(2),
+            receipts_per_producer: size(4),
+        }),
+    )
+    .await?)
+}
+
+/// Removing a durable source with cleanup erases its graph-owned admission
+/// journal (records, subscriber obligations, producer sessions and receipts),
+/// as the legacy WAL's `delete_wal` did; removal without cleanup keeps it.
+async fn erasing_removal_contract() -> Result<()> {
+    for cleanup in [true, false] {
+        let directory = tempfile::tempdir()?;
+        let instance = "application-erasure";
+        let channel = instance_channel(directory.path(), instance).await?;
+        let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
+        let source = ApplicationSource::durable(
+            ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
+            admission.clone(),
+        )?;
+        let output = source.output();
+        let journal = ResourceId::try_new("journal")?;
+        let name = drasi_lib::computation::v1::ComponentName::try_new("input")?;
+        let batch = ComponentBatch::builder()
+            .source(name.clone(), Box::new(source))
+            .bind_stream(output, StreamId::try_new("input/out")?)
+            .declare_resource(ResourceSpecification {
+                id: journal.clone(),
+                role: ResourceRole::StateStore,
+                ownership: ResourceOwnership::Graph,
+                binding: "application-input".into(),
+            })?
+            .provide_resource(journal, channel.resource())?
+            .build()?;
+        let core = drasi_lib::DrasiLib::builder()
+            .with_allow_external_component_ids(true)
+            .with_id(instance)
+            .with_components(batch)
+            .build()
+            .await?;
+        core.start().await?;
+        tokio::time::timeout(Duration::from_secs(10), admission.wait_active()).await??;
+        let session = admission
+            .register_producer(ComponentId::try_new(
+                "05917d50-b359-5767-9855-c3b33fa5e5e9",
+            )?)
+            .await?;
+        for sequence in 1..=2 {
+            admit(&admission, &session, sequence, &event(sequence)?).await?;
+        }
+        assert_eq!(channel.progress().await?.accepted, 2);
+        core.remove_source_by_name(&name, cleanup).await?;
+        core.shutdown().await?;
+        drop((core, admission));
+        channel.shutdown().await?;
+        drop(channel);
+
+        let reopened = instance_channel(directory.path(), instance).await?;
+        let progress = reopened.progress().await?;
+        if cleanup {
+            assert_eq!(progress.accepted, 0, "erasure deletes accepted input");
+            assert!(progress.processed.values().all(|position| *position == 0));
+            assert!(
+                reopened.admission_receipt(&session, 1).await.is_err(),
+                "erasure deletes producer sessions and receipts"
+            );
+        } else {
+            assert_eq!(progress.accepted, 2);
+            assert_eq!(progress.processed["capture"], 0);
+            assert_eq!(
+                reopened
+                    .admission_receipt(&session, 2)
+                    .await?
+                    .map(|receipt| receipt.position),
+                Some(2)
+            );
+        }
+        reopened.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[test]
+fn application_erasing_removal_deletes_its_graph_owned_journal() -> Result<()> {
+    both_runtimes(erasing_removal_contract)
+}
+
+const QUERY: &str = "bcabe476-8ac6-5d54-8fe4-8f803b96ab96";
+const REACTION: &str = "00000000-0000-0000-0000-000000000137";
+
+/// Query results handed to the application callback, durably: a persistent
+/// QoS journal between the query and the reaction keeps each result until
+/// the callback returns.
+async fn results_channel(directory: &Path) -> Result<Arc<QosChannel>> {
+    let provider = LegacyIndexProviderAdapter::new(Arc::new(
+        RocksDbIndexProvider::new(directory, false, false).with_memory_budget_bytes(32 << 20)?,
+    ));
+    let mut codec = EnvelopeCodec::new(size(1024 * 1024));
+    codec.register_schema(QueryChangeCodec::schema())?;
+    Ok(QosChannel::persistent(
+        QosChannelDefinition {
+            stream: StreamId::try_new("query/out")?,
+            capacity: size(16),
+            durable: true,
+            retention: RetentionPolicy::Backpressure,
+            subscribers: BTreeMap::from([("reaction".into(), SubscriptionStart::Earliest)]),
+        },
+        provider
+            .create_indexes(
+                GRAPH,
+                &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000138")
+                    .expect("fixture UUID"),
+            )
+            .await?,
+        codec,
+        "results",
+    )
+    .await?)
+}
+
+type Handled = Arc<std::sync::Mutex<Vec<(u64, i64)>>>;
+
+fn reaction_graph(
+    directory: &Path,
+    admission: &Arc<SourceAdmission>,
+    results: &Arc<QosChannel>,
+    handled: Handled,
+) -> Result<ComputationGraph> {
+    let source = ApplicationSource::durable(
+        ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
+        admission.clone(),
+    )?;
+    let output = source.output();
+    let provider = LegacyIndexProviderAdapter::new(Arc::new(
+        RocksDbIndexProvider::new(directory, false, false).with_memory_budget_bytes(32 << 20)?,
+    ));
+    let query_factory = lib_integration_tests::query_factory();
+    let mut query = query_factory.specification_from_config(
+        ComponentId::try_new(QUERY)?,
+        serde_json::json!({
+            "query": "MATCH (n:Item) RETURN count(n) AS count",
+            "stream": "query/out",
+            "outbox_capacity": 16,
+        }),
+    )?;
+    let indexes = ResourceId::try_new("query-indexes")?;
+    query
+        .dependencies
+        .insert(Arc::from("indexes"), vec![indexes.clone()]);
+    let reaction = ApplicationReaction::callback(
+        ComponentId::try_new(REACTION)?,
+        QueryChangeCodec::schema().descriptor().clone(),
+        move |input: InputEnvelope| {
+            let handled = handled.clone();
+            async move {
+                let count = input
+                    .envelope
+                    .changes()
+                    .operations()
+                    .iter()
+                    .filter_map(|operation| match operation {
+                        ChangeOperation::Added { after, .. }
+                        | ChangeOperation::Updated { after, .. } => Some(after),
+                        _ => None,
+                    })
+                    .map(|record| {
+                        QueryChangeCodec::row_values_to_json(
+                            &QueryChangeCodec::decode_row(record)?.values,
+                        )["count"]
+                            .as_i64()
+                            .context("count")
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let sequence = QueryChangeCodec::query_sequence(&input.envelope)?;
+                handled
+                    .lock()
+                    .expect("handled lock")
+                    .push((sequence, count[0]));
+                Ok(())
+            }
+        },
+    )?;
+    let reaction_input = reaction.input();
+    let journal = ResourceId::try_new("journal")?;
+    let results_id = ResourceId::try_new("results")?;
+    let query_output = Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("out")?);
+    Ok(ComputationGraph::builder(GRAPH)
+        .declare_resource(ResourceSpecification {
+            id: journal.clone(),
+            role: ResourceRole::StateStore,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "application-input".into(),
+        })?
+        .provide_resource(journal.clone(), admission.channel().resource())?
+        .declare_resource(ResourceSpecification {
+            id: results_id.clone(),
+            role: ResourceRole::StateStore,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-results".into(),
+        })?
+        .provide_resource(results_id.clone(), results.resource())?
+        .declare_resource(ResourceSpecification {
+            id: indexes.clone(),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-indexes".into(),
+        })?
+        .provide_resource(
+            indexes,
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
+        )?
+        .source(
+            drasi_lib::computation::v1::ComponentName::try_new("input")?,
+            Box::new(source),
+        )
+        .component(
+            drasi_lib::computation::v1::ComponentName::try_new("query")?,
+            query,
+            query_factory,
+        )
+        .sink(
+            drasi_lib::computation::v1::ComponentName::try_new("reaction")?,
+            Box::new(reaction),
+        )
+        .bind_stream(output.clone(), StreamId::try_new("input/out")?)
+        .bind_stream(query_output.clone(), StreamId::try_new("query/out")?)
+        .connect(
+            EdgeDefinition::new(
+                output,
+                Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("in")?),
+            ),
+            Box::new(admission.channel().definition().pipe(journal, "capture")),
+        )
+        .connect(
+            EdgeDefinition::new(query_output, reaction_input),
+            Box::new(results.definition().pipe(results_id, "reaction")),
+        )
+        .build()?)
+}
+
+async fn wait_handled(handled: &Handled, count: usize) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while handled.lock().expect("handled lock").len() < count {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .with_context(|| {
+        format!(
+            "{} of {count} results handled",
+            handled.lock().expect("handled lock").len()
+        )
+    })
+}
+
+/// The application reaction receives results in query-sequence order; while
+/// it is stopped results wait in the durable journal and are delivered in
+/// order on restart; a clean process restart redelivers nothing.
+async fn reaction_recovery_contract() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let handled: Handled = Default::default();
+    let producer = ComponentId::try_new("05917d50-b359-5767-9855-c3b33fa5e5e9")?;
+    for run in 0..2 {
+        let input = channel(directory.path()).await?;
+        let results = results_channel(directory.path()).await?;
+        let admission = SourceAdmission::new(input.clone(), PortId::try_new("out")?).await?;
+        let mut graph = reaction_graph(directory.path(), &admission, &results, handled.clone())?;
+        let running = graph.start()?;
+        let control = running.control();
+        let work = async {
+            let result = async {
+                control.startup_report().await?;
+                active(&admission).await?;
+                let session = admission.register_producer(producer.clone()).await?;
+                if run == 0 {
+                    for sequence in 1..=2 {
+                        admit(&admission, &session, sequence, &event(sequence)?).await?;
+                    }
+                    wait_handled(&handled, 2).await?;
+                    let reaction =
+                        control.component_handle_by_id(&ComponentId::try_new(REACTION)?)?;
+                    reaction.stop().await?;
+                    for sequence in 3..=5 {
+                        admit(&admission, &session, sequence, &event(sequence)?).await?;
+                    }
+                    tokio::time::timeout(Duration::from_secs(10), async {
+                        while results.progress().await?.accepted < 5 {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                        anyhow::Ok(())
+                    })
+                    .await??;
+                    assert_eq!(
+                        handled.lock().expect("handled lock").len(),
+                        2,
+                        "a stopped reaction handles nothing"
+                    );
+                    reaction.start().await?;
+                    wait_handled(&handled, 5).await?;
+                } else {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    assert_eq!(
+                        handled.lock().expect("handled lock").len(),
+                        5,
+                        "no redelivery after a clean restart"
+                    );
+                    admit(&admission, &session, 6, &event(6)?).await?;
+                    wait_handled(&handled, 6).await?;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                Ok::<_, anyhow::Error>(())
+            }
+            .await;
+            control.cancel();
+            result
+        };
+        let (running, work) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(running, work)
+        })
+        .await?;
+        let cleanup = graph.shutdown().await;
+        work?;
+        assert!(matches!(running, Err(GraphError::Cancelled)));
+        cleanup?;
+        drop(graph);
+        input.shutdown().await?;
+        results.shutdown().await?;
+    }
+    let handled = handled.lock().expect("handled lock").clone();
+    let counts: Vec<_> = handled.iter().map(|(_, count)| *count).collect();
+    assert_eq!(counts, [1, 2, 3, 4, 5, 6]);
+    assert!(
+        handled.windows(2).all(|pair| pair[0].0 < pair[1].0),
+        "query sequences increase: {handled:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn application_reaction_keeps_sequence_catches_up_after_stop_and_restarts_cleanly() -> Result<()> {
+    both_runtimes(reaction_recovery_contract)
+}

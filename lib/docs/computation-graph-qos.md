@@ -357,6 +357,15 @@ reopen the same store and resolve/retry against committed state; an uncertain
 write is never reported as definite nonacceptance. The configured backend
 determines the crash/power-loss boundary.
 
+`QosChannel::erase` permanently deletes a non-shared journal: retained records,
+subscriber cursors, producer sessions, receipts and component state, in one
+transaction; the channel then closes like shutdown, and reopening its storage
+opens an empty journal. When the graph erases a source (removal with
+`StateIntent::Erase`, for example `remove_source_by_id(id, true)`) whose
+admission journal is a graph-owned resource, it erases that journal once the
+source's own disposal succeeds; a failed erase retries the disposal.
+Borrowed journals and removals that preserve state keep the journal.
+
 Awaited channel shutdown releases its storage even when a caller retains a
 closed channel or endpoint handle. Those old handles remain fenced and cannot
 read, publish or acknowledge work in a replacement journal. Managed same-path
@@ -565,9 +574,17 @@ let session = channel.register_producer(ComponentId::try_new("client-a")?).await
 let receipt = channel.admit(&session, 1, &input).await?;
 ```
 
-The channel must be persistent, lossless and backed by a provider explicitly
-guaranteeing the chosen failure scope. Acceptance uses the existing atomic
-transaction and journal, not a second WAL. The receipt confirms durable
+The channel must be persistent and backed by a provider explicitly
+guaranteeing the chosen failure scope (`PowerLoss` needs a provider that syncs
+its commits, such as RocksDB with `syncWrites`). Acceptance uses the existing
+atomic transaction and journal, not a second WAL. `Backpressure` retention is
+lossless: a full journal refuses new input. `PruneOldest` retention is durable
+but lossy, like the WAL's `OverwriteOldest`: a full journal accepts new input
+by dropping its oldest records, a lagging strict subscriber receives
+`PositionUnavailable { requested, oldest }`, and only an explicit
+`SkipWithNotification` edge continues past the gap. Recovery assessments
+report such edges as `LossyDelivery`, and retiring a producer does not wait for
+input that was already pruned. The receipt confirms durable
 acceptance for that scope, **not** downstream processing or an external effect.
 
 Registering an active name returns the same saved session. Each client submits

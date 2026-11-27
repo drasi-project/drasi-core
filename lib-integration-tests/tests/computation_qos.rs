@@ -1607,6 +1607,91 @@ async fn admitted(
     Ok(ack.expect("QoS deliveries are explicitly acknowledged"))
 }
 
+/// Durable but lossy ingress (the WAL's `OverwriteOldest`): a full lossy
+/// admission journal accepts new input by pruning its oldest records instead
+/// of refusing it. A lagging strict subscriber is told exactly which positions
+/// it lost; only an explicit skip policy continues past them. Pruned input does
+/// not block producer retirement, and receipts survive pruning and reopen.
+#[tokio::test]
+async fn lossy_admission_prunes_oldest_and_reports_strict_gaps_to_lagging_subscribers() -> Result<()>
+{
+    let directory = tempfile::tempdir()?;
+    let desired = definition(true, RetentionPolicy::PruneOldest, 2);
+    let channel = persistent(directory.path(), desired.clone()).await?;
+    channel.enable_admission(admission_options()?).await?;
+    let first = channel
+        .register_producer(ComponentId::try_new(
+            "00000000-0000-0000-0000-00000000012c",
+        )?)
+        .await?;
+    let second = channel
+        .register_producer(ComponentId::try_new(
+            "00000000-0000-0000-0000-00000000012d",
+        )?)
+        .await?;
+    let mut fast = endpoint(&channel, &desired, "fast", false)?;
+    let mut receiver = fast.pipe.take_receiver()?;
+    let mut receipts = Vec::new();
+    for position in 1..=4 {
+        receipts.push(if position == 1 {
+            channel.admit(&first, 1, &event(1)?).await?
+        } else {
+            channel
+                .admit(&second, position - 1, &event(position)?)
+                .await?
+        });
+        admitted(receiver.as_mut(), position)
+            .await?
+            .complete(HandlingOutcome::Handled)
+            .await?;
+    }
+    let progress = channel.progress().await?;
+    assert_eq!(progress.accepted, 4);
+    assert_eq!(progress.earliest_available, Some(3));
+    assert_eq!(progress.processed["slow"], 0);
+    assert_eq!(
+        channel.admit(&second, 3, &event(4)?).await?,
+        receipts[3],
+        "a retried input still returns its receipt"
+    );
+    channel.shutdown().await?;
+    drop((receiver, fast, channel));
+
+    let channel = persistent(directory.path(), desired.clone()).await?;
+    channel.enable_admission(admission_options()?).await?;
+    assert_eq!(
+        channel.admission_receipt(&second, 3).await?,
+        Some(receipts[3].clone())
+    );
+    let mut strict = endpoint(&channel, &desired, "slow", false)?;
+    let mut receiver = strict.pipe.take_receiver()?;
+    assert!(matches!(
+        receiver.receive().await,
+        Err(PipeError::PositionUnavailable {
+            requested: 0,
+            oldest: 3
+        })
+    ));
+    assert_eq!(channel.progress().await?.processed["slow"], 0);
+    drop((receiver, strict));
+    channel.retire_producer(&first).await?;
+    rejected(
+        channel.retire_producer(&second).await.unwrap_err(),
+        AdmissionRejection::PendingObligations,
+    );
+    let mut skip = endpoint(&channel, &desired, "slow", true)?;
+    let mut receiver = skip.pipe.take_receiver()?;
+    for position in 3..=4 {
+        admitted(receiver.as_mut(), position)
+            .await?
+            .complete(HandlingOutcome::Handled)
+            .await?;
+    }
+    channel.retire_producer(&second).await?;
+    channel.shutdown().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn cancelled_producer_admission_resolves_input_and_receipt_in_one_commit() -> Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};

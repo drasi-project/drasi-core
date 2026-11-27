@@ -31,9 +31,9 @@ impl AdmissionOptions {
     ) -> Result<(), PipeError> {
         self.validate()?;
         bounded_identifier(definition.stream.as_str())?;
-        if !definition.durable || definition.retention != RetentionPolicy::Backpressure {
+        if !definition.durable {
             return Err(backend(
-                "client admission requires a lossless persistent QoS channel",
+                "client admission requires a persistent QoS channel",
             ));
         }
         Ok(())
@@ -173,7 +173,6 @@ impl AdmissionState {
         self.identity.validate().map_err(PipeError::Backend)?;
         if self.version != 1
             || !definition.durable
-            || definition.retention != RetentionPolicy::Backpressure
             || self.identity.stream() != &definition.stream
             || !self.identity.persistent()
             || self.identity.construction_scope() != self.options.construction_scope
@@ -352,10 +351,17 @@ impl QosChannel {
             .as_mut()
             .ok_or(AdmissionRejection::NotEnabled)?;
         let producer = admission.producer(session)?;
-        if metadata
-            .cursors
-            .values()
-            .any(|cursor| !cursor.retired && cursor.position < producer.last_position)
+        // Lossy retention has already dropped input below its oldest record;
+        // a subscriber can no longer receive it and only reports the gap.
+        let pruned = self.definition.retention == RetentionPolicy::PruneOldest
+            && state
+                .oldest
+                .is_some_and(|oldest| producer.last_position < oldest);
+        if !pruned
+            && metadata
+                .cursors
+                .values()
+                .any(|cursor| !cursor.retired && cursor.position < producer.last_position)
         {
             return Err(AdmissionRejection::PendingObligations.into());
         }

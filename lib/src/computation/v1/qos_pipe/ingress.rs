@@ -197,6 +197,13 @@ impl SourceAdmission {
         }))
     }
 
+    /// Permanently delete the bound journal (see [`QosChannel::erase`]). The
+    /// graph calls this when it erases a source whose admission journal is a
+    /// graph-owned resource.
+    pub async fn erase_journal(&self) -> Result<(), PipeError> {
+        self.channel.erase().await
+    }
+
     pub fn channel(&self) -> &Arc<QosChannel> {
         &self.channel
     }
