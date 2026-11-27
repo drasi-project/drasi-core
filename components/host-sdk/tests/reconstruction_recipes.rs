@@ -799,7 +799,7 @@ async fn ordinary_factory_facades_retain_failures_retry_and_restore_the_same_con
         &mut resources,
         "credentials",
         ResourceRole::SecretStore,
-        json!({"kind":"configuration"}),
+        json!({"kind":"secretStore","provider":"secrets"}),
     );
     core.add_components(
         prepare(

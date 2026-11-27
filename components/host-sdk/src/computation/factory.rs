@@ -1698,12 +1698,17 @@ impl ComponentFactory for NativeFactory {
                 };
                 owners
                     .map(|owners| {
+                        // The coordinator receives pushed activation
+                        // credentials only; on-demand credentials stay with
+                        // the source.
                         let coordinator = self.create_source_bootstrap_with_identity(
                             context.component_id.clone(),
                             configuration.clone(),
                             scope.clone(),
                             owners,
-                            identity.clone(),
+                            identity.clone().filter(|_| {
+                                self.metadata.capabilities.services.activation_credentials
+                            }),
                         )?;
                         let declared = description
                             .coordination

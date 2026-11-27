@@ -49,6 +49,9 @@ checks every native library independently, including its build dependencies.
 | Sink | [drasi-computation-sink-storedproc-mssql](sinks/storedproc-mssql) | `drasi.mssql/storedproc` | Dynamic or Rust SDK; qualification deferred |
 | Sink | [drasi-computation-sink-storedproc-postgres](sinks/storedproc-postgres) | `drasi.postgres/storedproc` | Dynamic or Rust SDK |
 | Sink | [drasi-computation-sink-bridge](sinks/bridge) | `drasi.bridge/sink` | Static Rust factory |
+| Secret store provider | [drasi-computation-secret-store-file](secret_stores/file) | `drasi.file/secret-store` | Dynamic or Rust SDK |
+| Identity provider | [drasi-computation-identity-test-fixture](identity/test-fixture) | `drasi.test/identity` | Dynamic or Rust SDK; tests only |
+| Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`computation::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
 
 Production native components follow the
 [native source standard](sources/NATIVE-SOURCE-GUIDE.md), the
