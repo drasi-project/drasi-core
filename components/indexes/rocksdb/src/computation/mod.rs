@@ -18,8 +18,13 @@
 //! Bootstrap checkpoint clearing preserves committed output heads and generations.
 
 mod checkpoint;
+mod factory;
 mod output;
 mod session;
+
+pub use factory::{
+    plugin, plugin_with, RocksDbIndexFactory, CONFIGURATION_VERSION, ROCKSDB_INDEXES,
+};
 
 use std::{path::PathBuf, sync::Arc};
 

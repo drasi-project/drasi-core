@@ -164,6 +164,8 @@ members = [
   "components/computation-plugins/sinks/storedproc-mysql",
   "components/computation-plugins/sinks/storedproc-mssql",
   "components/computation-plugins/sinks/storedproc-postgres",
+  "components/computation-plugins/secret_stores/file",
+  "components/computation-plugins/identity/test-fixture",
 
   # Host SDK (host-side plugin loading and proxy types)
   "components/host-sdk",
@@ -247,6 +249,8 @@ drasi-computation-sink-sse = { version = "0.11.3", path = "components/computatio
 drasi-computation-sink-storedproc-mysql = { version = "0.11.3", path = "components/computation-plugins/sinks/storedproc-mysql" }
 drasi-computation-sink-storedproc-mssql = { path = "components/computation-plugins/sinks/storedproc-mssql" }
 drasi-computation-sink-storedproc-postgres = { version = "0.11.3", path = "components/computation-plugins/sinks/storedproc-postgres" }
+drasi-computation-secret-store-file = { version = "0.11.3", path = "components/computation-plugins/secret_stores/file" }
+drasi-computation-identity-test-fixture = { path = "components/computation-plugins/identity/test-fixture" }
 drasi-host-sdk = { version = "0.11.3", path = "components/host-sdk" }
 drasi-http-common = { version = "0.11.3", path = "components/http-common" }
 drasi-grpc-common = { version = "0.11.3", path = "components/grpc-common" }

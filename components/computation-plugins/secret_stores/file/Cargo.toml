@@ -1,0 +1,36 @@
+[package]
+rust-version.workspace = true
+name = "drasi-computation-secret-store-file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native secret store that reads a JSON map of named secrets from a file"
+readme = "README.md"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-family = "computation"
+abi-version = "0.1.0"
+kind = "secret-store-file"
+
+[dependencies]
+drasi-computation-plugin-sdk = { workspace = true }
+drasi-computation-contracts = { workspace = true }
+anyhow = "1"
+async-trait = "0.1"
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "sync"] }
+
+[dev-dependencies]
+drasi-computation-plugin-sdk = { workspace = true, features = ["test-support"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

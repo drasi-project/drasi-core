@@ -1,0 +1,181 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! File secret store: a JSON object mapping secret names to string values,
+//! read once when the store opens and kept in memory.
+
+use async_trait::async_trait;
+use drasi_computation_contracts::ImplementationIdentity;
+use drasi_computation_plugin_sdk::{
+    ConfigDefinition, ConfigOption, ConfigType, PluginDefinition, ProviderCategory,
+    ProviderCreateRequest, ProviderError, ProviderFactory, ProviderFactoryMetadata, SecretStore,
+    SecretStoreFactory, SecretValue,
+};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
+
+pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The provider kind.
+pub const FILE_SECRET_STORE: &str = "drasi.file/secret-store";
+pub const CONFIGURATION_VERSION: u32 = 1;
+
+pub fn plugin() -> anyhow::Result<PluginDefinition> {
+    PluginDefinition::new_with_providers(
+        PLUGIN_ID,
+        env!("CARGO_PKG_VERSION"),
+        vec![ProviderFactory::SecretStore(Arc::new(
+            FileSecretStoreFactory,
+        ))],
+    )
+}
+
+#[cfg(feature = "dynamic-plugin")]
+drasi_computation_plugin_sdk::export_computation_plugin!(plugin());
+
+fn configuration() -> anyhow::Result<ConfigDefinition> {
+    ConfigDefinition::try_new([ConfigOption::new(
+        "path",
+        ConfigType::String,
+        true,
+        "Path of a JSON file whose top-level object maps secret names to string values. \
+         The file is read once, when the store opens.",
+    )])
+}
+
+pub struct FileSecretStoreFactory;
+
+impl SecretStoreFactory for FileSecretStoreFactory {
+    fn metadata(&self) -> ProviderFactoryMetadata {
+        ProviderFactoryMetadata::new(
+            ImplementationIdentity::try_new(FILE_SECRET_STORE, "1")
+                .expect("valid file secret store identity"),
+            ProviderCategory::SecretStore,
+            CONFIGURATION_VERSION,
+            &configuration().expect("valid file secret store configuration"),
+        )
+    }
+
+    fn validate(&self, request: &ProviderCreateRequest) -> anyhow::Result<()> {
+        path(request).map(|_| ())
+    }
+
+    fn create(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<dyn SecretStore>> {
+        Ok(Arc::new(FileSecretStore {
+            path: path(request)?,
+            secrets: tokio::sync::OnceCell::new(),
+        }))
+    }
+}
+
+fn path(request: &ProviderCreateRequest) -> anyhow::Result<PathBuf> {
+    let path = request.configuration["path"]
+        .as_str()
+        .filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("the file secret store requires a nonempty path"))?;
+    Ok(PathBuf::from(path))
+}
+
+pub struct FileSecretStore {
+    path: PathBuf,
+    secrets: tokio::sync::OnceCell<HashMap<String, String>>,
+}
+
+#[async_trait]
+impl SecretStore for FileSecretStore {
+    async fn open(&self) -> anyhow::Result<()> {
+        let content = tokio::fs::read_to_string(&self.path)
+            .await
+            .map_err(|error| {
+                ProviderError::unavailable(format!(
+                    "cannot read secrets file {}: {}",
+                    self.path.display(),
+                    error.kind()
+                ))
+            })?;
+        // The parser's position-only message never quotes the file.
+        let secrets: HashMap<String, String> = serde_json::from_str(&content).map_err(|error| {
+            ProviderError::invalid(format!(
+                "secrets file {} is not a JSON object of strings (line {}, column {})",
+                self.path.display(),
+                error.line(),
+                error.column()
+            ))
+        })?;
+        self.secrets
+            .set(secrets)
+            .map_err(|_| anyhow::anyhow!("the file secret store is already open"))
+    }
+
+    async fn get_secret(&self, name: &str) -> Result<SecretValue, ProviderError> {
+        let secrets = self
+            .secrets
+            .get()
+            .ok_or_else(|| ProviderError::unavailable("the file secret store is not open"))?;
+        let value = secrets.get(name).ok_or_else(|| {
+            ProviderError::not_found(format!("secret {name} is not in the secrets file"))
+        })?;
+        SecretValue::new(value.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_computation_plugin_sdk::testing::{secret_store_conformance, ProviderUnderTest};
+    use drasi_computation_plugin_sdk::ProviderErrorReason;
+    use serde_json::json;
+
+    fn secrets_file(content: &str) -> anyhow::Result<tempfile::NamedTempFile> {
+        let file = tempfile::NamedTempFile::new()?;
+        std::fs::write(file.path(), content)?;
+        Ok(file)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn file_store_passes_secret_store_conformance() -> anyhow::Result<()> {
+        let file = secrets_file(r#"{"db-password":"s3cret","api":"{\"key\":1}"}"#)?;
+        secret_store_conformance(
+            plugin()?,
+            FILE_SECRET_STORE,
+            json!({"path": file.path()}),
+            &[
+                ("db-password", Some("s3cret")),
+                ("api", Some("{\"key\":1}")),
+                ("absent", None),
+            ],
+        )
+        .await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unreadable_or_invalid_files_fail_open_without_their_content() -> anyhow::Result<()> {
+        let missing = ProviderUnderTest::create(
+            plugin()?,
+            FILE_SECRET_STORE,
+            json!({"path": "/nonexistent/drasi-secrets.json"}),
+        )?;
+        let failure = missing.open().await.unwrap_err();
+        assert!(failure.retryable);
+        let invalid_file = secrets_file(r#"{"name": 42, "other": "hidden-value"}"#)?;
+        let invalid = ProviderUnderTest::create(
+            plugin()?,
+            FILE_SECRET_STORE,
+            json!({"path": invalid_file.path()}),
+        )?;
+        let failure = invalid.open().await.unwrap_err();
+        assert!(!failure.message.contains("hidden-value"));
+        assert_eq!(
+            ProviderError::from_failure(&failure).map(|error| error.reason),
+            Some(ProviderErrorReason::Invalid)
+        );
+        for configuration in [
+            json!({}),
+            json!({"path": ""}),
+            json!({"path": "a", "extra": 1}),
+        ] {
+            assert!(
+                ProviderUnderTest::create(plugin()?, FILE_SECRET_STORE, configuration).is_err()
+            );
+        }
+        Ok(())
+    }
+}

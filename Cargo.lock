@@ -3113,6 +3113,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-computation-identity-test-fixture"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-computation-middleware-common"
 version = "0.11.3"
 dependencies = [
@@ -3171,6 +3183,7 @@ dependencies = [
  "bytes",
  "drasi-computation-contracts",
  "drasi-computation-plugin-abi",
+ "drasi-core",
  "drasi-core-types",
  "futures-core",
  "futures-util",
@@ -3189,6 +3202,19 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid 1.29.0",
+]
+
+[[package]]
+name = "drasi-computation-secret-store-file"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3890,9 +3916,11 @@ dependencies = [
  "drasi-computation-bootstrap-postgres",
  "drasi-computation-bootstrap-sqlite",
  "drasi-computation-contracts",
+ "drasi-computation-identity-test-fixture",
  "drasi-computation-network-common",
  "drasi-computation-plugin-abi",
  "drasi-computation-plugin-sdk",
+ "drasi-computation-secret-store-file",
  "drasi-computation-sink-grpc",
  "drasi-computation-sink-http",
  "drasi-computation-sink-sse",
@@ -4058,6 +4086,8 @@ dependencies = [
  "bit-set",
  "bytes",
  "chrono",
+ "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
  "drasi-core",
  "drasi-plugin-sdk",
  "drasi-query-ast",
@@ -4090,6 +4120,8 @@ dependencies = [
  "bit-set",
  "bytes",
  "chrono",
+ "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
  "drasi-core",
  "drasi-core-types",
  "drasi-plugin-sdk",
@@ -4135,6 +4167,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
  "uuid 1.29.0",
 ]

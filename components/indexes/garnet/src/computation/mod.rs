@@ -18,6 +18,9 @@
 //! identities are isolated within the same Redis Cluster hash tag.
 
 mod checkpoint;
+mod factory;
+
+pub use factory::{plugin, GarnetIndexFactory, CONFIGURATION_VERSION, GARNET_INDEXES};
 
 use std::sync::Arc;
 
