@@ -30,7 +30,6 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_lib::computation::v1::*;
-use drasi_lib::context::{ComponentResource, ComponentResourceObserver};
 
 fn component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {
@@ -1022,84 +1021,12 @@ async fn weak_graph_publications_do_not_retain_shared_identity_owners() {
         .contains_key(&resource("provider")));
 }
 
-#[tokio::test]
-async fn compatibility_observers_reuse_untagged_legacy_bindings_without_weakening_binding_identity()
-{
-    let provider: Arc<dyn drasi_lib::identity::IdentityProvider> = Arc::new(
-        drasi_lib::identity::PasswordIdentityProvider::new("user", "private"),
-    );
-    let original_binding = Arc::new(LegacyIdentityResource(provider.clone()));
-    let mut graph = ComputationGraph::builder("legacy-normalization")
-        .fixture_service(Box::new(Idle(descriptor("first"))))
-        .fixture_service(Box::new(Idle(descriptor("second"))))
-        .declare_resource(specification(
-            "declared-identity",
-            ResourceRole::Identity,
-            ResourceOwnership::Borrowed,
-        ))
-        .unwrap()
-        .provide_resource(
-            resource("declared-identity"),
-            ResourceHandle::new(ResourceRole::Identity, original_binding.clone()),
-        )
-        .unwrap()
-        .build()
-        .unwrap();
-    let run = graph.run().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        control.deployment_report().await.unwrap();
-        let revision = control.desired_snapshot().revision.0;
-        for name in ["first", "second"] {
-            let handle = control.component_handle_by_id(&component(name)).unwrap();
-            GraphResourceObserver::new(control.clone(), handle.id().clone(), handle.generation())
-                .observe(vec![ComponentResource::Identity(provider.clone())])
-                .await
-                .unwrap();
-        }
-        let desired = published(&control, revision + 2).await;
-        assert_eq!(desired.resources.len(), 1);
-        for name in ["first", "second"] {
-            assert_eq!(
-                desired.component_resources[&component(name)],
-                BTreeSet::from([resource("declared-identity")])
-            );
-        }
-        probe_binding(
-            &control,
-            resource("declared-identity"),
-            ResourceRole::Identity,
-            original_binding,
-        )
-        .await;
-        let revision = control.desired_snapshot().revision.0;
-        for name in ["first", "second"] {
-            let handle = control.component_handle_by_id(&component(name)).unwrap();
-            GraphResourceObserver::new(control.clone(), handle.id().clone(), handle.generation())
-                .observe(Vec::new())
-                .await
-                .unwrap();
-        }
-        let desired = published(&control, revision + 2).await;
-        assert_eq!(desired.resources.len(), 1);
-        assert!(desired.component_resources.values().all(BTreeSet::is_empty));
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-    graph.dispose().await.unwrap();
-}
-
 #[test]
-fn standard_registry_keeps_every_native_and_legacy_factory_registered() {
+fn standard_registry_keeps_every_built_in_factory_registered() {
     let mut registry = FactoryRegistry::standard();
     let factories: Vec<Arc<dyn ComponentFactory>> = vec![
-        Arc::new(LegacySourceFactory::default()),
-        Arc::new(SourcePluginAdapterFactory::default()),
-        Arc::new(LegacyReactionFactory::default()),
-        Arc::new(ReactionPluginAdapterFactory::default()),
         Arc::new(QueryReplayFactory::default()),
         Arc::new(QueryResultsOutletFactory::default()),
-        Arc::new(WalReplaySourceFactory::default()),
         Arc::new(ComputationTopologyFactory::default()),
     ];
     for factory in factories {

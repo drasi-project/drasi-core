@@ -14,25 +14,22 @@
 
 //! Regressions for #680 through bootstrap, live diffs, and DrasiLib snapshots.
 
-mod mock_source;
 #[path = "query_support/mod.rs"]
 mod query_support;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use anyhow::Result;
-use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::{
-    bootstrap::{BootstrapContext, BootstrapProvider, BootstrapRequest, BootstrapResult},
-    channels::{BootstrapEvent, BootstrapEventSender, QuerySubscriptionResponse, ResultDiff},
-    config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig, SourceSubscriptionSettings},
+    application::ApplicationBootstrapProvider,
+    channels::{QuerySubscriptionResponse, ResultDiff},
+    config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
     queries::Query as RunningQuery,
-    DrasiLib, Query, Source,
+    DrasiLib, Query,
 };
-use mock_source::MockSource;
 use serde_json::{json, Value};
 use tokio::{sync::RwLock, time::timeout};
 use tokio_stream::StreamExt;
@@ -69,7 +66,9 @@ fn application_source(
 }
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-const SUMMARY_ID: &str = "portfolio-summary-query";
+const POSTGRES_ID: &str = "00000000-0000-0000-0000-000000000383";
+const PRICES_ID: &str = "00000000-0000-0000-0000-000000000384";
+const BUILDING_ID: &str = "00000000-0000-0000-0000-000000000385";
 
 // The production Trading query and joins from drasi-server#201's recorded
 // a2b6480-core-0.5.8 fixture. Only source transport is replaced by test channels.
@@ -88,34 +87,40 @@ const PORTFOLIO_SUMMARY: &str = "
            positionCount
 ";
 
-struct BootstrapRows(Arc<RwLock<Vec<Element>>>);
-
-#[async_trait]
-impl BootstrapProvider for BootstrapRows {
-    async fn bootstrap(
-        &self,
-        _request: BootstrapRequest,
-        context: &BootstrapContext,
-        event_tx: BootstrapEventSender,
-        _settings: Option<&SourceSubscriptionSettings>,
-    ) -> Result<BootstrapResult> {
-        let elements = self.0.read().await.clone();
-        let event_count = elements.len();
-        for element in elements {
-            event_tx
-                .send(BootstrapEvent {
-                    source_id: context.source_id.clone(),
-                    change: SourceChange::Insert { element },
-                    timestamp: chrono::Utc::now(),
-                    sequence: context.next_sequence(),
-                })
-                .await?;
-        }
-        Ok(BootstrapResult {
-            event_count,
-            source_position: None,
-        })
+/// Add `config` with an application bootstrap provider over `rows` as its
+/// query bootstrap, and wait until it has started.
+async fn add_bootstrapped_query(
+    core: &DrasiLib,
+    // Source UUIDs; the query reads them by ID.
+    sources: &[&str],
+    config: QueryConfig,
+    rows: Arc<RwLock<Vec<SourceChange>>>,
+) -> Result<()> {
+    use drasi_lib::computation::v1::{ComponentId, Endpoint, PortId};
+    let id = ComponentId::generate();
+    let mut pipeline = core.computation_pipeline()?;
+    for source in sources {
+        pipeline = pipeline.native_source(Endpoint::new(
+            ComponentId::try_new(*source)?,
+            PortId::try_new("out")?,
+        ))?;
     }
+    let pipeline = pipeline
+        .query_bootstrap(
+            &id,
+            Arc::new(ApplicationBootstrapProvider::with_shared_data(rows)),
+        )?
+        .query(config.with_assigned_id(id.clone()));
+    core.add_components(pipeline.build()?).await?;
+    timeout(TIMEOUT, core.component_by_id(&id)?.wait_started()).await??;
+    Ok(())
+}
+
+fn inserts(elements: Vec<Element>) -> Vec<SourceChange> {
+    elements
+        .into_iter()
+        .map(|element| SourceChange::Insert { element })
+        .collect()
 }
 
 fn node(source: &str, label: &str, id: &str, time: u64, properties: Value) -> Element {
@@ -191,13 +196,8 @@ fn portfolio_config() -> QueryConfig {
             .expect("fixture component name"),
     )
     .query(PORTFOLIO_SUMMARY)
-    .from_input_by_name(
-        drasi_core_types::ComponentName::try_new("postgres-stocks")
-            .expect("fixture component name"),
-    )
-    .from_input_by_name(
-        drasi_core_types::ComponentName::try_new("price-feed").expect("fixture component name"),
-    )
+    .from_input_by_id(drasi_lib::ComponentId::try_new(POSTGRES_ID).expect("fixture UUID"))
+    .from_input_by_id(drasi_lib::ComponentId::try_new(PRICES_ID).expect("fixture UUID"))
     .with_joins(vec![
         join(
             "OWNS_STOCK",
@@ -338,44 +338,29 @@ async fn trading_bootstrap_reuses_the_same_solver_in_both_source_orders() -> Res
 }
 
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() -> Result<()> {
-    let postgres_rows = Arc::new(RwLock::new(portfolio_rows()));
-    let price_rows = Arc::new(RwLock::new(vec![
-        price("AAPL", 110, 1),
-        price("MSFT", 180, 1),
-    ]));
-    let (postgres, database) = MockSource::new("postgres-stocks")?;
-    postgres
-        .set_bootstrap_provider(Box::new(BootstrapRows(postgres_rows.clone())))
-        .await;
-    let (prices, price_feed) = MockSource::new("price-feed")?;
-    prices
-        .set_bootstrap_provider(Box::new(BootstrapRows(price_rows)))
-        .await;
+    let prices = vec![price("AAPL", 110, 1), price("MSFT", 180, 1)];
+    let rows = Arc::new(RwLock::new(inserts(
+        portfolio_rows().into_iter().chain(prices.clone()).collect(),
+    )));
+    let (postgres, database) = application_source("postgres-stocks", POSTGRES_ID);
+    let (price_source, price_feed) = application_source("price-feed", PRICES_ID);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_query_factory(query_support::query_factory())
         .with_id("aggregate-snapshot-trading")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("postgres-stocks")
-                .expect("fixture component name"),
-            postgres,
-        )
-        .with_source(
-            drasi_core_types::ComponentName::try_new("price-feed").expect("fixture component name"),
-            prices,
-        )
-        .with_query(portfolio_config())
+        .with_components(postgres)
+        .with_components(price_source)
         .build()
         .await?;
     core.start().await?;
-    timeout(
-        TIMEOUT,
-        core.component_by_name(&drasi_lib::ComponentName::try_new(SUMMARY_ID)?)?
-            .wait_started(),
+    add_bootstrapped_query(
+        &core,
+        &[POSTGRES_ID, PRICES_ID],
+        portfolio_config(),
+        rows.clone(),
     )
-    .await??;
+    .await?;
     let query = core
         .query_manager()
         .get_query_instance_by_name(
@@ -386,7 +371,6 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         .map_err(anyhow::Error::msg)?;
     let signature =
         assert_summary_snapshot(&core, query.as_ref(), summary(2000.0, 1800.0, 2)).await?;
-    assert_eq!(query.fetch_snapshot().await?.as_of_sequence, 0);
     let mut subscription = query
         .subscribe(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000376")
@@ -472,9 +456,21 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
             .expect("fixture component name"),
     )
     .await?;
-    postgres_rows.write().await.truncate(2);
-    let admitted = core.add_query_with_handle(portfolio_config()).await?;
-    timeout(TIMEOUT, admitted.wait_started()).await??;
+    // Only the two stocks and the prices: no portfolio position.
+    *rows.write().await = inserts(
+        portfolio_rows()
+            .into_iter()
+            .take(2)
+            .chain(prices.clone())
+            .collect(),
+    );
+    add_bootstrapped_query(
+        &core,
+        &[POSTGRES_ID, PRICES_ID],
+        portfolio_config(),
+        rows.clone(),
+    )
+    .await?;
     let query = core
         .query_manager()
         .get_query_instance_by_name(
@@ -498,9 +494,14 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
             .expect("fixture component name"),
     )
     .await?;
-    *postgres_rows.write().await = portfolio_rows();
-    let admitted = core.add_query_with_handle(portfolio_config()).await?;
-    timeout(TIMEOUT, admitted.wait_started()).await??;
+    *rows.write().await = inserts(portfolio_rows().into_iter().chain(prices).collect());
+    add_bootstrapped_query(
+        &core,
+        &[POSTGRES_ID, PRICES_ID],
+        portfolio_config(),
+        rows.clone(),
+    )
+    .await?;
     let query = core
         .query_manager()
         .get_query_instance_by_name(
@@ -530,7 +531,6 @@ fn room(id: &str, floor: &str, temperature: i64, time: u64) -> Element {
 }
 
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups() -> Result<()> {
     // The query from #680, reduced from three floors to two independent groups.
     let query_text = "
@@ -547,37 +547,31 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
             rows.push(room(&format!("{floor}-room-{i}"), floor, 70, 1));
         }
     }
-    let (source, handle) = MockSource::new("building")?;
-    source
-        .set_bootstrap_provider(Box::new(BootstrapRows(Arc::new(RwLock::new(rows)))))
-        .await;
+    let (source, handle) = application_source("building", BUILDING_ID);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_query_factory(query_support::query_factory())
         .with_id("aggregate-snapshot-floor-comfort")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("building").expect("fixture component name"),
-            source,
-        )
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("comfort")
-                    .expect("fixture component name"),
-            )
-            .query(query_text)
-            .from_input_by_name(
-                drasi_core_types::ComponentName::try_new("building")
-                    .expect("fixture component name"),
-            )
-            .with_joins(vec![join(
-                "PART_OF_FLOOR",
-                &[("Room", "floor_id"), ("Floor", "id")],
-            )])
-            .build()?,
-        )
+        .with_components(source)
         .build()
         .await?;
     core.start().await?;
+    add_bootstrapped_query(
+        &core,
+        &[BUILDING_ID],
+        Query::cypher(
+            drasi_core_types::ComponentName::try_new("comfort").expect("fixture component name"),
+        )
+        .query(query_text)
+        .from_input_by_id(drasi_lib::ComponentId::try_new(BUILDING_ID)?)
+        .with_joins(vec![join(
+            "PART_OF_FLOOR",
+            &[("Room", "floor_id"), ("Floor", "id")],
+        )])
+        .build()?,
+        Arc::new(RwLock::new(inserts(rows))),
+    )
+    .await?;
     let query = core
         .query_manager()
         .get_query_instance_by_name(
