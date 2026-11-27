@@ -126,7 +126,11 @@ impl GraphTelemetry {
             let identity = QueryRecoveryIdentity::from_envelope(envelope)?;
             let sequence = QueryChangeCodec::query_sequence(envelope)?;
             let generation = QueryChangeCodec::query_generation(envelope)?;
-            let producer = match GraphProducerProgress::from_query_envelope(envelope)? {
+            // A query plugin's output epoch is the host-supplied producer
+            // incarnation, not one recomputed from its recovery identity.
+            let producer = match GraphProducerProgress::from_query_envelope(envelope)?.or(
+                GraphProducerProgress::from_upstream_query(envelope, identity.query_id())?,
+            ) {
                 Some(progress) => progress.identity().clone(),
                 None => identity.output_producer(envelope.system().stream().clone(), generation)?,
             };

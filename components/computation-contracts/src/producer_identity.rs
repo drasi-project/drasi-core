@@ -191,12 +191,29 @@ impl GraphProducerProgress {
         ancestor: Option<&Arc<crate::Lineage>>,
         allow_query_ancestor: bool,
     ) -> anyhow::Result<(Option<Self>, bool)> {
+        let Some(progress) = Self::latest(envelope)? else {
+            return Ok((None, false));
+        };
+        if progress.identity.stream != *stream
+            && (allow_query_ancestor || has_ancestor_stream(ancestor, &progress.identity.stream))
+        {
+            return Ok((None, !progress.identity.persistent));
+        }
+        anyhow::ensure!(
+            progress.identity.stream == *stream,
+            "graph producer progress does not identify the immediate producer"
+        );
+        Ok((Some(progress), false))
+    }
+
+    /// The most recent producer progress marker, from any stream.
+    fn latest(envelope: &ChangeEnvelope) -> anyhow::Result<Option<Self>> {
         let Some(entry) = envelope
             .annotations()
             .entries()
             .find(|entry| entry.key() == PROGRESS)
         else {
-            return Ok((None, false));
+            return Ok(None);
         };
         let ContextValue::Bytes(bytes) = entry.value() else {
             anyhow::bail!("graph producer progress is not bytes");
@@ -211,16 +228,22 @@ impl GraphProducerProgress {
             progress.sequence > 0 && &progress.identity.component_id == entry.contributor(),
             "graph producer progress does not identify the immediate producer"
         );
-        if progress.identity.stream != *stream
-            && (allow_query_ancestor || has_ancestor_stream(ancestor, &progress.identity.stream))
-        {
-            return Ok((None, !progress.identity.persistent));
-        }
-        anyhow::ensure!(
-            progress.identity.stream == *stream,
-            "graph producer progress does not identify the immediate producer"
-        );
-        Ok((Some(progress), false))
+        Ok(Some(progress))
+    }
+
+    /// The progress `query` recorded on an ancestor stream, when it is the
+    /// latest marker: a transformer that derives an output without stamping
+    /// its own progress keeps its upstream query's marker as history, and that
+    /// marker carries the query's actual output epoch.
+    pub fn from_upstream_query(
+        envelope: &ChangeEnvelope,
+        query: &ComponentId,
+    ) -> anyhow::Result<Option<Self>> {
+        Ok(Self::latest(envelope)?.filter(|progress| {
+            progress.identity.component_id == *query
+                && progress.identity.stream != *envelope.system().stream()
+                && has_ancestor_stream(envelope.lineage(), &progress.identity.stream)
+        }))
     }
 }
 
@@ -243,4 +266,77 @@ pub fn has_distinct_producer_lineage(envelope: &ChangeEnvelope) -> bool {
         ancestor = entry.parent();
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{GraphChangeCodec, SystemMetadata};
+    use drasi_core_types::models::{
+        Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
+    };
+
+    fn producer(component: &str, stream: &str) -> GraphProducerIdentity {
+        GraphProducerIdentity::volatile(
+            "scope".into(),
+            "graph".into(),
+            ComponentId::try_new(component).unwrap(),
+            StreamId::try_new(stream).unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn output(producer: &GraphProducerIdentity) -> ChangeEnvelope {
+        let mut envelope = GraphChangeCodec::encode_change(
+            SourceChange::Insert {
+                element: Element::Node {
+                    metadata: ElementMetadata {
+                        reference: ElementReference::new("s", "a"),
+                        labels: Arc::from(Vec::<Arc<str>>::new()),
+                        effective_from: 1,
+                    },
+                    properties: ElementPropertyMap::from(serde_json::json!({})),
+                },
+            },
+            producer.stream().clone(),
+            1,
+            None,
+        )
+        .unwrap();
+        GraphProducerProgress::annotate(&mut envelope, producer, 1).unwrap();
+        envelope
+    }
+
+    fn derived(input: &ChangeEnvelope, stream: &str) -> ChangeEnvelope {
+        let stream = StreamId::try_new(stream).unwrap();
+        input.derive(
+            crate::emission_id(&stream, 1).unwrap(),
+            input.changes().clone(),
+            SystemMetadata::new(stream, 1),
+        )
+    }
+
+    #[test]
+    fn upstream_query_progress_is_its_latest_ancestor_marker() {
+        let query_id = "cb8af9d6-584e-5f22-aaec-5f4c14d3e5af";
+        let query = producer(query_id, "query/out");
+        let query_output = output(&query);
+        let transformed = derived(&query_output, "transformer/out");
+        let id = ComponentId::try_new(query_id).unwrap();
+
+        let upstream = GraphProducerProgress::from_upstream_query(&transformed, &id).unwrap();
+        assert_eq!(upstream.map(|progress| progress.identity), Some(query));
+        // The query's own output is read through its current-stream marker.
+        assert!(
+            GraphProducerProgress::from_upstream_query(&query_output, &id)
+                .unwrap()
+                .is_none()
+        );
+        let other = ComponentId::try_new("0b5e5d55-0b44-5c1e-9c55-0d1b2a9f1c33").unwrap();
+        assert!(
+            GraphProducerProgress::from_upstream_query(&transformed, &other)
+                .unwrap()
+                .is_none()
+        );
+    }
 }
