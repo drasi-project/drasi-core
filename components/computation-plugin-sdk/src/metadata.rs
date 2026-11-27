@@ -325,6 +325,10 @@ pub struct HostServices {
     /// Activation credentials from a Host identity resource.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub activation_credentials: bool,
+    /// On-demand credentials from a Host identity resource, requested with
+    /// a bounded context during an activation (`ServiceBindings::credentials`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub credentials: bool,
 }
 
 impl HostServices {
@@ -423,6 +427,143 @@ impl Capabilities {
 
     pub fn declares_output_follows(&self) -> bool {
         !self.output_follows.is_empty()
+    }
+}
+
+/// The category of a provider factory, and so the Host resource role of the
+/// providers it constructs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderCategory {
+    SecretStore,
+    Identity,
+    Indexes,
+}
+
+impl ProviderCategory {
+    /// The protocol version this SDK implements for the category.
+    pub fn protocol_version(self) -> u32 {
+        match self {
+            Self::SecretStore => abi::secret_store::PROTOCOL_VERSION,
+            Self::Identity => abi::identity::PROTOCOL_VERSION,
+            Self::Indexes => 1,
+        }
+    }
+
+    /// The providers-extension category code; index providers have none.
+    pub fn abi_category(self) -> Option<u32> {
+        match self {
+            Self::SecretStore => Some(abi::providers::category::SECRET_STORE),
+            Self::Identity => Some(abi::providers::category::IDENTITY),
+            Self::Indexes => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SecretStore => "secretStore",
+            Self::Identity => "identity",
+            Self::Indexes => "indexes",
+        }
+    }
+}
+
+impl std::fmt::Display for ProviderCategory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+fn default_provider_concurrency() -> u32 {
+    16
+}
+
+/// The most concurrent requests a provider may declare.
+pub const MAX_PROVIDER_CONCURRENCY: u32 = 64;
+
+/// One provider factory's published declaration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProviderFactoryMetadata {
+    /// Provider kind (`drasi.<family>/<name>`) and implementation version.
+    /// The plugin's provenance is filled in by the plugin definition.
+    pub implementation: ImplementationIdentity,
+    pub category: ProviderCategory,
+    /// The category protocol the factory implements.
+    pub protocol_version: u32,
+    pub configuration_version: u32,
+    pub configuration: ConfigSchema,
+    /// Every configuration field is described.
+    pub details: crate::ConfigDetails,
+    /// Concurrent requests per provider, 1..=64.
+    #[serde(default = "default_provider_concurrency")]
+    pub max_concurrency: u32,
+    /// Index providers only: storage does not survive the provider.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub volatile: bool,
+}
+
+impl ProviderFactoryMetadata {
+    /// A declaration with the category's protocol, default concurrency and
+    /// the schema and details of `configuration`.
+    pub fn new(
+        implementation: ImplementationIdentity,
+        category: ProviderCategory,
+        configuration_version: u32,
+        configuration: &crate::ConfigDefinition,
+    ) -> Self {
+        Self {
+            implementation,
+            category,
+            protocol_version: category.protocol_version(),
+            configuration_version,
+            configuration: configuration.schema(),
+            details: configuration.details(),
+            max_concurrency: default_provider_concurrency(),
+            volatile: false,
+        }
+    }
+
+    pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
+        self.implementation.validate()?;
+        anyhow::ensure!(
+            self.implementation.plugin.as_ref() == Some(plugin),
+            "provider factory plugin provenance mismatch"
+        );
+        anyhow::ensure!(
+            self.protocol_version == self.category.protocol_version(),
+            "provider factory {} implements {} protocol {} but this SDK supports {}",
+            self.implementation.name,
+            self.category,
+            self.protocol_version,
+            self.category.protocol_version()
+        );
+        anyhow::ensure!(
+            self.configuration_version > 0,
+            "invalid provider configuration version"
+        );
+        anyhow::ensure!(
+            (1..=MAX_PROVIDER_CONCURRENCY).contains(&self.max_concurrency),
+            "provider concurrency must be 1..={MAX_PROVIDER_CONCURRENCY}"
+        );
+        anyhow::ensure!(
+            !self.volatile || self.category == ProviderCategory::Indexes,
+            "only index providers declare volatile storage"
+        );
+        crate::configuration::ensure_camel_case_configuration(&self.configuration)?;
+        self.details.validate_schema(&self.configuration)?;
+        if let Some(field) = self
+            .configuration
+            .fields
+            .keys()
+            .find(|field| !self.details.fields.contains_key(*field))
+        {
+            anyhow::bail!(
+                "provider factory {} does not describe configuration field {field}",
+                self.implementation.name
+            );
+        }
+        Ok(())
     }
 }
 
@@ -994,9 +1135,9 @@ mod abi_version_tests {
     #[test]
     fn accepts_only_this_pre_release_version() {
         assert!(super::accepts_abi_version(super::abi::ABI_VERSION));
-        assert!(super::accepts_abi_version("0.2.7"));
+        assert!(super::accepts_abi_version("0.1.7"));
         assert!(!super::accepts_abi_version("0.0.1"));
-        assert!(!super::accepts_abi_version("0.1.0"));
+        assert!(!super::accepts_abi_version("0.2.0"));
         assert!(!super::accepts_abi_version("0.3.0"));
         assert!(!super::accepts_abi_version("0.1"));
         assert!(!super::accepts_abi_version("5.0.0"));

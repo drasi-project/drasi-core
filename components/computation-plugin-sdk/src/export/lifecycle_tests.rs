@@ -1466,6 +1466,7 @@ async fn lifecycle_operations_require_a_matching_context_before_any_hook() -> an
             crate::ActivationCredentials::Token {
                 username: "test-user".into(),
                 token: "test-credential".into(),
+                expires_at_ms: None,
             },
         ))?,
     );
@@ -2446,6 +2447,7 @@ async fn credential_bound_updates_recheck_the_same_description_only_factory_plan
                     crate::ActivationCredentials::Token {
                         username: "test-user".into(),
                         token: "test-credential".into(),
+                        expires_at_ms: None,
                     },
                 ))?,
             )

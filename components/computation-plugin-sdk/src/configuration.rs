@@ -164,6 +164,20 @@ impl ConfigDetails {
     }
 }
 
+/// Every published top-level configuration key is lowerCamelCase
+/// (`intervalMs`, `host`), the one key convention of native plugins.
+pub fn ensure_camel_case_configuration(schema: &ConfigSchema) -> Result<()> {
+    for name in schema.fields.keys() {
+        let mut chars = name.chars();
+        ensure!(
+            chars.next().is_some_and(|first| first.is_ascii_lowercase())
+                && chars.all(|c| c.is_ascii_alphanumeric()),
+            "configuration key `{name}` is not lowerCamelCase"
+        );
+    }
+    Ok(())
+}
+
 /// One declaration supplies both the old field/type schema and optional details.
 pub struct ConfigOption {
     name: String,

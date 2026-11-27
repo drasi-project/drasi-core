@@ -33,6 +33,9 @@ mod management;
 mod output_follow;
 mod output_reads;
 #[cfg(test)]
+mod provider_tests;
+mod providers;
+#[cfg(test)]
 mod query_telemetry_tests;
 #[cfg(test)]
 mod service_tests;
@@ -163,6 +166,8 @@ pub struct ServiceBindings {
     pub admission: Option<crate::NativeAdmission>,
     pub output_snapshots: Option<crate::NativeOutputSnapshots>,
     pub processing: Option<crate::NativeProcessing>,
+    /// On-demand credentials from the bound identity resource.
+    pub credentials: Option<crate::identity::CredentialService>,
 }
 
 impl ServiceBindings {
@@ -190,6 +195,10 @@ impl ServiceBindings {
         self.processing = Some(processing);
         self
     }
+    pub fn with_credentials(mut self, credentials: crate::identity::CredentialService) -> Self {
+        self.credentials = Some(credentials);
+        self
+    }
     /// The declared services this binding set uses.
     fn check(
         &self,
@@ -207,6 +216,10 @@ impl ServiceBindings {
         anyhow::ensure!(
             self.output_snapshots.is_none() || services.output_snapshot_reads,
             "native factory does not declare output snapshot reads"
+        );
+        anyhow::ensure!(
+            self.credentials.is_none() || services.credentials,
+            "native factory does not declare on-demand credentials"
         );
         anyhow::ensure!(
             self.consumer_progress.is_some() == services.consumer_progress,
@@ -287,6 +300,8 @@ pub struct PluginDefinition {
     schemas: Vec<Arc<Schema>>,
     bootstrap_factories: Vec<Arc<dyn crate::BootstrapFactory>>,
     bootstrap_metadata: Vec<crate::BootstrapFactoryMetadata>,
+    providers: Vec<crate::providers::ProviderFactory>,
+    provider_metadata: Vec<crate::metadata::ProviderFactoryMetadata>,
     configurations: crate::configuration::ConfigurationMetadata,
 }
 impl PluginDefinition {
@@ -312,6 +327,29 @@ impl PluginDefinition {
             !factories.is_empty() || !bootstrap_factories.is_empty(),
             "native plugin has no component or bootstrap factories"
         );
+        Self::build(id, version, factories, schemas)?.with_bootstrap_factories(bootstrap_factories)
+    }
+
+    /// Construct a library that only publishes provider factories (secret
+    /// stores, identity providers or in-process index providers).
+    pub fn new_with_providers(
+        id: impl Into<Arc<str>>,
+        version: impl Into<Arc<str>>,
+        providers: Vec<crate::providers::ProviderFactory>,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            !providers.is_empty(),
+            "native plugin has no component, bootstrap or provider factories"
+        );
+        Self::build(id, version, Vec::new(), Vec::new())?.with_providers(providers)
+    }
+
+    fn build(
+        id: impl Into<Arc<str>>,
+        version: impl Into<Arc<str>>,
+        factories: Vec<Arc<dyn Factory>>,
+        schemas: Vec<Arc<Schema>>,
+    ) -> anyhow::Result<Self> {
         let plugin = PluginIdentity {
             id: id.into(),
             version: version.into(),
@@ -376,22 +414,23 @@ impl PluginDefinition {
                 .collect::<anyhow::Result<_>>()?,
         };
         configurations.validate(&metadata)?;
-        Self {
+        Ok(Self {
             metadata,
             factories,
             schemas,
             bootstrap_factories: Vec::new(),
             bootstrap_metadata: Vec::new(),
+            providers: Vec::new(),
+            provider_metadata: Vec::new(),
             configurations,
-        }
-        .with_bootstrap_factories(bootstrap_factories)
+        })
     }
     pub fn with_bootstrap_factories(
         mut self,
         factories: Vec<Arc<dyn crate::BootstrapFactory>>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            !self.factories.is_empty() || !factories.is_empty(),
+            !self.factories.is_empty() || !factories.is_empty() || !self.providers.is_empty(),
             "native plugin has no component or bootstrap factories"
         );
         let mut identities = std::collections::BTreeSet::new();
@@ -423,6 +462,109 @@ impl PluginDefinition {
         self.bootstrap_factories = factories;
         self.bootstrap_metadata = metadata;
         Ok(self)
+    }
+
+    /// Publish provider factories, replacing any published before. Each
+    /// declaration is validated with this plugin's provenance; identities are
+    /// unique within the plugin.
+    pub fn with_providers(
+        mut self,
+        providers: Vec<crate::providers::ProviderFactory>,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            !self.factories.is_empty()
+                || !self.bootstrap_factories.is_empty()
+                || !providers.is_empty(),
+            "native plugin has no component, bootstrap or provider factories"
+        );
+        let mut identities = std::collections::BTreeSet::new();
+        let metadata = providers
+            .iter()
+            .map(|provider| {
+                let mut metadata = provider.metadata();
+                anyhow::ensure!(
+                    metadata.category == provider.category(),
+                    "provider factory {} declares category {} but implements {}",
+                    metadata.implementation.name,
+                    metadata.category,
+                    provider.category()
+                );
+                anyhow::ensure!(
+                    metadata
+                        .implementation
+                        .plugin
+                        .as_ref()
+                        .is_none_or(|p| p == &self.metadata.plugin),
+                    "provider factory declared conflicting plugin provenance"
+                );
+                metadata.implementation.plugin = Some(self.metadata.plugin.clone());
+                metadata.validate(&self.metadata.plugin).with_context(|| {
+                    format!("invalid provider factory {}", metadata.implementation.name)
+                })?;
+                anyhow::ensure!(
+                    identities.insert((
+                        metadata.implementation.name.clone(),
+                        metadata.implementation.version.clone()
+                    )),
+                    "duplicate provider factory {}",
+                    metadata.implementation.name
+                );
+                Ok(metadata)
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        crate::providers::encode_metadata(&metadata)?;
+        self.providers = providers;
+        self.provider_metadata = metadata;
+        Ok(self)
+    }
+
+    /// The plugin's identity and component factory declarations.
+    pub fn metadata(&self) -> &PluginMetadata {
+        &self.metadata
+    }
+
+    /// The published provider declarations, in registration order.
+    pub fn provider_metadata(&self) -> &[crate::metadata::ProviderFactoryMetadata] {
+        &self.provider_metadata
+    }
+
+    /// Whether the definition publishes nothing that crosses the ABI.
+    pub fn is_empty(&self) -> bool {
+        self.factories.is_empty()
+            && self.bootstrap_factories.is_empty()
+            && self.providers.is_empty()
+    }
+
+    /// Take out the in-process index providers, with their declarations, so a
+    /// Host can link them directly; the rest of the definition stays
+    /// exportable. Hosts call this before `ExportedPlugin::new`.
+    #[cfg(feature = "indexes")]
+    pub fn split_index_providers(
+        &mut self,
+    ) -> Vec<(
+        crate::metadata::ProviderFactoryMetadata,
+        Arc<dyn crate::providers::IndexProviderFactory>,
+    )> {
+        let mut indexes = Vec::new();
+        let mut providers = Vec::new();
+        let mut metadata = Vec::new();
+        for (provider, declaration) in std::mem::take(&mut self.providers)
+            .into_iter()
+            .zip(std::mem::take(&mut self.provider_metadata))
+        {
+            match provider {
+                crate::providers::ProviderFactory::Indexes(factory) => {
+                    indexes.push((declaration, factory))
+                }
+                provider => {
+                    providers.push(provider);
+                    metadata.push(declaration);
+                }
+            }
+        }
+        self.providers = providers;
+        self.provider_metadata = metadata;
+        indexes
     }
 }
 
@@ -482,6 +624,13 @@ unsafe impl Sync for ExportedPlugin {}
 impl ExportedPlugin {
     pub fn new(definition: PluginDefinition) -> anyhow::Result<Self> {
         definition.metadata.validate()?;
+        anyhow::ensure!(
+            definition
+                .provider_metadata
+                .iter()
+                .all(|provider| provider.category.abi_category().is_some()),
+            "index providers are static-only; register the plugin in process"
+        );
         let manifest = serde_json::to_vec(&definition.metadata)?.into_boxed_slice();
         anyhow::ensure!(
             manifest.len() <= abi::MAX_METADATA_BYTES,
@@ -566,6 +715,9 @@ impl ExportedPlugin {
     }
     pub fn consumer(&self) -> *const abi::consumer::PluginConsumerV1 {
         &PLUGIN_CONSUMER
+    }
+    pub fn providers(&self) -> *const abi::providers::PluginProvidersV1 {
+        &providers::EXTENSION
     }
     /// # Safety
     /// out must be a writable, unowned PluginHandle. The caller must release the
@@ -1364,6 +1516,11 @@ unsafe extern "C" fn create_component(
                     .transpose()?,
                 processing: (!bindings.processing.is_null())
                     .then(|| unsafe { crate::NativeProcessing::from_borrowed(bindings.processing) })
+                    .transpose()?,
+                credentials: (!bindings.credentials.is_null())
+                    .then(|| unsafe {
+                        crate::identity::CredentialService::from_borrowed(bindings.credentials)
+                    })
                     .transpose()?,
             };
             services.check(declared, metadata.capabilities.indexed_processing)?;
@@ -2365,12 +2522,25 @@ async fn execute_payload(
             drop(context);
             if instance.activation_credentials_bound {
                 started.map_err(|error| {
+                    // Only a credential-free reason survives redaction.
+                    let unsupported = error
+                        .chain()
+                        .find_map(|cause| {
+                            cause.downcast_ref::<crate::identity::UnsupportedCredentials>()
+                        })
+                        .copied();
+                    let redacted = match unsupported {
+                        Some(unsupported) => anyhow::anyhow!(
+                            "native activation with credentials failed: {unsupported}"
+                        ),
+                        None => anyhow::anyhow!("native activation with credentials failed"),
+                    };
                     match error.downcast::<crate::lifecycle::LifecycleError>() {
                         Ok(error) => anyhow::Error::from(crate::lifecycle::LifecycleError::new(
                             error.kind(),
-                            anyhow::anyhow!("native activation with credentials failed"),
+                            redacted,
                         )),
-                        Err(_) => anyhow::anyhow!("native activation with credentials failed"),
+                        Err(_) => redacted,
                     }
                 })?;
             } else {

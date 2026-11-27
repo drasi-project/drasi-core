@@ -39,19 +39,10 @@ use drasi_computation_contracts::{ComponentId, InputBinding, InputEnvelope};
 use serde_json::Value;
 use std::time::Duration;
 
-/// Every published top-level configuration key is lowerCamelCase
-/// (`intervalMs`, `host`), the one key convention of native plugins.
-pub fn ensure_camel_case_configuration(schema: &crate::ConfigSchema) -> Result<()> {
-    for name in schema.fields.keys() {
-        let mut chars = name.chars();
-        ensure!(
-            chars.next().is_some_and(|first| first.is_ascii_lowercase())
-                && chars.all(|c| c.is_ascii_alphanumeric()),
-            "configuration key `{name}` is not lowerCamelCase"
-        );
-    }
-    Ok(())
-}
+pub use crate::configuration::ensure_camel_case_configuration;
+#[path = "testing_providers.rs"]
+mod providers;
+pub use providers::{identity_conformance, secret_store_conformance, ProviderUnderTest};
 
 /// Bound for each awaited step, so a hung component fails instead of hanging.
 pub const STEP_TIMEOUT: Duration = Duration::from_secs(10);

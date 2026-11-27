@@ -305,8 +305,11 @@ impl PostgresTransactionSource {
 
     /// Binds the configuration an activation or erasure connects with:
     /// host-supplied credentials replace the configured user and password.
-    fn activate(&self, credentials: Option<ActivationCredentials>) {
-        let config = match credentials.map(ActivationCredentials::into_auth_pair) {
+    fn activate(&self, credentials: Option<ActivationCredentials>) -> Result<()> {
+        let config = match credentials
+            .map(ActivationCredentials::try_into_auth_pair)
+            .transpose()?
+        {
             Some((user, password)) => self.config.with_credentials(user, password),
             None => self.config.clone(),
         };
@@ -314,6 +317,7 @@ impl PostgresTransactionSource {
             .activation
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
+        Ok(())
     }
 
     /// Sets the least quiet time before a progress record. The default is
@@ -691,7 +695,7 @@ impl PostgresTransactionSource {
             !self.cleanup_required,
             "PostgreSQL source requires awaited cleanup before restart"
         );
-        self.activate(ctx.take_credentials());
+        self.activate(ctx.take_credentials())?;
         self.cleanup_required = true;
         let deadline = ctx.deadline();
         let cancellation = ctx.cancellation().clone();
@@ -785,8 +789,7 @@ impl PostgresTransactionSource {
         self.receiver = None;
         self.cleanup_required = false;
         // The activation's credentials end with it.
-        self.activate(None);
-        Ok(())
+        self.activate(None)
     }
 
     async fn pause_activation(&mut self, ctx: &PauseContext) -> LifecycleResult {
@@ -911,7 +914,7 @@ impl NativeComponent for PostgresTransactionSource {
         if ctx.erases_owned_state() {
             let config = match ctx.credentials().cloned() {
                 Some(credentials) => {
-                    let (user, password) = credentials.into_auth_pair();
+                    let (user, password) = credentials.try_into_auth_pair()?;
                     self.config.with_credentials(user, password)
                 }
                 None => self.config.clone(),
@@ -999,7 +1002,7 @@ impl NativeManagement for PostgresTransactionSource {
         }
         self.config = settings;
         if self.worker.get_mut().is_none() {
-            self.activate(None);
+            self.activate(None).map_err(refused)?;
         }
         Ok(())
     }

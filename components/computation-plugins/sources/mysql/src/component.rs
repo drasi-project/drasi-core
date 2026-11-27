@@ -94,7 +94,8 @@ impl NativeComponent for MySqlComponent {
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         let credentials = ctx
             .take_credentials()
-            .map(|credentials| credentials.into_auth_pair());
+            .map(|credentials| credentials.try_into_auth_pair())
+            .transpose()?;
         if let Some(activation) = &self.activation {
             *activation
                 .write()

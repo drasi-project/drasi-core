@@ -2729,7 +2729,7 @@ defines the compatibility rule:
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `ABI_VERSION` | `0.2.0` (`ABI_MAJOR` 0, `ABI_MINOR` 2) | Version of the native interface. Before 1.0, every minor version is breaking, so a host accepts only its own major and minor (`accepts_abi_version`). From 1.0, it will accept the same major with an older or equal minor. |
+| `ABI_VERSION` | `0.1.0` (`ABI_MAJOR` 0, `ABI_MINOR` 1) | Version of the native interface. Before 1.0, every minor version is breaking, so a host accepts only its own major and minor (`accepts_abi_version`). From 1.0, it will accept the same major with an older or equal minor. |
 | `ABI_MAGIC` | `DRASICG0` | Identifies a native ComputationGraph table header |
 | `WIRE_VERSION` | `1` | Version of the MessagePack messages exchanged through the tables |
 

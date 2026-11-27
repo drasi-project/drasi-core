@@ -13,18 +13,21 @@
 //! ordinary request and immutable configuration are not modified. This envelope
 //! also applies to source/bootstrap coordinator creation when identity-bound.
 //! Bound START and bound DISPOSE with `intent: Erase` carry `credentials` in
-//! their lifecycle context, either
-//! `{kind: "usernamePassword", username, password}` or
-//! `{kind: "token", username, token}`. Certificates and unknown fields/kinds are
-//! rejected. Any other context, and every context of an unbound instance, must
-//! not carry credentials.
+//! their lifecycle context, one of
+//! `{kind: "usernamePassword", username, password}`,
+//! `{kind: "token", username, token, expiresAtMs?}` or
+//! `{kind: "certificate", certPem, keyPem, username?}` (the credentials of
+//! [`crate::identity`]). Unknown fields and kinds are rejected. Any other
+//! context, and every context of an unbound instance, must not carry
+//! credentials. A component that also declares on-demand credentials can
+//! request fresh ones during the activation through
+//! [`crate::identity::HostCredentialsV1`].
 
 use crate::{BorrowedBytes, Header, Reply};
 use std::ffi::c_void;
 
 pub const VERSION: u32 = 1;
-pub const MAX_CREDENTIAL_FIELD_BYTES: usize = 64 * 1024;
-pub const MAX_CREDENTIAL_PAYLOAD_BYTES: usize = 2 * MAX_CREDENTIAL_FIELD_BYTES + 1024;
+pub use crate::identity::{MAX_CREDENTIAL_FIELD_BYTES, MAX_CREDENTIAL_PAYLOAD_BYTES};
 pub const SYMBOL: &[u8] = b"drasi_computation_plugin_activation_credentials_v1\0";
 pub type Entry = unsafe extern "C" fn() -> *const PluginActivationCredentialsV1;
 
@@ -58,7 +61,7 @@ mod tests {
             size_of::<crate::FactoryVTable>(),
             16 + 4 * size_of::<usize>()
         );
-        assert_eq!(crate::ABI_VERSION, "0.2.0");
+        assert_eq!(crate::ABI_VERSION, "0.1.0");
         assert_eq!(crate::WIRE_VERSION, 1);
     }
 }

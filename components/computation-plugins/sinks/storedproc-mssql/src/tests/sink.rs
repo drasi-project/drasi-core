@@ -162,6 +162,7 @@ fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> 
         bound.authentication(Some(ActivationCredentials::Token {
             username: "ignored".into(),
             token: "eyJ0eXAi".into(),
+            expires_at_ms: None,
         }))?,
         crate::Authentication::AccessToken {
             token: "eyJ0eXAi".into()
@@ -175,6 +176,7 @@ fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> 
         ActivationCredentials::Token {
             username: "u".into(),
             token: String::new(),
+            expires_at_ms: None,
         },
     ] {
         assert!(bound.authentication(Some(empty)).is_err());

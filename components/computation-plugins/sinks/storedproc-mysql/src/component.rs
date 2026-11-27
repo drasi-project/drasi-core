@@ -148,7 +148,7 @@ impl NativeComponent for MySqlStoredProcSink {
 
 fn pair(credentials: ActivationCredentials) -> Result<(String, String)> {
     credentials.validate()?;
-    Ok(credentials.into_auth_pair())
+    credentials.try_into_auth_pair()
 }
 
 #[async_trait]

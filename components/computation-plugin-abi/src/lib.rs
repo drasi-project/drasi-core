@@ -25,9 +25,9 @@
 
 use std::{ffi::c_void, fmt, mem::size_of, ptr};
 
-pub const ABI_VERSION: &str = "0.2.0";
+pub const ABI_VERSION: &str = "0.1.0";
 pub const ABI_MAJOR: u16 = 0;
-pub const ABI_MINOR: u16 = 2;
+pub const ABI_MINOR: u16 = 1;
 pub const ABI_MAGIC: u64 = 0x4452_4153_4943_4730; // DRASICG0
 pub const WIRE_VERSION: u32 = 1;
 pub const METADATA_SYMBOL: &[u8] = b"drasi_computation_plugin_metadata\0";
@@ -89,13 +89,16 @@ pub mod bootstrap_coordination;
 pub mod configuration;
 pub mod consumer;
 pub mod consumer_progress;
+pub mod identity;
 pub mod logging;
 pub mod management;
 pub mod output_follow;
 pub mod output_reads;
 pub mod output_snapshots;
 pub mod processing;
+pub mod providers;
 pub mod recovery;
+pub mod secret_store;
 pub mod services;
 pub mod source_schema;
 pub mod telemetry;

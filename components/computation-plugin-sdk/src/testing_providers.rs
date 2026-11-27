@@ -1,0 +1,331 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Provider conformance through the exported providers extension: the same
+//! tables and operations a Host uses for a loaded library.
+
+use crate::{
+    abi::{
+        self,
+        providers::{operation, PluginProvidersV1, ProviderHandle},
+        BorrowedBytes, OperationHandle, PluginHandle,
+    },
+    identity::{CredentialRequest, Credentials},
+    metadata::ProviderFactoryMetadata,
+    providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
+    transport::{checked_table, take_reply, take_status, Failure, OperationFuture},
+    ExportedPlugin, PluginDefinition, ProviderCategory,
+};
+use anyhow::{ensure, Context, Result};
+use serde_json::Value;
+
+/// One provider created through an exported definition's ABI tables.
+pub struct ProviderUnderTest {
+    _export: ExportedPlugin,
+    plugin: PluginHandle,
+    table: PluginProvidersV1,
+    handle: ProviderHandle,
+    metadata: ProviderFactoryMetadata,
+}
+
+// The exported tables are thread-safe and pinned by `_export`.
+unsafe impl Send for ProviderUnderTest {}
+
+impl ProviderUnderTest {
+    /// Export `definition`, then validate and create its provider `kind` with
+    /// `configuration` through the providers extension. OPEN is not run.
+    pub fn create(definition: PluginDefinition, kind: &str, configuration: Value) -> Result<Self> {
+        let export = ExportedPlugin::new(definition)?;
+        let mut plugin = PluginHandle::null();
+        unsafe { export.entry(&mut plugin)? };
+        let table = *unsafe { checked_table(export.providers())? };
+        let metadata = crate::providers::decode_metadata(&unsafe {
+            take_reply(table.factories.context("providers table")?(plugin.state))?
+        })?;
+        let index = metadata
+            .iter()
+            .position(|factory| factory.implementation.name.as_ref() == kind)
+            .with_context(|| format!("provider {kind} is not published"))?;
+        let metadata = metadata[index].clone();
+        let request = encode(&ProviderCreateRequest {
+            implementation: metadata.implementation.clone(),
+            configuration_version: metadata.configuration_version,
+            configuration,
+            scope: ProviderScope {
+                instance: "conformance".into(),
+                graph: None,
+                resource: "provider".into(),
+            },
+        })?;
+        let index = u32::try_from(index)?;
+        unsafe {
+            take_status(table.validate.context("validate")?(
+                plugin.state,
+                index,
+                BorrowedBytes::new(&request),
+            ))?
+        };
+        let mut handle = ProviderHandle::null();
+        unsafe {
+            take_status(table.create.context("create")?(
+                plugin.state,
+                index,
+                BorrowedBytes::new(&request),
+                &mut handle,
+            ))?
+        };
+        Ok(Self {
+            _export: export,
+            plugin,
+            table,
+            handle,
+            metadata,
+        })
+    }
+
+    pub fn metadata(&self) -> &ProviderFactoryMetadata {
+        &self.metadata
+    }
+
+    /// Begin one operation without awaiting it.
+    pub fn begin(&self, code: u32, payload: &[u8]) -> Result<OperationFuture, Failure> {
+        let vtable = unsafe { checked_table(self.handle.vtable)? };
+        let mut operation = OperationHandle {
+            state: std::ptr::null_mut(),
+            vtable: std::ptr::null(),
+        };
+        unsafe {
+            take_status(vtable.begin.expect("provider begin")(
+                self.handle.state,
+                code,
+                BorrowedBytes::new(payload),
+                &mut operation,
+            ))?;
+            OperationFuture::new(operation)
+        }
+    }
+
+    pub async fn call(&self, code: u32, payload: &[u8]) -> Result<Vec<u8>, Failure> {
+        Ok(self.begin(code, payload)?.await?.to_vec())
+    }
+
+    pub async fn open(&self) -> Result<(), Failure> {
+        self.call(operation::OPEN, &[]).await.map(|_| ())
+    }
+
+    pub async fn close(&self) -> Result<(), Failure> {
+        self.call(operation::CLOSE, &[]).await.map(|_| ())
+    }
+
+    pub async fn secret(&self, name: &str) -> Result<crate::SecretValue, Failure> {
+        let payload = crate::secret_store::encode_request(name).map_err(Failure::from)?;
+        let reply = self.call(operation::REQUEST, &payload).await?;
+        crate::secret_store::decode_reply(&reply).map_err(Failure::from)
+    }
+
+    pub async fn credentials(&self, request: &CredentialRequest) -> Result<Credentials, Failure> {
+        let payload = crate::identity::encode_request(request).map_err(Failure::from)?;
+        let reply = self.call(operation::REQUEST, &payload).await?;
+        crate::identity::decode_credentials(&reply).map_err(Failure::from)
+    }
+}
+
+impl Drop for ProviderUnderTest {
+    fn drop(&mut self) {
+        if let Ok(vtable) = unsafe { checked_table(self.handle.vtable) } {
+            if let Some(release) = vtable.release {
+                unsafe { release(self.handle.state) };
+            }
+        }
+        if let Ok(vtable) = unsafe { checked_table(self.plugin.vtable) } {
+            if let Some(release) = vtable.release {
+                unsafe { release(self.plugin.state) };
+            }
+        }
+    }
+}
+
+fn redacted_shape(credentials: &Credentials) -> Credentials {
+    match credentials {
+        Credentials::UsernamePassword { .. } => Credentials::UsernamePassword {
+            username: String::new(),
+            password: String::new(),
+        },
+        Credentials::Token { expires_at_ms, .. } => Credentials::Token {
+            username: String::new(),
+            token: String::new(),
+            expires_at_ms: *expires_at_ms,
+        },
+        Credentials::Certificate { username, .. } => Credentials::Certificate {
+            cert_pem: String::new(),
+            key_pem: String::new(),
+            username: username.as_ref().map(|_| String::new()),
+        },
+    }
+}
+
+fn encode(request: &ProviderCreateRequest) -> Result<Vec<u8>> {
+    crate::providers::encode_create_request(request)
+}
+
+fn reason(failure: &Failure) -> Option<ProviderErrorReason> {
+    ProviderError::from_failure(failure).map(|error| error.reason)
+}
+
+/// Run the secret-store scenarios every store must pass: each case resolves
+/// to its expected value or fails `notFound` (`None`), invalid names are
+/// refused, concurrency is bounded by the declaration, failures never carry
+/// a resolved value, and CLOSE ends every later request with CLOSED.
+pub async fn secret_store_conformance(
+    definition: PluginDefinition,
+    kind: &str,
+    configuration: Value,
+    cases: &[(&str, Option<&str>)],
+) -> Result<()> {
+    let provider = ProviderUnderTest::create(definition, kind, configuration)?;
+    ensure!(
+        provider.metadata().category == ProviderCategory::SecretStore,
+        "{kind} is not a secret store"
+    );
+    crate::configuration::ensure_camel_case_configuration(&provider.metadata().configuration)?;
+    provider.open().await?;
+    ensure!(
+        provider.open().await.is_err(),
+        "a second OPEN must be refused"
+    );
+    for (name, expected) in cases {
+        match (provider.secret(name).await, expected) {
+            (Ok(value), Some(expected)) => {
+                ensure!(
+                    value.expose() == *expected,
+                    "secret {name} has a wrong value"
+                );
+                ensure!(
+                    !format!("{value:?}").contains(expected),
+                    "secret values must be redacted"
+                );
+            }
+            (Err(failure), None) => ensure!(
+                reason(&failure) == Some(ProviderErrorReason::NotFound) && !failure.retryable,
+                "a missing secret {name} must fail notFound, got {failure}"
+            ),
+            (Ok(_), None) => anyhow::bail!("secret {name} must not resolve"),
+            (Err(failure), Some(_)) => anyhow::bail!("secret {name} failed: {failure}"),
+        }
+    }
+    for (_, expected) in cases.iter().filter(|(_, value)| value.is_some()) {
+        let expected = expected.expect("filtered");
+        if let Err(failure) = provider.secret("conformance-missing-secret").await {
+            ensure!(
+                !failure.message.contains(expected),
+                "a failure must not contain secret material"
+            );
+        }
+    }
+    let oversized = crate::providers::encode(
+        &crate::secret_store::SecretRequest {
+            name: "n".repeat(crate::secret_store::MAX_NAME_BYTES + 1),
+        },
+        abi::secret_store::MAX_REQUEST_BYTES * 2,
+    )?;
+    ensure!(
+        provider.call(operation::REQUEST, &oversized).await.is_err(),
+        "an oversized secret name must be refused"
+    );
+    let invalid = crate::providers::encode(
+        &crate::secret_store::SecretRequest {
+            name: "bad\u{1}name".into(),
+        },
+        abi::secret_store::MAX_REQUEST_BYTES,
+    )?;
+    match provider.call(operation::REQUEST, &invalid).await {
+        Err(failure) => ensure!(
+            reason(&failure) == Some(ProviderErrorReason::Invalid),
+            "an invalid secret name must fail invalid"
+        ),
+        Ok(_) => anyhow::bail!("an invalid secret name must be refused"),
+    }
+    let name = cases.first().map_or("conformance", |(name, _)| *name);
+    let request = crate::secret_store::encode_request(name)?;
+    let mut pending = Vec::new();
+    for _ in 0..provider.metadata().max_concurrency {
+        pending.push(provider.begin(operation::REQUEST, &request)?);
+    }
+    match provider.begin(operation::REQUEST, &request) {
+        Err(failure) => ensure!(
+            failure.code == abi::status::BUSY,
+            "a request beyond the declared concurrency must fail BUSY"
+        ),
+        Ok(_) => anyhow::bail!("a request beyond the declared concurrency must fail BUSY"),
+    }
+    for operation in pending {
+        let _ = operation.await;
+    }
+    provider.close().await?;
+    match provider.secret(name).await {
+        Err(failure) => ensure!(
+            failure.code == abi::status::CLOSED,
+            "a request after CLOSE must fail CLOSED"
+        ),
+        Ok(_) => anyhow::bail!("a request after CLOSE must fail CLOSED"),
+    }
+    Ok(())
+}
+
+/// Run the identity scenarios every provider must pass for `request`: the
+/// credentials are bounded and redacted, oversized requests are refused and
+/// CLOSE ends every later request with CLOSED. Returns the credentials.
+pub async fn identity_conformance(
+    definition: PluginDefinition,
+    kind: &str,
+    configuration: Value,
+    request: CredentialRequest,
+) -> Result<Credentials> {
+    let provider = ProviderUnderTest::create(definition, kind, configuration)?;
+    ensure!(
+        provider.metadata().category == ProviderCategory::Identity,
+        "{kind} is not an identity provider"
+    );
+    crate::configuration::ensure_camel_case_configuration(&provider.metadata().configuration)?;
+    provider.open().await?;
+    let credentials = provider.credentials(&request).await?;
+    credentials.validate()?;
+    let debug = format!("{credentials:?}");
+    let secrets: Vec<&str> = match &credentials {
+        Credentials::UsernamePassword { username, password } => vec![username, password],
+        Credentials::Token {
+            username, token, ..
+        } => vec![username, token],
+        Credentials::Certificate {
+            cert_pem, key_pem, ..
+        } => vec![cert_pem, key_pem],
+    };
+    // A value that happens to occur in the redacted rendering itself (for
+    // example "user") proves nothing.
+    let placeholder = format!("{:?}", redacted_shape(&credentials));
+    ensure!(
+        secrets
+            .iter()
+            .filter(|value| !value.is_empty() && !placeholder.contains(*value))
+            .all(|value| !debug.contains(*value)),
+        "credentials must be redacted"
+    );
+    let mut oversized = CredentialRequest::new();
+    for index in 0..=crate::identity::MAX_PROPERTIES {
+        oversized = oversized.with(format!("key{index}"), "value");
+    }
+    let payload = crate::providers::encode(&oversized, abi::identity::MAX_REQUEST_BYTES)?;
+    ensure!(
+        provider.call(operation::REQUEST, &payload).await.is_err(),
+        "an oversized credential request must be refused"
+    );
+    provider.close().await?;
+    match provider.credentials(&request).await {
+        Err(failure) => ensure!(
+            failure.code == abi::status::CLOSED,
+            "a request after CLOSE must fail CLOSED"
+        ),
+        Ok(_) => anyhow::bail!("a request after CLOSE must fail CLOSED"),
+    }
+    Ok(credentials)
+}

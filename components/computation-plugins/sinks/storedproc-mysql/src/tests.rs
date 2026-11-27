@@ -364,6 +364,7 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
             ActivationCredentials::Token {
                 username: String::new(),
                 token: "transient-only".into(),
+                expires_at_ms: None,
             }
         ))
         .await

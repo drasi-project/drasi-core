@@ -656,6 +656,7 @@ async fn activation_identities_replace_literals_and_tokens_are_access_tokens() {
             Some(ActivationCredentials::Token {
                 username: String::new(),
                 token: "eyJ".into(),
+                expires_at_ms: None,
             }),
         )
         .unwrap();

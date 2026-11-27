@@ -28,6 +28,9 @@ pub struct ServiceBindingsV1 {
     /// The source's retained bootstrap coordinator, created through
     /// `PluginBootstrapCoordinationV1::create` from the same progress owners.
     pub coordinator: *const bootstrap_coordination::BootstrapCoordinatorHandle,
+    /// On-demand credentials from the component's bound identity resource,
+    /// present when the factory declares the service and an identity is bound.
+    pub credentials: *const identity::HostCredentialsV1,
     /// Nonzero when the Host-owned consumer delivery service is bound.
     pub consumer: u32,
     pub reserved: u32,
@@ -44,6 +47,7 @@ impl ServiceBindingsV1 {
             output_snapshots: ptr::null(),
             processing: ptr::null(),
             coordinator: ptr::null(),
+            credentials: ptr::null(),
             consumer: 0,
             reserved: 0,
         }
@@ -84,15 +88,20 @@ mod tests {
     #[test]
     fn one_binding_table_carries_every_service() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 6 * pointer);
+        assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 7 * pointer);
         assert_eq!(size_of::<SourceAdmissionV1>(), 16 + 6 * pointer);
         assert_eq!(size_of::<PluginVTable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<FactoryVTable>(), 16 + 4 * pointer);
         assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
         let none = ServiceBindingsV1::none();
         none.header.validate::<ServiceBindingsV1>().unwrap();
-        assert!(none.admission.is_null() && none.processing.is_null() && none.consumer == 0);
-        assert_eq!(ABI_VERSION, "0.2.0");
+        assert!(
+            none.admission.is_null()
+                && none.processing.is_null()
+                && none.credentials.is_null()
+                && none.consumer == 0
+        );
+        assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);
     }
 }

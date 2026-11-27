@@ -154,6 +154,9 @@ impl MsSqlStoredProcSink {
                         );
                         Ok(Authentication::AccessToken { token })
                     }
+                    ActivationCredentials::Certificate { .. } => anyhow::bail!(
+                        "SQL Server components do not support certificate credentials"
+                    ),
                 }
             }
             None => {

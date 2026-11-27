@@ -12,6 +12,8 @@ default = []
 # Conformance helpers for native component tests; never enabled by plugin libraries.
 test-support = []
 otel-context = ["drasi-computation-contracts/otel-context"]
+# In-process index provider factories (static-only); links drasi-core.
+indexes = ["dep:drasi-core", "drasi-core/computation"]
 
 [dependencies]
 drasi-computation-plugin-abi = { workspace = true }
@@ -34,6 +36,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 log = { version = "0.4", features = ["std"] }
 uuid = { version = "1", features = ["v4"] }
 im = { workspace = true }
+drasi-core = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros"] }

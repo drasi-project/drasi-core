@@ -1,8 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Bounded, activation-only authentication data. Identity providers stay in the
-//! host; these values must never become part of a component's configuration.
+//! Bounded, activation-only authentication data. Identity providers are Host
+//! resources; these values must never become part of a component's
+//! configuration.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -69,48 +70,9 @@ impl ActivationCredentialContext {
     }
 }
 
-/// A single activation's credentials. Certificates are deliberately unsupported:
-/// the host rejects them before invoking native startup.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum ActivationCredentials {
-    UsernamePassword { username: String, password: String },
-    Token { username: String, token: String },
-}
-
-impl ActivationCredentials {
-    pub fn validate(&self) -> anyhow::Result<()> {
-        let (username, secret) = match self {
-            Self::UsernamePassword { username, password } => (username, password),
-            Self::Token { username, token } => (username, token),
-        };
-        anyhow::ensure!(
-            username.len() <= MAX_CREDENTIAL_FIELD_BYTES
-                && secret.len() <= MAX_CREDENTIAL_FIELD_BYTES,
-            "activation credentials exceed the supported size"
-        );
-        Ok(())
-    }
-
-    pub fn into_auth_pair(self) -> (String, String) {
-        match self {
-            Self::UsernamePassword { username, password } => (username, password),
-            Self::Token { username, token } => (username, token),
-        }
-    }
-}
-
-impl fmt::Debug for ActivationCredentials {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct(match self {
-            Self::UsernamePassword { .. } => "UsernamePassword",
-            Self::Token { .. } => "Token",
-        })
-        .field("username", &"[REDACTED]")
-        .field("credential", &"[REDACTED]")
-        .finish()
-    }
-}
+/// A single activation's credentials: the identity category's
+/// [`crate::identity::Credentials`], including certificates.
+pub type ActivationCredentials = crate::identity::Credentials;
 
 #[cfg(test)]
 mod tests {
@@ -153,31 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn activation_credentials_are_redacted_bounded_and_preserve_kind() -> anyhow::Result<()> {
-        for credential in [
-            ActivationCredentials::UsernamePassword {
-                username: "secret-user".into(),
-                password: "secret-value".into(),
-            },
-            ActivationCredentials::Token {
-                username: "secret-user".into(),
-                token: "secret-value".into(),
-            },
-        ] {
-            credential.validate()?;
-            let debug = format!("{credential:?}");
-            assert!(!debug.contains("secret-user") && !debug.contains("secret-value"));
-            assert_eq!(
-                crate::wire::decode::<ActivationCredentials>(&crate::wire::encode(&credential)?)?,
-                credential
-            );
-        }
-        assert!(ActivationCredentials::Token {
-            username: String::new(),
-            token: "x".repeat(MAX_CREDENTIAL_FIELD_BYTES + 1)
-        }
-        .validate()
-        .is_err());
+    fn activation_credentials_context_is_validated() {
         assert!(ActivationCredentialContext {
             hostname: "host".into(),
             port: 0
@@ -190,7 +128,6 @@ mod tests {
         }
         .validate()
         .is_err());
-        Ok(())
     }
 
     #[test]

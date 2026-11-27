@@ -185,7 +185,7 @@ impl PostgresStoredProcSink {
 
 fn credential_login(credentials: ActivationCredentials) -> Result<Login> {
     credentials.validate()?;
-    let (user, password) = credentials.into_auth_pair();
+    let (user, password) = credentials.try_into_auth_pair()?;
     anyhow::ensure!(
         !user.is_empty() && !user.contains('\0') && !password.contains('\0'),
         "activation credentials need a nonempty user without NUL"

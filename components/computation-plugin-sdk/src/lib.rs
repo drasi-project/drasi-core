@@ -33,6 +33,7 @@ pub mod consumer_progress;
 mod control;
 pub mod diagnostics;
 mod export;
+pub mod identity;
 pub mod input_position;
 pub mod lifecycle;
 pub mod metadata;
@@ -41,9 +42,11 @@ pub mod output_snapshots;
 mod port_formats;
 pub mod processing;
 pub mod progress;
+pub mod providers;
 pub mod query_telemetry;
 pub mod query_transport;
 pub mod scheduling;
+pub mod secret_store;
 #[doc(hidden)]
 pub mod telemetry_bridge;
 mod telemetry_capture;
@@ -87,16 +90,26 @@ pub use export::{
     ActivationCredentialEndpoint, Component, CreatedComponent, ExportedPlugin, Factory,
     PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
 };
+pub use identity::{
+    CredentialError, CredentialErrorKind, CredentialRequest, CredentialService, Credentials,
+    IdentityProvider, IdentityProviderFactory,
+};
 pub use metadata::{
     Capabilities, ConfigField, ConfigSchema, ConfigType, FactoryMetadata, HostServices,
-    PluginMetadata,
+    PluginMetadata, ProviderCategory, ProviderFactoryMetadata,
 };
 pub use output_snapshots::{
     NativeOutputSnapshot, NativeOutputSnapshots, OutputSnapshotHeader, SnapshotOpen,
 };
 pub use processing::{NativeProcessing, NativeProcessingContext};
 pub use progress::NativeSourceProgress;
+#[cfg(feature = "indexes")]
+pub use providers::{IndexProviderFactory, IndexProviderRequest};
+pub use providers::{
+    ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderFactory, ProviderScope,
+};
 pub use scheduling::NativeScheduling;
+pub use secret_store::{SecretStore, SecretStoreFactory, SecretValue};
 pub use transaction::{NativeTransactionContext, TransactionalComponent};
 pub use wire::{
     ApplyUpdateRequest, CreateRequest, DisposeRequest, LifecycleRequest, Scope, UpdateDirective,
@@ -279,6 +292,17 @@ macro_rules! export_computation_plugin {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 match __drasi_computation_export() {
                     Ok(export) => export.bootstrap(),
+                    Err(_) => std::ptr::null(),
+                }
+            }))
+            .unwrap_or(std::ptr::null())
+        }
+        #[no_mangle]
+        pub extern "C" fn drasi_computation_plugin_providers_v1(
+        ) -> *const $crate::abi::providers::PluginProvidersV1 {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                match __drasi_computation_export() {
+                    Ok(export) => export.providers(),
                     Err(_) => std::ptr::null(),
                 }
             }))
