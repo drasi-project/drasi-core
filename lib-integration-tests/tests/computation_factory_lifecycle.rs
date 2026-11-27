@@ -15,7 +15,6 @@ use drasi_lib::{
     wal::{WalProvider, WriteAheadLogConfig},
     DrasiLib,
 };
-use drasi_state_store_redb::RedbStateStoreProvider;
 use drasi_wal_redb::RedbWalProvider;
 use serde_json::{json, Value};
 use std::{
@@ -57,7 +56,7 @@ fn effect_sequences(root: &Path, instance: &str) -> Result<Vec<u64>> {
 
 struct Resources {
     wal: Arc<RedbWalProvider>,
-    state: Arc<RedbStateStoreProvider>,
+    consumers: Arc<dyn ComputationIndexProvider>,
     indexes: BTreeMap<String, Arc<dyn ComputationIndexProvider>>,
     configuration: Arc<RedbConfigurationStore>,
     catalogs: Mutex<BTreeMap<String, QueryResultsCatalog>>,
@@ -80,7 +79,12 @@ impl Resources {
             .collect();
         Ok(Arc::new(Self {
             wal: Arc::new(RedbWalProvider::new(root.join("wal"))),
-            state: Arc::new(RedbStateStoreProvider::new(root.join("consumers.redb"))?),
+            consumers: Arc::new(
+                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                    root.join("consumers"),
+                    drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+                ),
+            ),
             indexes,
             configuration: Arc::new(RedbConfigurationStore::new(
                 root.join("config.redb"),
@@ -183,12 +187,13 @@ impl ManagementResourceResolver for Resources {
             "consumer" => ResourceHandle::new(
                 ResourceRole::Checkpoint,
                 Arc::new(ConsumerProgressResource(Arc::new(
-                    StateStoreConsumerProgress::new(
+                    IndexConsumerProgress::open(
+                        self.consumers.as_ref(),
                         instance,
                         &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000000ee")
                             .expect("fixture UUID"),
-                        self.state.clone(),
-                    )?,
+                    )
+                    .await?,
                 ))),
             ),
             kind @ ("output" | "incoming") => {

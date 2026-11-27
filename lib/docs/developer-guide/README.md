@@ -4970,17 +4970,19 @@ same progress store:
 
 <!-- illustration: checkpointed-view -->
 ```rust
-fn recoverable_consumer(
+async fn recoverable_consumer(
     inner: Box<dyn EnvelopeSink>,
     results: Arc<dyn QueryRecoveryReader>,
-    store: Arc<dyn drasi_lib::StateStoreProvider>,
+    indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
 ) -> anyhow::Result<(QueryReplayTransformer, CheckpointedSink)> {
     ensure!(
         inner.descriptor().id() == &component_id(759),
         "consumer identity must match its progress scope"
     );
+    // Progress in the index provider (for example RocksDB): each checkpoint
+    // and producer sequence commits in one provider transaction.
     let progress: Arc<dyn ConsumerProgressStore> = Arc::new(
-        StateStoreConsumerProgress::new(INSTANCE, &component_id(759), store)?,
+        IndexConsumerProgress::open(indexes.as_ref(), INSTANCE, &component_id(759)).await?,
     );
     let replay = QueryReplayTransformer::with_reader(
         component_id(770),
@@ -4995,11 +4997,16 @@ fn recoverable_consumer(
 ```
 
 Connect query output to replay, connect replay to the sink, and bind
-`alert-replay/out`. `inner` must complete its promised work before
-returning Handled. Stockroom's first `Alerts` handles a volatile view; adding
-a persistent checkpoint would not make its rows durable. A snapshot-restorable
-view must return a `SnapshotConsumer` from `EnvelopeSink::snapshot_consumer` for
-each input port that supports it; a port without one rejects snapshots.
+`alert-replay/out`. The progress store declares its provider's durability.
+Erasing the sink (`StateIntent::Erase`) deletes its progress records first.
+By default a failed checkpoint write after handling fails the delivery, which
+is retried; `CheckpointedSink::checkpoint_failure_policy(AutoSkipGap)` keeps
+delivering instead and redelivers the unstored inputs after a restart.
+`inner` must complete its promised work before returning Handled. Stockroom's
+first `Alerts` handles a volatile view; adding a persistent checkpoint would
+not make its rows durable. A snapshot-restorable view must return a
+`SnapshotConsumer` from `EnvelopeSink::snapshot_consumer` for each input port
+that supports it; a port without one rejects snapshots.
 
 `CheckpointedSink` preserves input/control binding, readiness and batching, but
 checkpoints each handled input rather than bypassing progress for a whole batch.

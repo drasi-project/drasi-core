@@ -54,6 +54,11 @@ pub trait ConsumerProgressStore: Send + Sync {
         Err(ConsumerRecoveryError::RecoveryCommitUnsupported.into())
     }
     async fn allocate_sequence(&self, stream: &StreamId) -> anyhow::Result<u64>;
+    /// Permanently remove this store's consumer progress and producer
+    /// sequences. Idempotent; stores without scoped deletion refuse it.
+    async fn erase(&self) -> anyhow::Result<()> {
+        Err(ConsumerRecoveryError::EraseUnsupported.into())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -93,6 +98,8 @@ pub enum ConsumerRecoveryError {
     InvalidInput(String),
     #[error("consumer sequence exhausted")]
     SequenceExhausted,
+    #[error("consumer progress store does not support scoped deletion")]
+    EraseUnsupported,
 }
 
 impl ConsumerCheckpoint {
@@ -196,6 +203,11 @@ impl ConsumerProgressStore for MemoryConsumerProgress {
             .ok_or_else(|| anyhow::anyhow!("replay producer sequence exhausted"))?;
         sequences.insert(stream.clone(), next);
         Ok(next)
+    }
+    async fn erase(&self) -> anyhow::Result<()> {
+        self.handled.lock().await.clear();
+        self.sequences.lock().await.clear();
+        Ok(())
     }
 }
 
@@ -362,6 +374,214 @@ impl ConsumerProgressStore for StateStoreConsumerProgress {
             .set(&self.partition, &key, sequence.to_be_bytes().to_vec())
             .await?;
         Ok(sequence)
+    }
+}
+
+/// Consumer progress kept in a computation index provider (for example
+/// `drasi.rocksdb/indexes`) in its own `consumer-progress.<graph>` scope.
+///
+/// Every checkpoint commit and producer-sequence allocation is one serialized,
+/// cancellation-safe provider transaction: the conditional check and the write
+/// commit together or not at all. Durability is the provider's declaration.
+/// An interrupted or uncertain commit fences this view; reopen it to continue.
+/// [`ConsumerProgressStore::erase`] removes only this consumer's progress.
+pub struct IndexConsumerProgress {
+    transaction: drasi_core::computation::ComputationTransaction,
+    durability: drasi_core::computation::StorageDurability,
+}
+
+const PROGRESS_SOURCE: &str = "drasi.consumer-progress";
+
+impl IndexConsumerProgress {
+    pub async fn open(
+        provider: &dyn drasi_core::computation::ComputationIndexProvider,
+        graph: &str,
+        consumer: &super::ComponentId,
+    ) -> anyhow::Result<Self> {
+        super::data::validate_identifier("graph", graph)?;
+        let indexes = provider
+            .create_indexes(&format!("consumer-progress.{graph}"), consumer)
+            .await?;
+        Ok(Self {
+            durability: indexes.durability(),
+            transaction: drasi_core::computation::ComputationTransaction::for_processing(indexes),
+        })
+    }
+
+    /// Join provider I/O before reopening the same storage.
+    pub async fn shutdown(&self) -> anyhow::Result<()> {
+        Ok(self.transaction.shutdown().await?)
+    }
+
+    fn reference(key: &str) -> drasi_core::models::ElementReference {
+        drasi_core::models::ElementReference::new(PROGRESS_SOURCE, key)
+    }
+
+    async fn get(
+        index: &dyn drasi_core::interface::ElementIndex,
+        key: &str,
+    ) -> drasi_core::computation::Result<Option<String>> {
+        let Some(element) = index.get_element(&Self::reference(key)).await? else {
+            return Ok(None);
+        };
+        match element.as_ref() {
+            drasi_core::models::Element::Node { properties, .. } => {
+                match properties.get("record") {
+                    Some(drasi_core::models::ElementValue::String(record)) => {
+                        Ok(Some(record.to_string()))
+                    }
+                    _ => Err(drasi_core::interface::IndexError::CorruptedData.into()),
+                }
+            }
+            _ => Err(drasi_core::interface::IndexError::CorruptedData.into()),
+        }
+    }
+
+    async fn put(
+        index: &dyn drasi_core::interface::ElementIndex,
+        key: &str,
+        record: String,
+    ) -> drasi_core::computation::Result<()> {
+        let mut properties = drasi_core::models::ElementPropertyMap::new();
+        properties.insert(
+            "record",
+            drasi_core::models::ElementValue::String(record.into()),
+        );
+        index
+            .set_element(
+                &drasi_core::models::Element::Node {
+                    metadata: drasi_core::models::ElementMetadata {
+                        reference: Self::reference(key),
+                        labels: Arc::from([]),
+                        effective_from: 0,
+                    },
+                    properties,
+                },
+                &Vec::new(),
+            )
+            .await?;
+        Ok(())
+    }
+
+    fn decode(query: &super::ComponentId, record: &str) -> anyhow::Result<ConsumerCheckpoint> {
+        let record: CheckpointRecord = serde_json::from_str(record)
+            .map_err(|error| ConsumerRecoveryError::InvalidCheckpoint(error.to_string()))?;
+        if record.version != 2 {
+            return Err(ConsumerRecoveryError::InvalidCheckpoint(format!(
+                "unsupported record version {}",
+                record.version
+            ))
+            .into());
+        }
+        record.checkpoint.validate(query)?;
+        Ok(record.checkpoint)
+    }
+
+    /// Runs `check` and, when it accepts, writes `checkpoint` in one transaction.
+    async fn commit(
+        &self,
+        query: &super::ComponentId,
+        checkpoint: ConsumerCheckpoint,
+        check: impl FnOnce(Option<ConsumerCheckpoint>) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        checkpoint.validate(query)?;
+        let key = format!("handled:{query}");
+        let record = serde_json::to_string(&CheckpointRecord {
+            version: 2,
+            checkpoint,
+        })?;
+        let index = self.transaction.resources().indexes().element_index.clone();
+        self.transaction
+            .run(async {
+                let previous = match Self::get(index.as_ref(), &key).await? {
+                    Some(previous) => match Self::decode(query, &previous) {
+                        Ok(previous) => Some(previous),
+                        Err(error) => return Ok(Err(error)),
+                    },
+                    None => None,
+                };
+                if let Err(error) = check(previous) {
+                    return Ok(Err(error));
+                }
+                Self::put(index.as_ref(), &key, record).await?;
+                Ok(Ok(()))
+            })
+            .await?
+    }
+}
+
+#[async_trait]
+impl ConsumerProgressStore for IndexConsumerProgress {
+    fn durability(&self) -> drasi_core::computation::StorageDurability {
+        self.durability
+    }
+
+    async fn load(&self, query: &super::ComponentId) -> anyhow::Result<Option<ConsumerCheckpoint>> {
+        let key = format!("handled:{query}");
+        let index = self.transaction.resources().indexes().element_index.clone();
+        self.transaction
+            .run(async { Self::get(index.as_ref(), &key).await })
+            .await?
+            .map(|record| Self::decode(query, &record))
+            .transpose()
+    }
+    async fn commit_handled(
+        &self,
+        query: &super::ComponentId,
+        checkpoint: ConsumerCheckpoint,
+    ) -> anyhow::Result<()> {
+        let next = checkpoint.clone();
+        self.commit(query, checkpoint, |previous| {
+            validate_commit(previous.as_ref(), &next, false)
+        })
+        .await
+    }
+    async fn commit_recovery(
+        &self,
+        query: &super::ComponentId,
+        expected: Option<ConsumerCheckpoint>,
+        checkpoint: ConsumerCheckpoint,
+    ) -> anyhow::Result<()> {
+        let next = checkpoint.clone();
+        self.commit(query, checkpoint, |previous| {
+            if previous != expected {
+                return Err(ConsumerRecoveryError::CheckpointConflict.into());
+            }
+            validate_commit(previous.as_ref(), &next, true)
+        })
+        .await
+    }
+    async fn allocate_sequence(&self, stream: &StreamId) -> anyhow::Result<u64> {
+        let key = format!("producer:{stream}");
+        let index = self.transaction.resources().indexes().element_index.clone();
+        self.transaction
+            .run(async {
+                let previous = match Self::get(index.as_ref(), &key).await? {
+                    Some(record) => match record.parse::<u64>() {
+                        Ok(previous) => previous,
+                        Err(_) => {
+                            return Ok(Err(ConsumerRecoveryError::InvalidCheckpoint(
+                                "invalid producer sequence".into(),
+                            )
+                            .into()))
+                        }
+                    },
+                    None => 0,
+                };
+                let Some(next) = previous.checked_add(1) else {
+                    return Ok(Err(anyhow::anyhow!("replay sequence exhausted")));
+                };
+                Self::put(index.as_ref(), &key, next.to_string()).await?;
+                Ok(Ok(next))
+            })
+            .await?
+    }
+    async fn erase(&self) -> anyhow::Result<()> {
+        let index = self.transaction.resources().indexes().element_index.clone();
+        self.transaction
+            .run(async { Ok(index.clear().await?) })
+            .await?;
+        Ok(())
     }
 }
 
@@ -933,6 +1153,9 @@ pub struct CheckpointedSink {
     inner: Box<dyn EnvelopeSink>,
     progress: Arc<dyn ConsumerProgressStore>,
     accept_skipped_resets: bool,
+    checkpoint_failure: ConsumerRecoveryPolicy,
+    /// The latest handled checkpoint whose write failed under `AutoSkipGap`.
+    uncommitted: Option<ConsumerCheckpoint>,
 }
 
 impl CheckpointedSink {
@@ -951,7 +1174,20 @@ impl CheckpointedSink {
             inner,
             progress,
             accept_skipped_resets: false,
+            checkpoint_failure: ConsumerRecoveryPolicy::Strict,
+            uncommitted: None,
         })
+    }
+
+    /// What a failed checkpoint write after successful handling does.
+    /// `Strict` and `AutoReset` report the failure, so the delivery is
+    /// retried (and the effect may repeat). `AutoSkipGap` keeps delivering:
+    /// the handled input is acknowledged, later checkpoints advance past it,
+    /// and after a restart before the next successful write the inputs since
+    /// the last stored checkpoint are delivered again.
+    pub fn checkpoint_failure_policy(mut self, policy: ConsumerRecoveryPolicy) -> Self {
+        self.checkpoint_failure = policy;
+        self
     }
 
     /// Accept explicit progress-only AutoSkipGap decisions, including their
@@ -986,6 +1222,8 @@ impl ComputationComponent for CheckpointedSink {
         Ok(serde_json::json!({
             "inner": self.inner.configuration()?,
             "accept_skipped_resets": self.accept_skipped_resets,
+            "continue_after_checkpoint_failure":
+                self.checkpoint_failure == ConsumerRecoveryPolicy::AutoSkipGap,
         }))
     }
     fn binds_inputs(&self) -> bool {
@@ -1021,11 +1259,11 @@ impl ComputationComponent for CheckpointedSink {
     async fn stop(&mut self, context: &super::StopContext) -> anyhow::Result<()> {
         self.inner.stop(context).await
     }
+    /// Erasure removes the progress store's scoped records first, so a retried
+    /// disposal repeats an idempotent deletion before the inner sink's.
     async fn dispose(&mut self, context: &super::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
-            anyhow::bail!(
-                "checkpointed sink cannot delete its inner state without scoped progress-store deletion"
-            );
+            self.progress.erase().await?;
         }
         self.inner.dispose(context).await
     }
@@ -1148,9 +1386,24 @@ impl EnvelopeSink for CheckpointedSink {
             }
             None => {}
         }
-        let handled = self.progress.load(&query).await?;
+        let stored = self.progress.load(&query).await?;
+        if let Some(stored) = &stored {
+            stored.validate(&query)?;
+        }
+        // A newer handled checkpoint whose write failed under AutoSkipGap
+        // stands in for the stored one until a later write succeeds.
+        let handled = match (&stored, &self.uncommitted) {
+            (Some(stored), Some(uncommitted))
+                if uncommitted.identity == stored.identity
+                    && uncommitted.generation == stored.generation
+                    && uncommitted.sequence > stored.sequence =>
+            {
+                Some(uncommitted.clone())
+            }
+            (None, Some(uncommitted)) => Some(uncommitted.clone()),
+            _ => stored.clone(),
+        };
         if let Some(handled) = &handled {
-            handled.validate(&query)?;
             if handled.identity == checkpoint.identity
                 && handled.generation == generation
                 && handled.sequence >= sequence
@@ -1159,9 +1412,10 @@ impl EnvelopeSink for CheckpointedSink {
             }
         }
         if let Some(decision) = decision {
-            if handled != decision.previous {
+            if stored != decision.previous {
                 return Err(ConsumerRecoveryError::CheckpointConflict.into());
             }
+            let handled = stored;
             validate_commit(handled.as_ref(), &checkpoint, true)?;
             if decision.action == ConsumerRecoveryAction::ReplaceSnapshot {
                 let port = input.port.clone();
@@ -1174,7 +1428,9 @@ impl EnvelopeSink for CheckpointedSink {
             }
             self.progress
                 .commit_recovery(&query, handled, checkpoint)
-                .await
+                .await?;
+            self.uncommitted = None;
+            Ok(())
         } else {
             validate_commit(handled.as_ref(), &checkpoint, false)?;
             let previous = handled.as_ref().map_or(0, |handled| handled.sequence);
@@ -1190,7 +1446,26 @@ impl EnvelopeSink for CheckpointedSink {
                 .into());
             }
             self.inner.handle(input).await?;
-            self.progress.commit_handled(&query, checkpoint).await
+            match self
+                .progress
+                .commit_handled(&query, checkpoint.clone())
+                .await
+            {
+                Ok(()) => {
+                    self.uncommitted = None;
+                    Ok(())
+                }
+                Err(error) if self.checkpoint_failure == ConsumerRecoveryPolicy::AutoSkipGap => {
+                    log::warn!(
+                        "Consumer checkpoint {} of query {query} was not stored; continuing \
+                         under AutoSkipGap (redelivered after a restart): {error:#}",
+                        checkpoint.sequence
+                    );
+                    self.uncommitted = Some(checkpoint);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
         }
     }
 }
@@ -1418,11 +1693,8 @@ mod capability_tests {
         crate::passive_component_lifecycle!(@hook resume, ResumeContext);
         async fn dispose(
             &mut self,
-            context: &crate::computation::v1::DisposeContext,
+            _context: &crate::computation::v1::DisposeContext,
         ) -> anyhow::Result<()> {
-            if context.erases_owned_state() {
-                anyhow::bail!("this component does not support permanent state removal");
-            }
             Ok(())
         }
     }
@@ -1465,9 +1737,10 @@ mod capability_tests {
             bound: false,
             control: None,
         };
-        let mut wrapped =
-            CheckpointedSink::new(Box::new(inner), Arc::new(MemoryConsumerProgress::default()))
-                .unwrap();
+        let progress = Arc::new(MemoryConsumerProgress::default());
+        let stream = StreamId::try_new("replay/out").unwrap();
+        assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 1);
+        let mut wrapped = CheckpointedSink::new(Box::new(inner), progress.clone()).unwrap();
         assert!(wrapped.binds_inputs());
         assert!(wrapped.requires_readiness_confirmation());
         assert_eq!(wrapped.batching().unwrap().unwrap().max_inputs, 2);
@@ -1477,13 +1750,11 @@ mod capability_tests {
         wrapped.start(&lifecycle_contexts::start()).await.unwrap();
         assert!(plane.is_ready(&id, generation));
         assert!(wrapped.handle_batch(Vec::new()).await.is_err());
-        assert!(wrapped
-            .dispose(&lifecycle_contexts::erase())
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("progress-store deletion"));
         wrapped.stop(&lifecycle_contexts::stop()).await.unwrap();
+        for _ in 0..2 {
+            wrapped.dispose(&lifecycle_contexts::erase()).await.unwrap();
+        }
+        assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 1);
     }
 
     #[allow(dead_code)]

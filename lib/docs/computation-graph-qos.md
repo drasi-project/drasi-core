@@ -713,9 +713,14 @@ destination supplies idempotency or an appropriate transaction.
 The wrapper preserves input/control binding, readiness, inspection and batching.
 Batch handling advances checkpoints one input at a time; it does not delegate a
 whole batch past the checkpoint boundary. It rejects inner delivery-retirement
-proof that excludes the wrapper's progress store. Permanent deprovisioning is
-unsupported without scoped deletion of that store: deleting only inner state
-would leave stale checkpoints capable of suppressing replay.
+proof that excludes the wrapper's progress store. Erasing disposal deletes the
+wrapper's progress records first (`ConsumerProgressStore::erase`, implemented by
+`IndexConsumerProgress` and `MemoryConsumerProgress`), so stale checkpoints
+cannot suppress replay; a store without scoped deletion refuses it. A failed
+checkpoint write after handling fails the delivery, which is retried, unless
+`checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap)` is selected:
+then the input is acknowledged, later checkpoints advance past it, and only a
+restart before the next successful write redelivers it.
 
 For retained pipes, a generation revoked before commit rolls back staged data
 and permits rebinding after confirmed rollback. Cancellation, rollback failure

@@ -55,8 +55,17 @@ fn memory_backed_progress_does_not_become_durable_through_a_state_store_wrapper(
     )
     .expect("progress");
     let memory = MemoryConsumerProgress::default();
+    let indexed = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(IndexConsumerProgress::open(
+            &InMemoryComputationProvider,
+            "graph",
+            &fixture_support::component_id(0x1a7),
+        ))
+        .expect("progress");
     assert_eq!(provider.durability(), StorageDurability::VOLATILE);
-    for progress in [&wrapped as &dyn ConsumerProgressStore, &memory] {
+    for progress in [&wrapped as &dyn ConsumerProgressStore, &memory, &indexed] {
         assert_eq!(progress.durability(), StorageDurability::VOLATILE);
         assert!(progress
             .durability()
@@ -431,6 +440,120 @@ async fn checkpointed_sink_independently_rejects_unexplained_gaps_and_acceptance
     )
     .is_err());
 }
+/// Consumer progress whose next `failures` handled commits fail.
+struct FailingWrites {
+    inner: MemoryConsumerProgress,
+    failures: AtomicUsize,
+}
+
+#[async_trait]
+impl ConsumerProgressStore for FailingWrites {
+    async fn load(&self, query: &ComponentId) -> anyhow::Result<Option<ConsumerCheckpoint>> {
+        self.inner.load(query).await
+    }
+    async fn commit_handled(
+        &self,
+        query: &ComponentId,
+        checkpoint: ConsumerCheckpoint,
+    ) -> anyhow::Result<()> {
+        if self
+            .failures
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            anyhow::bail!("injected checkpoint write failure");
+        }
+        self.inner.commit_handled(query, checkpoint).await
+    }
+    async fn allocate_sequence(&self, stream: &StreamId) -> anyhow::Result<u64> {
+        self.inner.allocate_sequence(stream).await
+    }
+}
+
+/// A checkpoint write that fails after the effect: `Strict` and `AutoReset`
+/// report it (the delivery is retried and the effect repeats); `AutoSkipGap`
+/// continues past it, and only a restart before a later successful write
+/// redelivers the inputs since the last stored checkpoint.
+#[tokio::test]
+async fn checkpoint_write_failures_stop_or_continue_under_the_sink_policy() {
+    let outputs = emit(4, &["Alice", "Bob", "Charlie"]).await;
+    let [first, second, third] = <[ChangeEnvelope; 3]>::try_from(outputs).unwrap();
+    for policy in [
+        ConsumerRecoveryPolicy::Strict,
+        ConsumerRecoveryPolicy::AutoReset,
+        ConsumerRecoveryPolicy::AutoSkipGap,
+    ] {
+        let progress = Arc::new(FailingWrites {
+            inner: MemoryConsumerProgress::default(),
+            failures: AtomicUsize::new(0),
+        });
+        let handled = Arc::new(Handled::default());
+        let mut sink =
+            sink(progress.clone(), handled.clone(), false).checkpoint_failure_policy(policy);
+        sink.handle(input(first.clone())).await.unwrap();
+        // The second write fails after its effect.
+        progress.failures.store(1, Ordering::Release);
+        let result = sink.handle(input(second.clone())).await;
+        if policy == ConsumerRecoveryPolicy::AutoSkipGap {
+            result.unwrap();
+            sink.handle(input(second.clone())).await.unwrap();
+            assert_eq!(
+                *handled.sequences.lock().unwrap(),
+                [1, 2],
+                "no repeat in process"
+            );
+            sink.handle(input(third.clone())).await.unwrap();
+            assert_eq!(*handled.sequences.lock().unwrap(), [1, 2, 3]);
+            assert_eq!(
+                progress.load(&id("query")).await.unwrap(),
+                Some(checkpoint(&third, 3)),
+                "a later write advances past the unstored one"
+            );
+        } else {
+            assert!(result.is_err(), "{policy:?} reports the failed write");
+            assert_eq!(
+                progress.load(&id("query")).await.unwrap(),
+                Some(checkpoint(&first, 1))
+            );
+            sink.handle(input(second.clone())).await.unwrap();
+            sink.handle(input(third.clone())).await.unwrap();
+            assert_eq!(
+                *handled.sequences.lock().unwrap(),
+                [1, 2, 2, 3],
+                "the retried delivery repeats its effect"
+            );
+        }
+    }
+    // AutoSkipGap: a restart before the next successful write redelivers.
+    let progress = Arc::new(FailingWrites {
+        inner: MemoryConsumerProgress::default(),
+        failures: AtomicUsize::new(0),
+    });
+    let handled = Arc::new(Handled::default());
+    let mut sink = sink(progress.clone(), handled.clone(), false)
+        .checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap);
+    sink.handle(input(first.clone())).await.unwrap();
+    progress.failures.store(1, Ordering::Release);
+    sink.handle(input(second.clone())).await.unwrap();
+    drop(sink);
+    let mut restarted = restarted_sink(progress.clone(), handled.clone());
+    restarted.handle(input(second.clone())).await.unwrap();
+    assert_eq!(*handled.sequences.lock().unwrap(), [1, 2, 2]);
+    assert_eq!(
+        progress.load(&id("query")).await.unwrap(),
+        Some(checkpoint(&second, 2))
+    );
+}
+
+fn restarted_sink(
+    progress: Arc<dyn ConsumerProgressStore>,
+    state: Arc<Handled>,
+) -> CheckpointedSink {
+    sink(progress, state, false).checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap)
+}
+
 fn without_identity(envelope: &ChangeEnvelope) -> ChangeEnvelope {
     let mut result = ChangeEnvelope::new(
         envelope.id().clone(),
@@ -851,6 +974,15 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
     let provider = Arc::new(MemoryStateStoreProvider::new());
     let stores: Vec<Arc<dyn ConsumerProgressStore>> = vec![
         Arc::new(MemoryConsumerProgress::default()),
+        Arc::new(
+            IndexConsumerProgress::open(
+                &InMemoryComputationProvider,
+                "g",
+                &fixture_support::component_id(0x1a9),
+            )
+            .await
+            .unwrap(),
+        ),
         Arc::new(
             StateStoreConsumerProgress::new(
                 "g",
@@ -1295,5 +1427,238 @@ mod graph_run {
             let _ = run.await;
         }
         outcome
+    }
+}
+
+/// Consumer progress in a persistent computation index provider: the durable
+/// `CheckpointedSink` store that replaces the state-store wrapper.
+#[cfg(feature = "computation-rocksdb-tests")]
+mod index_progress {
+    use super::*;
+    use drasi_core::{
+        computation::{ComputationIndexProvider, ComputationIndexes},
+        interface::{FailureMode, StorageDurability},
+        models::ElementValue,
+    };
+    use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+    use std::path::Path;
+
+    fn consumer() -> ComponentId {
+        fixture_support::component_id(0x1a8)
+    }
+
+    fn provider(path: &Path, sync: bool) -> RocksDbComputationProvider {
+        RocksDbComputationProvider::new(
+            path,
+            RocksIndexOptions::new(false, false, Default::default()).with_sync_writes(sync),
+        )
+    }
+
+    async fn open(path: &Path) -> IndexConsumerProgress {
+        IndexConsumerProgress::open(&provider(path, false), "g", &consumer())
+            .await
+            .unwrap()
+    }
+
+    /// The same storage the store uses, opened independently to plant records.
+    async fn raw(path: &Path) -> ComputationIndexes {
+        provider(path, false)
+            .create_indexes("consumer-progress.g", &consumer())
+            .await
+            .unwrap()
+    }
+
+    fn reference(key: &str) -> ElementReference {
+        ElementReference::new("drasi.consumer-progress", key)
+    }
+
+    async fn plant(indexes: &ComputationIndexes, key: &str, value: ElementValue) {
+        let mut properties = ElementPropertyMap::new();
+        properties.insert("record", value);
+        let session = &indexes.indexes().session_control;
+        session.begin().await.unwrap();
+        indexes
+            .indexes()
+            .element_index
+            .set_element(
+                &Element::Node {
+                    metadata: ElementMetadata {
+                        reference: reference(key),
+                        labels: Arc::from([]),
+                        effective_from: 0,
+                    },
+                    properties,
+                },
+                &Vec::new(),
+            )
+            .await
+            .unwrap();
+        session.commit().await.unwrap();
+    }
+
+    async fn planted(indexes: &ComputationIndexes, key: &str) -> Option<Arc<Element>> {
+        let session = &indexes.indexes().session_control;
+        session.begin().await.unwrap();
+        let element = indexes
+            .indexes()
+            .element_index
+            .get_element(&reference(key))
+            .await
+            .unwrap();
+        session.rollback().unwrap();
+        element
+    }
+
+    fn temporary() -> tempfile::TempDir {
+        std::fs::create_dir_all("target/computation-consumer-recovery").unwrap();
+        tempfile::Builder::new()
+            .tempdir_in("target/computation-consumer-recovery")
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn index_progress_declares_its_provider_durability() {
+        let directory = temporary();
+        for (sync, expected) in [
+            (false, StorageDurability::LOCAL_PROCESS_RESTART),
+            (true, StorageDurability::LOCAL_POWER_LOSS),
+        ] {
+            let progress = IndexConsumerProgress::open(
+                &provider(&directory.path().join(sync.to_string()), sync),
+                "g",
+                &consumer(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(progress.durability(), expected);
+            progress
+                .durability()
+                .require(FailureMode::ProcessRestart)
+                .unwrap();
+            assert_eq!(
+                progress
+                    .durability()
+                    .require(FailureMode::PowerLoss)
+                    .is_ok(),
+                sync
+            );
+            progress.shutdown().await.unwrap();
+        }
+    }
+
+    /// Identity, checkpoints, authorized recoveries, producer sequences and
+    /// erasure all survive closing and reopening the provider's storage.
+    #[tokio::test]
+    async fn checkpoints_sequences_recoveries_and_erasure_survive_an_actual_reopen() {
+        let directory = temporary();
+        let saved = checkpoint(&emit(2, &["Alice"]).await[0], 1);
+        let target = checkpoint(&emit(2, &["Alice"]).await[0], 0);
+        let stream = StreamId::try_new("replay/out").unwrap();
+        {
+            let progress = open(directory.path()).await;
+            progress
+                .commit_handled(&id("query"), saved.clone())
+                .await
+                .unwrap();
+            assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 1);
+            progress.shutdown().await.unwrap();
+        }
+        {
+            let progress = open(directory.path()).await;
+            assert_eq!(
+                progress.load(&id("query")).await.unwrap(),
+                Some(saved.clone())
+            );
+            assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 2);
+            assert!(progress
+                .commit_handled(&id("query"), target.clone())
+                .await
+                .is_err());
+            progress
+                .commit_recovery(&id("query"), Some(saved.clone()), target.clone())
+                .await
+                .unwrap();
+            progress.shutdown().await.unwrap();
+        }
+        {
+            let progress = open(directory.path()).await;
+            assert_eq!(
+                progress.load(&id("query")).await.unwrap(),
+                Some(target.clone())
+            );
+            assert!(progress
+                .commit_recovery(&id("query"), Some(saved.clone()), saved.clone())
+                .await
+                .is_err());
+            progress.erase().await.unwrap();
+            progress.erase().await.unwrap();
+            progress.shutdown().await.unwrap();
+        }
+        let progress = open(directory.path()).await;
+        assert_eq!(progress.load(&id("query")).await.unwrap(), None);
+        assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 1);
+        progress.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn unidentified_unknown_or_malformed_index_progress_is_rejected_without_overwrite() {
+        let checkpoint = checkpoint(&emit(2, &["Alice"]).await[0], 1);
+        let record = serde_json::json!({"version": 2, "checkpoint": checkpoint});
+        let mut unknown = record.clone();
+        unknown["version"] = 999.into();
+        let mut missing_identity = record.clone();
+        missing_identity["checkpoint"]
+            .as_object_mut()
+            .unwrap()
+            .remove("identity");
+        let mut missing_incarnation = record.clone();
+        missing_incarnation["checkpoint"]["identity"]
+            .as_object_mut()
+            .unwrap()
+            .remove("incarnation");
+        let mut missing_scope = record.clone();
+        missing_scope["checkpoint"]["identity"]
+            .as_object_mut()
+            .unwrap()
+            .remove("construction_scope");
+        let mut wrong_query = record.clone();
+        wrong_query["checkpoint"]["identity"]["query_id"] = "other".into();
+        let key = format!("handled:{}", id("query"));
+        let mut planted_values = vec![ElementValue::Integer(16), ElementValue::String("{".into())];
+        planted_values.extend(
+            [unknown, missing_identity, missing_incarnation, missing_scope, wrong_query]
+                .iter()
+                .map(|record| ElementValue::String(record.to_string().into())),
+        );
+        for value in planted_values {
+            let directory = temporary();
+            let indexes = raw(directory.path()).await;
+            plant(&indexes, &key, value).await;
+            let before = planted(&indexes, &key).await;
+            let progress = open(directory.path()).await;
+            assert!(progress.load(&id("query")).await.is_err());
+            assert!(progress
+                .commit_handled(&id("query"), checkpoint.clone())
+                .await
+                .is_err());
+            assert!(progress
+                .commit_recovery(&id("query"), None, checkpoint.clone())
+                .await
+                .is_err());
+            assert_eq!(planted(&indexes, &key).await, before);
+        }
+        let directory = temporary();
+        let indexes = raw(directory.path()).await;
+        plant(
+            &indexes,
+            "producer:replay/out",
+            ElementValue::String(u64::MAX.to_string().into()),
+        )
+        .await;
+        let progress = open(directory.path()).await;
+        assert!(progress
+            .allocate_sequence(&StreamId::try_new("replay/out").unwrap())
+            .await
+            .is_err());
     }
 }

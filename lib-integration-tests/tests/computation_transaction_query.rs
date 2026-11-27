@@ -19,8 +19,8 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
 use drasi_lib::computation::v1::*;
-use drasi_state_store_redb::RedbStateStoreProvider;
 
 #[path = "computation_transaction_query/reliability.rs"]
 mod reliability;
@@ -222,7 +222,7 @@ async fn sink(
     root: &Path,
     name: &str,
     id: &ComponentId,
-    store: Arc<RedbStateStoreProvider>,
+    store: &dyn ComputationIndexProvider,
 ) -> Result<CheckpointedSink> {
     let sink = Sink {
         descriptor: ComponentDescriptor::try_new(
@@ -238,11 +238,7 @@ async fn sink(
     };
     let mut sink = CheckpointedSink::new(
         Box::new(sink),
-        Arc::new(StateStoreConsumerProgress::new(
-            "transaction-query",
-            id,
-            store,
-        )?),
+        Arc::new(IndexConsumerProgress::open(store, "transaction-query", id).await?),
     )?;
     sink.start(&lifecycle_contexts::start()).await?;
     Ok(sink)
@@ -336,12 +332,15 @@ async fn query_handoff_worker() -> Result<()> {
         .complete(HandlingOutcome::Handled)
         .await?;
     assert_eq!(total(&query).await?, 1);
-    let store = Arc::new(RedbStateStoreProvider::new(root.join("consumers.redb"))?);
+    let store = RocksDbComputationProvider::new(
+        root.join("consumers"),
+        RocksIndexOptions::new(false, false, Default::default()),
+    );
     for (name, id) in [("fast", component_id(0x504)), ("slow", component_id(0x505))] {
         let mut output_endpoint =
             endpoint(&outgoing, &definition("query", &["fast", "slow"]), name)?;
         let mut receiver = output_endpoint.pipe.take_receiver()?;
-        let mut sink = sink(&root, name, &id, store.clone()).await?;
+        let mut sink = sink(&root, name, &id, &store).await?;
         let count = outgoing.progress().await?.accepted;
         for _ in 0..count {
             consume(receiver.as_mut(), &mut sink).await?;

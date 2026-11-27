@@ -1805,7 +1805,7 @@ does not require a second materialized view.
 | Current query answer and live changes | `subscribe_query_results_by_id` (or `_by_name`) | A durable consumer checkpoint or completed external effects |
 | Generic snapshot followed by available retained history | `OutputHandle::catch_up` | A gap-free subscription to future output |
 | Disposable generic current-plus-live view | `OutputHandle::snapshot_and_follow` | Crash-durable retention |
-| Durable query-result consumer | `QueryReplayTransformer` or `CheckpointedSink` with a `ConsumerProgressStore` | That destination business effects are atomic |
+| Durable query-result consumer | `QueryReplayTransformer` or `CheckpointedSink` with a durable `ConsumerProgressStore` (`IndexConsumerProgress` over a persistent index provider) | That destination business effects are atomic |
 | Per-operation handling recovery | `DeliveryRunner` with a completion-capable handler | Whole-batch or remote exactly-once execution |
 
 `config::QueryConfigurationSnapshot` describes a query's configuration and
