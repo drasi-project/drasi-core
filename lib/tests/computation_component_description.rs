@@ -8,6 +8,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
@@ -694,7 +696,7 @@ async fn an_instance_that_differs_from_its_factory_declaration_fails_creation() 
 async fn queries_declare_through_their_index_provider() {
     for (delivery, compatible) in [("exactlyOnce", false), ("atLeastOnce", true)] {
         let fixture = Fixture::new();
-        let queries = Arc::new(ContinuousQueryFactory::default());
+        let queries = query_support::query_factory();
         let mut query = queries
             .specification_from_config(
                 component(10),

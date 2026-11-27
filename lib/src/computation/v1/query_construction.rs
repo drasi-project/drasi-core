@@ -57,6 +57,7 @@ pub struct QueryConstruction {
     pub edge_bootstrap: bool,
     /// The factory's declaration for this instance; the constructed query must report it.
     pub description: drasi_computation_contracts::ComponentDescription,
+    // Only the unit-test query evaluator uses this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) declaration: Option<Arc<super::query_configuration::QueryDeclaration>>,
 }

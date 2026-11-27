@@ -11,6 +11,7 @@ use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::computation::InMemoryComputationProvider;
 use drasi_host_sdk::computation::{NativeFactory, NativePlugin};
+use drasi_lib::application::ApplicationReaction;
 use drasi_lib::{
     computation::v1::*,
     error::OperationFailures,
@@ -22,7 +23,6 @@ use drasi_lib::{
     },
     DrasiLib,
 };
-use drasi_lib::application::ApplicationReaction;
 use metrics_exporter_prometheus::PrometheusBuilder;
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_otlp::WithExportConfig;
@@ -31,7 +31,7 @@ use opentelemetry_sdk::{
     Resource,
 };
 use serde_json::{json, Value};
-use std::{env, num::NonZeroUsize, str::FromStr, sync::Arc, time::Duration};
+use std::{env, str::FromStr, sync::Arc, time::Duration};
 use tracing_subscriber::{filter::filter_fn, prelude::*};
 
 const INSTANCE: &str = "source-trace-demo";
@@ -70,6 +70,11 @@ fn stream(component: &str) -> Result<StreamId> {
 
 fn resource(name: &str) -> Result<ResourceId> {
     Ok(ResourceId::try_new(name)?)
+}
+
+/// The `QueryConfig` authoring factory of the continuous query plugin.
+fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
+    NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?.query_factory()
 }
 
 fn arithmetic_factory() -> Result<Arc<NativeFactory>> {
@@ -293,10 +298,10 @@ async fn run(
             "source_progress".into(),
             vec![resource("postgres-progress")?],
         );
-        batch = batch.component(pg, source_factory);
+        batch = batch.component(ComponentName::try_new("postgres")?, pg, source_factory);
         Some(progress)
     } else {
-        batch = batch.component(source_factory.specification(id("http")?, json!({
+        batch = batch.component(ComponentName::try_new("http")?, source_factory.specification(id("http")?, json!({
             "stream": stream("http")?, "sourceId": "http", "host": "127.0.0.1", "port": http_port
         }))?, source_factory);
         None
@@ -308,6 +313,7 @@ async fn run(
             let factory = arithmetic_factory()?;
             batch = batch
                 .component(
+                    ComponentName::try_new(TRANSFORMER)?,
                     factory.specification(id(TRANSFORMER)?, arithmetic_configuration()?)?,
                     factory,
                 )
@@ -320,28 +326,49 @@ async fn run(
         } else {
             source
         };
-        let mut query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
-                graph_id: ComponentBatch::GRAPH_ID.into(),
-                id: id(&query_id)?,
-                query: if source == "http" && lab.config.scenario == "latency" {
+        let query_factory = query_factory()?;
+        let mut query = query_factory.specification_from_config(
+            id(&query_id)?,
+            json!({
+                "query": if source == "http" && lab.config.scenario == "latency" {
                     "MATCH (n:trace_items), (copy:demo_copies) RETURN n.id AS id, copy.id AS copy, n.name AS name, n.value AS value"
                 } else {
                     "MATCH (n:trace_items) RETURN n.id AS id, n.name AS name, n.value AS value"
-                }.into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: stream(&query_id)?,
-                outbox_capacity: NonZeroUsize::new(32).context("query capacity")?,
-            },
-            Arc::new(InMemoryComputationProvider),
-        )
-        .await?
-        .with_recovery_scope(INSTANCE)?;
-        if let Some(progress) = progress {
-            query = query.with_source_progress(progress.clone())?;
+                },
+                "stream": stream(&query_id)?.as_str(),
+                "outbox_capacity": 32,
+            }),
+        )?;
+        let indexes = resource(&format!("{query_id}-indexes"))?;
+        query
+            .dependencies
+            .insert("indexes".into(), vec![indexes.clone()]);
+        if progress.is_some() {
+            query.dependencies.insert(
+                "source_progress".into(),
+                vec![resource("postgres-progress")?],
+            );
         }
         batch = batch
-            .query(Box::new(query))
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: format!("{query_id}-indexes").into(),
+            })?
+            .provide_resource(
+                indexes,
+                QueryIndexProviderResource::handle(
+                    ResourceRole::IndexBackend,
+                    Arc::new(InMemoryComputationProvider),
+                ),
+            )?;
+        batch = batch
+            .component(
+                ComponentName::try_new(query_id.as_str())?,
+                query,
+                query_factory,
+            )
             .bind_stream(endpoint(source, "out")?, stream(source)?)
             .bind_stream(endpoint(&query_id, "out")?, stream(&query_id)?)
             .connect(
@@ -448,16 +475,18 @@ async fn run(
                     }
                 },
             )?;
-            batch = batch.sink(Box::new(reaction)).connect(
-                EdgeDefinition::new(endpoint(&query_id, "out")?, endpoint(&output, "in")?),
-                Box::new(BoundedPipeConfig {
-                    capacity: if lab.config.scenario == "latency" {
-                        2
-                    } else {
-                        32
-                    },
-                }),
-            );
+            batch = batch
+                .sink(ComponentName::try_new(output.as_str())?, Box::new(reaction))
+                .connect(
+                    EdgeDefinition::new(endpoint(&query_id, "out")?, endpoint(&output, "in")?),
+                    Box::new(BoundedPipeConfig {
+                        capacity: if lab.config.scenario == "latency" {
+                            2
+                        } else {
+                            32
+                        },
+                    }),
+                );
         }
     }
     let core = DrasiLib::builder()

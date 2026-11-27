@@ -64,6 +64,8 @@ struct CatalogState {
 struct DeliveryConfiguration {
     mode: crate::DispatchMode,
     capacity: usize,
+    // Only the unit-test query evaluator uses this.
+    #[cfg_attr(not(test), allow(dead_code))]
     metrics: Arc<crate::metrics::QueryOutputMetrics>,
 }
 #[derive(Clone)]
@@ -607,6 +609,7 @@ impl QueryResultsCatalog {
             head: None,
         })
     }
+    #[cfg(test)]
     pub(super) fn configured_metrics(
         &self,
         id: &ComponentId,
@@ -805,6 +808,7 @@ impl ComponentFactory for QueryResultsOutletFactory {
 
 impl QueryResultsCatalog {
     #[allow(clippy::too_many_arguments)]
+    #[cfg(test)]
     pub(super) fn register(
         &self,
         id: ComponentId,

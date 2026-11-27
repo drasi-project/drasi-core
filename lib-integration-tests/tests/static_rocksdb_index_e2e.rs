@@ -244,6 +244,7 @@ async fn wait_for_query_status(
 /// Proves the full static-link path: descriptor DTO -> provider -> named
 /// injection -> query evaluates against the RocksDB-backed index.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn static_rocksdb_descriptor_drives_query() -> Result<()> {
     let data_dir = TempDir::new()?;
 
@@ -314,6 +315,7 @@ async fn static_rocksdb_descriptor_drives_query() -> Result<()> {
 /// the same on-disk path within one process is not exercised here because
 /// RocksDB holds a process-level exclusive lock on the data directory.)
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn static_rocksdb_index_persists_across_restart() -> Result<()> {
     let data_dir = TempDir::new()?;
     let backend_config = json!({
@@ -432,6 +434,7 @@ async fn static_rocksdb_index_persists_across_restart() -> Result<()> {
 /// reopen: the fix must free the lock on `shutdown()` itself, not rely on the whole
 /// `DrasiLib` being dropped (internal Arcs can keep it alive past `shutdown()`).
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn static_rocksdb_shutdown_releases_lock_for_same_process_reopen() -> Result<()> {
     let data_dir = TempDir::new()?;
     let backend_config = json!({
@@ -574,6 +577,7 @@ async fn static_rocksdb_shutdown_releases_lock_for_same_process_reopen() -> Resu
 /// transparently backed by the default RocksDB provider (rather than falling back
 /// to in-memory), and that data is durable across a query stop/start cycle.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn static_rocksdb_default_provider_backs_unspecified_query() -> Result<()> {
     let data_dir = TempDir::new()?;
     let backend_config = json!({

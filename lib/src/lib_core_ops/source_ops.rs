@@ -686,18 +686,7 @@ mod tests {
     /// Helper: build a DrasiLib, start it, and return it.
     async fn build_and_start() -> DrasiLib {
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test")
             .build()
             .await
@@ -1042,18 +1031,7 @@ mod tests {
     #[tokio::test]
     async fn get_graph_schema_merges_source_and_query_context_end_to_end() {
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("schema-e2e")
             .build()
             .await

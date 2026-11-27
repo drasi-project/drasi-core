@@ -11,6 +11,8 @@ use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{Notify, Semaphore};
 
 mod computation_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use computation_support::{port, stream};
 #[path = "computation_support/metrics.rs"]
 mod recording;
@@ -144,20 +146,32 @@ fn input_sequence(sequence: u64) -> ChangeEnvelope {
         .expect("encode handled-latency input changes")
 }
 
-async fn query() -> ContinuousQueryTransformer {
-    ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "handled-latency".into(),
-            id: component("query"),
-            query: "MATCH (n:Person) RETURN n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("query"),
-            outbox_capacity: NonZeroUsize::new(8).expect("nonzero test outbox capacity"),
-        },
-        Arc::new(InMemoryComputationProvider),
-    )
-    .await
-    .expect("construct handled-latency query")
+fn query_definition() -> ContinuousQueryDefinition {
+    ContinuousQueryDefinition {
+        graph_id: "handled-latency".into(),
+        id: component("query"),
+        query: "MATCH (n:Person) RETURN n.name AS name".into(),
+        language: ComputationQueryLanguage::Cypher,
+        output_stream: stream("query"),
+        outbox_capacity: NonZeroUsize::new(8).expect("nonzero test outbox capacity"),
+    }
+}
+
+trait WithQuery: Sized {
+    fn plugin_query(self) -> Self;
+}
+
+impl WithQuery for ComputationGraphBuilder {
+    fn plugin_query(self) -> Self {
+        query_support::add_query(
+            self,
+            name("query"),
+            &query_definition(),
+            Arc::new(InMemoryComputationProvider),
+            QueryPublicationMode::Atomic,
+        )
+        .expect("declare handled-latency query")
+    }
 }
 
 fn options(metrics: &RecordingMetrics, enabled: bool, excluded: bool) -> TelemetryOptions {
@@ -220,11 +234,10 @@ async fn exact_fan_out_duration_is_per_envelope_and_sink_without_tracing() {
                 inputs: [input()].into(),
             }),
         )
-        .transformer(name("query"), Box::new(query().await))
+        .plugin_query()
         .sink(name("a"), Box::new(one))
         .sink(name("b"), Box::new(two))
         .bind_stream(endpoint("source", "out"), stream("source"))
-        .bind_stream(endpoint("query", "out"), stream("query"))
         .connect(
             edge("source", "query"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -306,10 +319,9 @@ async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latenc
                     inputs: [input()].into(),
                 }),
             )
-            .transformer(name("query"), Box::new(query().await))
+            .plugin_query()
             .sink(name("sink"), Box::new(sink))
             .bind_stream(endpoint("source", "out"), stream("source"))
-            .bind_stream(endpoint("query", "out"), stream("query"))
             .connect(
                 edge("source", "query"),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -366,10 +378,9 @@ async fn failed_handler_never_records_success_latency() {
                 inputs: [input()].into(),
             }),
         )
-        .transformer(name("query"), Box::new(query().await))
+        .plugin_query()
         .sink(name("sink"), Box::new(sink))
         .bind_stream(endpoint("source", "out"), stream("source"))
-        .bind_stream(endpoint("query", "out"), stream("query"))
         .connect(
             edge("source", "query"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -420,11 +431,10 @@ pub(crate) async fn native_transformer_pipeline(
                 inputs: [input()].into(),
             }),
         )
-        .transformer(name("query"), Box::new(query().await))
+        .plugin_query()
         .transformer(name("native"), transformer)
         .sink(name("sink"), Box::new(sink))
         .bind_stream(endpoint("source", "out"), stream("source"))
-        .bind_stream(endpoint("query", "out"), stream("query"))
         .bind_stream(endpoint("native", "out"), stream("native"))
         .connect(
             edge("source", "query"),
@@ -563,10 +573,9 @@ async fn combined_batch_preserves_distinct_ingress_starts_and_excludes_source_wa
                 receive,
             }),
         )
-        .transformer(name("query"), Box::new(query().await))
+        .plugin_query()
         .sink(name("sink"), Box::new(BatchSink(sink)))
         .bind_stream(endpoint("source", "out"), stream("source"))
-        .bind_stream(endpoint("query", "out"), stream("query"))
         .connect(
             edge("source", "query"),
             Box::new(BoundedPipeConfig { capacity: 2 }),

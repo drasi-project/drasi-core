@@ -15,7 +15,6 @@ use std::{
     collections::BTreeMap,
     io::Write,
     net::TcpListener as StdListener,
-    num::NonZeroUsize,
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
@@ -53,16 +52,27 @@ fn stream(value: &str) -> StreamId {
 fn endpoint(value: &str, port: &str) -> Endpoint {
     Endpoint::new(id(value), PortId::try_new(port).expect("test port"))
 }
-fn rows(results: &QueryResults) -> Result<Vec<Value>> {
+async fn rows(results: &Arc<dyn SnapshotProvider>) -> Result<Vec<Value>> {
     results
-        .snapshot()?
-        .rows
+        .snapshot()
+        .await?
+        .records()
         .values()
         .map(|record| {
             let row = QueryChangeCodec::decode_row(record)?;
             Ok(QueryChangeCodec::row_values_to_json(&row.values))
         })
         .collect()
+}
+
+/// The statically linked continuous query plugin's indexed query factory.
+fn query_factory() -> Result<Arc<computation::NativeFactory>> {
+    NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .cloned()
+        .context("indexed query factory")
 }
 
 struct Database {
@@ -362,6 +372,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         )?;
         let pg = pg_factory.create_paired_query_provider(id("joined"), json!({}),
             scope.clone(), owner.clone(), coordinator, None)?;
+        let query_scope = scope.clone();
         let prices = native[3].bootstrap_factories().iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.network/http-bootstrap")
             .context("HTTP bootstrap")?.create_provider(id("joined"), json!({
@@ -380,19 +391,24 @@ async fn exercise(dynamic: bool) -> Result<()> {
             ))?;
         let composite = Arc::new(CompositeBootstrapProvider::new(INSTANCE, ComponentBatch::GRAPH_ID, id("joined"),
             vec![(resource("pg"),pg.clone()),(resource("http"),prices.clone())])?);
-        let query = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
-                graph_id: ComponentBatch::GRAPH_ID.into(), id:id("joined"),
-                query:"MATCH (s:stocks)-[:HAS_PRICE]->(p:stock_prices) RETURN s.name AS name,p.price AS price".into(),
-                language:ComputationQueryLanguage::Cypher, output_stream:stream("joined"),
-                outbox_capacity:NonZeroUsize::new(32).expect("capacity"),
-            }, Arc::new(InMemoryComputationProvider), QueryOptions::default(),
-            serde_json::from_value(json!({"joins":[{"id":"HAS_PRICE","keys":[
-                {"label":"stocks","property":"symbol"},{"label":"stock_prices","property":"symbol"}]}]}))?,
-            None,
-        ).await?.with_source_progress(owner.clone())?.with_recovery_scope(INSTANCE)?
-            .with_bootstrap(composite.clone());
-        let results = query.results();
+        let mut query = query_factory()?.create_component_with_processing_owner(
+            id("joined"),
+            json!({
+                "query":"MATCH (s:stocks)-[:HAS_PRICE]->(p:stock_prices) RETURN s.name AS name,p.price AS price",
+                "stream":stream("joined"), "outboxCapacity":32, "volatile":true, "bootstrap":true,
+                "joins":[{"id":"HAS_PRICE","keys":[
+                    {"label":"stocks","property":"symbol"},{"label":"stock_prices","property":"symbol"}]}],
+            }),
+            query_scope, Arc::new(InMemoryComputationProvider), Some(owner.clone()),
+        )?;
+        query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(composite.clone())))?;
+        let results = query
+            .output_readers()
+            .ports()
+            .get(&PortId::try_new("out")?)
+            .and_then(|readers| readers.snapshot())
+            .cloned()
+            .context("query result snapshot reader")?;
         let pg_source = native[0].factories().iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.postgres/shared-changes")
             .context("shared PG source")?.clone();
@@ -419,7 +435,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
                 id:resource(name),role,ownership:ResourceOwnership::Borrowed,binding:name.into(),
             })?.provide_resource(resource(name),handle)?;
         }
-        let core = DrasiLib::builder().with_query_factory(drasi_lib::computation::v1::FactoryRegistry::standard().get(&drasi_lib::computation::v1::ImplementationIdentity::try_new("drasi/continuous-query", "1").expect("reference query identity")).expect("reference query factory").clone()).with_id(INSTANCE).with_allow_external_component_ids(true).with_components(builder
+        let core = DrasiLib::builder().with_id(INSTANCE).with_allow_external_component_ids(true).with_components(builder
             .component(drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1").expect("fixture component name"), specification,pg_source)
             .component(drasi_lib::computation::v1::ComponentName::try_new("fixture-component-2").expect("fixture component name"), price_factory.specification(id("price-feed"),json!({
                 "stream":stream("price-feed"),"host":"127.0.0.1","port":price_port,
@@ -462,15 +478,19 @@ async fn exercise(dynamic: bool) -> Result<()> {
             let wait = |name:&'static str, price:f64| {
                 let results = results.clone();
                 async move {
+                    let mut actual = None;
                     tokio::time::timeout(TIMEOUT,async {
                         loop {
-                            let rows = rows(&results)?;
-                            if rows.len() == 1 && rows[0]["name"] == name && rows[0]["price"] == price {
-                                return Result::<()>::Ok(());
+                            let current = rows(&results).await;
+                            if let Ok(rows) = &current {
+                                if rows.len() == 1 && rows[0]["name"] == name && rows[0]["price"] == price {
+                                    return Result::<()>::Ok(());
+                                }
                             }
+                            actual = Some(current);
                             tokio::time::sleep(Duration::from_millis(10)).await;
                         }
-                    }).await.with_context(|| format!("mixed query row deadline: expected {name}/{price}, actual {:?}", rows(&results)))?
+                    }).await.with_context(|| format!("mixed query row deadline: expected {name}/{price}, actual {actual:?}"))?
                 }
             };
             wait("during-snapshot",175.5).await?;

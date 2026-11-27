@@ -877,18 +877,6 @@ async fn managed_recovery_after_fatal_watch_with_or_without_stop() {
             .unwrap();
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_source(
                 drasi_core::ComponentName::try_new("test-source").expect("fixture component name"),
                 source,

@@ -94,8 +94,76 @@ impl<R> ReactionFixture<R> {
     }
 }
 
+/// Graph-native application input that a query can read through its graph output port.
+pub(crate) fn application_source(
+    name: &str,
+) -> (
+    crate::computation::v1::ComponentBatch,
+    ComponentId,
+    crate::application::ApplicationSourceHandle,
+) {
+    use crate::computation::v1::{ComponentBatch, StreamId};
+    let id = ComponentId::generate();
+    let stream = StreamId::try_new(format!("{id}/out")).expect("application source stream");
+    let (source, handle) = crate::application::ApplicationSource::channel(
+        "drasi-lib-unit-test",
+        ComponentBatch::GRAPH_ID,
+        id.clone(),
+        stream.clone(),
+        std::num::NonZeroUsize::new(1024).expect("application source capacity"),
+    )
+    .expect("application source");
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(
+            ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(source),
+        )
+        .bind_stream(output, stream)
+        .build()
+        .expect("application source batch");
+    graph_sources()
+        .lock()
+        .expect("graph source registry")
+        .insert(id.clone(), handle.clone());
+    (batch, id, handle)
+}
+
+fn graph_sources(
+) -> &'static std::sync::Mutex<HashMap<ComponentId, crate::application::ApplicationSourceHandle>> {
+    static SOURCES: std::sync::OnceLock<
+        std::sync::Mutex<HashMap<ComponentId, crate::application::ApplicationSourceHandle>>,
+    > = std::sync::OnceLock::new();
+    SOURCES.get_or_init(Default::default)
+}
+
+/// The input handle of an [`application_source`] created by these fixtures.
+pub(crate) fn graph_source_handle(
+    id: &ComponentId,
+) -> Option<crate::application::ApplicationSourceHandle> {
+    graph_sources()
+        .lock()
+        .expect("graph source registry")
+        .get(id)
+        .cloned()
+}
+
 pub(crate) trait BuilderFixtures {
     fn with_source_fixture<S: Source + 'static>(self, fixture: SourceFixture<S>) -> Self;
+    /// Declare an [`application_source`]; preconstructed components need external IDs.
+    fn with_application_source(
+        self,
+        name: &str,
+    ) -> (Self, crate::application::ApplicationSourceHandle)
+    where
+        Self: Sized;
+    /// Like `with_application_source`; the handle is available from [`graph_source_handle`].
+    fn with_graph_source(self, name: &str) -> Self
+    where
+        Self: Sized,
+    {
+        self.with_application_source(name).0
+    }
     fn with_source_fixture_metadata<S: Source + 'static>(
         self,
         fixture: SourceFixture<S>,
@@ -105,6 +173,18 @@ pub(crate) trait BuilderFixtures {
 }
 
 impl BuilderFixtures for DrasiLibBuilder {
+    fn with_application_source(
+        self,
+        name: &str,
+    ) -> (Self, crate::application::ApplicationSourceHandle) {
+        let (batch, _, handle) = application_source(name);
+        (
+            self.with_allow_external_component_ids(true)
+                .with_components(batch),
+            handle,
+        )
+    }
+
     fn with_source_fixture<S: Source + 'static>(self, fixture: SourceFixture<S>) -> Self {
         let auto_start = fixture.auto_start();
         self.with_source_factory(fixture.name, auto_start, fixture.create)
@@ -132,6 +212,13 @@ impl BuilderFixtures for DrasiLibBuilder {
 }
 
 pub(crate) trait CoreFixtures {
+    /// Add an [`application_source`]; the instance must permit external IDs.
+    async fn add_application_source(
+        &self,
+        name: &str,
+    ) -> crate::Result<crate::application::ApplicationSourceHandle>;
+    /// Like `add_application_source`, returning the graph component handle.
+    async fn add_graph_source(&self, name: &str) -> crate::Result<ComponentHandle>;
     async fn add_source_fixture<S: Source + 'static>(
         &self,
         fixture: SourceFixture<S>,
@@ -171,6 +258,20 @@ pub(crate) trait CoreFixtures {
 }
 
 impl CoreFixtures for DrasiLib {
+    async fn add_application_source(
+        &self,
+        name: &str,
+    ) -> crate::Result<crate::application::ApplicationSourceHandle> {
+        let (batch, _, handle) = application_source(name);
+        self.add_components(batch).await?;
+        Ok(handle)
+    }
+
+    async fn add_graph_source(&self, name: &str) -> crate::Result<ComponentHandle> {
+        let handle = self.add_application_source(name).await?;
+        self.component_by_id(handle.source_id())
+    }
+
     async fn add_source_fixture<S: Source + 'static>(
         &self,
         fixture: SourceFixture<S>,

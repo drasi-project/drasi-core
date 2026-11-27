@@ -514,16 +514,19 @@ impl QuerySourceProgress {
     pub(super) fn publish(&self, snapshot: SourceProgressSnapshot) {
         self.state.send_replace(Arc::new(snapshot));
     }
+    #[cfg(test)]
     pub(super) fn admit(&self) {
         self.state.send_modify(|state| {
             Arc::make_mut(state).admitting = true;
         });
     }
+    #[cfg(test)]
     pub(super) fn confirm(&self, key: SourceProgressKey, checkpoint: SourceCheckpoint) {
         self.state.send_modify(|state| {
             Arc::make_mut(state).checkpoints.insert(key, checkpoint);
         });
     }
+    #[cfg(test)]
     pub(super) fn confirm_input(&self, input: &super::producer_progress::GraphInputProgress) {
         self.state.send_modify(|state| {
             let state = Arc::make_mut(state);

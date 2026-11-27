@@ -480,6 +480,7 @@ impl QosChannel {
                 .is_some_and(|store| store.transaction.shares_transaction_group(transaction)))
     }
 
+    #[cfg(test)]
     pub(crate) fn shares_query(
         &self,
         query: &drasi_core::computation::ComputationQuery,

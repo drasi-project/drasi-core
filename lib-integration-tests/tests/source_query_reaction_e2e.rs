@@ -22,12 +22,15 @@
 //! - Multiple queries and reactions can be wired together
 
 use async_trait::async_trait;
+use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
+use drasi_lib::computation::v1::{ComponentBatch, StreamId};
 use drasi_lib::{
     channels::{QueryResult, ResultDiff},
     ComponentStatus, DrasiLib, Query, Reaction, ReactionRuntimeContext, Source, SourceBase,
     SourceBaseParams, SourceRuntimeContext, SourceSubscriptionSettings, SubscriptionResponse,
 };
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Notify, RwLock};
@@ -120,6 +123,34 @@ impl Source for InjectableSource {
     fn dispatch_mode(&self) -> drasi_lib::DispatchMode {
         drasi_lib::DispatchMode::Channel
     }
+}
+
+/// Built-in graph input named `name`, ready to add to the instance `scope`.
+fn application_input(
+    scope: &str,
+    name: &str,
+    id: &str,
+) -> (ComponentBatch, ApplicationSourceHandle) {
+    let id = drasi_core::ComponentId::try_new(id).expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let (source, handle) = ApplicationSource::channel(
+        scope,
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        NonZeroUsize::new(16).expect("capacity"),
+    )
+    .expect("application source");
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_core::ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(source),
+        )
+        .bind_stream(output, stream)
+        .build()
+        .expect("source batch");
+    (batch, handle)
 }
 
 // ============================================================================
@@ -277,6 +308,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     use drasi_lib::computation::v1::{DependencyWait, RealizationState};
 
     let drasi = lib_integration_tests::query_builder()
+        .with_id("late-dependencies")
         .build()
         .await
         .expect("instance");
@@ -400,18 +432,12 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
             .expect("withdraw pending startup");
     }
 
-    let (source, injector) = InjectableSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003df")
-            .expect("fixture UUID"),
-    )
-    .expect("source");
-    drasi
-        .add_source_with_handle(
-            drasi_core::ComponentName::try_new("late-source").expect("fixture component name"),
-            source,
-        )
-        .await
-        .expect("declare source");
+    let (source, injector) = application_input(
+        "late-dependencies",
+        "late-source",
+        "00000000-0000-0000-0000-0000000003df",
+    );
+    drasi.add_components(source).await.expect("declare source");
     if stop_before_source {
         let query = timeout(Duration::from_secs(5), async {
             let _ = changes
@@ -533,7 +559,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
                 },
             },
         };
-        injector.inject(change).await.expect("source change");
+        injector.send(change).await.expect("source change");
         timeout(Duration::from_secs(5), async {
             loop {
                 let changed = notify.notified();
@@ -595,6 +621,7 @@ async fn late_dependencies_activate_query_and_reaction_multi_thread() {
 /// 4. QueryResults are forwarded to reaction via `enqueue_query_result()`
 /// 5. Reaction's processing task receives and processes the results
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_source_to_query_to_reaction_data_flow() {
     let (source, injector) = InjectableSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
@@ -717,6 +744,7 @@ async fn test_source_to_query_to_reaction_data_flow() {
 
 /// Test that multiple events flow through correctly.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_multiple_events_flow_through() {
     let (source, injector) = InjectableSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e0")
@@ -839,11 +867,11 @@ async fn test_multiple_events_flow_through() {
 /// they are stored in the query's result set — not silently discarded.
 #[tokio::test]
 async fn test_aggregation_results_stored_in_current_results() {
-    let (source, injector) = InjectableSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e2")
-            .expect("fixture UUID"),
-    )
-    .unwrap();
+    let (source, injector) = application_input(
+        "aggregation-results",
+        "agg-src",
+        "00000000-0000-0000-0000-0000000003e2",
+    );
 
     let reaction = CapturingReaction::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e4")
@@ -855,10 +883,8 @@ async fn test_aggregation_results_stored_in_current_results() {
     let captured = reaction.captured();
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("agg-src").expect("fixture component name"),
-            source,
-        )
+        .with_id("aggregation-results")
+        .with_components(source)
         .with_query(
             Query::cypher(
                 drasi_core::ComponentName::try_new("agg-query").expect("fixture component name"),
@@ -870,6 +896,7 @@ async fn test_aggregation_results_stored_in_current_results() {
             .from_input_by_name(
                 drasi_core::ComponentName::try_new("agg-src").expect("fixture component name"),
             )
+            .enable_bootstrap(false)
             .build()
             .expect("valid aggregate query"),
         )
@@ -920,7 +947,7 @@ async fn test_aggregation_results_stored_in_current_results() {
         })),
     };
     injector
-        .inject(drasi_core::models::SourceChange::Insert { element: product })
+        .send(drasi_core::models::SourceChange::Insert { element: product })
         .await
         .unwrap();
 
@@ -936,7 +963,7 @@ async fn test_aggregation_results_stored_in_current_results() {
         })),
     };
     injector
-        .inject(drasi_core::models::SourceChange::Insert { element: review })
+        .send(drasi_core::models::SourceChange::Insert { element: review })
         .await
         .unwrap();
 
@@ -953,7 +980,7 @@ async fn test_aggregation_results_stored_in_current_results() {
         out_node: drasi_core::models::ElementReference::new("agg-src", "p1"),
     };
     injector
-        .inject(drasi_core::models::SourceChange::Insert { element: rel })
+        .send(drasi_core::models::SourceChange::Insert { element: rel })
         .await
         .unwrap();
 

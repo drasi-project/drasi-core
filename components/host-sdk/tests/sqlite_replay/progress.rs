@@ -37,7 +37,7 @@ async fn unconsumed_transaction_stays_journaled_and_replays_after_restart() -> R
     );
     assert!(replay.envelope.system().sequence() > original.envelope.system().sequence());
     apply(&mut query, replay).await?;
-    assert_eq!(rows(&query), [json!({"id":1,"value":"retained"})]);
+    assert_eq!(rows(&query).await, [json!({"id":1,"value":"retained"})]);
     read(port, "SELECT 1").await?;
     source.stop(&hooks::stop_ctx()).await?;
     assert_eq!(journal_state(directory.path())?, (1, 1, 0));

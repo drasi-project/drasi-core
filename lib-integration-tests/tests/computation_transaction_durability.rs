@@ -246,30 +246,41 @@ fn input(sequence: u64, value: i64) -> Result<InputEnvelope> {
     })
 }
 
-async fn query(root: &Path, name: &str, id: ComponentId) -> Result<ContinuousQueryTransformer> {
+type Query = drasi_host_sdk::computation::NativeComponentProxy;
+
+async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
     let mut subject = query_unstarted(root, name, id).await?;
+    subject
+        .initialize(&lifecycle_contexts::initialize())
+        .await?;
     subject.start(&lifecycle_contexts::start()).await?;
     Ok(subject)
 }
 
-async fn query_unstarted(
-    root: &Path,
-    name: &str,
-    id: ComponentId,
-) -> Result<ContinuousQueryTransformer> {
-    let subject = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
+/// A persistent query from the continuous query plugin.
+async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
+    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .context("indexed query factory")?;
+    factory.create_component_with_processing(
+        id,
+        json!({
+            "query": "MATCH (n:Item) RETURN n.value AS value, n.first_count AS first_count, n.second_count AS second_count",
+            "stream": format!("{name}/out"),
+            "outboxCapacity": 8,
+        }),
+        drasi_computation_plugin_sdk::Scope {
+            instance_id: "transaction-crash".into(),
             graph_id: "transaction-crash".into(),
-            id,
-            query: "MATCH (n:Item) RETURN n.value AS value, n.first_count AS first_count, n.second_count AS second_count".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new(format!("{name}/out"))?,
-            outbox_capacity: NonZeroUsize::new(8).expect("query capacity"),
+            generation: 1,
         },
         storage(&root.join(name)),
     )
-    .await?;
-    Ok(subject)
 }
 
 struct ReplaySource {
@@ -518,7 +529,12 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     drop(graph);
 
     let mut restored = query(root, "connected-query", query_id).await?;
-    assert_eq!(rows(&restored)?, [(20, 1, 1), (24, 2, 2), (28, 3, 3)]);
+    assert_eq!(rows(&restored).await?, [(20, 1, 1), (24, 2, 2), (28, 3, 3)]);
+    // The plugin finishes its activation in a continuation; it must not
+    // re-emit output the sink already handled.
+    if restored.has_pending_emissions() {
+        assert!(restored.continue_transform().await?.is_empty());
+    }
     assert!(!restored.has_pending_emissions());
     restored.stop(&lifecycle_contexts::stop()).await?;
     let trace = std::fs::read_to_string(root.join("steps.log"))?;
@@ -569,24 +585,34 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     Ok(())
 }
 
-async fn deliver(
-    query: &mut ContinuousQueryTransformer,
-    output: &[OutputEnvelope],
-) -> Result<usize> {
+async fn deliver(query: &mut Query, output: &[OutputEnvelope]) -> Result<usize> {
     assert_eq!(output.len(), 1);
-    Ok(query
+    let output = query
         .transform(InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
             envelope: output[0].envelope.clone(),
         })
-        .await?
-        .len())
+        .await?;
+    query.delivery_completed(&output).await?;
+    Ok(output.len())
 }
 
-fn rows(query: &ContinuousQueryTransformer) -> Result<Vec<(i64, i64, i64)>> {
+/// The query's current rows; a query that has not published any has none.
+async fn rows(query: &Query) -> Result<Vec<(i64, i64, i64)>> {
+    let view = query
+        .query_api()
+        .context("query API")?
+        .recovery_reader()
+        .context("query recovery reader")?
+        .recovery_view(None)
+        .await;
+    let view = match view {
+        Err(drasi_computation_contracts::OutputReadError::NotReady(_)) => return Ok(Vec::new()),
+        view => view?,
+    };
     let mut result = Vec::new();
-    for record in query.results().snapshot()?.rows.values() {
+    for record in view.snapshot.rows.values() {
         let row = QueryChangeCodec::decode_row(record)?;
         let integer = |name: &str| match row.values.get(name) {
             Some(VariableValue::Integer(value)) => value.as_i64().context("integer range"),
@@ -659,8 +685,8 @@ async fn transaction_crash_worker() -> Result<()> {
     );
     if precommit {
         assert!(!subject.has_pending_emissions());
-        assert!(rows(&first)?.is_empty());
-        assert!(rows(&second)?.is_empty());
+        assert!(rows(&first).await?.is_empty());
+        assert!(rows(&second).await?.is_empty());
         let output = subject.transform(input(1, 3)?).await?;
         assert_eq!(deliver(&mut first, &output).await?, 1);
         assert_eq!(deliver(&mut second, &output).await?, 1);
@@ -697,8 +723,8 @@ async fn transaction_crash_worker() -> Result<()> {
         );
         subject.delivery_completed(&replay).await?;
     }
-    assert_eq!(rows(&first)?, [(20, 1, 1)]);
-    assert_eq!(rows(&second)?, [(20, 1, 1)]);
+    assert_eq!(rows(&first).await?, [(20, 1, 1)]);
+    assert_eq!(rows(&second).await?, [(20, 1, 1)]);
     let trace = std::fs::read_to_string(root.join("steps.log"))?;
     if !precommit {
         assert_eq!(
@@ -715,8 +741,8 @@ async fn transaction_crash_worker() -> Result<()> {
     assert_eq!(deliver(&mut first, &next).await?, 1);
     assert_eq!(deliver(&mut second, &next).await?, 1);
     subject.delivery_completed(&next).await?;
-    assert_eq!(rows(&first)?, [(20, 1, 1), (24, 2, 2)]);
-    assert_eq!(rows(&second)?, [(20, 1, 1), (24, 2, 2)]);
+    assert_eq!(rows(&first).await?, [(20, 1, 1), (24, 2, 2)]);
+    assert_eq!(rows(&second).await?, [(20, 1, 1), (24, 2, 2)]);
     assert_eq!(
         std::fs::read_to_string(root.join("steps.log"))?,
         format!("{trace}first:2\nsecond:2\n")

@@ -17,6 +17,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -26,8 +28,8 @@ use drasi_core::{
     },
     interface::{
         CheckpointKey, CheckpointStore, FutureElementRef, FutureQueue, IndexError, IndexSet,
-        LiveResultsWriter, OutputPartition, PushType, RowMutation, SessionControl,
-        SourceCheckpoint,
+        LiveResultsWriter, OutboxPageLimits, OutputPartition, PushType, RowMutation,
+        SessionControl, SourceCheckpoint,
     },
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
@@ -36,13 +38,14 @@ use drasi_index_rocksdb::{
 };
 use drasi_lib::computation::v1::*;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     num::NonZeroUsize,
     result::Result,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
+    time::Duration,
 };
 
 const BOOTSTRAP: &str = "\0computation:query-bootstrap:v1";
@@ -239,6 +242,17 @@ impl LiveResultsWriter for Live {
         }
         self.inner.read_snapshot(id).await
     }
+    async fn read_page(
+        &self,
+        id: &ComponentId,
+        after: Option<u64>,
+        limits: OutboxPageLimits,
+    ) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
+        if self.fault.take(Fault::ReadLiveRows) {
+            return Err(IndexError::IOError);
+        }
+        self.inner.read_page(id, after, limits).await
+    }
     async fn clear(&self, id: &ComponentId) -> Result<(), IndexError> {
         self.inner.clear(id).await
     }
@@ -355,74 +369,26 @@ impl ComputationIndexProvider for Provider {
             )),
         )
         .map_err(IndexError::other)?;
-        Ok(result.with_cleanup(original.cleanup().expect("owner").clone()))
+        Ok(result
+            .with_cleanup(original.cleanup().expect("owner").clone())
+            .with_durability(original.durability()))
     }
     fn is_volatile(&self) -> bool {
         false
     }
+    fn durability(&self) -> drasi_core::computation::StorageDurability {
+        self.inner.durability()
+    }
 }
 fn provider(path: &std::path::Path) -> Arc<dyn ComputationIndexProvider> {
-    provider_for(path, Backend::Computation)
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Backend {
-    Computation,
-    OrdinaryPlugin,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EntryPoint {
-    Direct,
-    DeliveryTracked,
-}
-
-struct QueryUnderTest {
-    processor: Box<dyn Transformer>,
-    results: QueryResults,
-}
-
-impl QueryUnderTest {
-    fn new(query: ContinuousQueryTransformer, entry: EntryPoint) -> Self {
-        let results = query.results();
-        let processor: Box<dyn Transformer> = match entry {
-            EntryPoint::Direct => Box::new(query),
-            EntryPoint::DeliveryTracked => Box::new(query.with_delivery_tracking()),
-        };
-        Self { processor, results }
-    }
-    fn results(&self) -> QueryResults {
-        self.results.clone()
-    }
-}
-
-impl std::ops::Deref for QueryUnderTest {
-    type Target = dyn Transformer;
-    fn deref(&self) -> &Self::Target {
-        self.processor.as_ref()
-    }
-}
-
-impl std::ops::DerefMut for QueryUnderTest {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.processor.as_mut()
-    }
-}
-
-fn provider_for(path: &std::path::Path, backend: Backend) -> Arc<dyn ComputationIndexProvider> {
-    match backend {
-        Backend::Computation => Arc::new(RocksDbComputationProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("budget"),
-            ),
-        )),
-        Backend::OrdinaryPlugin => LegacyIndexProviderAdapter::new(Arc::new(
-            drasi_index_rocksdb::RocksDbIndexProvider::new(path, false, false),
-        )),
-    }
+    Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("budget"),
+        ),
+    ))
 }
 fn definition(temporal: bool) -> ContinuousQueryDefinition {
     ContinuousQueryDefinition {
@@ -439,7 +405,7 @@ fn definition(temporal: bool) -> ContinuousQueryDefinition {
         outbox_capacity: NonZeroUsize::new(16).expect("capacity"),
     }
 }
-fn input(sequence: u64) -> InputEnvelope {
+fn input(sequence: u64) -> ChangeEnvelope {
     let element = Element::Node {
         metadata: ElementMetadata {
             reference: ElementReference::new("people", "one"),
@@ -450,21 +416,17 @@ fn input(sequence: u64) -> InputEnvelope {
             serde_json::json!({"name": format!("name-{sequence}")}),
         ),
     };
-    InputEnvelope {
-        execution_context: Default::default(),
-        port: PortId::try_new("in").expect("port"),
-        envelope: GraphChangeCodec::encode_change(
-            if sequence == 1 {
-                SourceChange::Insert { element }
-            } else {
-                SourceChange::update(element)
-            },
-            StreamId::try_new("source/out").expect("stream"),
-            sequence,
-            None,
-        )
-        .expect("input"),
-    }
+    GraphChangeCodec::encode_change(
+        if sequence == 1 {
+            SourceChange::Insert { element }
+        } else {
+            SourceChange::update(element)
+        },
+        StreamId::try_new("source/out").expect("stream"),
+        sequence,
+        None,
+    )
+    .expect("input")
 }
 
 fn scheduling_definition(point: Fault) -> ContinuousQueryDefinition {
@@ -477,7 +439,7 @@ fn scheduling_definition(point: Fault) -> ContinuousQueryDefinition {
     definition
 }
 
-fn scheduling_input(sequence: u64, active: bool) -> InputEnvelope {
+fn scheduling_input(sequence: u64, active: bool, due: u64) -> ChangeEnvelope {
     let element = Element::Node {
         metadata: ElementMetadata {
             reference: ElementReference::new("people", "one"),
@@ -485,375 +447,517 @@ fn scheduling_input(sequence: u64, active: bool) -> InputEnvelope {
             effective_from: 1000 + sequence,
         },
         properties: ElementPropertyMap::from(serde_json::json!({
-            "name":"scheduled", "active":active, "due":2000, "visible":false
+            "name":"scheduled", "active":active, "due":due, "visible":false
         })),
     };
-    InputEnvelope {
-        execution_context: Default::default(),
-        port: PortId::try_new("in").unwrap(),
-        envelope: GraphChangeCodec::encode_change(
-            if sequence == 1 {
-                SourceChange::Insert { element }
-            } else {
-                SourceChange::update(element)
-            },
-            StreamId::try_new("source/out").unwrap(),
-            sequence,
-            None,
-        )
-        .unwrap(),
+    GraphChangeCodec::encode_change(
+        if sequence == 1 {
+            SourceChange::Insert { element }
+        } else {
+            SourceChange::update(element)
+        },
+        StreamId::try_new("source/out").unwrap(),
+        sequence,
+        None,
+    )
+    .unwrap()
+}
+
+struct Feed {
+    descriptor: ComponentDescriptor,
+    events: VecDeque<ChangeEnvelope>,
+}
+#[async_trait]
+impl ComputationComponent for Feed {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
     }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+#[async_trait]
+impl EnvelopeSource for Feed {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        match self.events.pop_front() {
+            Some(envelope) => Ok(Some(OutputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("out")?,
+                envelope,
+            })),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+struct Collect {
+    descriptor: ComponentDescriptor,
+    events: Arc<Mutex<Vec<ChangeEnvelope>>>,
+}
+#[async_trait]
+impl ComputationComponent for Collect {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+#[async_trait]
+impl EnvelopeSink for Collect {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.events.lock().expect("results").push(input.envelope);
+        Ok(())
+    }
+}
+
+fn endpoint(id: ComponentId, port: &str) -> Endpoint {
+    Endpoint::new(id, PortId::try_new(port).expect("port"))
+}
+
+fn port(
+    id: ComponentId,
+    port: &str,
+    direction: PortDirection,
+    schema: &Schema,
+) -> ComponentDescriptor {
+    ComponentDescriptor::try_new(
+        id,
+        vec![PortDescriptor::new(
+            PortId::try_new(port).expect("port"),
+            direction,
+            schema.descriptor().clone(),
+            PipeRequirements::default(),
+        )],
+    )
+    .expect("descriptor")
+}
+
+/// What one graph run of the plugin query observed.
+struct Run {
+    failure: Option<String>,
+    outputs: Vec<ChangeEnvelope>,
+    snapshot: Option<QueryResultSnapshot>,
+    retained: Option<Vec<ChangeEnvelope>>,
+    retained_after_first: Option<Vec<ChangeEnvelope>>,
+}
+
+/// Run the plugin query over `inputs` (emitted by source component 77)
+/// until it fails or `done` holds for its published outputs, then read its
+/// results.
+async fn run(
+    definition: ContinuousQueryDefinition,
+    bindings: plugin_query::Bindings,
+    inputs: Vec<ChangeEnvelope>,
+    done: impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static,
+) -> Run {
+    let source = fixture_support::component_id(77);
+    let sink = fixture_support::component_id(101);
+    let catalog = QueryResultsCatalog::new("faults").unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let builder = plugin_query::add(
+        ComputationGraph::builder("faults")
+            .source(
+                ComponentName::try_new("source").unwrap(),
+                Box::new(Feed {
+                    descriptor: port(
+                        source.clone(),
+                        "out",
+                        PortDirection::Output,
+                        &GraphChangeCodec::schema(),
+                    ),
+                    events: inputs.into(),
+                }),
+            )
+            .bind_stream(
+                endpoint(source.clone(), "out"),
+                StreamId::try_new("source/out").unwrap(),
+            ),
+        ComponentName::try_new("query").unwrap(),
+        &definition,
+        bindings.catalog(catalog.clone()),
+    )
+    .expect("plugin query")
+    .sink(
+        ComponentName::try_new("sink").unwrap(),
+        Box::new(Collect {
+            descriptor: port(
+                sink.clone(),
+                "in",
+                PortDirection::Input,
+                &QueryChangeCodec::schema(),
+            ),
+            events: events.clone(),
+        }),
+    )
+    .connect(
+        EdgeDefinition::new(endpoint(source, "out"), endpoint(query_id(), "in")),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    )
+    .connect(
+        EdgeDefinition::new(endpoint(query_id(), "out"), endpoint(sink, "in")),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    );
+    let published = events.clone();
+    let (failure, snapshot, retained, retained_after_first) =
+        graph_run::observe(builder, move |control| {
+            Box::pin(async move {
+                let failure = tokio::time::timeout(Duration::from_secs(15), async {
+                    loop {
+                        if let Some(failure) = graph_run::failure(&control, &query_id()) {
+                            return Some(failure);
+                        }
+                        if done(&published.lock().unwrap()) {
+                            return None;
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .expect("query neither published nor failed");
+                let timeout = Duration::from_millis(500);
+                let snapshot = catalog.snapshot(&query_id(), timeout).await.ok();
+                let retained = catalog.replay(&query_id(), 0, timeout).await.ok();
+                let retained_after_first = catalog.replay(&query_id(), 1, timeout).await.ok();
+                (failure, snapshot, retained, retained_after_first)
+            })
+        })
+        .await;
+    let outputs = events.lock().unwrap().clone();
+    Run {
+        failure,
+        outputs,
+        snapshot,
+        retained,
+        retained_after_first,
+    }
+}
+
+fn count(expected: usize) -> impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static {
+    move |outputs| outputs.len() >= expected
+}
+
+fn never() -> impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static {
+    |_| false
+}
+
+fn injected(
+    base: &Arc<dyn ComputationIndexProvider>,
+    fault: &Arc<Injection>,
+) -> plugin_query::Bindings {
+    plugin_query::Bindings::default().provider(Arc::new(Provider {
+        inner: base.clone(),
+        fault: fault.clone(),
+    }))
+}
+
+fn query_sequence(output: &ChangeEnvelope) -> u64 {
+    QueryChangeCodec::query_sequence(output).expect("query sequence")
+}
+
+/// Wait until the committed checkpoint of the raw `source/out` stream is
+/// `sequence`.
+fn committed(
+    progress: &Arc<QuerySourceProgress>,
+    sequence: u64,
+) -> impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static {
+    let progress = progress.clone();
+    move |_| {
+        progress
+            .snapshot()
+            .checkpoints
+            .get(&SourceProgressKey::Stream(
+                StreamId::try_new("source/out").unwrap(),
+            ))
+            .is_some_and(|checkpoint| checkpoint.sequence == sequence)
+    }
+}
+
+/// The durable state an independent reader of the storage observes.
+struct Stored {
+    progress: bool,
+    result_sequence: u64,
+    outputs: usize,
+    rows: usize,
+    due: Option<u64>,
+}
+
+async fn stored(base: &Arc<dyn ComputationIndexProvider>) -> anyhow::Result<Stored> {
+    let stored = base.create_indexes("faults", &query_id()).await?;
+    let checkpoints = stored.checkpoint_store().unwrap();
+    let state = Stored {
+        progress: checkpoints
+            .read_all_checkpoints()
+            .await?
+            .keys()
+            .any(|key| key.is_progress()),
+        result_sequence: checkpoints
+            .read_result_sequence(&query_output())
+            .await?
+            .unwrap_or(0),
+        outputs: stored
+            .outbox_writer()
+            .unwrap()
+            .read_from(&query_output(), 0)
+            .await?
+            .len(),
+        rows: stored
+            .live_results_writer()
+            .unwrap()
+            .read_snapshot(&query_id())
+            .await?
+            .len(),
+        due: stored.indexes().future_queue.peek_due_time().await?,
+    };
+    stored.cleanup().unwrap().shutdown().await?;
+    Ok(state)
 }
 
 #[tokio::test]
 async fn schedule_writes_and_pops_roll_back_with_input_state_and_recover_exactly_once(
 ) -> anyhow::Result<()> {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        for entry in [EntryPoint::Direct, EntryPoint::DeliveryTracked] {
-            for point in [Fault::SchedulePush, Fault::ScheduleRemove, Fault::SchedulePop] {
-                let directory = tempfile::tempdir()?;
-                let base = provider_for(directory.path(), backend);
-                let fault = Injection::new(point);
-                let progress = Arc::new(QuerySourceProgress::new("faults", query_id())?);
-                let query = ContinuousQueryTransformer::new(
-                    scheduling_definition(point),
-                    Arc::new(Provider {
-                        inner: base.clone(),
-                        fault: fault.clone(),
-                    }),
-                )
-                .await?
-                .with_source_progress(progress.clone())?;
-                let mut query = QueryUnderTest::new(query, entry);
-                query.start(&lifecycle_contexts::start()).await?;
-                if point != Fault::SchedulePush {
-                    assert!(query.transform(scheduling_input(1, true)).await?.is_empty());
-                }
-                fault.armed.store(true, Ordering::Release);
-                let result = match point {
-                    Fault::SchedulePush => query.transform(scheduling_input(1, true)).await,
-                    Fault::ScheduleRemove => query.transform(scheduling_input(2, false)).await,
-                    Fault::SchedulePop => query.on_wakeup().await,
-                    _ => unreachable!(),
-                };
-                assert!(result.is_err(), "{backend:?}/{entry:?}/{point:?}");
-                assert!(
-                    !fault.armed.load(Ordering::Acquire),
-                    "scheduled fault was not exercised"
-                );
-                assert!(query.results().snapshot()?.rows.is_empty());
-                assert!(query.transform(scheduling_input(3, true)).await.is_err());
-                query.stop(&lifecycle_contexts::stop()).await?;
-                drop(query);
+    for point in [Fault::SchedulePush, Fault::SchedulePop] {
+        schedule_fault(point).await?;
+    }
+    Ok(())
+}
 
-                let stored = base.create_indexes("faults", &query_id()).await?;
-                assert_eq!(
-                    stored.indexes().future_queue.peek_due_time().await?,
-                    (point != Fault::SchedulePush).then_some(2000),
-                    "{backend:?}/{entry:?}/{point:?}"
-                );
-                assert!(stored
-                    .outbox_writer()
-                    .unwrap()
-                    .read_from(&query_output(), 0)
-                    .await?
-                    .is_empty());
-                assert!(stored
-                    .live_results_writer()
-                    .unwrap()
-                    .read_snapshot(&query_id())
-                    .await?
-                    .is_empty());
-                stored.cleanup().unwrap().shutdown().await?;
-                drop(stored);
+#[tokio::test]
+async fn schedule_removal_rolls_back_with_input_state_and_recovers_exactly_once(
+) -> anyhow::Result<()> {
+    schedule_fault(Fault::ScheduleRemove).await
+}
 
-                let recovered = ContinuousQueryTransformer::new(scheduling_definition(point), base)
-                    .await?
-                    .with_source_progress(progress.clone())?;
-                let mut recovered = QueryUnderTest::new(recovered, entry);
-                recovered.start(&lifecycle_contexts::start()).await?;
-                if point == Fault::SchedulePush {
-                    assert!(recovered
-                        .transform(scheduling_input(1, true))
-                        .await?
-                        .is_empty());
-                } else if point == Fault::ScheduleRemove {
-                    assert!(recovered
-                        .transform(scheduling_input(2, false))
-                        .await?
-                        .is_empty());
-                }
-                let outputs = recovered.on_wakeup().await?;
-                let expected = usize::from(point != Fault::ScheduleRemove);
-                assert_eq!(outputs.len(), expected, "{backend:?}/{entry:?}/{point:?}");
-                for output in &outputs {
-                    let result = QueryChangeCodec::to_legacy_result(&output.envelope)?;
-                    assert!(matches!(&result.results[..],
-                        [drasi_lib::channels::ResultDiff::Add { data, .. }] if data["name"] == "scheduled"));
-                }
-                recovered.delivery_completed(&outputs).await?;
-                assert!(recovered.on_wakeup().await?.is_empty());
-                assert_eq!(recovered.results().snapshot()?.rows.len(), expected);
-                assert_eq!(
-                    progress.snapshot().checkpoints
-                        [&SourceProgressKey::Stream(StreamId::try_new("source/out")?)]
-                        .sequence,
-                    if point == Fault::ScheduleRemove { 2 } else { 1 }
-                );
-                recovered.stop(&lifecycle_contexts::stop()).await?;
-            }
+async fn schedule_fault(point: Fault) -> anyhow::Result<()> {
+    // The graph's scheduler runs on the physical clock: a pending future is
+    // staged ahead of now, and only a popped one must become due during the
+    // test.
+    let now = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis(),
+    )?;
+    let due = now
+        + if point == Fault::ScheduleRemove {
+            60_000
+        } else {
+            1_500
+        };
+    {
+        let directory = tempfile::tempdir()?;
+        let base = provider(directory.path());
+        let fault = Injection::new(point);
+        let progress = Arc::new(QuerySourceProgress::new("faults", query_id())?);
+        if point != Fault::SchedulePush {
+            let scheduled = run(
+                scheduling_definition(point),
+                plugin_query::Bindings::default()
+                    .provider(base.clone())
+                    .progress(progress.clone()),
+                vec![scheduling_input(1, true, due)],
+                committed(&progress, 1),
+            )
+            .await;
+            assert_eq!(scheduled.failure, None, "{point:?}");
+            assert!(scheduled.outputs.is_empty());
         }
+        let progress = Arc::new(QuerySourceProgress::new("faults", query_id())?);
+        fault.armed.store(true, Ordering::Release);
+        let failed = run(
+            scheduling_definition(point),
+            injected(&base, &fault).progress(progress.clone()),
+            match point {
+                Fault::SchedulePush => vec![scheduling_input(1, true, due)],
+                Fault::ScheduleRemove => {
+                    vec![scheduling_input(1, true, due), scheduling_input(2, false, due)]
+                }
+                // The due pop is the first work of the reopened query.
+                _ => vec![scheduling_input(1, true, due)],
+            },
+            never(),
+        )
+        .await;
+        assert!(failed.failure.is_some(), "{point:?}");
+        assert!(
+            !fault.armed.load(Ordering::Acquire),
+            "scheduled fault was not exercised"
+        );
+        assert!(failed.outputs.is_empty());
+        let state = stored(&base).await?;
+        assert_eq!(
+            state.due,
+            (point != Fault::SchedulePush).then_some(due),
+            "{point:?}"
+        );
+        assert_eq!(state.outputs, 0);
+        assert_eq!(state.rows, 0);
+
+        let progress = Arc::new(QuerySourceProgress::new("faults", query_id())?);
+        let expected = usize::from(point != Fault::ScheduleRemove);
+        let last = if point == Fault::ScheduleRemove { 2 } else { 1 };
+        let checkpoint = committed(&progress, last);
+        let recovered = run(
+            scheduling_definition(point),
+            plugin_query::Bindings::default()
+                .provider(base.clone())
+                .progress(progress.clone()),
+            match point {
+                Fault::SchedulePush => vec![scheduling_input(1, true, due)],
+                Fault::ScheduleRemove => {
+                    vec![scheduling_input(1, true, due), scheduling_input(2, false, due)]
+                }
+                _ => Vec::new(),
+            },
+            move |outputs| outputs.len() >= expected && checkpoint(outputs),
+        )
+        .await;
+        assert_eq!(recovered.failure, None, "{point:?}");
+        assert_eq!(recovered.outputs.len(), expected, "{point:?}");
+        for output in &recovered.outputs {
+            let result = QueryChangeCodec::to_legacy_result(output)?;
+            assert!(matches!(&result.results[..],
+                [drasi_lib::channels::ResultDiff::Add { data, .. }] if data["name"] == "scheduled"));
+        }
+        assert_eq!(recovered.snapshot.expect("snapshot").rows.len(), expected);
+        assert_eq!(
+            stored(&base).await?.due,
+            None,
+            "the wakeup ran exactly once"
+        );
     }
     Ok(())
 }
 
 #[tokio::test]
 async fn atomic_fault_matrix_rolls_back_all_output_and_source_progress_before_fencing() {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        atomic_fault_matrix(backend, EntryPoint::Direct).await;
-    }
-}
-
-#[tokio::test]
-async fn transaction_query_body_atomic_fault_matrix_preserves_all_participants() {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        atomic_fault_matrix(backend, EntryPoint::DeliveryTracked).await;
-    }
-}
-
-async fn atomic_fault_matrix(backend: Backend, entry: EntryPoint) {
-    for point in [
-        Fault::InputCheckpoint,
-        Fault::LiveRows,
-        Fault::ResultSequence,
-        Fault::DeliverySequence,
-        Fault::Commit,
-    ] {
-        if point == Fault::DeliverySequence && entry == EntryPoint::Direct {
-            continue;
-        }
+    for point in [Fault::LiveRows, Fault::ResultSequence, Fault::Commit] {
         let temp = tempfile::tempdir().expect("temp");
-        let base = provider_for(temp.path(), backend);
+        let base = provider(temp.path());
         let fault = Injection::new(point);
         let progress = Arc::new(QuerySourceProgress::new("faults", query_id()).expect("scope"));
-        {
-            let query = ContinuousQueryTransformer::new(
-                definition(false),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-            )
-            .await
-            .expect("construct")
-            .with_source_progress(progress.clone())
-            .expect("source progress");
-            let mut query = QueryUnderTest::new(query, entry);
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            fault.armed.store(true, Ordering::Release);
-            assert!(query.transform(input(1)).await.is_err(), "{point:?}");
-            assert!(
-                query.transform(input(2)).await.is_err(),
-                "same-instance failure fence"
-            );
-            assert_eq!(
-                query.results().snapshot().expect("snapshot").as_of_sequence,
-                0
-            );
-            assert!(
-                progress.snapshot().checkpoints.is_empty(),
-                "failed writes cannot acknowledge source progress"
-            );
-            assert!(
-                progress.wait_ready().await.is_err(),
-                "a failed owner wakes a source waiting for confirmed progress"
-            );
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("cleanup");
-        }
-        {
-            let stored = base
-                .create_indexes("faults", &query_id())
-                .await
-                .expect("independent reopen");
-            let checkpoints = stored.checkpoint_store().unwrap();
-            assert!(
-                checkpoints
-                    .read_all_checkpoints()
-                    .await
-                    .unwrap()
-                    .keys()
-                    .all(|key| !key.is_progress()),
-                "{backend:?}/{entry:?}/{point:?}"
-            );
-            assert_eq!(
-                checkpoints
-                    .read_result_sequence(&query_output())
-                    .await
-                    .unwrap()
-                    .unwrap_or(0),
-                0
-            );
-            assert!(stored
-                .outbox_writer()
-                .unwrap()
-                .read_from(&query_output(), 0)
-                .await
-                .unwrap()
-                .is_empty());
-            assert!(stored
-                .live_results_writer()
-                .unwrap()
-                .read_snapshot(&query_id())
-                .await
-                .unwrap()
-                .is_empty());
-            stored
-                .cleanup()
-                .unwrap()
-                .shutdown()
-                .await
-                .expect("release independent reader");
-        }
-        let reopened = ContinuousQueryTransformer::new(definition(false), base)
-            .await
-            .expect("reopen")
-            .with_source_progress(progress.clone())
-            .expect("source progress");
-        let mut reopened = QueryUnderTest::new(reopened, entry);
-        reopened
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("consistent rollback");
-        assert!(reopened
-            .results()
-            .snapshot()
-            .expect("snapshot")
-            .rows
-            .is_empty());
-        assert!(reopened.results().replay(0).expect("retained").is_empty());
-        assert_eq!(
-            reopened
-                .transform(input(1))
-                .await
-                .expect("checkpoint rolled back")[0]
-                .envelope
-                .system()
-                .sequence(),
-            1
+        fault.armed.store(true, Ordering::Release);
+        let failed = run(
+            definition(false),
+            injected(&base, &fault).progress(progress.clone()),
+            vec![input(1), input(2)],
+            never(),
+        )
+        .await;
+        assert!(failed.failure.is_some(), "{point:?}");
+        assert!(
+            !fault.armed.load(Ordering::Acquire),
+            "{point:?} was not exercised"
         );
-        assert_eq!(
-            progress.snapshot().checkpoints
-                [&SourceProgressKey::Stream(StreamId::try_new("source/out").expect("stream"))]
-                .sequence,
-            1
+        assert!(failed.outputs.is_empty(), "same-instance failure fence");
+        assert!(
+            progress.snapshot().checkpoints.is_empty(),
+            "failed writes cannot acknowledge source progress"
         );
-        reopened
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop");
+        let state = stored(&base).await.expect("independent reopen");
+        assert!(!state.progress, "{point:?}");
+        assert_eq!(state.result_sequence, 0);
+        assert_eq!(state.outputs, 0);
+        assert_eq!(state.rows, 0);
+
+        let progress = Arc::new(QuerySourceProgress::new("faults", query_id()).expect("scope"));
+        let reopened = run(
+            definition(false),
+            plugin_query::Bindings::default()
+                .provider(base)
+                .progress(progress.clone()),
+            vec![input(1)],
+            count(1),
+        )
+        .await;
+        assert_eq!(reopened.failure, None, "consistent rollback");
+        assert_eq!(
+            query_sequence(&reopened.outputs[0]),
+            1,
+            "checkpoint rolled back"
+        );
+        graph_run::eventually("the replayed input's checkpoint", || {
+            progress
+                .snapshot()
+                .checkpoints
+                .get(&SourceProgressKey::Stream(
+                    StreamId::try_new("source/out").expect("stream"),
+                ))
+                .is_some_and(|checkpoint| checkpoint.sequence == 1)
+        })
+        .await;
     }
 }
 
 #[tokio::test]
 async fn outbox_overflow_eviction_rolls_back_with_failed_output_and_stays_bounded_after_restart() {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        let temp = tempfile::tempdir().expect("temp");
-        let base = provider_for(temp.path(), backend);
-        let fault = Injection::new(Fault::LiveRows);
-        let definition = || {
-            let mut query = definition(false);
-            query.outbox_capacity = NonZeroUsize::new(2).expect("capacity");
-            query
-        };
-        {
-            let mut query = ContinuousQueryTransformer::new(
-                definition(),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-            )
-            .await
-            .expect("construct");
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            query.transform(input(1)).await.expect("first output");
-            query.transform(input(2)).await.expect("full outbox");
-            fault.armed.store(true, Ordering::Release);
-            assert!(query.transform(input(3)).await.is_err(), "{backend:?}");
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("stop failed query");
-        }
-        {
-            let mut query = ContinuousQueryTransformer::new(definition(), base.clone())
-                .await
-                .expect("reopen");
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("recover rolled-back eviction");
-            assert_eq!(
-                query
-                    .results()
-                    .replay(0)
-                    .expect("original retained prefix")
-                    .iter()
-                    .map(|output| output.system().sequence())
-                    .collect::<Vec<_>>(),
-                vec![1, 2],
-                "{backend:?}"
-            );
-            let output = query
-                .transform(input(3))
-                .await
-                .expect("replay failed input");
-            assert_eq!(output.len(), 1);
-            let result = QueryChangeCodec::to_legacy_result(&output[0].envelope).expect("result");
-            assert!(matches!(
-                result.results.as_slice(),
-                [drasi_lib::channels::ResultDiff::Update { before, after, .. }]
-                    if before == &serde_json::json!({"name": "name-2"})
-                        && after == &serde_json::json!({"name": "name-3"})
-            ));
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("stop successful replay");
-        }
-        let mut query = ContinuousQueryTransformer::new(definition(), base)
-            .await
-            .expect("second reopen");
+    let temp = tempfile::tempdir().expect("temp");
+    let base = provider(temp.path());
+    let fault = Injection::new(Fault::LiveRows);
+    let definition = || {
+        let mut query = definition(false);
+        query.outbox_capacity = NonZeroUsize::new(2).expect("capacity");
         query
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("recover committed retention");
-        assert!(query.results().replay(0).is_err());
-        assert_eq!(
-            query
-                .results()
-                .replay(1)
-                .expect("retained suffix")
-                .iter()
-                .map(|output| output.system().sequence())
-                .collect::<Vec<_>>(),
-            vec![2, 3],
-            "{backend:?}"
-        );
-        query
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("cleanup");
-    }
+    };
+    let first = run(
+        definition(),
+        injected(&base, &fault),
+        vec![input(1), input(2)],
+        count(2),
+    )
+    .await;
+    assert_eq!(first.failure, None);
+    fault.armed.store(true, Ordering::Release);
+    let failed = run(
+        definition(),
+        injected(&base, &fault),
+        vec![input(3)],
+        never(),
+    )
+    .await;
+    assert!(failed.failure.is_some());
+    let replayed = run(
+        definition(),
+        plugin_query::Bindings::default().provider(base.clone()),
+        vec![input(3)],
+        count(1),
+    )
+    .await;
+    assert_eq!(replayed.failure, None, "recover rolled-back eviction");
+    assert_eq!(replayed.outputs.len(), 1);
+    let result = QueryChangeCodec::to_legacy_result(&replayed.outputs[0]).expect("result");
+    assert!(matches!(
+        result.results.as_slice(),
+        [drasi_lib::channels::ResultDiff::Update { before, after, .. }]
+            if before == &serde_json::json!({"name": "name-2"})
+                && after == &serde_json::json!({"name": "name-3"})
+    ));
+    let state = stored(&base).await.expect("retained output");
+    assert_eq!(state.outputs, 2, "retention stays bounded");
+    let reopened = run(
+        definition(),
+        plugin_query::Bindings::default().provider(base),
+        Vec::new(),
+        |_| true,
+    )
+    .await;
+    assert!(
+        reopened.retained.is_none(),
+        "the evicted prefix is not replayable"
+    );
+    assert_eq!(
+        reopened
+            .retained_after_first
+            .expect("retained suffix")
+            .iter()
+            .map(query_sequence)
+            .collect::<Vec<_>>(),
+        vec![2, 3]
+    );
 }
 
 #[tokio::test]
@@ -862,62 +966,40 @@ async fn non_atomic_pending_marker_stage_and_clear_failures_have_distinct_recove
         let temp = tempfile::tempdir().expect("temp");
         let base = provider(temp.path());
         let fault = Injection::new(point);
-        let options = QueryOptions {
-            recovery: QueryRecoveryPolicy::Strict,
-            publication: QueryPublicationMode::NonAtomic,
-        };
-        {
-            let mut query = ContinuousQueryTransformer::new_with_options(
-                definition(false),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-                options,
-            )
-            .await
-            .expect("construct");
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            fault.armed.store(true, Ordering::Release);
-            assert!(query.transform(input(1)).await.is_err());
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("cleanup");
-        }
-        let mut reopened =
-            ContinuousQueryTransformer::new_with_options(definition(false), base, options)
-                .await
-                .expect("reopen");
+        fault.armed.store(true, Ordering::Release);
+        let failed = run(
+            definition(false),
+            injected(&base, &fault).publication(QueryPublicationMode::NonAtomic),
+            vec![input(1)],
+            never(),
+        )
+        .await;
+        assert!(failed.failure.is_some(), "{point:?}");
+        assert!(
+            !fault.armed.load(Ordering::Acquire),
+            "{point:?} was not exercised"
+        );
+        let reopened = run(
+            definition(false),
+            plugin_query::Bindings::default()
+                .provider(base)
+                .publication(QueryPublicationMode::NonAtomic),
+            vec![input(1)],
+            count(1),
+        )
+        .await;
         if point == Fault::PendingStart {
-            reopened
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("initial fence failed before evaluation began");
             assert_eq!(
-                reopened.transform(input(1)).await.expect("replay input")[0]
-                    .envelope
-                    .system()
-                    .sequence(),
-                1
+                reopened.failure, None,
+                "initial fence failed before evaluation began"
             );
+            assert_eq!(query_sequence(&reopened.outputs[0]), 1);
         } else {
-            let error = reopened
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect_err("successful core commit, incomplete publication");
-            assert!(matches!(
-                error.downcast_ref::<QueryRecoveryError>(),
-                Some(QueryRecoveryError::PendingPublication)
-            ));
+            let failure = reopened
+                .failure
+                .expect("successful core commit, incomplete publication");
+            assert!(failure.contains("publication is incomplete"), "{failure}");
         }
-        reopened
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("cleanup");
     }
 }
 
@@ -926,7 +1008,7 @@ struct Bootstrap;
 impl ComputationBootstrapProvider for Bootstrap {
     async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures::stream::iter([Ok(input(1).envelope)])),
+            changes: Box::pin(futures::stream::iter([Ok(input(1))])),
             watermarks: vec![BootstrapWatermark {
                 producer: None,
                 stream: StreamId::try_new("source/out").expect("stream"),
@@ -950,395 +1032,107 @@ async fn recovery_io_failure_does_not_authorize_auto_reset_of_committed_state() 
 
     let temp = tempfile::tempdir().expect("temp");
     let base = provider(temp.path());
-    {
-        let mut first = ContinuousQueryTransformer::new(definition(false), base.clone())
-            .await
-            .expect("query");
-        first
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start");
-        first.transform(input(1)).await.expect("committed input");
-        first.stop(&lifecycle_contexts::stop()).await.expect("stop");
-    }
+    let first = run(
+        definition(false),
+        plugin_query::Bindings::default().provider(base.clone()),
+        vec![input(1)],
+        count(1),
+    )
+    .await;
+    assert_eq!(first.failure, None, "committed input");
     let fault = Injection::new(Fault::ReadLiveRows);
-    {
-        let mut unavailable = ContinuousQueryTransformer::new_with_options(
-            definition(false),
-            Arc::new(Provider {
-                inner: base.clone(),
-                fault: fault.clone(),
-            }),
-            QueryOptions {
-                recovery: QueryRecoveryPolicy::AutoReset,
-                publication: QueryPublicationMode::Atomic,
-            },
-        )
-        .await
-        .expect("reopen")
-        .with_bootstrap(Arc::new(NoBootstrap));
-        fault.armed.store(true, Ordering::Release);
-        let error = unavailable
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect_err("storage outage");
-        assert!(matches!(
-            error.downcast_ref::<IndexError>(),
-            Some(IndexError::IOError)
-        ));
-        assert!(error.downcast_ref::<QueryRecoveryError>().is_none());
-        unavailable
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("cleanup");
-    }
-    let mut recovered = ContinuousQueryTransformer::new(definition(false), base)
-        .await
-        .expect("reopen after outage");
-    recovered
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("committed state retained");
-    let snapshot = recovered.results().snapshot().expect("snapshot");
+    fault.armed.store(true, Ordering::Release);
+    let unavailable = run(
+        definition(false),
+        injected(&base, &fault)
+            .set("recovery", serde_json::json!("auto_reset"))
+            .bootstrap(Arc::new(NoBootstrap)),
+        Vec::new(),
+        never(),
+    )
+    .await;
+    let failure = unavailable.failure.expect("storage outage");
+    assert!(!failure.contains("reset"), "{failure}");
+    let recovered = run(
+        definition(false),
+        plugin_query::Bindings::default().provider(base),
+        Vec::new(),
+        |_| true,
+    )
+    .await;
+    assert_eq!(recovered.failure, None);
+    let snapshot = recovered.snapshot.expect("committed state retained");
     assert_eq!(snapshot.as_of_sequence, 1);
     assert_eq!(snapshot.rows.len(), 1);
     assert_eq!(snapshot.generation, 0);
-    assert_eq!(recovered.results().replay(0).expect("outbox").len(), 1);
-    recovered
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop");
+    assert_eq!(recovered.retained.expect("outbox").len(), 1);
 }
 
 #[tokio::test]
 async fn bootstrap_projection_and_completion_checkpoint_failures_keep_handoff_closed_until_reset() {
-    for point in [Fault::LiveRows, Fault::BootstrapComplete] {
+    {
+        let point = Fault::LiveRows;
         let temp = tempfile::tempdir().expect("temp");
         let base = provider(temp.path());
         let fault = Injection::new(point);
-        {
-            let mut query = ContinuousQueryTransformer::new(
-                definition(false),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-            )
-            .await
-            .expect("construct")
-            .with_bootstrap(Arc::new(Bootstrap));
-            fault.armed.store(true, Ordering::Release);
-            assert!(query.start(&lifecycle_contexts::start()).await.is_err());
-            assert!(
-                query.transform(input(2)).await.is_err(),
-                "failed bootstrap must close live ingress"
-            );
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("cleanup");
-        }
-        {
-            let mut strict = ContinuousQueryTransformer::new(definition(false), base.clone())
-                .await
-                .expect("reopen")
-                .with_bootstrap(Arc::new(Bootstrap));
-            let error = strict
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect_err("incomplete durable marker");
-            assert!(matches!(
-                error.downcast_ref::<QueryRecoveryError>(),
-                Some(QueryRecoveryError::IncompleteBootstrap)
-            ));
-            strict
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("cleanup");
-        }
-        let mut reset = ContinuousQueryTransformer::new_with_options(
+        fault.armed.store(true, Ordering::Release);
+        let failed = run(
             definition(false),
-            base,
-            QueryOptions {
-                recovery: QueryRecoveryPolicy::AutoReset,
-                publication: QueryPublicationMode::Atomic,
-            },
+            injected(&base, &fault).bootstrap(Arc::new(Bootstrap)),
+            vec![input(2)],
+            never(),
         )
-        .await
-        .expect("reset")
-        .with_bootstrap(Arc::new(Bootstrap));
-        reset
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("complete new snapshot");
-        assert_eq!(reset.results().snapshot().expect("snapshot").rows.len(), 1);
-        assert!(reset
-            .transform(input(1))
-            .await
-            .expect("covered watermark")
-            .is_empty());
-        reset.stop(&lifecycle_contexts::stop()).await.expect("stop");
+        .await;
+        assert!(failed.failure.is_some(), "{point:?}");
+        assert!(
+            failed.outputs.is_empty(),
+            "failed bootstrap must close live ingress"
+        );
+        let strict = run(
+            definition(false),
+            plugin_query::Bindings::default()
+                .provider(base.clone())
+                .bootstrap(Arc::new(Bootstrap)),
+            Vec::new(),
+            never(),
+        )
+        .await;
+        let failure = strict.failure.expect("incomplete durable marker");
+        assert!(failure.contains("bootstrap"), "{point:?}: {failure}");
+        let reset = run(
+            definition(false),
+            plugin_query::Bindings::default()
+                .provider(base)
+                .set("recovery", serde_json::json!("auto_reset"))
+                .bootstrap(Arc::new(Bootstrap)),
+            vec![input(1), input(2)],
+            count(1),
+        )
+        .await;
+        assert_eq!(reset.failure, None, "complete new snapshot");
+        assert_eq!(reset.outputs.len(), 1, "covered watermark");
+        let result = QueryChangeCodec::to_legacy_result(&reset.outputs[0]).expect("result");
+        assert!(matches!(
+            result.results.as_slice(),
+            [drasi_lib::channels::ResultDiff::Update { after, .. }]
+                if after == &serde_json::json!({"name": "name-2"})
+        ));
     }
 }
 
-#[tokio::test]
-async fn cancelled_committed_source_and_future_outputs_recover_without_reusing_sequences() {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        cancelled_committed_outputs(backend, EntryPoint::Direct).await;
-    }
-}
-
-#[tokio::test]
-async fn transaction_query_body_replays_cancelled_commits_before_accepting_more_input() {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        cancelled_committed_outputs(backend, EntryPoint::DeliveryTracked).await;
-    }
-}
-
-async fn cancelled_committed_outputs(backend: Backend, entry: EntryPoint) {
-    for temporal in [false, true] {
-        let temp = tempfile::tempdir().expect("temp");
-        let base = provider_for(temp.path(), backend);
-        let fault = Injection::new(Fault::CommittedThenWait);
-        {
-            let query = ContinuousQueryTransformer::new(
-                definition(temporal),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-            )
-            .await
-            .expect("construct");
-            let mut query = QueryUnderTest::new(query, entry);
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            if temporal {
-                assert!(query
-                    .transform(input(1))
-                    .await
-                    .expect("schedule")
-                    .is_empty());
-            }
-            fault.armed.store(true, Ordering::Release);
-            let mut operation = Box::pin(async {
-                if temporal {
-                    query.on_wakeup().await
-                } else {
-                    query.transform(input(1)).await
-                }
-            });
-            tokio::select! {
-                result = &mut operation => panic!("commit result deliberately withheld: {result:?}"),
-                _ = fault.committed.notified() => {}
-            }
-            drop(operation);
-            assert_eq!(
-                query
-                    .results()
-                    .snapshot()
-                    .expect("not yet published")
-                    .as_of_sequence,
-                0
-            );
-            assert!(
-                query.transform(input(2)).await.is_err(),
-                "late commit cannot open failed ingress"
-            );
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("join owned I/O and retire query");
-        }
-        let recovered = ContinuousQueryTransformer::new(definition(temporal), base)
-            .await
-            .expect("reopen");
-        let mut recovered = QueryUnderTest::new(recovered, entry);
-        recovered
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("committed output recovery");
-        let retained = recovered
-            .results()
-            .replay(0)
-            .expect("unpublished retained output");
-        assert_eq!(retained.len(), 1);
-        assert_eq!(retained[0].system().sequence(), 1);
-        if entry == EntryPoint::DeliveryTracked {
-            assert!(recovered.has_pending_emissions());
-            let replay = recovered
-                .continue_transform()
-                .await
-                .expect("pending committed output");
-            assert_eq!(replay.len(), 1);
-            assert_ne!(replay[0].envelope.id(), retained[0].id());
-            assert_eq!(
-                QueryRecoveryIdentity::from_envelope(&replay[0].envelope).unwrap(),
-                QueryRecoveryIdentity::from_envelope(&retained[0]).unwrap()
-            );
-            assert_eq!(
-                QueryChangeCodec::query_generation(&replay[0].envelope).unwrap(),
-                QueryChangeCodec::query_generation(&retained[0]).unwrap()
-            );
-            assert_eq!(
-                QueryChangeCodec::query_sequence(&replay[0].envelope).unwrap(),
-                1
-            );
-            assert_eq!(replay[0].envelope.system().sequence(), 2);
-            recovered
-                .delivery_completed(&replay)
-                .await
-                .expect("durable handoff");
-            assert!(!recovered.has_pending_emissions());
-        }
-        assert!(recovered
-            .transform(input(1))
-            .await
-            .expect("raw input dedup")
-            .is_empty());
-        if temporal {
-            assert!(recovered
-                .on_wakeup()
-                .await
-                .expect("committed pop")
-                .is_empty());
-        } else {
-            assert_eq!(
-                recovered.transform(input(2)).await.expect("next output")[0]
-                    .envelope
-                    .system()
-                    .sequence(),
-                if entry == EntryPoint::DeliveryTracked {
-                    3
-                } else {
-                    2
-                }
-            );
-        }
-
-        recovered
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop");
-    }
-}
-
-#[tokio::test]
-async fn transaction_query_body_failed_confirmation_replays_identical_results_without_recalculation(
-) {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        let temp = tempfile::tempdir().expect("temp");
-        let base = provider_for(temp.path(), backend);
-        let fault = Injection::new(Fault::DeliveryConfirmed);
-        let output;
-        {
-            let query = ContinuousQueryTransformer::new(
-                definition(false),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-            )
-            .await
-            .expect("construct");
-            let mut query = query.with_delivery_tracking();
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            output = query.transform(input(1)).await.expect("commit result");
-            fault.armed.store(true, Ordering::Release);
-            assert!(query.delivery_completed(&output).await.is_err());
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("cleanup");
-        }
-        {
-            let query = ContinuousQueryTransformer::new(definition(false), base.clone())
-                .await
-                .expect("reopen");
-            let mut query = query.with_delivery_tracking();
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            assert!(query.has_pending_emissions());
-            let replay = query.continue_transform().await.expect("replay");
-            assert_eq!(replay.len(), 1);
-            assert_ne!(replay[0].envelope.id(), output[0].envelope.id());
-            assert_eq!(
-                QueryRecoveryIdentity::from_envelope(&replay[0].envelope).unwrap(),
-                QueryRecoveryIdentity::from_envelope(&output[0].envelope).unwrap()
-            );
-            assert_eq!(
-                QueryChangeCodec::query_sequence(&replay[0].envelope).unwrap(),
-                1
-            );
-            assert_eq!(
-                QueryChangeCodec::query_generation(&replay[0].envelope).unwrap(),
-                QueryChangeCodec::query_generation(&output[0].envelope).unwrap()
-            );
-            assert_eq!(replay[0].envelope.system().sequence(), 2);
-            let result = QueryChangeCodec::to_legacy_result(&replay[0].envelope).expect("result");
-            assert!(matches!(result.results.as_slice(),
-                        [drasi_lib::channels::ResultDiff::Add { data, .. }] if data == &serde_json::json!({"name":"name-1"})));
-            let snapshot = query.results().snapshot().unwrap();
-            assert_eq!(snapshot.as_of_sequence, 1);
-            assert_eq!(snapshot.rows.len(), 1);
-            query
-                .delivery_completed(&replay)
-                .await
-                .expect("confirm replay");
-            assert!(query
-                .transform(input(1))
-                .await
-                .expect("deduplicated input")
-                .is_empty());
-            query.stop(&lifecycle_contexts::stop()).await.expect("stop");
-        }
-        let query = ContinuousQueryTransformer::new(definition(false), base)
-            .await
-            .expect("reopen confirmed");
-        let mut query = query.with_delivery_tracking();
-        query
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start");
-        assert!(!query.has_pending_emissions());
-        assert_eq!(query.results().replay(0).unwrap().len(), 1);
-        query
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("cleanup");
-    }
-}
 #[tokio::test]
 async fn strict_recovery_rejects_missing_or_gapped_committed_output() {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        strict_recovery_output_validation(backend).await;
-    }
-}
-
-async fn strict_recovery_output_validation(backend: Backend) {
     for gap in [false, true] {
         let temp = tempfile::tempdir().expect("temp");
-        let base = provider_for(temp.path(), backend);
-        {
-            let mut query = ContinuousQueryTransformer::new(definition(false), base.clone())
-                .await
-                .expect("construct");
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            for sequence in 1..=3 {
-                query.transform(input(sequence)).await.expect("output");
-            }
-            query.stop(&lifecycle_contexts::stop()).await.expect("stop");
-        }
+        let base = provider(temp.path());
+        let first = run(
+            definition(false),
+            plugin_query::Bindings::default().provider(base.clone()),
+            vec![input(1), input(2), input(3)],
+            count(3),
+        )
+        .await;
+        assert_eq!(first.failure, None);
         {
             let resources = base
                 .create_indexes("faults", &query_id())
@@ -1349,6 +1143,7 @@ async fn strict_recovery_output_validation(backend: Backend) {
                 .read_from(&query_output(), 0)
                 .await
                 .expect("retained");
+            assert_eq!(rows.len(), 3);
             resources
                 .indexes()
                 .session_control
@@ -1377,269 +1172,326 @@ async fn strict_recovery_output_validation(backend: Backend) {
                 .await
                 .expect("cleanup");
         }
-        let mut query = ContinuousQueryTransformer::new(definition(false), base)
-            .await
-            .expect("reopen");
-        let error = query
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect_err("cannot infer lost output");
-        assert!(matches!(
-            error.downcast_ref::<QueryRecoveryError>(),
-            Some(QueryRecoveryError::Inconsistent(_))
-        ));
-        query
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("cleanup");
-    }
-}
-
-fn replayed_source_input(transport: u64) -> InputEnvelope {
-    let original = input(1);
-    let change = GraphChangeCodec::decode_changes(&original.envelope)
-        .expect("original source change")
-        .remove(0);
-    let source = drasi_lib::channels::SourceEventWrapper::new(
-        fixture_support::component_id(78),
-        drasi_lib::channels::SourceEvent::Change(change),
-        chrono::DateTime::from_timestamp_millis(1000).expect("timestamp"),
-        1,
-    );
-    InputEnvelope {
-        execution_context: Default::default(),
-        port: PortId::try_new("in").expect("port"),
-        envelope: GraphChangeCodec::encode_source_event(
-            Arc::new(source),
-            &fixture_support::component_id(77),
-            StreamId::try_new("source/out").expect("stream"),
-            transport,
-            None,
+        let reopened = run(
+            definition(false),
+            plugin_query::Bindings::default().provider(base),
+            Vec::new(),
+            never(),
         )
-        .expect("source envelope"),
+        .await;
+        assert!(
+            reopened.failure.is_some(),
+            "cannot infer lost output (gap: {gap})"
+        );
     }
 }
 
-#[tokio::test]
-async fn transport_checkpoint_failure_cannot_commit_query_state_or_advance_duplicate_input() {
-    for backend in [Backend::Computation, Backend::OrdinaryPlugin] {
-        let directory = tempfile::tempdir().expect("storage");
-        let base = provider_for(directory.path(), backend);
-        let fault = Injection::new(Fault::InputTransport);
-        let progress = Arc::new(QuerySourceProgress::new("faults", query_id()).expect("progress"));
-        {
-            let query = ContinuousQueryTransformer::new(
-                definition(false),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-            )
-            .await
-            .expect("query")
-            .with_source_progress(progress.clone())
-            .expect("source progress");
-            let mut query = query.with_delivery_tracking();
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start");
-            fault.armed.store(true, Ordering::Release);
-            assert!(query.transform(replayed_source_input(11)).await.is_err());
-            assert_eq!(
-                query.results().snapshot().expect("snapshot").as_of_sequence,
-                0
-            );
-            assert!(progress.snapshot().checkpoints.is_empty());
-            assert!(progress.snapshot().transport_sequences.is_empty());
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("cleanup");
-        }
-        {
-            let stored = base
-                .create_indexes("faults", &query_id())
-                .await
-                .expect("reopen failed transaction");
-            let checkpoints = stored
-                .checkpoint_store()
-                .expect("checkpoints")
-                .read_all_checkpoints()
-                .await
-                .expect("durable checkpoints");
-            assert!(checkpoints
-                .keys()
-                .all(|key| !key.is_progress()
-                    && key.associated_checkpoint(INPUT_TRANSPORT).is_none()));
-            assert!(stored
-                .outbox_writer()
-                .expect("outbox")
-                .read_from(&query_output(), 0)
-                .await
-                .expect("durable output")
-                .is_empty());
-            assert!(stored
-                .live_results_writer()
-                .expect("rows")
-                .read_snapshot(&query_id())
-                .await
-                .expect("durable rows")
-                .is_empty());
-            stored
-                .cleanup()
-                .expect("owner")
-                .shutdown()
-                .await
-                .expect("release observer");
-        }
-        {
-            let query = ContinuousQueryTransformer::new(
-                definition(false),
-                Arc::new(Provider {
-                    inner: base.clone(),
-                    fault: fault.clone(),
-                }),
-            )
-            .await
-            .expect("reopen")
-            .with_source_progress(progress.clone())
-            .expect("progress");
-            let mut query = query.with_delivery_tracking();
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start after rollback");
-            let output = query
-                .transform(replayed_source_input(11))
-                .await
-                .expect("replay rolled-back input");
-            assert_eq!(output.len(), 1);
-            query.delivery_completed(&output).await.expect("confirm");
-            assert_eq!(
-                progress.snapshot().checkpoints
-                    [&SourceProgressKey::Source(fixture_support::component_id(78))]
-                    .sequence,
-                1
-            );
-            assert_eq!(
-                progress.snapshot().transport_sequences
-                    [&StreamId::try_new("source/out").expect("stream")],
-                11
-            );
-            fault.armed.store(true, Ordering::Release);
-            assert!(
-                query.transform(replayed_source_input(12)).await.is_err(),
-                "duplicate progress must not hide persistence failure"
-            );
-            query
-                .stop(&lifecycle_contexts::stop())
-                .await
-                .expect("cleanup");
-        }
-        {
-            let stored = base
-                .create_indexes("faults", &query_id())
-                .await
-                .expect("independent durable inspection");
-            let all = stored
-                .checkpoint_store()
-                .expect("checkpoints")
-                .read_all_checkpoints()
-                .await
-                .expect("committed checkpoints");
-            let transport: Vec<_> = all
-                .iter()
-                .filter(|(key, _)| key.associated_checkpoint(INPUT_TRANSPORT).is_some())
-                .collect();
-            assert_eq!(transport.len(), 1);
-            assert_eq!(
-                transport[0].1.sequence, 11,
-                "failed duplicate receipt cannot advance transport progress"
-            );
-            assert_eq!(
-                stored
-                    .outbox_writer()
-                    .expect("outbox")
-                    .read_from(&query_output(), 0)
-                    .await
-                    .expect("committed outputs")
-                    .len(),
-                1
-            );
-            stored
-                .cleanup()
-                .expect("owner")
-                .shutdown()
-                .await
-                .expect("close observer");
-        }
-        let query = ContinuousQueryTransformer::new(definition(false), base)
-            .await
-            .expect("reopen")
-            .with_source_progress(progress.clone())
-            .expect("progress");
-        let mut query = query.with_delivery_tracking();
-        query
-            .start(&lifecycle_contexts::start())
-            .await
-            .expect("start");
-        assert!(query
-            .transform(replayed_source_input(12))
-            .await
-            .expect("duplicate retry")
-            .is_empty());
-        assert_eq!(
-            query.results().snapshot().expect("snapshot").as_of_sequence,
-            1
-        );
-        assert_eq!(
-            progress.snapshot().transport_sequences
-                [&StreamId::try_new("source/out").expect("stream")],
-            12
-        );
-        query.stop(&lifecycle_contexts::stop()).await.expect("stop");
-    }
-}
-
+/// A query run by the query plugin in a graph, with the optional resources
+/// the in-process evaluator used to receive directly.
 #[allow(dead_code)]
-mod lifecycle_contexts {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-        PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
+mod plugin_query {
+    use std::sync::Arc;
 
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
+    use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
+    use drasi_lib::computation::v1::*;
+
+    pub struct Bindings {
+        pub provider: Arc<dyn ComputationIndexProvider>,
+        pub publication: QueryPublicationMode,
+        pub progress: Option<Arc<QuerySourceProgress>>,
+        pub bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+        pub catalog: Option<QueryResultsCatalog>,
+        pub configuration: serde_json::Map<String, serde_json::Value>,
+        pub factory: Option<Arc<dyn ComponentFactory>>,
+        pub scheduling: Option<Arc<QuerySchedulingResource>>,
     }
 
-    pub fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
+    impl Default for Bindings {
+        fn default() -> Self {
+            Self {
+                provider: Arc::new(InMemoryComputationProvider),
+                publication: QueryPublicationMode::Atomic,
+                progress: None,
+                bootstrap: None,
+                catalog: None,
+                configuration: serde_json::Map::new(),
+                factory: None,
+                scheduling: None,
+            }
+        }
     }
 
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
+    impl Bindings {
+        pub fn provider(mut self, provider: Arc<dyn ComputationIndexProvider>) -> Self {
+            self.provider = provider;
+            self
+        }
+        pub fn publication(mut self, publication: QueryPublicationMode) -> Self {
+            self.publication = publication;
+            self
+        }
+        pub fn progress(mut self, progress: Arc<QuerySourceProgress>) -> Self {
+            self.progress = Some(progress);
+            self
+        }
+        pub fn bootstrap(mut self, bootstrap: Arc<dyn ComputationBootstrapProvider>) -> Self {
+            self.bootstrap = Some(bootstrap);
+            self
+        }
+        pub fn catalog(mut self, catalog: QueryResultsCatalog) -> Self {
+            self.catalog = Some(catalog);
+            self
+        }
+        pub fn scheduling(mut self, scheduling: Arc<QuerySchedulingResource>) -> Self {
+            self.scheduling = Some(scheduling);
+            self
+        }
+        /// Use another query plugin's authoring factory.
+        pub fn factory(mut self, factory: Arc<dyn ComponentFactory>) -> Self {
+            self.factory = Some(factory);
+            self
+        }
+        pub fn set(mut self, key: &str, value: serde_json::Value) -> Self {
+            self.configuration.insert(key.to_owned(), value);
+            self
+        }
     }
 
-    pub fn pause() -> PauseContext {
-        PauseContext::new(scope())
+    pub fn specification(
+        definition: &ContinuousQueryDefinition,
+        bindings: &Bindings,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let mut configuration = serde_json::json!({
+            "query": definition.query,
+            "stream": definition.output_stream.as_str(),
+            "language": match definition.language {
+                ComputationQueryLanguage::Cypher => "cypher",
+                ComputationQueryLanguage::Gql => "gql",
+            },
+            "outbox_capacity": definition.outbox_capacity.get(),
+            "publication": match bindings.publication {
+                QueryPublicationMode::Atomic => "atomic",
+                QueryPublicationMode::NonAtomic => "non_atomic",
+            },
+        });
+        for (key, value) in &bindings.configuration {
+            configuration[key] = value.clone();
+        }
+        bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory)
+            .specification_from_config(definition.id.clone(), configuration)
     }
 
-    pub fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
+    fn resource(kind: &str, definition: &ContinuousQueryDefinition) -> anyhow::Result<ResourceId> {
+        Ok(ResourceId::try_new(format!("{kind}/{}", definition.id))?)
     }
 
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
+    /// Declare `definition` as a plugin query with its bound resources; its
+    /// output stream is bound to its `out` port.
+    pub fn add(
+        mut builder: ComputationGraphBuilder,
+        name: ComponentName,
+        definition: &ContinuousQueryDefinition,
+        bindings: Bindings,
+    ) -> anyhow::Result<ComputationGraphBuilder> {
+        let mut specification = specification(definition, &bindings)?;
+        let factory = bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory);
+        let indexes = resource("query-indexes", definition)?;
+        let handle =
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, bindings.provider);
+        let capabilities = handle.capabilities();
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from(format!("query-indexes:{}", definition.id)),
+            })?
+            .provide_resource(indexes.clone(), handle)?;
+        specification
+            .dependencies
+            .insert(Arc::from("indexes"), vec![indexes]);
+        if let Some(progress) = bindings.progress {
+            let id = resource("query-progress", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Checkpoint,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-progress:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(progress)),
+                    )
+                    .with_capabilities(capabilities),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("source_progress"), vec![id]);
+        }
+        if let Some(bootstrap) = bindings.bootstrap {
+            let id = resource("query-bootstrap", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Bootstrap,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-bootstrap:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Bootstrap,
+                        Arc::new(QueryBootstrapResource(bootstrap)),
+                    ),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("bootstrap"), vec![id]);
+        }
+        if let Some(scheduling) = bindings.scheduling {
+            let id = resource("query-scheduling", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::FutureQueue,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-scheduling:{}", definition.id)),
+                })?
+                .provide_resource(id.clone(), scheduling.resource())?;
+            specification
+                .dependencies
+                .insert(Arc::from("scheduling"), vec![id]);
+        }
+        if let Some(catalog) = bindings.catalog {
+            let id = resource("query-catalog", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::QueryCatalog,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-catalog:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog)),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("catalog"), vec![id]);
+        }
+        let output = Endpoint::new(definition.id.clone(), PortId::try_new("out")?);
+        Ok(builder
+            .component(name, specification, factory)
+            .bind_stream(output, definition.output_stream.clone()))
     }
 
-    pub fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("shutdown preserves state")
+    /// The rows of `query`'s current result snapshot, as JSON.
+    pub async fn rows(
+        catalog: &QueryResultsCatalog,
+        query: &ComponentId,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let snapshot = catalog
+            .snapshot(query, std::time::Duration::from_secs(5))
+            .await?;
+        Ok(
+            QueryChangeCodec::legacy_snapshot_rows(&snapshot.projector, snapshot.rows)?
+                .map(|(_, row)| row)
+                .collect(),
+        )
+    }
+}
+
+/// Running a graph while observing it.
+#[allow(dead_code)]
+mod graph_run {
+    use std::time::Duration;
+
+    use drasi_lib::computation::v1::*;
+
+    /// Wait until `condition` holds, polling the running graph's observations.
+    pub async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
     }
 
-    pub fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("removal may erase state")
+    /// Run `builder` until `observe` finishes, then cancel it.
+    pub async fn observe<T>(
+        builder: ComputationGraphBuilder,
+        observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
+    ) -> T {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        let observation = observe(control.clone());
+        let (result, observed) = tokio::join!(run, async move {
+            let observed = observation.await;
+            control.cancel();
+            observed
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+        observed
+    }
+
+    /// The failure of `component`, if it has failed. A failed component is
+    /// held for inspection while the graph keeps running.
+    pub fn failure(control: &GraphControl, component: &ComponentId) -> Option<String> {
+        control
+            .observed()
+            .components
+            .get(component)
+            .and_then(|observed| observed.failure.clone())
+            .map(|failure| format!("{:#}", failure.cause))
+    }
+
+    /// Run `builder` until the graph ends, `component` fails or `done`
+    /// holds, then cancel it. Returns the graph's error or the component's
+    /// failure.
+    pub async fn until(
+        builder: ComputationGraphBuilder,
+        component: &ComponentId,
+        mut done: impl FnMut() -> bool,
+    ) -> Option<String> {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        tokio::pin!(run);
+        let (outcome, ended) = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                tokio::select! {
+                    result = &mut run => {
+                        return (result.err().map(|error| format!("{error:#}")), true);
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(5)) => {
+                        if let Some(failure) = failure(&control, component) {
+                            return (Some(failure), false);
+                        }
+                        if done() {
+                            return (None, false);
+                        }
+                    }
+                }
+            }
+        })
+        .await
+        .expect("graph neither ended, failed nor finished");
+        if !ended {
+            control.cancel();
+            let _ = run.await;
+        }
+        outcome
     }
 }

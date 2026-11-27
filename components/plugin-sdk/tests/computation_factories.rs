@@ -14,116 +14,12 @@
 
 #![cfg(feature = "computation")]
 
-use drasi_lib::{
-    computation::v1::*,
-    config::{ComponentName, QueryInputConfig},
-    DrasiLib,
-};
-use drasi_plugin_sdk::computation::{
-    PluginConfiguration, ReactionPluginFactory, SourcePluginFactory,
-};
-use std::{sync::Arc, time::Duration};
+use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_plugin_sdk::computation::{PluginConfiguration, SourcePluginFactory};
+use std::sync::Arc;
 
 fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
-}
-
-#[tokio::test]
-async fn existing_descriptors_construct_native_graph_plugins_without_an_abi_change() {
-    let source_id = ComponentId::generate();
-    let query_id = ComponentId::generate();
-    let reaction_id = ComponentId::generate();
-    let drasi = DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
-        .with_id("sdk-computation")
-        .build()
-        .await
-        .expect("instance");
-    let pipeline = drasi.computation_pipeline().expect("pipeline");
-    let source = SourcePluginFactory::new(
-        Arc::new(drasi_source_mock::descriptor::MockSourceDescriptor),
-        source_id.clone(),
-        PluginConfiguration::new(
-            "mock",
-            "1.0.0",
-            serde_json::json!({"dataType":{"type":"counter"},"intervalMs":10}),
-        ),
-        true,
-    )
-    .expect("source descriptor");
-    let host = source
-        .host(pipeline.services())
-        .await
-        .expect("source factory");
-    let reaction = ReactionPluginFactory::new(
-        Arc::new(drasi_reaction_log::descriptor::LogReactionDescriptor),
-        reaction_id.clone(),
-        vec![drasi_lib::config::ComponentReference::by_id(
-            query_id.clone(),
-        )],
-        PluginConfiguration::new("log", "1.0.0", serde_json::json!({})),
-        true,
-    )
-    .expect("reaction descriptor");
-    let reaction = reaction
-        .host(
-            pipeline.services(),
-            pipeline.catalog(),
-            ReactionPluginOptions {
-                bootstrap_timeout_secs: 5,
-                ..Default::default()
-            },
-        )
-        .await
-        .expect("reaction factory");
-    let catalog = pipeline.catalog();
-    let mut output = catalog.subscribe();
-    let graph = pipeline
-        .source(host, SourceSubscriptionOptions::default())
-        .expect("source")
-        .query(
-            drasi_lib::Query::cypher(
-                drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN count(n) AS total")
-            .with_input(QueryInputConfig::by_id(source_id))
-            .enable_bootstrap(false)
-            .build()
-            .expect("valid query configuration")
-            .with_assigned_id(query_id.clone()),
-        )
-        .reaction(
-            ComponentName::try_new("log").expect("valid reaction name"),
-            reaction,
-            true,
-        )
-        .build()
-        .expect("graph");
-    drasi.add_components(graph).await.expect("register");
-    drasi.start().await.expect("start");
-    let event = tokio::time::timeout(Duration::from_secs(5), output.recv())
-        .await
-        .expect("source did not produce")
-        .expect("output");
-    assert_eq!(
-        QueryChangeCodec::metadata(&event)
-            .expect("metadata")
-            .query_id,
-        query_id.clone()
-    );
-    drasi.shutdown().await.expect("owned plugin shutdown");
 }
 
 #[test]
@@ -205,18 +101,6 @@ async fn concurrent_descriptor_creation_uses_instance_secrets_without_global_res
         serde_json::json!({"secret":{"kind":"Secret","name":"same-key"}}),
     );
     let one = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
         .with_id("first-instance")
         .with_secret_store_provider(Arc::new(
             drasi_lib::secret_store::MemorySecretStoreProvider::new()
@@ -226,18 +110,6 @@ async fn concurrent_descriptor_creation_uses_instance_secrets_without_global_res
         .await
         .expect("first instance");
     let two = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
         .with_id("second-instance")
         .with_secret_store_provider(Arc::new(
             drasi_lib::secret_store::MemorySecretStoreProvider::new()
@@ -324,18 +196,6 @@ async fn existing_bootstrap_identity_secret_and_index_descriptors_keep_their_rea
         "test-user"
     );
     let drasi = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
         .with_identity_provider(identity)
         .with_secret_store_provider(secrets)
         .build()

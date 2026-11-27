@@ -50,8 +50,6 @@ drasi-plugin-sdk = { workspace = true }
 utoipa = { workspace = true }
 
 [dev-dependencies]
-drasi-source-application = { workspace = true }
-eventsource-stream = "0.2"
 futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 tokio-test = "0.4"

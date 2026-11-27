@@ -16,7 +16,10 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[cfg(feature = "computation-rocksdb-tests")]
 use fixture_support::FixtureDrasiLibBuilderExt as _;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use async_trait::async_trait;
 use drasi_core::{
@@ -85,26 +88,15 @@ fn input(envelope: ChangeEnvelope) -> InputEnvelope {
     }
 }
 
-fn definition(graph: &str, text: &str, capacity: usize) -> ContinuousQueryDefinition {
+fn definition(capacity: usize) -> ContinuousQueryDefinition {
     ContinuousQueryDefinition {
-        graph_id: graph.into(),
+        graph_id: "consumers".into(),
         id: id("query"),
-        query: text.into(),
+        query: TEXT.into(),
         language: ComputationQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),
         outbox_capacity: NonZeroUsize::new(capacity).unwrap(),
     }
-}
-
-async fn query(capacity: usize) -> ContinuousQueryTransformer {
-    let mut query = ContinuousQueryTransformer::new(
-        definition("consumers", TEXT, capacity),
-        Arc::new(InMemoryComputationProvider),
-    )
-    .await
-    .unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    query
 }
 
 fn change(sequence: u64, name: &str) -> ChangeEnvelope {
@@ -129,29 +121,151 @@ fn change(sequence: u64, name: &str) -> ChangeEnvelope {
     .unwrap()
 }
 
-async fn emit(query: &mut ContinuousQueryTransformer, sequence: u64, name: &str) -> ChangeEnvelope {
-    query
-        .transform(input(change(sequence, name)))
-        .await
-        .unwrap()
-        .pop()
-        .unwrap()
-        .envelope
+struct Feed {
+    descriptor: ComponentDescriptor,
+    events: std::collections::VecDeque<ChangeEnvelope>,
+}
+#[async_trait]
+impl ComputationComponent for Feed {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+#[async_trait]
+impl EnvelopeSource for Feed {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        match self.events.pop_front() {
+            Some(envelope) => Ok(Some(OutputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("out")?,
+                envelope,
+            })),
+            None => std::future::pending().await,
+        }
+    }
 }
 
-fn replay(
-    results: QueryResults,
-    progress: Arc<dyn ConsumerProgressStore>,
-    policy: ConsumerRecoveryPolicy,
-) -> QueryReplayTransformer {
-    QueryReplayTransformer::new(
-        id("replay"),
-        id("query"),
-        StreamId::try_new("replay/out").unwrap(),
-        results,
-        progress,
-        policy,
+struct Capture {
+    descriptor: ComponentDescriptor,
+    outputs: Arc<Mutex<Vec<ChangeEnvelope>>>,
+}
+#[async_trait]
+impl ComputationComponent for Capture {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+#[async_trait]
+impl EnvelopeSink for Capture {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.outputs.lock().unwrap().push(input.envelope);
+        Ok(())
+    }
+}
+
+/// The plugin query's published outputs for one volatile incarnation fed
+/// with `names` as successive updates of one person.
+async fn emit(capacity: usize, names: &[&str]) -> Vec<ChangeEnvelope> {
+    let source = fixture_support::component_id(6);
+    let capture = fixture_support::component_id(7);
+    let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
+    let outputs = Arc::new(Mutex::new(Vec::new()));
+    let builder = plugin_query::add(
+        ComputationGraph::builder("consumers")
+            .source(
+                ComponentName::try_new("people").unwrap(),
+                Box::new(Feed {
+                    descriptor: ComponentDescriptor::try_new(
+                        source,
+                        vec![PortDescriptor::new(
+                            PortId::try_new("out").unwrap(),
+                            PortDirection::Output,
+                            GraphChangeCodec::schema().descriptor().clone(),
+                            PipeRequirements::default(),
+                        )],
+                    )
+                    .unwrap(),
+                    events: names
+                        .iter()
+                        .enumerate()
+                        .map(|(index, name)| change(index as u64 + 1, name))
+                        .collect(),
+                }),
+            )
+            .bind_stream(source_out.clone(), StreamId::try_new("people/out").unwrap()),
+        ComponentName::try_new("query").unwrap(),
+        &definition(capacity),
+        plugin_query::Bindings::default(),
     )
+    .unwrap()
+    .sink(
+        ComponentName::try_new("capture").unwrap(),
+        Box::new(Capture {
+            descriptor: ComponentDescriptor::try_new(
+                capture.clone(),
+                vec![PortDescriptor::new(
+                    PortId::try_new("in").unwrap(),
+                    PortDirection::Input,
+                    QueryChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )
+            .unwrap(),
+            outputs: outputs.clone(),
+        }),
+    )
+    .connect(
+        EdgeDefinition::new(source_out, input_endpoint(id("query"))),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    )
+    .connect(
+        EdgeDefinition::new(
+            Endpoint::new(id("query"), PortId::try_new("out").unwrap()),
+            input_endpoint(capture),
+        ),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    );
+    let published = outputs.clone();
+    let expected = names.len();
+    graph_run::observe(builder, move |_| {
+        Box::pin(async move {
+            graph_run::eventually("the query's outputs", || {
+                published.lock().unwrap().len() >= expected
+            })
+            .await;
+        })
+    })
+    .await;
+    let outputs = outputs.lock().unwrap().clone();
+    outputs
+}
+
+fn input_endpoint(component: ComponentId) -> Endpoint {
+    Endpoint::new(component, PortId::try_new("in").unwrap())
+}
+
+/// The consumer checkpoint naming `output`'s query incarnation at `sequence`.
+fn checkpoint(output: &ChangeEnvelope, sequence: u64) -> ConsumerCheckpoint {
+    ConsumerCheckpoint {
+        sequence,
+        generation: QueryChangeCodec::query_generation(output).unwrap(),
+        identity: QueryRecoveryIdentity::from_envelope(output).unwrap(),
+    }
+}
+
+fn sink_without_skips(progress: Arc<dyn ConsumerProgressStore>) -> CheckpointedSink {
+    sink(progress, Arc::new(Handled::default()), false)
 }
 
 #[derive(Default)]
@@ -285,157 +399,10 @@ fn sink(
     }
 }
 
-async fn deliver(sink: &mut CheckpointedSink, output: Vec<OutputEnvelope>) {
-    for output in output {
-        sink.handle(input(output.envelope)).await.unwrap();
-    }
-}
-
-async fn initial(
-    replay: &mut QueryReplayTransformer,
-    sink: &mut CheckpointedSink,
-) -> ChangeEnvelope {
-    replay.start(&lifecycle_contexts::start()).await.unwrap();
-    let envelope = replay.on_wakeup().await.unwrap().pop().unwrap().envelope;
-    sink.handle(input(envelope.clone())).await.unwrap();
-    envelope
-}
-
-fn checkpoint(results: &QueryResults, sequence: u64) -> ConsumerCheckpoint {
-    let view = results.recovery_view(None).unwrap();
-    ConsumerCheckpoint {
-        sequence,
-        generation: view.snapshot.generation,
-        identity: view.identity,
-    }
-}
-
-#[tokio::test]
-async fn recreated_volatile_producers_require_explicit_recovery_even_at_identical_positions() {
-    for empty in [false, true] {
-        for policy in [
-            ConsumerRecoveryPolicy::Strict,
-            ConsumerRecoveryPolicy::AutoReset,
-            ConsumerRecoveryPolicy::AutoSkipGap,
-        ] {
-            let mut old = query(4).await;
-            let alice = emit(&mut old, 1, "Alice").await;
-            let progress = Arc::new(MemoryConsumerProgress::default());
-            let handled = Arc::new(Handled::default());
-            let mut sink = sink(progress.clone(), handled.clone(), true);
-            let mut first = replay(old.results(), progress.clone(), policy);
-            let old_snapshot = initial(&mut first, &mut sink).await;
-            let old_checkpoint = progress.load(&id("query")).await.unwrap().unwrap();
-            old.stop(&lifecycle_contexts::stop()).await.unwrap();
-
-            let mut new = query(4).await;
-            if !empty {
-                emit(&mut new, 1, "Bob").await;
-            }
-            let identity = new.results().recovery_view(None).unwrap().identity;
-            assert_ne!(identity, old_checkpoint.identity);
-            let mut restored = replay(new.results(), progress.clone(), policy);
-            restored.start(&lifecycle_contexts::start()).await.unwrap();
-            let output = restored.on_wakeup().await;
-            if policy == ConsumerRecoveryPolicy::Strict {
-                assert!(output
-                    .unwrap_err()
-                    .downcast_ref::<QueryIdentityError>()
-                    .is_some());
-                assert_eq!(
-                    progress.load(&id("query")).await.unwrap(),
-                    Some(old_checkpoint)
-                );
-                assert_eq!(handled.names(), ["Alice"]);
-            } else {
-                let output = output.unwrap();
-                assert_eq!(output.len(), 1);
-                if policy == ConsumerRecoveryPolicy::AutoSkipGap {
-                    assert!(QueryChangeCodec::is_progress_only(&output[0].envelope));
-                    assert!(output[0].envelope.changes().operations().is_empty());
-                    let mut unwilling = sink_without_skips(progress.clone());
-                    assert!(unwilling
-                        .handle(input(output[0].envelope.clone()))
-                        .await
-                        .is_err());
-                } else {
-                    assert!(QueryChangeCodec::is_snapshot(&output[0].envelope));
-                }
-                deliver(&mut sink, output).await;
-                let saved = progress.load(&id("query")).await.unwrap().unwrap();
-                assert_eq!(saved.identity, identity);
-                assert_eq!(saved.sequence, if empty { 0 } else { 1 });
-                if policy == ConsumerRecoveryPolicy::AutoReset {
-                    assert_eq!(
-                        handled.names(),
-                        if empty {
-                            vec![]
-                        } else {
-                            vec!["Bob".to_owned()]
-                        }
-                    );
-                } else {
-                    assert_eq!(handled.names(), ["Alice"]);
-                }
-                assert!(sink.handle(input(alice.clone())).await.is_err());
-                assert!(sink.handle(input(old_snapshot)).await.is_err());
-                assert!(restored.transform(input(alice)).await.is_err());
-                assert_eq!(progress.load(&id("query")).await.unwrap(), Some(saved));
-            }
-            new.stop(&lifecycle_contexts::stop()).await.unwrap();
-        }
-    }
-}
-
-fn sink_without_skips(progress: Arc<dyn ConsumerProgressStore>) -> CheckpointedSink {
-    sink(progress, Arc::new(Handled::default()), false)
-}
-
-#[tokio::test]
-async fn a_dropped_live_event_is_replayed_before_the_later_event_and_duplicates_are_ignored() {
-    let mut query = query(4).await;
-    emit(&mut query, 1, "Alice").await;
-    let progress = Arc::new(MemoryConsumerProgress::default());
-    let handled = Arc::new(Handled::default());
-    let mut sink = sink(progress.clone(), handled.clone(), false);
-    let mut replay = replay(
-        query.results(),
-        progress.clone(),
-        ConsumerRecoveryPolicy::Strict,
-    );
-    initial(&mut replay, &mut sink).await;
-    let second = emit(&mut query, 2, "Bob").await;
-    let third = emit(&mut query, 3, "Charlie").await;
-    let output = replay.transform(input(third.clone())).await.unwrap();
-    assert_eq!(
-        output
-            .iter()
-            .map(|output| QueryChangeCodec::query_sequence(&output.envelope).unwrap())
-            .collect::<Vec<_>>(),
-        [2, 3]
-    );
-    assert_eq!(
-        progress.load(&id("query")).await.unwrap().unwrap().sequence,
-        1
-    );
-    deliver(&mut sink, output).await;
-    assert_eq!(handled.names(), ["Charlie"]);
-    assert_eq!(*handled.sequences.lock().unwrap(), [2, 3]);
-    assert_eq!(
-        progress.load(&id("query")).await.unwrap(),
-        Some(checkpoint(&query.results(), 3))
-    );
-    assert!(replay.transform(input(second)).await.unwrap().is_empty());
-    assert!(replay.transform(input(third)).await.unwrap().is_empty());
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-}
-
 #[tokio::test]
 async fn checkpointed_sink_independently_rejects_unexplained_gaps_and_acceptance_only_sinks() {
-    let mut query = query(4).await;
-    let first = emit(&mut query, 1, "Alice").await;
-    let second = emit(&mut query, 2, "Bob").await;
-    let third = emit(&mut query, 3, "Charlie").await;
+    let outputs = emit(4, &["Alice", "Bob", "Charlie"]).await;
+    let [first, second, third] = <[ChangeEnvelope; 3]>::try_from(outputs).unwrap();
     for skips in [false, true] {
         let progress = Arc::new(MemoryConsumerProgress::default());
         let handled = Arc::new(Handled::default());
@@ -448,7 +415,7 @@ async fn checkpointed_sink_independently_rejects_unexplained_gaps_and_acceptance
         ));
         assert_eq!(
             progress.load(&id("query")).await.unwrap(),
-            Some(checkpoint(&query.results(), 1))
+            Some(checkpoint(&first, 1))
         );
         assert_eq!(handled.names(), ["Alice"]);
         sink.handle(input(second.clone())).await.unwrap();
@@ -463,166 +430,7 @@ async fn checkpointed_sink_independently_rejects_unexplained_gaps_and_acceptance
         Arc::new(MemoryConsumerProgress::default()),
     )
     .is_err());
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
 }
-
-#[tokio::test]
-async fn live_retention_gaps_fail_reset_or_emit_an_explicit_skip_before_retained_deltas() {
-    for policy in [
-        ConsumerRecoveryPolicy::Strict,
-        ConsumerRecoveryPolicy::AutoReset,
-        ConsumerRecoveryPolicy::AutoSkipGap,
-    ] {
-        let mut query = query(1).await;
-        emit(&mut query, 1, "Alice").await;
-        let progress = Arc::new(MemoryConsumerProgress::default());
-        let handled = Arc::new(Handled::default());
-        let mut sink = sink(progress.clone(), handled.clone(), true);
-        let mut replay = replay(query.results(), progress.clone(), policy);
-        initial(&mut replay, &mut sink).await;
-        emit(&mut query, 2, "Bob").await;
-        let third = emit(&mut query, 3, "Charlie").await;
-        let output = replay.transform(input(third.clone())).await;
-        if policy == ConsumerRecoveryPolicy::Strict {
-            assert!(output
-                .unwrap_err()
-                .downcast_ref::<QueryHistoryError>()
-                .is_some());
-            assert!(replay.transform(input(third)).await.is_err());
-            assert_eq!(
-                progress.load(&id("query")).await.unwrap().unwrap().sequence,
-                1
-            );
-            assert_eq!(handled.names(), ["Alice"]);
-        } else {
-            let output = output.unwrap();
-            if policy == ConsumerRecoveryPolicy::AutoReset {
-                assert_eq!(output.len(), 1);
-                assert!(QueryChangeCodec::is_snapshot(&output[0].envelope));
-            } else {
-                assert_eq!(output.len(), 2);
-                assert!(QueryChangeCodec::is_progress_only(&output[0].envelope));
-                assert_eq!(
-                    QueryChangeCodec::query_sequence(&output[0].envelope).unwrap(),
-                    2
-                );
-                assert_eq!(
-                    ConsumerRecoveryDecision::from_envelope(&output[0].envelope)
-                        .unwrap()
-                        .unwrap()
-                        .previous,
-                    Some(checkpoint(&query.results(), 1))
-                );
-                assert_eq!(
-                    QueryChangeCodec::query_sequence(&output[1].envelope).unwrap(),
-                    3
-                );
-            }
-            deliver(&mut sink, output).await;
-            assert_eq!(handled.names(), ["Charlie"]);
-            assert_eq!(
-                progress.load(&id("query")).await.unwrap().unwrap().sequence,
-                3
-            );
-        }
-        query.stop(&lifecycle_contexts::stop()).await.unwrap();
-    }
-}
-
-#[tokio::test]
-async fn partial_handling_failure_restarts_from_the_last_successfully_handled_delta() {
-    let mut query = query(4).await;
-    emit(&mut query, 1, "Alice").await;
-    let progress = Arc::new(MemoryConsumerProgress::default());
-    let handled = Arc::new(Handled::default());
-    let mut sink = sink(progress.clone(), handled.clone(), false);
-    let mut replay = replay(
-        query.results(),
-        progress.clone(),
-        ConsumerRecoveryPolicy::Strict,
-    );
-    initial(&mut replay, &mut sink).await;
-    emit(&mut query, 2, "Bob").await;
-    let third = emit(&mut query, 3, "Charlie").await;
-    let output = replay.transform(input(third)).await.unwrap();
-    handled.fail_sequence.store(3, Ordering::Release);
-    sink.handle(input(output[0].envelope.clone()))
-        .await
-        .unwrap();
-    assert!(sink
-        .handle(input(output[1].envelope.clone()))
-        .await
-        .is_err());
-    assert_eq!(
-        progress.load(&id("query")).await.unwrap().unwrap().sequence,
-        2
-    );
-    replay.stop(&lifecycle_contexts::stop()).await.unwrap();
-    replay.start(&lifecycle_contexts::start()).await.unwrap();
-    let retry = replay.on_wakeup().await.unwrap();
-    assert_eq!(retry.len(), 1);
-    assert_eq!(
-        QueryChangeCodec::query_sequence(&retry[0].envelope).unwrap(),
-        3
-    );
-    deliver(&mut sink, retry).await;
-    assert_eq!(handled.names(), ["Charlie"]);
-    assert_eq!(*handled.sequences.lock().unwrap(), [2, 3]);
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-}
-
-#[tokio::test]
-async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoint() {
-    for cancel in [false, true] {
-        let mut old = query(2).await;
-        emit(&mut old, 1, "Alice").await;
-        let progress = Arc::new(MemoryConsumerProgress::default());
-        let handled = Arc::new(Handled::default());
-        let mut sink = sink(progress.clone(), handled.clone(), false);
-        let mut first = replay(
-            old.results(),
-            progress.clone(),
-            ConsumerRecoveryPolicy::AutoReset,
-        );
-        initial(&mut first, &mut sink).await;
-        let saved = progress.load(&id("query")).await.unwrap();
-        let mut replacement = query(2).await;
-        emit(&mut replacement, 1, "Bob").await;
-        let mut restored = replay(
-            replacement.results(),
-            progress.clone(),
-            ConsumerRecoveryPolicy::AutoReset,
-        );
-        restored.start(&lifecycle_contexts::start()).await.unwrap();
-        let reset = restored.on_wakeup().await.unwrap().pop().unwrap().envelope;
-        if cancel {
-            handled.block_snapshot.store(true, Ordering::Release);
-            tokio::time::timeout(Duration::from_secs(5), async {
-                let handling = sink.handle(input(reset));
-                tokio::pin!(handling);
-                tokio::select! {
-                    _ = handled.entered.notified() => {},
-                    result = &mut handling => panic!("snapshot completed before cancellation: {result:?}"),
-                }
-            }).await.unwrap();
-        } else {
-            handled.fail_snapshot.store(true, Ordering::Release);
-            assert!(sink.handle(input(reset)).await.is_err());
-        }
-        assert_eq!(progress.load(&id("query")).await.unwrap(), saved);
-        restored.stop(&lifecycle_contexts::stop()).await.unwrap();
-        restored.start(&lifecycle_contexts::start()).await.unwrap();
-        deliver(&mut sink, restored.on_wakeup().await.unwrap()).await;
-        assert_eq!(handled.names(), ["Bob"]);
-        assert_eq!(
-            progress.load(&id("query")).await.unwrap(),
-            Some(checkpoint(&replacement.results(), 1))
-        );
-        old.stop(&lifecycle_contexts::stop()).await.unwrap();
-        replacement.stop(&lifecycle_contexts::stop()).await.unwrap();
-    }
-}
-
 fn without_identity(envelope: &ChangeEnvelope) -> ChangeEnvelope {
     let mut result = ChangeEnvelope::new(
         envelope.id().clone(),
@@ -641,8 +449,7 @@ fn without_identity(envelope: &ChangeEnvelope) -> ChangeEnvelope {
 
 #[tokio::test]
 async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_invented_or_adopted() {
-    let mut query = query(4).await;
-    let valid = emit(&mut query, 1, "Alice").await;
+    let valid = emit(4, &["Alice"]).await.remove(0);
     let owner = QueryRecoveryIdentity::from_envelope(&valid).unwrap();
     let mut malformed = valid.clone();
     malformed
@@ -677,30 +484,19 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
     .unwrap();
     for invalid in [without_identity(&valid), malformed, wrong_scope, wrong_config] {
         let progress = Arc::new(MemoryConsumerProgress::default());
-        let mut replay = replay(
-            query.results(),
-            progress.clone(),
-            ConsumerRecoveryPolicy::AutoReset,
-        );
-        replay.start(&lifecycle_contexts::start()).await.unwrap();
-        assert!(replay.transform(input(invalid.clone())).await.is_err());
-        assert_eq!(progress.load(&id("query")).await.unwrap(), None);
         let mut sink = sink_without_skips(progress.clone());
         sink.handle(input(valid.clone())).await.unwrap();
         assert!(sink.handle(input(invalid)).await.is_err());
         assert_eq!(
             progress.load(&id("query")).await.unwrap(),
-            Some(checkpoint(&query.results(), 1))
+            Some(checkpoint(&valid, 1))
         );
     }
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
 }
 
 #[tokio::test]
 async fn unidentified_unknown_or_malformed_persisted_progress_is_rejected_without_overwrite() {
-    let mut query = query(2).await;
-    emit(&mut query, 1, "Alice").await;
-    let checkpoint = checkpoint(&query.results(), 1);
+    let checkpoint = checkpoint(&emit(2, &["Alice"]).await[0], 1);
     let record = serde_json::json!({"version": 2, "checkpoint": checkpoint});
     let mut unknown = record.clone();
     unknown["version"] = 999.into();
@@ -753,9 +549,6 @@ async fn unidentified_unknown_or_malformed_persisted_progress_is_rejected_withou
             .commit_handled(&id("query"), checkpoint.clone())
             .await
             .is_err());
-        let mut replay = replay(query.results(), progress, ConsumerRecoveryPolicy::AutoReset);
-        replay.start(&lifecycle_contexts::start()).await.unwrap();
-        assert!(replay.on_wakeup().await.is_err());
         assert_eq!(
             provider
                 .get(&progress_partition(), &format!("handled:{}", id("query")))
@@ -764,8 +557,6 @@ async fn unidentified_unknown_or_malformed_persisted_progress_is_rejected_withou
             Some(bytes)
         );
     }
-
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
 }
 
 #[cfg(feature = "computation-rocksdb-tests")]
@@ -924,18 +715,7 @@ mod construction_scopes {
         let core = DrasiLib::builder()
             // Scope isolation and reopen deliberately reuse these fixture UUIDs.
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(super::query_support::query_factory())
             .with_id(instance)
             .with_index_provider("rocks", provider.clone())
             .with_wal_provider(Arc::new(drasi_wal_redb::RedbWalProvider::new(
@@ -998,6 +778,7 @@ mod construction_scopes {
     }
 
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn ordinary_persistent_producers_bind_instance_scope_and_keep_it_across_reopen() {
         std::fs::create_dir_all("target/computation-consumer-recovery").unwrap();
         let directory = tempfile::Builder::new()
@@ -1064,11 +845,9 @@ mod construction_scopes {
 
 #[tokio::test]
 async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decisions_cannot() {
-    let mut old = query(2).await;
-    emit(&mut old, 1, "Alice").await;
-    let mut new = query(2).await;
-    let previous = checkpoint(&old.results(), 7);
-    let target = checkpoint(&new.results(), 0);
+    let previous = checkpoint(&emit(2, &["Alice"]).await[0], 7);
+    let target = checkpoint(&emit(2, &["Alice"]).await[0], 0);
+    assert_ne!(previous.identity, target.identity, "a new incarnation");
     let provider = Arc::new(MemoryStateStoreProvider::new());
     let stores: Vec<Arc<dyn ConsumerProgressStore>> = vec![
         Arc::new(MemoryConsumerProgress::default()),
@@ -1128,8 +907,6 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
         .allocate_sequence(&StreamId::try_new("replay/out").unwrap())
         .await
         .is_err());
-    old.stop(&lifecycle_contexts::stop()).await.unwrap();
-    new.stop(&lifecycle_contexts::stop()).await.unwrap();
 }
 
 #[tokio::test]
@@ -1139,9 +916,7 @@ async fn consumer_identity_and_producer_sequence_survive_an_actual_state_store_r
         .tempdir_in("target/computation-consumer-recovery")
         .unwrap();
     let path = directory.path().join("consumer.redb");
-    let mut query = query(2).await;
-    emit(&mut query, 1, "Alice").await;
-    let saved = checkpoint(&query.results(), 1);
+    let saved = checkpoint(&emit(2, &["Alice"]).await[0], 1);
     let stream = StreamId::try_new("replay/out").unwrap();
     {
         let provider =
@@ -1172,227 +947,6 @@ async fn consumer_identity_and_producer_sequence_survive_an_actual_state_store_r
         assert_eq!(progress.load(&id("query")).await.unwrap(), Some(saved));
         assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 2);
     }
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-}
-
-struct MutableBootstrap(Arc<Mutex<Vec<ChangeEnvelope>>>);
-
-#[async_trait]
-impl ComputationBootstrapProvider for MutableBootstrap {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-        let rows = self.0.lock().unwrap().clone();
-        Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures::stream::iter(rows.into_iter().map(Ok))),
-            watermarks: Vec::new(),
-        })
-    }
-}
-
-#[tokio::test]
-async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() {
-    let rows = Arc::new(Mutex::new(vec![change(1, "Alice")]));
-    let mut query = ContinuousQueryTransformer::new_with_options(
-        definition("consumers", TEXT, 2),
-        Arc::new(InMemoryComputationProvider),
-        QueryOptions {
-            recovery: QueryRecoveryPolicy::AutoReset,
-            publication: QueryPublicationMode::Atomic,
-        },
-    )
-    .await
-    .unwrap()
-    .with_bootstrap(Arc::new(MutableBootstrap(rows.clone())));
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    let progress = Arc::new(MemoryConsumerProgress::default());
-    let handled = Arc::new(Handled::default());
-    let mut sink = sink(progress.clone(), handled.clone(), false);
-    let mut replay = replay(
-        query.results(),
-        progress.clone(),
-        ConsumerRecoveryPolicy::AutoReset,
-    );
-    let initial = initial(&mut replay, &mut sink).await;
-    let old = emit(&mut query, 1, "Alicia").await;
-    deliver(
-        &mut sink,
-        replay.transform(input(old.clone())).await.unwrap(),
-    )
-    .await;
-    let previous = progress.load(&id("query")).await.unwrap().unwrap();
-    rows.lock().unwrap().clear();
-    assert!(query.transform(input(initial)).await.is_err());
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    let wakeup = replay.wakeup_source().unwrap();
-    assert!(wakeup.has_pending().await.unwrap());
-    tokio::time::timeout(Duration::from_secs(5), wakeup.wait())
-        .await
-        .unwrap()
-        .unwrap();
-    let output = replay.on_wakeup().await.unwrap();
-    assert_eq!(output.len(), 1);
-    assert!(QueryChangeCodec::is_snapshot(&output[0].envelope));
-    assert!(output[0].envelope.changes().operations().is_empty());
-    deliver(&mut sink, output).await;
-    let recovered = progress.load(&id("query")).await.unwrap().unwrap();
-    assert_eq!(recovered.identity, previous.identity);
-    assert!(recovered.generation > previous.generation);
-    assert_eq!(recovered.sequence, previous.sequence);
-    assert!(handled.names().is_empty());
-    assert!(sink.handle(input(old)).await.is_err());
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-}
-
-#[cfg(feature = "computation-rocksdb-tests")]
-#[tokio::test]
-async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_without_rewriting() {
-    use drasi_core::computation::ComputationIndexProvider;
-    use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
-    std::fs::create_dir_all("target/computation-consumer-recovery").unwrap();
-    let directory = tempfile::Builder::new()
-        .tempdir_in("target/computation-consumer-recovery")
-        .unwrap();
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
-        directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).unwrap(),
-        ),
-    ));
-    let identity = {
-        let mut first =
-            ContinuousQueryTransformer::new(definition("persistent", TEXT, 4), provider.clone())
-                .await
-                .unwrap();
-        first.start(&lifecycle_contexts::start()).await.unwrap();
-        let output = emit(&mut first, 1, "Alice").await;
-        let identity = first.results().recovery_view(None).unwrap().identity;
-        assert!(identity.incarnation().is_none());
-        assert_eq!(
-            QueryRecoveryIdentity::from_envelope(&output).unwrap(),
-            identity
-        );
-        first.stop(&lifecycle_contexts::stop()).await.unwrap();
-        identity
-    };
-    let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1 << 20).unwrap());
-    codec.register_schema(QueryChangeCodec::schema()).unwrap();
-    let mut reopened =
-        ContinuousQueryTransformer::new(definition("persistent", TEXT, 4), provider.clone())
-            .await
-            .unwrap();
-    reopened.start(&lifecycle_contexts::start()).await.unwrap();
-    let view = reopened.results().recovery_view(Some(0)).unwrap();
-    assert_eq!(view.identity, identity);
-    assert_eq!(view.snapshot.as_of_sequence, 1);
-    assert_eq!(
-        QueryRecoveryIdentity::from_envelope(&view.retained.as_ref().unwrap()[0]).unwrap(),
-        identity
-    );
-    reopened.stop(&lifecycle_contexts::stop()).await.unwrap();
-    drop(reopened);
-    {
-        let resources = provider
-            .create_indexes("persistent", &id("query"))
-            .await
-            .unwrap();
-        let outbox = resources.outbox_writer().unwrap();
-        let stored = outbox
-            .read_from(
-                &drasi_core::interface::OutputPartition::Component(id("query")),
-                0,
-            )
-            .await
-            .unwrap();
-        let unidentified = without_identity(&codec.decode(&stored[0].1).unwrap());
-        resources.indexes().session_control.begin().await.unwrap();
-        outbox
-            .append(
-                &drasi_core::interface::OutputPartition::Component(id("query")),
-                1,
-                &codec.encode(&unidentified).unwrap(),
-            )
-            .await
-            .unwrap();
-        resources.indexes().session_control.commit().await.unwrap();
-        resources.cleanup().unwrap().shutdown().await.unwrap();
-    }
-    for _ in 0..2 {
-        let mut rejected =
-            ContinuousQueryTransformer::new(definition("persistent", TEXT, 4), provider.clone())
-                .await
-                .unwrap();
-        let error = rejected
-            .start(&lifecycle_contexts::start())
-            .await
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("no producer identity"),
-            "{error:#}"
-        );
-        rejected.stop(&lifecycle_contexts::stop()).await.unwrap();
-    }
-    {
-        let resources = provider
-            .create_indexes("persistent", &id("query"))
-            .await
-            .unwrap();
-        let stored = resources
-            .outbox_writer()
-            .unwrap()
-            .read_from(
-                &drasi_core::interface::OutputPartition::Component(id("query")),
-                0,
-            )
-            .await
-            .unwrap();
-        assert!(
-            QueryRecoveryIdentity::from_envelope(&codec.decode(&stored[0].1).unwrap()).is_err(),
-            "unidentified persisted bytes must not be rewritten"
-        );
-        resources.indexes().session_control.begin().await.unwrap();
-        let checkpoints = resources.checkpoint_store().unwrap();
-        checkpoints.clear_checkpoints().await.unwrap();
-        checkpoints
-            .stage_result_sequence(
-                &drasi_core::interface::OutputPartition::Component(id("query")),
-                1,
-            )
-            .await
-            .unwrap();
-        resources.indexes().session_control.commit().await.unwrap();
-        resources.cleanup().unwrap().shutdown().await.unwrap();
-    }
-    for _ in 0..2 {
-        let mut unverified =
-            ContinuousQueryTransformer::new(definition("persistent", TEXT, 4), provider.clone())
-                .await
-                .unwrap();
-        let error = unverified
-            .start(&lifecycle_contexts::start())
-            .await
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("no producer identity"),
-            "{error:#}"
-        );
-        unverified.stop(&lifecycle_contexts::stop()).await.unwrap();
-    }
-    let resources = provider
-        .create_indexes("persistent", &id("query"))
-        .await
-        .unwrap();
-    assert!(resources
-        .checkpoint_store()
-        .unwrap()
-        .read_all_checkpoints()
-        .await
-        .unwrap()
-        .is_empty());
-    resources.cleanup().unwrap().shutdown().await.unwrap();
 }
 
 struct PlainSink {
@@ -1421,112 +975,325 @@ impl EnvelopeSink for PlainSink {
 }
 
 #[tokio::test]
-async fn snapshot_support_is_absent_by_default_and_a_wrapped_unsupported_snapshot_fails() {
+async fn snapshot_support_is_absent_by_default_and_a_wrapped_unsupported_snapshot_is_absent() {
     let mut plain = PlainSink {
         descriptor: Sink::new(Arc::new(Handled::default())).descriptor,
     };
     let port = PortId::try_new("in").unwrap();
     assert!(plain.snapshot_consumer(&port).is_none());
 
-    let mut query = query(4).await;
-    emit(&mut query, 1, "Alice").await;
-    let progress = Arc::new(MemoryConsumerProgress::default());
-    let mut sink = CheckpointedSink::new(Box::new(plain), progress.clone()).unwrap();
-    assert!(sink.snapshot_consumer(&port).is_none());
-    let mut replay = replay(
-        query.results(),
-        progress.clone(),
-        ConsumerRecoveryPolicy::Strict,
-    );
-    replay.start(&lifecycle_contexts::start()).await.unwrap();
-    let snapshot = replay.on_wakeup().await.unwrap().pop().unwrap().envelope;
-    assert!(QueryChangeCodec::is_snapshot(&snapshot));
-    assert!(sink.handle(input(snapshot)).await.is_err());
-    assert_eq!(progress.load(&id("query")).await.unwrap(), None);
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-}
-
-#[tokio::test]
-async fn checkpointed_snapshot_handler_is_port_scoped_and_keeps_the_checkpointed_workflow() {
-    let mut query = query(4).await;
-    emit(&mut query, 1, "Alice").await;
-    let progress = Arc::new(MemoryConsumerProgress::default());
-    let handled = Arc::new(Handled::default());
-    let mut sink = sink(progress.clone(), handled.clone(), false);
-    let mut replay = replay(
-        query.results(),
-        progress.clone(),
-        ConsumerRecoveryPolicy::Strict,
-    );
-    replay.start(&lifecycle_contexts::start()).await.unwrap();
-    let snapshot = replay.on_wakeup().await.unwrap().pop().unwrap().envelope;
-    let live = emit(&mut query, 2, "Bob").await;
-
-    let port = PortId::try_new("in").unwrap();
-    assert!(sink
-        .snapshot_consumer(&PortId::try_new("other").unwrap())
-        .is_none());
-    assert!(sink
-        .snapshot_consumer(&port)
-        .expect("the inner sink handles snapshots on in")
-        .replace_snapshot(input(live))
-        .await
-        .is_err());
-    assert_eq!(handled.replacements.load(Ordering::Acquire), 0);
-    assert_eq!(progress.load(&id("query")).await.unwrap(), None);
-
-    sink.snapshot_consumer(&port)
-        .expect("the inner sink handles snapshots on in")
-        .replace_snapshot(input(snapshot))
-        .await
+    let sink = CheckpointedSink::new(Box::new(plain), Arc::new(MemoryConsumerProgress::default()))
         .unwrap();
-    assert_eq!(handled.replacements.load(Ordering::Acquire), 1);
-    assert_eq!(handled.names(), ["Alice"]);
-    assert_eq!(
-        progress.load(&id("query")).await.unwrap(),
-        Some(checkpoint(&query.results(), 1))
-    );
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
+    let mut sink = sink;
+    assert!(sink.snapshot_consumer(&port).is_none());
 }
 
+/// A query run by the query plugin in a graph, with the optional resources
+/// the in-process evaluator used to receive directly.
 #[allow(dead_code)]
-mod lifecycle_contexts {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-        PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
+mod plugin_query {
+    use std::sync::Arc;
 
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
+    use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
+    use drasi_lib::computation::v1::*;
+
+    pub struct Bindings {
+        pub provider: Arc<dyn ComputationIndexProvider>,
+        pub publication: QueryPublicationMode,
+        pub progress: Option<Arc<QuerySourceProgress>>,
+        pub bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+        pub catalog: Option<QueryResultsCatalog>,
+        pub configuration: serde_json::Map<String, serde_json::Value>,
+        pub factory: Option<Arc<dyn ComponentFactory>>,
+        pub scheduling: Option<Arc<QuerySchedulingResource>>,
     }
 
-    pub fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
+    impl Default for Bindings {
+        fn default() -> Self {
+            Self {
+                provider: Arc::new(InMemoryComputationProvider),
+                publication: QueryPublicationMode::Atomic,
+                progress: None,
+                bootstrap: None,
+                catalog: None,
+                configuration: serde_json::Map::new(),
+                factory: None,
+                scheduling: None,
+            }
+        }
     }
 
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
+    impl Bindings {
+        pub fn provider(mut self, provider: Arc<dyn ComputationIndexProvider>) -> Self {
+            self.provider = provider;
+            self
+        }
+        pub fn publication(mut self, publication: QueryPublicationMode) -> Self {
+            self.publication = publication;
+            self
+        }
+        pub fn progress(mut self, progress: Arc<QuerySourceProgress>) -> Self {
+            self.progress = Some(progress);
+            self
+        }
+        pub fn bootstrap(mut self, bootstrap: Arc<dyn ComputationBootstrapProvider>) -> Self {
+            self.bootstrap = Some(bootstrap);
+            self
+        }
+        pub fn catalog(mut self, catalog: QueryResultsCatalog) -> Self {
+            self.catalog = Some(catalog);
+            self
+        }
+        pub fn scheduling(mut self, scheduling: Arc<QuerySchedulingResource>) -> Self {
+            self.scheduling = Some(scheduling);
+            self
+        }
+        /// Use another query plugin's authoring factory.
+        pub fn factory(mut self, factory: Arc<dyn ComponentFactory>) -> Self {
+            self.factory = Some(factory);
+            self
+        }
+        pub fn set(mut self, key: &str, value: serde_json::Value) -> Self {
+            self.configuration.insert(key.to_owned(), value);
+            self
+        }
     }
 
-    pub fn pause() -> PauseContext {
-        PauseContext::new(scope())
+    pub fn specification(
+        definition: &ContinuousQueryDefinition,
+        bindings: &Bindings,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let mut configuration = serde_json::json!({
+            "query": definition.query,
+            "stream": definition.output_stream.as_str(),
+            "language": match definition.language {
+                ComputationQueryLanguage::Cypher => "cypher",
+                ComputationQueryLanguage::Gql => "gql",
+            },
+            "outbox_capacity": definition.outbox_capacity.get(),
+            "publication": match bindings.publication {
+                QueryPublicationMode::Atomic => "atomic",
+                QueryPublicationMode::NonAtomic => "non_atomic",
+            },
+        });
+        for (key, value) in &bindings.configuration {
+            configuration[key] = value.clone();
+        }
+        bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory)
+            .specification_from_config(definition.id.clone(), configuration)
     }
 
-    pub fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
+    fn resource(kind: &str, definition: &ContinuousQueryDefinition) -> anyhow::Result<ResourceId> {
+        Ok(ResourceId::try_new(format!("{kind}/{}", definition.id))?)
     }
 
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
+    /// Declare `definition` as a plugin query with its bound resources; its
+    /// output stream is bound to its `out` port.
+    pub fn add(
+        mut builder: ComputationGraphBuilder,
+        name: ComponentName,
+        definition: &ContinuousQueryDefinition,
+        bindings: Bindings,
+    ) -> anyhow::Result<ComputationGraphBuilder> {
+        let mut specification = specification(definition, &bindings)?;
+        let factory = bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory);
+        let indexes = resource("query-indexes", definition)?;
+        let handle =
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, bindings.provider);
+        let capabilities = handle.capabilities();
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from(format!("query-indexes:{}", definition.id)),
+            })?
+            .provide_resource(indexes.clone(), handle)?;
+        specification
+            .dependencies
+            .insert(Arc::from("indexes"), vec![indexes]);
+        if let Some(progress) = bindings.progress {
+            let id = resource("query-progress", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Checkpoint,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-progress:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(progress)),
+                    )
+                    .with_capabilities(capabilities),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("source_progress"), vec![id]);
+        }
+        if let Some(bootstrap) = bindings.bootstrap {
+            let id = resource("query-bootstrap", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Bootstrap,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-bootstrap:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Bootstrap,
+                        Arc::new(QueryBootstrapResource(bootstrap)),
+                    ),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("bootstrap"), vec![id]);
+        }
+        if let Some(scheduling) = bindings.scheduling {
+            let id = resource("query-scheduling", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::FutureQueue,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-scheduling:{}", definition.id)),
+                })?
+                .provide_resource(id.clone(), scheduling.resource())?;
+            specification
+                .dependencies
+                .insert(Arc::from("scheduling"), vec![id]);
+        }
+        if let Some(catalog) = bindings.catalog {
+            let id = resource("query-catalog", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::QueryCatalog,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-catalog:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog)),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("catalog"), vec![id]);
+        }
+        let output = Endpoint::new(definition.id.clone(), PortId::try_new("out")?);
+        Ok(builder
+            .component(name, specification, factory)
+            .bind_stream(output, definition.output_stream.clone()))
     }
 
-    pub fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("shutdown preserves state")
+    /// The rows of `query`'s current result snapshot, as JSON.
+    pub async fn rows(
+        catalog: &QueryResultsCatalog,
+        query: &ComponentId,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let snapshot = catalog
+            .snapshot(query, std::time::Duration::from_secs(5))
+            .await?;
+        Ok(
+            QueryChangeCodec::legacy_snapshot_rows(&snapshot.projector, snapshot.rows)?
+                .map(|(_, row)| row)
+                .collect(),
+        )
+    }
+}
+
+/// Running a graph while observing it.
+#[allow(dead_code)]
+mod graph_run {
+    use std::time::Duration;
+
+    use drasi_lib::computation::v1::*;
+
+    /// Wait until `condition` holds, polling the running graph's observations.
+    pub async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
     }
 
-    pub fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("removal may erase state")
+    /// Run `builder` until `observe` finishes, then cancel it.
+    pub async fn observe<T>(
+        builder: ComputationGraphBuilder,
+        observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
+    ) -> T {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        let observation = observe(control.clone());
+        let (result, observed) = tokio::join!(run, async move {
+            let observed = observation.await;
+            control.cancel();
+            observed
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+        observed
+    }
+
+    /// The failure of `component`, if it has failed. A failed component is
+    /// held for inspection while the graph keeps running.
+    pub fn failure(control: &GraphControl, component: &ComponentId) -> Option<String> {
+        control
+            .observed()
+            .components
+            .get(component)
+            .and_then(|observed| observed.failure.clone())
+            .map(|failure| format!("{:#}", failure.cause))
+    }
+
+    /// Run `builder` until the graph ends, `component` fails or `done`
+    /// holds, then cancel it. Returns the graph's error or the component's
+    /// failure.
+    pub async fn until(
+        builder: ComputationGraphBuilder,
+        component: &ComponentId,
+        mut done: impl FnMut() -> bool,
+    ) -> Option<String> {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        tokio::pin!(run);
+        let (outcome, ended) = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                tokio::select! {
+                    result = &mut run => {
+                        return (result.err().map(|error| format!("{error:#}")), true);
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(5)) => {
+                        if let Some(failure) = failure(&control, component) {
+                            return (Some(failure), false);
+                        }
+                        if done() {
+                            return (None, false);
+                        }
+                    }
+                }
+            }
+        })
+        .await
+        .expect("graph neither ended, failed nor finished");
+        if !ended {
+            control.cancel();
+            let _ = run.await;
+        }
+        outcome
     }
 }

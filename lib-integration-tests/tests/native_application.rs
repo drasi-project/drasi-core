@@ -80,20 +80,26 @@ async fn scenario() -> Result<()> {
     let bootstrap = Arc::new(ApplicationBootstrapProvider::with_shared_data(Arc::new(
         RwLock::new(vec![snapshot]),
     )));
-    let query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "native-application-trio".into(),
-            id: query_id.clone(),
-            query: "MATCH (n:Person) RETURN n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: query_stream.clone(),
-            outbox_capacity: NonZeroUsize::new(16).context("outbox capacity")?,
-        },
-        Arc::new(InMemoryComputationProvider),
-    )
-    .await?
-    .with_bootstrap(bootstrap);
-    let results = query.results();
+    let query_factory = lib_integration_tests::query_factory();
+    let mut query = query_factory.specification_from_config(
+        query_id.clone(),
+        json!({
+            "query": "MATCH (n:Person) RETURN n.name AS name",
+            "stream": query_stream.as_str(),
+            "outbox_capacity": 16,
+        }),
+    )?;
+    let indexes = ResourceId::try_new("query-indexes")?;
+    let catalog_id = ResourceId::try_new("query-catalog")?;
+    let bootstrap_id = ResourceId::try_new("query-bootstrap")?;
+    for (name, id) in [
+        ("indexes", &indexes),
+        ("catalog", &catalog_id),
+        ("bootstrap", &bootstrap_id),
+    ] {
+        query.dependencies.insert(Arc::from(name), vec![id.clone()]);
+    }
+    let catalog = QueryResultsCatalog::new("native-application-trio")?;
     let (reaction, mut received) = ApplicationReaction::channel(
         reaction_id.clone(),
         QueryChangeCodec::schema().descriptor().clone(),
@@ -102,15 +108,52 @@ async fn scenario() -> Result<()> {
     let reaction_input = reaction.input();
     let query_output = Endpoint::new(query_id.clone(), PortId::try_new("out")?);
     let mut graph = ComputationGraph::builder("native-application-trio")
+        .declare_resource(ResourceSpecification {
+            id: indexes.clone(),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-indexes".into(),
+        })?
+        .provide_resource(
+            indexes,
+            QueryIndexProviderResource::handle(
+                ResourceRole::IndexBackend,
+                Arc::new(InMemoryComputationProvider),
+            ),
+        )?
+        .declare_resource(ResourceSpecification {
+            id: catalog_id.clone(),
+            role: ResourceRole::QueryCatalog,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-catalog".into(),
+        })?
+        .provide_resource(
+            catalog_id,
+            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
+        )?
+        .declare_resource(ResourceSpecification {
+            id: bootstrap_id.clone(),
+            role: ResourceRole::Bootstrap,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-bootstrap".into(),
+        })?
+        .provide_resource(
+            bootstrap_id,
+            ResourceHandle::new(
+                ResourceRole::Bootstrap,
+                Arc::new(QueryBootstrapResource(bootstrap)),
+            ),
+        )?
         .source(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(source),
         )
-        .transformer(
+        .component(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
-            Box::new(query),
+            query,
+            query_factory,
         )
         .sink(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
@@ -120,7 +163,10 @@ async fn scenario() -> Result<()> {
         .bind_stream(output.clone(), source_stream)
         .bind_stream(query_output.clone(), query_stream)
         .connect(
-            EdgeDefinition::new(output, Endpoint::new(query_id, PortId::try_new("in")?)),
+            EdgeDefinition::new(
+                output,
+                Endpoint::new(query_id.clone(), PortId::try_new("in")?),
+            ),
             Box::new(BoundedPipeConfig { capacity: 4 }),
         )
         .connect(
@@ -135,9 +181,10 @@ async fn scenario() -> Result<()> {
             PropertyMapBuilder::new().with_string("name", "Bob").build(),
         )
         .await?;
-    let current_rows = || -> Result<Vec<Value>> {
-        let mut rows = results
-            .snapshot()?
+    let current_rows = || async {
+        let mut rows = catalog
+            .snapshot(&query_id, Duration::from_secs(5))
+            .await?
             .rows
             .values()
             .map(|record| {
@@ -147,7 +194,7 @@ async fn scenario() -> Result<()> {
             })
             .collect::<Result<Vec<_>>>()?;
         rows.sort_by_key(Value::to_string);
-        Ok(rows)
+        Ok::<_, anyhow::Error>(rows)
     };
     let run = graph.start()?;
     let control = run.control();
@@ -158,7 +205,7 @@ async fn scenario() -> Result<()> {
             let live = receive_name(&mut received, "Bob", false).await?;
             assert!(live.system().sequence() > 0);
             assert_eq!(
-                current_rows()?,
+                current_rows().await?,
                 [json!({"name":"Alice"}), json!({"name":"Bob"})]
             );
 
@@ -174,13 +221,13 @@ async fn scenario() -> Result<()> {
                 )
                 .await?;
             assert_eq!(
-                current_rows()?,
+                current_rows().await?,
                 [json!({"name":"Alice"}), json!({"name":"Bob"})]
             );
             source.start().await?;
             receive_name(&mut received, "Alicia", false).await?;
             assert_eq!(
-                current_rows()?,
+                current_rows().await?,
                 [json!({"name":"Alicia"}), json!({"name":"Bob"})]
             );
 
@@ -189,7 +236,7 @@ async fn scenario() -> Result<()> {
             input.send_delete("bob", vec!["Person"]).await?;
             reaction.start().await?;
             receive_name(&mut received, "Bob", true).await?;
-            assert_eq!(current_rows()?, [json!({"name":"Alicia"})]);
+            assert_eq!(current_rows().await?, [json!({"name":"Alicia"})]);
             Ok::<(), anyhow::Error>(())
         }
         .await;

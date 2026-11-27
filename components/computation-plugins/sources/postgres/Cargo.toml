@@ -44,6 +44,7 @@ uuid = { version = "1", features = ["v4"] }
 [dev-dependencies]
 drasi-computation-bootstrap-postgres.workspace = true
 drasi-computation-sink-storedproc-postgres.workspace = true
+drasi-computation-transformer-query = { path = "../../transformers/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true, features = ["computation"] }

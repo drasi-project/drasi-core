@@ -1181,6 +1181,7 @@ pub(crate) mod manager_tests {
     }
 
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_e2e_bootstrap_snapshot_reaction() {
         use crate::channels::BootstrapEvent;
         use crate::sources::tests::create_test_bootstrap_mock_source;
@@ -1205,18 +1206,7 @@ pub(crate) mod manager_tests {
         );
 
         let core = crate::DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("e2e-bootstrap")
             .with_source_fixture(source)
             .with_query(

@@ -128,8 +128,10 @@ impl Driver {
             Some(
                 self.runtime
                     .managed_components(
-                        &old_records,
-                        &old_queries,
+                        crate::computation::runtime::managed::ManagedRecipes {
+                            ordinary: &old_records,
+                            queries: &old_queries,
+                        },
                         &desired.topology,
                         &self.applied,
                         &factories,
@@ -528,8 +530,10 @@ impl Driver {
             let proposed_batch = self
                 .runtime
                 .managed_components(
-                    &desired.ordinary,
-                    &desired.queries,
+                    crate::computation::runtime::managed::ManagedRecipes {
+                        ordinary: &desired.ordinary,
+                        queries: &desired.queries,
+                    },
                     &desired.topology,
                     &self.applied,
                     &factories,
@@ -541,8 +545,10 @@ impl Driver {
             let current_batch = self
                 .runtime
                 .managed_components(
-                    &self.current.desired.ordinary,
-                    &self.current.desired.queries,
+                    crate::computation::runtime::managed::ManagedRecipes {
+                        ordinary: &self.current.desired.ordinary,
+                        queries: &self.current.desired.queries,
+                    },
                     &self.current.desired.topology,
                     &self.applied,
                     &factories,

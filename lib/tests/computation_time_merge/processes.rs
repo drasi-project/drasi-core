@@ -229,18 +229,7 @@ impl Fixture {
             .expect("build actual merger pipeline");
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::query_support::query_factory())
             .with_id(INSTANCE)
             .with_components(batch)
             .build()

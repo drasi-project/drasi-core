@@ -52,22 +52,13 @@ fn query_definition(owner: &QuerySourceProgress) -> ContinuousQueryDefinition {
 async fn query_for(
     owner: Arc<QuerySourceProgress>,
     provider: Arc<dyn ComputationIndexProvider>,
-) -> Result<ContinuousQueryTransformer> {
-    ContinuousQueryTransformer::new_configured(
-        query_definition(&owner),
-        provider,
-        QueryOptions {
-            recovery: QueryRecoveryPolicy::Strict,
-            ..Default::default()
-        },
-        QueryExecutionSettings {
-            source_transactions: Some(config(3306, MySqlOutput::Transactions).transactions),
-            ..Default::default()
-        },
-        None,
-    )
-    .await?
-    .with_source_progress(owner)
+) -> Result<LiveQuery> {
+    LiveQuery::new(query_definition(&owner), provider)?
+        .configured(
+            QueryRecoveryPolicy::Strict,
+            Some(config(3306, MySqlOutput::Transactions).transactions),
+        )?
+        .with_source_progress(owner)
 }
 
 fn indexes(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
@@ -128,7 +119,7 @@ impl EnvelopeSink for Sink {
 
 fn queries(
     mut builder: ComputationGraphBuilder,
-    queries: Vec<ContinuousQueryTransformer>,
+    queries: Vec<LiveQuery>,
 ) -> Result<(ComputationGraphBuilder, Vec<mpsc::Receiver<ChangeEnvelope>>)> {
     let mut receivers = Vec::new();
     for query in queries {
@@ -147,7 +138,7 @@ fn queries(
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new(name)
                     .expect("fixture component name"),
-                Box::new(query),
+                Box::new(query.into_component()),
             )
             .sink(
                 drasi_lib::computation::v1::ComponentName::try_new(sink)
@@ -530,7 +521,9 @@ async fn a_query_rejects_a_same_named_bootstrap_reader_substitute_before_databas
     let stopped = query.stop(&lifecycle_ctx::stop()).await;
     let failure = started.expect_err("same name cannot substitute the actual owner");
     anyhow::ensure!(
-        failure.to_string().contains("actual progress owner"),
+        // The query plugin refuses the provider when it is bound.
+        failure.to_string().contains("actual progress owner")
+            || failure.to_string().contains("actual processing owner"),
         "{failure:#}"
     );
     stopped?;
@@ -542,18 +535,7 @@ async fn graph_case(factory_created: bool, initialize: bool) -> Result<()> {
     let path = tempfile::tempdir()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id("mysql-shared-graph")
         .build()
         .await?;
@@ -784,18 +766,7 @@ async fn replay_different_owners(add_member: bool) -> Result<()> {
     let path = tempfile::tempdir()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id("mysql-replay-group")
         .build()
         .await?;
@@ -881,10 +852,7 @@ async fn replay_different_owners(add_member: bool) -> Result<()> {
             .execute("INSERT INTO items VALUES (2,'third')")
             .await?;
         database.admin.execute("COMMIT").await?;
-        let results: Vec<_> = actual
-            .iter()
-            .map(ContinuousQueryTransformer::results)
-            .collect();
+        let results: Vec<_> = actual.iter().map(LiveQuery::results).collect();
         let (builder, mut received) =
             queries(ComputationGraph::builder(graph_id.as_str()), actual)?;
         let builder = producer(
@@ -1093,18 +1061,7 @@ async fn unequal_snapshots() -> Result<()> {
     let path = tempfile::tempdir()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id("mysql-unequal-snapshots")
         .build()
         .await?;

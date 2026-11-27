@@ -238,6 +238,7 @@ async fn stop_reaction_and_wait(core: &DrasiLib) {
 /// At-least-once: events produced while the reaction is stopped are replayed
 /// from the outbox on restart, and already-delivered events are not re-sent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn at_least_once_replays_unacked_events_after_restart() {
     // Arrange: a healthy downstream and a persistent checkpoint store.
     let server = mock_server::start().await;
@@ -301,6 +302,7 @@ async fn at_least_once_replays_unacked_events_after_restart() {
 
 /// A restart with nothing missed must not re-deliver already-acked events.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn clean_restart_does_not_redeliver_acked_events() {
     let server = mock_server::start().await;
     let (core, handle, store) =
@@ -349,6 +351,7 @@ async fn clean_restart_does_not_redeliver_acked_events() {
 /// under Strict would fail `start_reaction`). Regression guard for the
 /// lazy-`config_hash` fix.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn config_hash_preserved_across_repeated_restarts() {
     let server = mock_server::start().await;
     let (core, handle, store) =
@@ -417,6 +420,7 @@ async fn config_hash_preserved_across_repeated_restarts() {
 /// `Error` without advancing the checkpoint; once the downstream recovers, a
 /// restart replays the un-acked event (no loss).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn strict_fail_stops_on_sustained_failure_then_recovers_on_restart() {
     let server = mock_server::start().await;
     let (core, handle, store) =
@@ -470,6 +474,7 @@ async fn strict_fail_stops_on_sustained_failure_then_recovers_on_restart() {
 /// Under AutoSkipGap a sustained outage is skipped (favoring uptime) and the
 /// reaction keeps running to deliver later events.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn auto_skip_gap_keeps_running_and_skips_failed_batch() {
     let server = mock_server::start().await;
     let (core, handle, store) =

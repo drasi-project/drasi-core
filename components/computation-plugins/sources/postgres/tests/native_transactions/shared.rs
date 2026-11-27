@@ -234,7 +234,7 @@ async fn ordinary_query(
     name: &str,
     path: Option<&Path>,
     owner: Arc<QuerySourceProgress>,
-) -> Result<ContinuousQueryTransformer> {
+) -> Result<Query> {
     processing_query(name, path, owner, SharedOutput::Rows).await
 }
 
@@ -254,7 +254,7 @@ async fn processing_query(
     path: Option<&Path>,
     owner: Arc<QuerySourceProgress>,
     output: SharedOutput,
-) -> Result<ContinuousQueryTransformer> {
+) -> Result<Query> {
     processing_query_recovery(name, path, owner, output, QueryRecoveryPolicy::Strict).await
 }
 
@@ -264,7 +264,7 @@ async fn processing_query_recovery(
     owner: Arc<QuerySourceProgress>,
     output: SharedOutput,
     recovery: QueryRecoveryPolicy,
-) -> Result<ContinuousQueryTransformer> {
+) -> Result<Query> {
     anyhow::ensure!(
         output != SharedOutput::Transactions || path.is_some(),
         "transaction query fixture requires persistent storage"
@@ -273,31 +273,20 @@ async fn processing_query_recovery(
         Some(path) => libraries::indexes(&path.join(name))?,
         None => Arc::new(InMemoryComputationProvider),
     };
-    let definition = ContinuousQueryDefinition {
-        graph_id: ComponentBatch::GRAPH_ID.into(),
-        id: named_id(name),
-        query: "MATCH (n:person) RETURN n.id AS id,n.name AS name".into(),
-        language: ComputationQueryLanguage::Cypher,
-        output_stream: StreamId::try_new(format!("{name}-results"))?,
-        outbox_capacity: size(32),
-    };
-    let query = ContinuousQueryTransformer::new_configured(
-        definition,
-        indexes,
-        QueryOptions {
-            recovery,
-            ..Default::default()
-        },
-        QueryExecutionSettings {
-            source_transactions: (output == SharedOutput::Transactions).then(|| limits(16)),
-            ..Default::default()
-        },
-        None,
-    )
-    .await?;
-    query
-        .with_source_progress(owner)?
-        .with_recovery_scope(INSTANCE)
+    PluginQuery {
+        instance: INSTANCE.into(),
+        recovery,
+        transactions: (output == SharedOutput::Transactions).then(|| limits(16)),
+        progress: Some(owner),
+        ..PluginQuery::new(
+            named_id(name),
+            ComponentBatch::GRAPH_ID,
+            "MATCH (n:person) RETURN n.id AS id,n.name AS name",
+            &format!("{name}-results"),
+            32,
+        )
+    }
+    .create(indexes)
 }
 
 struct SharedGraph {
@@ -465,7 +454,7 @@ async fn build_graph_mode(
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new(name)
                     .expect("query component name"),
-                Box::new(query),
+                Box::new(query.into_component()),
             )
             .sink(
                 drasi_lib::computation::v1::ComponentName::try_new(sink.as_str())
@@ -516,18 +505,7 @@ async fn build_graph_mode(
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id(INSTANCE)
         .with_components(builder.build()?)
         .build()

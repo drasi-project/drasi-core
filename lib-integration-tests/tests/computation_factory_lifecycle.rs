@@ -422,35 +422,15 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
         output_stream: StreamId::try_new("query/out")?,
         outbox_capacity: NonZeroUsize::new(16).expect("query outbox"),
     };
-    let query = ComponentSpecification {
-        descriptor: definition.descriptor(),
-        role: ComponentRole::Transformer,
-        completion: None,
-        implementation: ContinuousQueryFactory::default()
-            .descriptor()
-            .implementation
-            .clone(),
-        configuration_version: 1,
-        configuration: BTreeMap::from([
-            (
-                Arc::from("query"),
-                ConfigurationValue::Literal(json!(definition.query)),
-            ),
-            (
-                Arc::from("stream"),
-                ConfigurationValue::Literal(json!("query/out")),
-            ),
-            (
-                Arc::from("outbox_capacity"),
-                ConfigurationValue::Literal(json!(16)),
-            ),
-        ]),
-        dependencies: BTreeMap::from([
-            (Arc::from("indexes"), vec![resource("indexes")]),
-            (Arc::from("source_progress"), vec![resource("progress")]),
-            (Arc::from("catalog"), vec![resource("catalog")]),
-        ]),
-    };
+    let mut query = lib_integration_tests::query_factory().specification_from_config(
+        definition.id.clone(),
+        json!({"query": definition.query, "stream": "query/out", "outbox_capacity": 16}),
+    )?;
+    query.dependencies = BTreeMap::from([
+        (Arc::from("indexes"), vec![resource("indexes")]),
+        (Arc::from("source_progress"), vec![resource("progress")]),
+        (Arc::from("catalog"), vec![resource("catalog")]),
+    ]);
     let reaction = ComponentSpecification {
         descriptor: ComponentDescriptor::try_new(
             ComponentId::try_new("dcead356-cd75-56ec-974a-fbc4d5aa7325")?,

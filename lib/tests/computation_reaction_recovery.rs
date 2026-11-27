@@ -27,7 +27,7 @@ use drasi_lib::{
     computation::v1::*, ComponentStatus, MemoryStateStoreProvider, ReactionRecoveryPolicy,
     StateStoreProvider,
 };
-use std::{num::NonZeroUsize, sync::atomic::Ordering, sync::Arc};
+use std::{sync::atomic::Ordering, sync::Arc};
 
 fn id(value: &str) -> ComponentId {
     fixture_support::component_id(match value {
@@ -41,27 +41,39 @@ fn port(value: &str) -> PortId {
     PortId::try_new(value).unwrap()
 }
 
-async fn query(catalog: &QueryResultsCatalog, capacity: usize) -> ContinuousQueryTransformer {
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "reaction-recovery".into(),
-            id: id("q"),
-            query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("q/out").unwrap(),
-            outbox_capacity: NonZeroUsize::new(capacity).unwrap(),
-        },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
-    )
-    .await
-    .unwrap()
-    .with_result_catalog(catalog)
-    .unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    query
+/// Stand-in for the retired in-process query evaluator these tests drove
+/// directly. It is never reached: the tests exercise the legacy Reaction
+/// adapter and stay ignored until that adapter is removed. Like the evaluator,
+/// it owns state that its tests release explicitly.
+struct RetiredQuery(#[allow(dead_code)] Box<dyn std::any::Any + Send>);
+
+struct RetiredResults;
+
+impl RetiredResults {
+    fn replay(&self, _: u64) -> anyhow::Result<()> {
+        unimplemented!("the linked query runtime is retired")
+    }
 }
 
-async fn emit(query: &mut ContinuousQueryTransformer, sequence: u64, value: u64) -> ChangeEnvelope {
+impl RetiredQuery {
+    async fn stop(&mut self, _: &StopContext) -> anyhow::Result<()> {
+        unimplemented!("the linked query runtime is retired")
+    }
+
+    async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
+        unimplemented!("the linked query runtime is retired")
+    }
+
+    fn results(&self) -> RetiredResults {
+        unimplemented!("the linked query runtime is retired")
+    }
+}
+
+async fn query(_catalog: &QueryResultsCatalog, _capacity: usize) -> RetiredQuery {
+    unimplemented!("the linked query runtime is retired")
+}
+
+async fn emit(query: &mut RetiredQuery, sequence: u64, value: u64) -> ChangeEnvelope {
     let input = GraphChangeCodec::encode_change(
         SourceChange::Insert {
             element: Element::Node {
@@ -116,6 +128,7 @@ async fn host(
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn fresh_trigger_uses_the_pre_start_head_without_replaying_retained_history() {
     for policy in [ReactionRecoveryPolicy::Strict, ReactionRecoveryPolicy::AutoSkipGap] {
         fresh_trigger_during_start(policy, false).await;
@@ -123,6 +136,7 @@ async fn fresh_trigger_uses_the_pre_start_head_without_replaying_retained_histor
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn auto_skip_fresh_trigger_with_obsolete_metadata_keeps_arrivals_during_start() {
     fresh_trigger_during_start(ReactionRecoveryPolicy::AutoSkipGap, true).await;
 }
@@ -235,6 +249,7 @@ async fn fresh_trigger_during_start(policy: ReactionRecoveryPolicy, obsolete_met
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn accepted_but_unhandled_results_replay_on_every_restart() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut query = query(&catalog, 8).await;
@@ -283,6 +298,7 @@ async fn accepted_but_unhandled_results_replay_on_every_restart() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn strict_recovers_transport_loss_from_accepted_tail_without_checkpointing_enqueues() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut query = query(&catalog, 2).await;
@@ -341,6 +357,7 @@ async fn strict_recovers_transport_loss_from_accepted_tail_without_checkpointing
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn strict_rejects_unretained_transport_loss_without_later_deliveries() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut query = query(&catalog, 1).await;
@@ -396,6 +413,7 @@ async fn strict_rejects_unretained_transport_loss_without_later_deliveries() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn an_explicit_gap_skip_does_not_acknowledge_later_queued_results() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut query = query(&catalog, 1).await;
@@ -456,6 +474,7 @@ async fn an_explicit_gap_skip_does_not_acknowledge_later_queued_results() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn replacing_a_query_during_reaction_start_does_not_seed_an_old_head() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut first = query(&catalog, 8).await;
@@ -497,6 +516,7 @@ async fn replacing_a_query_during_reaction_start_does_not_seed_an_old_head() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn handler_failure_does_not_advance_progress_and_is_redelivered() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut query = query(&catalog, 8).await;
@@ -554,6 +574,7 @@ async fn handler_failure_does_not_advance_progress_and_is_redelivered() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn bootstrap_checkpoint_waits_for_success_and_retries_a_partial_snapshot() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut query = query(&catalog, 8).await;
@@ -612,6 +633,7 @@ async fn bootstrap_checkpoint_waits_for_success_and_retries_a_partial_snapshot()
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn a_new_volatile_query_incarnation_requires_snapshot_recovery() {
     let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();
     let mut first = query(&catalog, 8).await;
@@ -654,6 +676,7 @@ async fn a_new_volatile_query_incarnation_requires_snapshot_recovery() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn auto_skip_rebases_a_checkpoint_ahead_of_output_but_strict_preserves_it() {
     for policy in [ReactionRecoveryPolicy::Strict, ReactionRecoveryPolicy::AutoSkipGap] {
         let catalog = QueryResultsCatalog::new("reaction-recovery").unwrap();

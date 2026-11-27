@@ -53,7 +53,6 @@ utoipa = { workspace = true }
 [dev-dependencies]
 tokio-test = "0.4"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
-drasi-reaction-application = { workspace = true }
 
 [features]
 # default = []

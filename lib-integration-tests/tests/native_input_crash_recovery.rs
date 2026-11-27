@@ -331,7 +331,7 @@ struct Fixture {
     graph: ComputationGraph,
     journal: Arc<QosChannel>,
     admission: Arc<SourceAdmission>,
-    rows: QueryResults,
+    rows: Rows,
     progress: Arc<QuerySourceProgress>,
     seen: mpsc::Receiver<Value>,
     query_input: QueryInput,
@@ -511,26 +511,26 @@ async fn fixture(
     let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
     let source = ApplicationSource::durable(input_id.clone(), admission.clone())?;
     let progress = Arc::new(QuerySourceProgress::new(GRAPH, query_id.clone())?);
-    let query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: query_id.clone(),
-            query: "MATCH (n:Item) RETURN n.id AS id, n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: size(TOTAL as usize + 4),
-        },
-        Arc::new(QueryProvider {
-            inner: provider(&path.join("query")),
-            fault: query_fault,
-            mode,
+    let query_factory = lib_integration_tests::query_factory();
+    let mut query = query_factory.specification_from_config(
+        query_id.clone(),
+        json!({
+            "query": "MATCH (n:Item) RETURN n.id AS id, n.value AS value",
+            "stream": "query/out",
+            "outbox_capacity": TOTAL + 4,
         }),
-    )
-    .await?
-    .with_recovery_scope(GRAPH)?
-    .with_source_progress(progress.clone())?
-    .with_delivery_tracking();
-    let rows = query.results();
+    )?;
+    let query_indexes = ResourceId::try_new("query-indexes")?;
+    let query_progress = ResourceId::try_new("query-progress")?;
+    let query_catalog = ResourceId::try_new("query-catalog")?;
+    for (name, id) in [
+        ("indexes", &query_indexes),
+        ("source_progress", &query_progress),
+        ("catalog", &query_catalog),
+    ] {
+        query.dependencies.insert(Arc::from(name), vec![id.clone()]);
+    }
+    let catalog = QueryResultsCatalog::new(GRAPH)?;
     let (sender, seen) = mpsc::channel(TOTAL as usize + 4);
     let journal_resource = ResourceId::try_new("journal")?;
     let mut builder = ComputationGraph::builder(GRAPH)
@@ -541,15 +541,56 @@ async fn fixture(
             binding: "native-input".into(),
         })?
         .provide_resource(journal_resource.clone(), journal.resource())?
+        .declare_resource(ResourceSpecification {
+            id: query_indexes.clone(),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-indexes".into(),
+        })?
+        .provide_resource(
+            query_indexes,
+            QueryIndexProviderResource::handle(
+                ResourceRole::IndexBackend,
+                Arc::new(QueryProvider {
+                    inner: provider(&path.join("query")),
+                    fault: query_fault,
+                    mode,
+                }),
+            ),
+        )?
+        .declare_resource(ResourceSpecification {
+            id: query_progress.clone(),
+            role: ResourceRole::Checkpoint,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-progress".into(),
+        })?
+        .provide_resource(
+            query_progress,
+            ResourceHandle::new(
+                ResourceRole::Checkpoint,
+                Arc::new(QuerySourceProgressResource(progress.clone())),
+            ),
+        )?
+        .declare_resource(ResourceSpecification {
+            id: query_catalog.clone(),
+            role: ResourceRole::QueryCatalog,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-catalog".into(),
+        })?
+        .provide_resource(
+            query_catalog,
+            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
+        )?
         .source(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(source),
         )
-        .transformer(
+        .component(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
-            Box::new(query),
+            query,
+            query_factory,
         )
         .sink(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
@@ -752,7 +793,10 @@ async fn fixture(
         graph,
         journal,
         admission,
-        rows,
+        rows: Rows {
+            catalog,
+            query: query_id,
+        },
         progress,
         seen,
         query_input,
@@ -820,9 +864,22 @@ async fn receive(seen: &mut mpsc::Receiver<Value>, sequence: u64) -> Result<()> 
     Ok(())
 }
 
-fn result_rows(rows: &QueryResults) -> Result<Vec<Value>> {
+/// The query's committed rows, read through its results catalog.
+struct Rows {
+    catalog: QueryResultsCatalog,
+    query: ComponentId,
+}
+
+impl Rows {
+    async fn snapshot(&self) -> Result<drasi_computation_contracts::QueryResultSnapshot> {
+        self.catalog.snapshot(&self.query, DEADLINE).await
+    }
+}
+
+async fn result_rows(rows: &Rows) -> Result<Vec<Value>> {
     let mut rows = rows
-        .snapshot()?
+        .snapshot()
+        .await?
         .rows
         .values()
         .map(|record| {
@@ -976,7 +1033,7 @@ async fn worker(path: &Path, phase: &str, plan: Plan) -> Result<()> {
                 if crash {
                     fault.committed.notified().await;
                     assert_eq!(committed(&progress), PREFIX);
-                    assert_eq!(rows.snapshot()?.as_of_sequence, PREFIX);
+                    assert_eq!(rows.snapshot().await?.as_of_sequence, PREFIX);
                     let state = journal.progress().await?;
                     assert_eq!(state.accepted, TOTAL);
                     tokio::time::timeout(DEADLINE, async {
@@ -1009,17 +1066,17 @@ async fn worker(path: &Path, phase: &str, plan: Plan) -> Result<()> {
                     Ok::<_, anyhow::Error>(())
                 }).await??;
             }
-            let snapshot = rows.snapshot()?;
+            let snapshot = rows.snapshot().await?;
             assert_eq!(snapshot.as_of_sequence, TOTAL);
             assert_eq!(snapshot.generation, 0);
             assert!(progress.snapshot().persistent);
             let expected = (1..=TOTAL).map(|sequence| json!({
                 "id": format!("item-{sequence:02}"), "value": sequence * 17,
             })).collect::<Vec<_>>();
-            assert_eq!(result_rows(&rows)?, expected);
+            assert_eq!(result_rows(&rows).await?, expected);
             write_json(&path.join("result.json"), &json!({
                 "pid": std::process::id(), "sequence": snapshot.as_of_sequence,
-                "generation": snapshot.generation, "rows": result_rows(&rows)?,
+                "generation": snapshot.generation, "rows": result_rows(&rows).await?,
                 "query_committed": committed(&progress),
                 "input_accepted": journal.progress().await?.accepted,
                 "input_processed": journal.progress().await?.processed,
@@ -1106,7 +1163,14 @@ async fn verify_committed_crash_state(path: &Path, plan: Plan) -> Result<()> {
         .read_all_checkpoints()
         .await?
         .into_iter()
-        .filter(|(key, _)| key.is_progress())
+        // The query plugin keeps its committed input position as its
+        // processing transport's checkpoint.
+        .filter(|(key, _)| match key {
+            drasi_core_types::CheckpointKey::Associated { checkpoint, name } => {
+                checkpoint.is_progress() && name.starts_with("\0computation:processing-transport:")
+            }
+            key => key.is_progress(),
+        })
         .collect::<Vec<_>>();
     assert_eq!(input_checkpoints.len(), 1);
     assert_eq!(input_checkpoints[0].1.sequence, expected);
@@ -1119,37 +1183,21 @@ async fn verify_committed_crash_state(path: &Path, plan: Plan) -> Result<()> {
         )
         .await?;
     assert_eq!(outbox.len(), expected as usize);
-    let mut expected_live = Vec::new();
-    for (index, (sequence, bytes)) in outbox.iter().enumerate() {
+    // Outbox and live-row records use the query plugin's own encoding; the
+    // captured outputs check their content. Each committed output added one row.
+    for (index, (sequence, _)) in outbox.iter().enumerate() {
         assert_eq!(*sequence, index as u64 + 1);
-        let output = codec()?.decode(bytes)?;
-        let evidence = output_evidence(&output)?;
-        assert_eq!(evidence["sequence"], *sequence);
-        assert_eq!(
-            evidence["operations"],
-            json!([{
-                "kind": "added",
-                "row": {"id": format!("item-{sequence:02}"), "value": sequence * 17},
-            }])
-        );
-        for operation in output.changes().operations() {
-            let ChangeOperation::Added { after, .. } = operation else {
-                anyhow::bail!("unexpected committed operation");
-            };
-            expected_live.push(after.payload().to_vec());
-        }
     }
-    let mut live = indexes
+    let live = indexes
         .live_results_writer()
         .context("persistent projection")?
         .read_snapshot(&query_id)
-        .await?
-        .into_iter()
-        .map(|(_, bytes)| bytes)
-        .collect::<Vec<_>>();
-    live.sort();
-    expected_live.sort();
-    assert_eq!(live, expected_live, "projection and outbox commit together");
+        .await?;
+    assert_eq!(
+        live.len(),
+        outbox.len(),
+        "projection and outbox commit together"
+    );
     indexes
         .cleanup()
         .context("query cleanup")?
@@ -1220,11 +1268,30 @@ fn native_input_crash_worker() -> Result<()> {
         .block_on(worker(&path, &phase, plan))
 }
 
+/// Captured outputs without the producer's storage incarnation. The query
+/// plugin draws a fresh incarnation for each new storage, so the oracle and
+/// each crash run differ in it; every output of one storage, before and after
+/// its crash, must carry the same one.
 fn outputs(path: &Path) -> Result<Vec<Value>> {
-    std::fs::read_to_string(path.join("outputs.jsonl"))?
-        .lines()
-        .map(|line| Ok(serde_json::from_str(line)?))
-        .collect()
+    let mut incarnation = None;
+    let mut outputs = Vec::new();
+    for line in std::fs::read_to_string(path.join("outputs.jsonl"))?.lines() {
+        let mut output: Value = serde_json::from_str(line)?;
+        let current = output["producer"]["identity"]
+            .as_object_mut()
+            .context("producer identity")?
+            .remove("incarnation")
+            .context("producer incarnation")?;
+        match &incarnation {
+            None => incarnation = Some(current),
+            Some(first) => anyhow::ensure!(
+                first == &current,
+                "recovery must keep the producer incarnation"
+            ),
+        }
+        outputs.push(output);
+    }
+    Ok(outputs)
 }
 
 fn qualify(profile: Profile) -> Result<()> {

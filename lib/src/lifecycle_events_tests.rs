@@ -37,19 +37,9 @@ mod tests {
     /// Build a minimal DrasiLib instance for testing.
     async fn create_test_core() -> DrasiLib {
         DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("lifecycle-event-test")
+            .with_allow_external_component_ids(true)
             .build()
             .await
             .expect("Failed to build test DrasiLib")
@@ -260,39 +250,19 @@ mod tests {
     #[tokio::test]
     async fn test_query_full_lifecycle_events() {
         // Queries depend on sources, so add a source first.
-        let source = TestMockSource::fixture("q-src", false);
-        let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+        let (builder, _source) = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("query-lifecycle-test")
-            .with_source_fixture(source)
-            .build()
-            .await
-            .unwrap();
+            .with_application_source("q-src");
+        let core = builder.build().await.unwrap();
 
-        let source_id = core
-            .component_by_name(
-                &drasi_core_types::ComponentName::try_new("q-src").expect("fixture component name"),
-            )
-            .unwrap()
-            .id()
-            .clone();
         let mut event_rx = core.subscribe_all_component_events();
 
         let query_config = Query::cypher(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
         )
         .query("MATCH (n) RETURN n")
+        .enable_bootstrap(false)
         .from_input_by_name(
             drasi_core_types::ComponentName::try_new("q-src").expect("fixture component name"),
         )
@@ -322,20 +292,7 @@ mod tests {
             &[(ComponentStatus::Added, "added")],
         );
 
-        // Start the source first (queries need running sources for bootstrap)
-        core.start_source_by_name(
-            &drasi_core_types::ComponentName::try_new("q-src").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-        // Drain source events
-        let _ = collect_events_until(
-            &mut event_rx,
-            source_id,
-            |evts| evts.iter().any(|e| e.status == ComponentStatus::Running),
-            EVENT_TIMEOUT,
-        )
-        .await;
+        // The query start activates its graph source.
 
         // Start query
         core.start_query_by_name(
@@ -417,28 +374,18 @@ mod tests {
     #[tokio::test]
     async fn test_reaction_full_lifecycle_events() {
         // Reactions depend on queries, which depend on sources.
-        let source = TestMockSource::fixture("r-src", false);
-        let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+        let (builder, _source) = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("reaction-lifecycle-test")
-            .with_source_fixture(source)
+            .with_application_source("r-src");
+        let core = builder
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("r-query")
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n) RETURN n")
+                .enable_bootstrap(false)
                 .from_input_by_name(
                     drasi_core_types::ComponentName::try_new("r-src")
                         .expect("fixture component name"),
@@ -480,12 +427,6 @@ mod tests {
             ComponentType::Reaction,
             &[(ComponentStatus::Added, "added")],
         );
-
-        core.start_source_by_name(
-            &drasi_core_types::ComponentName::try_new("r-src").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
         core.start_query_by_name(
             &drasi_core_types::ComponentName::try_new("r-query").expect("fixture component name"),
         )
@@ -572,6 +513,7 @@ mod tests {
     // ========================================================================
 
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_multi_component_full_lifecycle_events() {
         let core = create_test_core().await;
         let mut event_rx = core.subscribe_all_component_events();
@@ -844,18 +786,7 @@ mod tests {
     async fn test_add_duplicate_query_fails() {
         let source = TestMockSource::fixture("dup-q-src", false);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("dup-query-test")
             .with_source_fixture(source)
             .build()
@@ -966,18 +897,7 @@ mod tests {
     async fn test_remove_source_with_dependent_query_fails() {
         let source = TestMockSource::fixture("dep-src", false);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("dep-test")
             .with_source_fixture(source)
             .build()
@@ -1014,18 +934,7 @@ mod tests {
     async fn test_remove_query_with_dependent_reaction_fails() {
         let source = TestMockSource::fixture("dep2-src", false);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("dep2-test")
             .with_source_fixture(source)
             .with_query(

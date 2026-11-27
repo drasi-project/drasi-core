@@ -1540,11 +1540,14 @@ fn query_config(capacity: usize) -> crate::config::QueryConfig {
 }
 
 async fn running_query(capacity: usize) -> Arc<DrasiLib> {
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+    let core = Arc::new(
+        builder()
+            .with_allow_external_component_ids(true)
+            .build()
+            .await
+            .unwrap(),
     );
-    let core = Arc::new(builder().build().await.unwrap());
-    core.add_source_fixture(source).await.unwrap();
+    core.add_graph_source("source").await.unwrap();
     core.add_query(query_config(capacity)).await.unwrap();
     core
 }
@@ -1714,7 +1717,10 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(MarkInputFactory));
     let config = crate::config::RuntimeConfig::new(
-        crate::config::DrasiLibConfig::default(),
+        crate::config::DrasiLibConfig {
+            allow_external_component_ids: true,
+            ..Default::default()
+        },
         Default::default(),
         None,
         None,
@@ -1723,18 +1729,10 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
         None,
     );
     let mut core = DrasiLib::new_with_middleware(Arc::new(config), Arc::new(middleware));
-    core.register_query_factory(
-        FactoryRegistry::standard()
-            .get(&ImplementationIdentity::try_new("drasi/continuous-query", "1").unwrap())
-            .unwrap()
-            .clone(),
-    )
-    .unwrap();
+    core.register_query_factory(crate::computation::v1::test_query_factory())
+        .unwrap();
     core.initialize().await.unwrap();
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    core.add_source_fixture(source).await.unwrap();
+    core.add_graph_source("source").await.unwrap();
     let mut upstream = query_config(8);
     upstream.query = "MATCH (p:Person) WHERE p.normalized = true RETURN p.name AS name".into();
     upstream.inputs[0].pipeline = vec!["mark".into()];
@@ -1997,10 +1995,7 @@ async fn ordinary_query_inputs_can_be_declared_before_the_upstream_query() {
         .build()
         .await
         .unwrap();
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    core.add_source_fixture(source).await.unwrap();
+    core.add_graph_source("source").await.unwrap();
     let waiting = core
         .add_query_with_handle(
             crate::Query::cypher(
@@ -2116,13 +2111,8 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         )),
     );
     let mut core = DrasiLib::new_with_middleware(Arc::new(config), Arc::new(middleware));
-    core.register_query_factory(
-        FactoryRegistry::standard()
-            .get(&ImplementationIdentity::try_new("drasi/continuous-query", "1").unwrap())
-            .unwrap()
-            .clone(),
-    )
-    .unwrap();
+    core.register_query_factory(crate::computation::v1::test_query_factory())
+        .unwrap();
     core.initialize().await.unwrap();
     let graph_id = core.output_catalogue().unwrap().graph_id();
     let inventory = Shared::persistent(&graph_id, "inventory", 1, 3);

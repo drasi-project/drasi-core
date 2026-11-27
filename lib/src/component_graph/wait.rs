@@ -67,18 +67,7 @@ mod tests {
 
     async fn instance() -> DrasiLib {
         DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_source_factory(
                 drasi_core_types::ComponentName::try_new("source-1")
                     .expect("fixture component name"),

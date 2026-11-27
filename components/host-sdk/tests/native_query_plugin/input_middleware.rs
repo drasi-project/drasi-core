@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use std::num::NonZeroUsize;
 
 const TEXT: &str = "MATCH (n:Selected) RETURN n.value AS value";
 const SOURCE_ID: &str = "1386fd15-7c70-53b2-b727-5b28f3d05f3f";
@@ -43,12 +42,10 @@ fn foreign_item(id: &str, value: i64, time: u64) -> Element {
     }
 }
 
-async fn parity_and_aliases() -> Result<()> {
+async fn relabels_scope_and_aliases() -> Result<()> {
     for alias in [false, true] {
         let directory = tempfile::tempdir()?;
         let configuration = configured(SOURCE_ID, "Item");
-        let execution: QueryExecutionSettings =
-            serde_json::from_value(settings(SOURCE_ID, "Item"))?;
         let mut native = factory()?.create_component_with_processing(
             component_id()?,
             configuration,
@@ -56,43 +53,6 @@ async fn parity_and_aliases() -> Result<()> {
             provider(&directory.path().join("native"))?,
         )?;
         native.initialize(&crate::hooks::initialize_ctx()).await?;
-        let mut ordinary_config = drasi_lib::Query::cypher(component_name()?)
-            .query(TEXT)
-            .from_input_by_id(ComponentId::try_new(SOURCE_ID)?)
-            .enable_bootstrap(false)
-            .with_outbox_capacity(8)
-            .build()?
-            .with_assigned_id(component_id()?);
-        ordinary_config.inputs = execution
-            .inputs
-            .iter()
-            .cloned()
-            .map(|input| {
-                let mut authored = drasi_lib::config::QueryInputConfig::by_id(input.component);
-                authored.port = input.port;
-                authored.nodes = input.nodes;
-                authored.relations = input.relations;
-                authored.pipeline = input.pipeline;
-                Ok::<_, anyhow::Error>(authored)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        ordinary_config.middleware = execution.middleware.clone();
-        let mut linked = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
-                graph_id: GRAPH.into(),
-                id: component_id()?,
-                query: TEXT.into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new(format!("{COMPONENT}/out"))?,
-                outbox_capacity: NonZeroUsize::new(8).expect("positive retention"),
-            },
-            provider(&directory.path().join("linked"))?,
-            QueryOptions::default(),
-            execution,
-            Some(drasi_computation_transformer_query::default_middleware_registry()),
-        )
-        .await?
-        .with_query_configuration(ordinary_config)?;
         let source = if alias {
             drasi_computation_contracts::query_source_component_id(
                 &component_id()?,
@@ -109,9 +69,7 @@ async fn parity_and_aliases() -> Result<()> {
             )?,
         ];
         native.bind_inputs(&bindings).await?;
-        linked.bind_inputs(&bindings).await?;
         native.start(&crate::hooks::start_ctx()).await?;
-        linked.start(&crate::hooks::start_ctx()).await?;
         let ignored = InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
@@ -124,8 +82,7 @@ async fn parity_and_aliases() -> Result<()> {
                 None,
             )?,
         };
-        assert!(native.transform(ignored.clone()).await?.is_empty());
-        assert!(linked.transform(ignored).await?.is_empty());
+        assert!(native.transform(ignored).await?.is_empty());
         for (index, change) in [
             SourceChange::Insert {
                 element: foreign_item("one", 1, 1),
@@ -140,23 +97,27 @@ async fn parity_and_aliases() -> Result<()> {
         .into_iter()
         .enumerate()
         {
-            let input = input(change, index as u64 + 1)?;
-            let actual = native.transform(input.clone()).await?;
-            let expected = linked.transform(input).await?;
+            let actual = native.transform(input(change, index as u64 + 1)?).await?;
             assert_eq!(actual.len(), 1);
-            assert_eq!(actual.len(), expected.len());
-            let actual_rows = QueryChangeCodec::decode_evaluation(&actual[0].envelope)?;
-            let expected_rows = QueryChangeCodec::decode_evaluation(&expected[0].envelope)?;
-            assert_eq!(actual_rows.len(), expected_rows.len());
-            assert!(actual_rows
-                .iter()
-                .zip(&expected_rows)
-                .all(|(left, right)| left.data_eq(right)));
+            let rows = QueryChangeCodec::decode_evaluation(&actual[0].envelope)?;
+            assert_eq!(rows.len(), 1);
+            let value = |number: i64| VariableValue::from(json!(number));
+            match (&rows[0], index) {
+                (QueryPartEvaluationContext::Adding { after, .. }, 0) => {
+                    assert_eq!(after.get("value"), Some(&value(1)));
+                }
+                (QueryPartEvaluationContext::Updating { before, after, .. }, 1) => {
+                    assert_eq!(before.get("value"), Some(&value(1)));
+                    assert_eq!(after.get("value"), Some(&value(2)));
+                }
+                (QueryPartEvaluationContext::Removing { before, .. }, 2) => {
+                    assert_eq!(before.get("value"), Some(&value(2)));
+                }
+                (row, _) => anyhow::bail!("unexpected relabelled query result: {row:?}"),
+            }
             native.delivery_completed(&actual).await?;
-            linked.delivery_completed(&expected).await?;
         }
         native.stop(&crate::hooks::stop_ctx()).await?;
-        linked.stop(&crate::hooks::stop_ctx()).await?;
     }
     Ok(())
 }
@@ -231,13 +192,13 @@ async fn derived_input_scope() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn shared_query_middleware_matches_linked_scope_and_aliases_current_thread() -> Result<()> {
-    parity_and_aliases().await
+async fn shared_query_middleware_relabels_input_scope_and_aliases_current_thread() -> Result<()> {
+    relabels_scope_and_aliases().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn shared_query_middleware_matches_linked_scope_and_aliases_multi_thread() -> Result<()> {
-    parity_and_aliases().await
+async fn shared_query_middleware_relabels_input_scope_and_aliases_multi_thread() -> Result<()> {
+    relabels_scope_and_aliases().await
 }
 
 #[tokio::test(flavor = "current_thread")]

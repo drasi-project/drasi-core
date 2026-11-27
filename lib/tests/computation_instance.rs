@@ -16,6 +16,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 mod computation_support;
@@ -243,18 +245,7 @@ async fn instance_lifecycle() {
     let (components, input, mut output_rx) = components(calls.clone());
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("managed-instance")
         .with_components(components)
         .build()
@@ -520,18 +511,7 @@ async fn native_role_logs(instance_id: &str) {
         .unwrap();
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id(instance_id)
         .with_components(batch)
         .build()
@@ -666,18 +646,7 @@ async fn instance_stop_preserves_typed_member_failure_and_allows_cleanup_retry()
     let (batch, _input, _output) = components(calls.clone());
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_components(batch)
         .build()
         .await
@@ -713,18 +682,7 @@ async fn instance_stop_preserves_typed_member_failure_and_allows_cleanup_retry()
 async fn component_batches_share_identity_and_preserve_existing_instance_members() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .expect("instance");
@@ -798,18 +756,7 @@ async fn component_batches_share_identity_and_preserve_existing_instance_members
 async fn cancelled_shutdown_retains_the_driver_and_actual_async_cleanup_owner() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .expect("instance");
@@ -851,18 +798,7 @@ async fn builder_rejection_awaits_all_owned_resources_without_starting_component
     let (two, _, _) = components(second.clone());
     let result = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_components(one)
         .with_components(two)
         .build()
@@ -889,18 +825,7 @@ async fn query_creation_failure_retains_component_resources_until_explicit_clean
     ));
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_query(query)
         .with_components(batch)
         .build()
@@ -934,18 +859,7 @@ async fn failed_builder_rollback_returns_the_actual_retryable_cleanup_owner() {
     let (two, _, _) = components(second.clone());
     let error = match DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_components(one)
         .with_components(two)
         .build()
@@ -987,18 +901,7 @@ async fn failed_builder_rollback_returns_the_actual_retryable_cleanup_owner() {
 async fn rejected_registration_keeps_failed_cleanup_separate_from_the_live_graph() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .expect("instance");

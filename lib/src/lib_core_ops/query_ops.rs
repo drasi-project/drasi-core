@@ -532,31 +532,16 @@ impl DrasiLib {
 mod tests {
     use crate::component_events::ComponentStatus;
     use crate::error::DrasiError;
-    use crate::sources::tests::TestMockSource;
     use crate::test_helpers::creation::BuilderFixtures;
     use crate::{DrasiLib, Query};
 
     /// Build a DrasiLib with a single mock source, started and ready for queries.
     async fn build_core_with_source() -> DrasiLib {
-        let source = TestMockSource::fixture("test-source", true);
-        let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+        let (builder, _source) = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test")
-            .with_source_fixture(source)
-            .build()
-            .await
-            .unwrap();
+            .with_application_source("test-source");
+        let core = builder.build().await.unwrap();
         core.start().await.unwrap();
         core
     }
@@ -577,6 +562,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )
+        .enable_bootstrap(false)
         .auto_start(false)
         .build()
         .unwrap();
@@ -641,6 +627,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )
+        .enable_bootstrap(false)
         .auto_start(false)
         .build()
         .unwrap();
@@ -715,6 +702,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )
+        .enable_bootstrap(false)
         .auto_start(false)
         .build()
         .unwrap();
@@ -726,6 +714,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )
+        .enable_bootstrap(false)
         .auto_start(false)
         .build()
         .unwrap();
@@ -755,6 +744,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )
+        .enable_bootstrap(false)
         .auto_start(false)
         .build()
         .unwrap();
@@ -806,6 +796,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )
+        .enable_bootstrap(false)
         .auto_start(false)
         .build()
         .unwrap();
@@ -881,6 +872,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )
+        .enable_bootstrap(false)
         .auto_start(false)
         .build()
         .unwrap();

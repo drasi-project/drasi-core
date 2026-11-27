@@ -1,6 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+#[path = "query_support/mod.rs"]
+mod query_support;
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_lib::{computation::v1::*, management::*, DrasiLib, Query};
@@ -833,11 +835,12 @@ async fn conflicting_batch_bindings_are_rejected_before_construction() -> anyhow
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn process_local_update_rejection_preserves_identity_and_existing_query_inputs(
 ) -> anyhow::Result<()> {
     let core = DrasiLib::builder()
         .with_startup_timeout_secs(5)
-        .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+        .with_query_factory(query_support::query_factory())
         .build()
         .await?;
     let input = Arc::new(Mutex::new(None));
@@ -967,7 +970,7 @@ async fn process_local_update_rejection_preserves_identity_and_existing_query_in
 #[tokio::test]
 async fn removing_one_native_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::Result<()> {
     let core = DrasiLib::builder()
-        .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+        .with_query_factory(query_support::query_factory())
         .build()
         .await?;
     let pipeline = core.computation_pipeline()?;

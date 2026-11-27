@@ -863,7 +863,8 @@ async fn actual_owner_and_persistent_mode_guards_static_and_dynamic() -> Result<
             .await
             .expect_err("same-name different snapshot owner");
         assert!(
-            format!("{error:#}").contains("actual progress owner"),
+            format!("{error:#}").contains("actual progress owner")
+                || format!("{error:#}").contains("actual processing owner"),
             "{error:#}"
         );
         substituted.stop(&lifecycle_ctx::stop()).await?;
@@ -911,12 +912,12 @@ async fn actual_owner_and_persistent_mode_guards_static_and_dynamic() -> Result<
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new("fast")
                     .expect("fast component name"),
-                Box::new(fast),
+                Box::new(fast.into_component()),
             )
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new("slow")
                     .expect("slow component name"),
-                Box::new(slow),
+                Box::new(slow.into_component()),
             )
             .bind_stream(
                 endpoint(

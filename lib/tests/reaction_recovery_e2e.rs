@@ -22,11 +22,11 @@
 mod fixture_support;
 use fixture_support::FixtureDrasiLibBuilderExt as _;
 
-mod mock_source;
 mod runtime_support;
 
 use anyhow::Result;
 use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::{ComponentStatus, QueryResult};
 use drasi_lib::context::ReactionRuntimeContext;
 use drasi_lib::reactions::common::base::{ReactionBase, ReactionBaseParams};
@@ -36,7 +36,6 @@ use drasi_lib::{
     DispatchMode, DrasiLib, IndexBackendPlugin, MemoryStateStoreProvider, Query, Reaction,
     ReactionCheckpoint, StorageBackendRef,
 };
-use mock_source::{MockSource, MockSourceHandle, PropertyMapBuilder};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -44,6 +43,118 @@ use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::{mpsc, Semaphore};
 use tokio::time::timeout;
+
+/// Graph input emitting change envelopes without a producer identity, so
+/// persistent queries accept it (the built-in application channel declares a
+/// volatile producer, which persistent query storage refuses).
+struct Feed {
+    descriptor: drasi_lib::computation::v1::ComponentDescriptor,
+    stream: drasi_lib::computation::v1::StreamId,
+    receiver: tokio::sync::mpsc::Receiver<drasi_core::models::SourceChange>,
+    sequence: u64,
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::computation::v1::ComputationComponent for Feed {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &drasi_lib::computation::v1::ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::computation::v1::EnvelopeSource for Feed {
+    async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::computation::v1::OutputEnvelope>> {
+        let Some(change) = self.receiver.recv().await else {
+            return Ok(None);
+        };
+        self.sequence += 1;
+        Ok(Some(drasi_lib::computation::v1::OutputEnvelope {
+            execution_context: Default::default(),
+            port: drasi_lib::computation::v1::PortId::try_new("out")?,
+            envelope: drasi_lib::computation::v1::GraphChangeCodec::encode_changes(
+                std::slice::from_ref(&change),
+                self.stream.clone(),
+                self.sequence,
+                Some(chrono::Utc::now()),
+            )?,
+        }))
+    }
+}
+
+#[derive(Clone)]
+struct FeedHandle {
+    namespace: Arc<str>,
+    sender: tokio::sync::mpsc::Sender<drasi_core::models::SourceChange>,
+}
+
+impl FeedHandle {
+    async fn send_node_insert(
+        &self,
+        id: &str,
+        labels: Vec<&str>,
+        properties: drasi_core::models::ElementPropertyMap,
+    ) -> Result<()> {
+        let element = drasi_core::models::Element::Node {
+            metadata: drasi_core::models::ElementMetadata {
+                reference: drasi_core::models::ElementReference::new(&self.namespace, id),
+                labels: labels.into_iter().map(Arc::from).collect(),
+                effective_from: chrono::Utc::now().timestamp_millis() as u64,
+            },
+            properties,
+        };
+        self.sender
+            .send(drasi_core::models::SourceChange::Insert { element })
+            .await
+            .map_err(|_| anyhow::anyhow!("feed closed"))
+    }
+}
+
+/// A [`Feed`] named `name`, ready to add to an instance.
+fn feed_source(name: &str, id: &str) -> (drasi_lib::computation::v1::ComponentBatch, FeedHandle) {
+    use drasi_lib::computation::v1::{
+        ComponentBatch, ComponentDescriptor, ComponentId, ComponentSemanticKind, Endpoint,
+        GraphChangeCodec, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
+    };
+    let id = ComponentId::try_new(id).expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let port = PortId::try_new("out").expect("output port");
+    let (sender, receiver) = tokio::sync::mpsc::channel(64);
+    let feed = Feed {
+        descriptor: ComponentDescriptor::try_new(
+            id.clone(),
+            vec![PortDescriptor::new(
+                port.clone(),
+                PortDirection::Output,
+                GraphChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+        )
+        .expect("source descriptor")
+        .with_semantic_kind(ComponentSemanticKind::Source),
+        stream: stream.clone(),
+        receiver,
+        sequence: 0,
+    };
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(feed),
+        )
+        .bind_stream(Endpoint::new(id, port), stream)
+        .build()
+        .expect("source batch");
+    (
+        batch,
+        FeedHandle {
+            namespace: Arc::from(name),
+            sender,
+        },
+    )
+}
 
 fn admitted_id(core: &DrasiLib, name: &str) -> Result<drasi_lib::ComponentId> {
     Ok(core
@@ -388,7 +499,7 @@ impl Reaction for RecordingReaction {
 // Helper
 // ============================================================================
 
-async fn insert_person(handle: &MockSourceHandle, id: &str, name: &str, age: i64) -> Result<()> {
+async fn insert_person(handle: &FeedHandle, id: &str, name: &str, age: i64) -> Result<()> {
     let props = PropertyMapBuilder::new()
         .with_string("name", name)
         .with_integer("age", age)
@@ -450,7 +561,7 @@ async fn wait_for_query_result_count(
 /// Test 1: Reaction replays missed events from outbox after restart.
 #[tokio::test]
 async fn test_reaction_outbox_catchup_on_restart() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000501");
 
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -461,6 +572,7 @@ async fn test_reaction_outbox_catchup_on_restart() -> Result<()> {
     )
     .with_outbox_capacity(100)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
 
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
@@ -478,11 +590,7 @@ async fn test_reaction_outbox_catchup_on_restart() -> Result<()> {
         runtime_support::builder()
             .with_allow_external_component_ids(true)
             .with_id("catchup-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_fixture_reaction(
                 drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -553,7 +661,7 @@ async fn test_reaction_outbox_catchup_on_restart() -> Result<()> {
 /// Test 2: Restart with no missed events — no spurious replays.
 #[tokio::test]
 async fn test_reaction_restart_no_missed_events() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000502");
 
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -564,6 +672,7 @@ async fn test_reaction_restart_no_missed_events() -> Result<()> {
     )
     .with_outbox_capacity(100)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
 
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
@@ -581,11 +690,7 @@ async fn test_reaction_restart_no_missed_events() -> Result<()> {
         runtime_support::builder()
             .with_allow_external_component_ids(true)
             .with_id("clean-restart-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_fixture_reaction(
                 drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -640,7 +745,7 @@ async fn test_reaction_restart_no_missed_events() -> Result<()> {
 /// Test 3: Outbox gap with AutoSkipGap — skips missed events, resumes live.
 #[tokio::test]
 async fn test_reaction_outbox_gap_auto_skip() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000503");
 
     // Small outbox capacity so it overflows
     let query = Query::cypher(
@@ -652,6 +757,7 @@ async fn test_reaction_outbox_gap_auto_skip() -> Result<()> {
     )
     .with_outbox_capacity(2)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
 
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
@@ -669,11 +775,7 @@ async fn test_reaction_outbox_gap_auto_skip() -> Result<()> {
         runtime_support::builder()
             .with_allow_external_component_ids(true)
             .with_id("skip-gap-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_fixture_reaction(
                 drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -740,7 +842,7 @@ async fn test_reaction_outbox_gap_auto_skip() -> Result<()> {
 /// Test 4: Outbox gap with AutoReset — re-bootstraps and resumes.
 #[tokio::test]
 async fn test_reaction_outbox_gap_auto_reset() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000504");
 
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -751,6 +853,7 @@ async fn test_reaction_outbox_gap_auto_reset() -> Result<()> {
     )
     .with_outbox_capacity(2)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
 
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
@@ -768,11 +871,7 @@ async fn test_reaction_outbox_gap_auto_reset() -> Result<()> {
         runtime_support::builder()
             .with_allow_external_component_ids(true)
             .with_id("autoreset-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_fixture_reaction(
                 drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -828,7 +927,7 @@ async fn test_reaction_outbox_gap_auto_reset() -> Result<()> {
 /// Test 5: Live delivery of new events after restart with correct payloads.
 #[tokio::test]
 async fn test_reaction_live_delivery_after_restart() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000505");
 
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -839,6 +938,7 @@ async fn test_reaction_live_delivery_after_restart() -> Result<()> {
     )
     .with_outbox_capacity(100)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
 
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
@@ -856,11 +956,7 @@ async fn test_reaction_live_delivery_after_restart() -> Result<()> {
         runtime_support::builder()
             .with_allow_external_component_ids(true)
             .with_id("live-after-restart-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_fixture_reaction(
                 drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -917,7 +1013,7 @@ async fn test_reaction_live_delivery_after_restart() -> Result<()> {
 /// and applies the AutoSkipGap policy (skips the gap, resumes live delivery).
 #[tokio::test]
 async fn test_runtime_gap_detection_broadcast_lag() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000506");
 
     // Use broadcast mode with a very small buffer to induce lag.
     let query = Query::cypher(
@@ -931,6 +1027,7 @@ async fn test_runtime_gap_detection_broadcast_lag() -> Result<()> {
     .with_dispatch_buffer_capacity(2)
     .with_outbox_capacity(100)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
 
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
@@ -949,11 +1046,7 @@ async fn test_runtime_gap_detection_broadcast_lag() -> Result<()> {
         runtime_support::builder()
             .with_allow_external_component_ids(true)
             .with_id("runtime-gap-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_fixture_reaction(
                 drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -1022,7 +1115,7 @@ async fn test_runtime_gap_detection_broadcast_lag() -> Result<()> {
 /// when the ring overflows but retained history still covers the gap.
 #[tokio::test]
 async fn test_runtime_gap_strict_policy_recovers_from_outbox() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000507");
 
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -1035,6 +1128,7 @@ async fn test_runtime_gap_strict_policy_recovers_from_outbox() -> Result<()> {
     .with_dispatch_buffer_capacity(2)
     .with_outbox_capacity(100)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
 
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
@@ -1053,11 +1147,7 @@ async fn test_runtime_gap_strict_policy_recovers_from_outbox() -> Result<()> {
         runtime_support::builder()
             .with_allow_external_component_ids(true)
             .with_id("strict-gap-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_fixture_reaction(
                 drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -1116,7 +1206,7 @@ async fn test_runtime_gap_strict_policy_recovers_from_outbox() -> Result<()> {
 /// Strict stops when blocked delivery loses both broadcast and retained history.
 #[tokio::test]
 async fn test_runtime_gap_strict_policy_stops_reaction() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000508");
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
@@ -1128,6 +1218,7 @@ async fn test_runtime_gap_strict_policy_stops_reaction() -> Result<()> {
     .with_dispatch_buffer_capacity(2)
     .with_outbox_capacity(2)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
     let (mut reaction, mut receiver) = recording_reaction(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000044b")
@@ -1142,11 +1233,7 @@ async fn test_runtime_gap_strict_policy_stops_reaction() -> Result<()> {
     let core = runtime_support::builder()
         .with_allow_external_component_ids(true)
         .with_id("unrecoverable-strict-gap-test")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("test-source")
-                .expect("fixture component name"),
-            mock_source,
-        )
+        .with_components(mock_source)
         .with_query(query)
         .with_fixture_reaction(
             drasi_core_types::ComponentName::try_new("rec").expect("fixture component name"),
@@ -1205,7 +1292,7 @@ async fn test_runtime_gap_strict_policy_stops_reaction() -> Result<()> {
 /// A trigger reaction added to a running query starts at the current head.
 #[tokio::test]
 async fn test_fresh_trigger_does_not_replay_retained_history() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000509");
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
@@ -1215,29 +1302,14 @@ async fn test_fresh_trigger_does_not_replay_retained_history() -> Result<()> {
     )
     .with_outbox_capacity(100)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("fresh-trigger-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_state_store_provider(state_store)
             .build()
@@ -1297,7 +1369,7 @@ async fn test_fresh_trigger_does_not_replay_retained_history() -> Result<()> {
 /// State-sync fresh start bootstraps from snapshot and dedupes live duplicates.
 #[tokio::test]
 async fn test_fresh_state_sync_bootstraps_snapshot_and_dedupes_live() -> Result<()> {
-    let (mock_source, handle) = MockSource::new("test-source")?;
+    let (mock_source, handle) = feed_source("test-source", "00000000-0000-0000-0000-00000000050a");
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
@@ -1307,29 +1379,14 @@ async fn test_fresh_state_sync_bootstraps_snapshot_and_dedupes_live() -> Result<
     )
     .with_outbox_capacity(100)
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("fresh-state-sync-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_state_store_provider(state_store)
             .build()
@@ -1403,7 +1460,7 @@ async fn test_fresh_state_sync_bootstraps_snapshot_and_dedupes_live() -> Result<
 /// Trigger reactions cannot use AutoReset (existing startup validation).
 #[tokio::test]
 async fn test_trigger_autoreset_is_rejected() -> Result<()> {
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-00000000050b");
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
@@ -1412,28 +1469,13 @@ async fn test_trigger_autoreset_is_rejected() -> Result<()> {
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("trigger-autoreset-invalid")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .build()
             .await?,
@@ -1478,7 +1520,7 @@ async fn test_trigger_autoreset_is_rejected() -> Result<()> {
 /// (the query does not retain results, so history cannot be replayed).
 #[tokio::test]
 async fn test_durable_reaction_rejects_volatile_query() -> Result<()> {
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-00000000050c");
     let query = Query::cypher(
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
@@ -1487,29 +1529,14 @@ async fn test_durable_reaction_rejects_volatile_query() -> Result<()> {
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .auto_start(true)
+    .enable_bootstrap(false)
     .build()?;
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("durable-volatile-test")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(query)
             .with_state_store_provider(state_store)
             .build()
@@ -1576,6 +1603,7 @@ fn volatile_person_query(id: drasi_core_types::ComponentName) -> drasi_lib::conf
                 .expect("fixture component name"),
         )
         .auto_start(true)
+        .enable_bootstrap(false)
         .build()
         .expect("valid volatile query")
 }
@@ -1589,6 +1617,7 @@ fn persistent_person_query(id: drasi_core_types::ComponentName) -> drasi_lib::co
         )
         .auto_start(true)
         .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
+        .enable_bootstrap(false)
         .build()
         .expect("valid persistent query")
 }
@@ -1614,31 +1643,15 @@ async fn wait_for_reaction_status(
 #[tokio::test]
 async fn test_durable_reaction_starts_with_persistent_query() -> Result<()> {
     let tmp = TempDir::new()?;
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-00000000050d");
     let rocks: Arc<dyn IndexBackendPlugin> =
         Arc::new(RocksDbIndexProvider::new(tmp.path(), false, false));
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("durable-persistent-ok")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(persistent_person_query(
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             ))
@@ -1682,31 +1695,15 @@ async fn test_durable_reaction_starts_with_persistent_query() -> Result<()> {
 #[tokio::test]
 async fn test_durable_reaction_rejects_volatile_store_with_persistent_query() -> Result<()> {
     let tmp = TempDir::new()?;
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-00000000050e");
     let rocks: Arc<dyn IndexBackendPlugin> =
         Arc::new(RocksDbIndexProvider::new(tmp.path(), false, false));
     let state_store = Arc::new(MemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("durable-volatile-store")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(persistent_person_query(
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             ))
@@ -1770,28 +1767,12 @@ async fn test_durable_reaction_rejects_volatile_store_with_persistent_query() ->
 /// Volatile reaction + volatile query remains allowed (at-most-once).
 #[tokio::test]
 async fn test_volatile_reaction_allows_volatile_query() -> Result<()> {
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-00000000050f");
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("volatile-volatile-ok")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(volatile_person_query(
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             ))
@@ -1833,31 +1814,15 @@ async fn test_volatile_reaction_allows_volatile_query() -> Result<()> {
 #[tokio::test]
 async fn test_durable_reaction_rejects_if_any_subscribed_query_is_volatile() -> Result<()> {
     let tmp = TempDir::new()?;
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000510");
     let rocks: Arc<dyn IndexBackendPlugin> =
         Arc::new(RocksDbIndexProvider::new(tmp.path(), false, false));
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("durable-mixed-queries")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(persistent_person_query(
                 drasi_core_types::ComponentName::try_new("q-persistent")
                     .expect("fixture component name"),
@@ -1932,29 +1897,13 @@ async fn test_durable_reaction_rejects_if_any_subscribed_query_is_volatile() -> 
 /// Node-first addition retains the rejected auto-start outcome on the reaction handle.
 #[tokio::test]
 async fn test_reaction_auto_start_reports_durable_on_volatile_query() -> Result<()> {
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000511");
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("durable-volatile-autostart")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(volatile_person_query(
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             ))
@@ -2009,31 +1958,15 @@ async fn test_reaction_auto_start_reports_durable_on_volatile_query() -> Result<
 #[tokio::test]
 async fn test_durable_reaction_rejects_after_query_backend_becomes_volatile() -> Result<()> {
     let tmp = TempDir::new()?;
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000512");
     let rocks: Arc<dyn IndexBackendPlugin> =
         Arc::new(RocksDbIndexProvider::new(tmp.path(), false, false));
     let state_store = Arc::new(DurableMemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("durable-backend-change")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(persistent_person_query(
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             ))
@@ -2132,29 +2065,13 @@ async fn test_durable_reaction_rejects_after_query_backend_becomes_volatile() ->
 /// Rule 1 (volatile store) fires before Rule 2 (volatile query) when both apply.
 #[tokio::test]
 async fn test_durable_reaction_rejects_volatile_store_before_volatile_query() -> Result<()> {
-    let (mock_source, _handle) = MockSource::new("test-source")?;
+    let (mock_source, _handle) = feed_source("test-source", "00000000-0000-0000-0000-000000000513");
     let state_store = Arc::new(MemoryStateStoreProvider::new());
     let core = Arc::new(
-        DrasiLib::builder()
+        runtime_support::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("durable-both-volatile")
-            .with_source(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-                mock_source,
-            )
+            .with_components(mock_source)
             .with_query(volatile_person_query(
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             ))

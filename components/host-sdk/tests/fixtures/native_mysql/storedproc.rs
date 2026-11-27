@@ -715,7 +715,7 @@ async fn graph_refuses_volatile_queries(
         configuration["outputs"] = json!({
             "query": {"component": database::fixture_id("graph-query"), "port": "out"}
         });
-        let queries = Arc::new(ContinuousQueryFactory::default());
+        let queries = crate::query_factory();
         let mut query = queries.specification_from_config(
             id("graph-query"),
             json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "graph-query/out"}),

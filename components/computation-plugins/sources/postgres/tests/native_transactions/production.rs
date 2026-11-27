@@ -53,7 +53,7 @@ async fn walsender_pid(database: &Database, slot: &str) -> Result<Option<i32>> {
 async fn deliver(
     database: &Database,
     source: &mut PostgresTransactionSource,
-    query: &mut ContinuousQueryTransformer,
+    query: &mut Query,
     progress: &QuerySourceProgress,
     sql: &str,
 ) -> Result<()> {

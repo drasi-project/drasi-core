@@ -1284,14 +1284,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         ),
     )?;
     let factories = FactoryRegistry::standard();
-    let query_factory = factories
-        .get(
-            &ContinuousQueryFactory::default()
-                .descriptor()
-                .implementation,
-        )
-        .context("reference query factory")?
-        .clone();
+    let query_factory = query_factory_for_builder()?;
     let outlet_factory = factories
         .get(
             &QueryResultsOutletFactory::default()
@@ -1386,14 +1379,18 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     Ok(Graph { core, owner })
 }
 
+/// The statically linked continuous query plugin's `QueryConfig` factory,
+/// defined once so that the graph and the instance use the same factory.
 fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
-    FactoryRegistry::standard()
-        .get(&ImplementationIdentity::try_new(
-            "drasi/continuous-query",
-            "1",
-        )?)
-        .cloned()
-        .context("reference query factory")
+    static FACTORY: std::sync::OnceLock<Arc<dyn ComponentFactory>> = std::sync::OnceLock::new();
+    if let Some(factory) = FACTORY.get() {
+        return Ok(factory.clone());
+    }
+    let factory = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?
+    .query_factory()?;
+    Ok(FACTORY.get_or_init(|| factory).clone())
 }
 
 async fn start(graph: &Graph) -> Result<()> {

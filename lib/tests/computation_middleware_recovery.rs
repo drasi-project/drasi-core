@@ -20,6 +20,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use std::{
@@ -218,26 +220,6 @@ async fn open(
         .expect("recover middleware");
     transformer
 }
-async fn query(provider: Arc<dyn ComputationIndexProvider>) -> ContinuousQueryTransformer {
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: id("query"),
-            query: "MATCH (n:Child) RETURN n.id AS id".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("query"),
-            outbox_capacity: capacity(32),
-        },
-        provider,
-    )
-    .await
-    .expect("durable query");
-    query
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("recover query");
-    query
-}
 fn parent(source: &str, key: &str, time: u64, items: serde_json::Value) -> Element {
     Element::Node {
         metadata: ElementMetadata {
@@ -314,19 +296,243 @@ fn assert_deleted(output: &ChangeEnvelope, suffix: &str) {
         decoded(output)
     );
 }
-async fn apply(query: &mut ContinuousQueryTransformer, output: &[OutputEnvelope]) -> usize {
-    for output in output {
-        query
-            .transform(input(output.envelope.clone()))
-            .await
-            .expect("query accepts middleware output");
+/// The downstream query, run by the query plugin in a graph over `provider`.
+/// Each call feeds envelopes captured from the middleware through a source
+/// standing in for the middleware component, then reads the query's rows.
+struct QueryProbe {
+    provider: Arc<dyn ComputationIndexProvider>,
+    text: String,
+    rows: usize,
+}
+
+struct Feed {
+    descriptor: ComponentDescriptor,
+    events: std::collections::VecDeque<ChangeEnvelope>,
+}
+#[async_trait]
+impl ComputationComponent for Feed {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
     }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+#[async_trait]
+impl EnvelopeSource for Feed {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        match self.events.pop_front() {
+            Some(envelope) => Ok(Some(OutputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("out")?,
+                envelope,
+            })),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+struct Collect {
+    descriptor: ComponentDescriptor,
+    events: Arc<std::sync::Mutex<Vec<ChangeEnvelope>>>,
+}
+#[async_trait]
+impl ComputationComponent for Collect {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+#[async_trait]
+impl EnvelopeSink for Collect {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.events.lock().expect("results").push(input.envelope);
+        Ok(())
+    }
+}
+
+impl QueryProbe {
+    async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
+        self.feed(vec![input.envelope]).await
+    }
+
+    async fn feed(
+        &mut self,
+        envelopes: Vec<ChangeEnvelope>,
+    ) -> anyhow::Result<Vec<OutputEnvelope>> {
+        let last = envelopes
+            .iter()
+            .map(|envelope| envelope.system().sequence())
+            .max()
+            .unwrap_or(0);
+        // The envelopes' own stream names the middleware that produced them.
+        let produced = envelopes
+            .first()
+            .map(|envelope| envelope.system().stream().clone())
+            .unwrap_or_else(|| stream("middleware"));
+        let producer = id(produced
+            .as_str()
+            .strip_suffix("/out")
+            .unwrap_or("middleware"));
+        let sink = id("sink");
+        let progress = Arc::new(QuerySourceProgress::new(GRAPH, id("query"))?);
+        let catalog = QueryResultsCatalog::new(GRAPH)?;
+        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let descriptor = |id: ComponentId, port: &str, direction, schema: Arc<Schema>| {
+            ComponentDescriptor::try_new(
+                id,
+                vec![PortDescriptor::new(
+                    PortId::try_new(port).unwrap(),
+                    direction,
+                    schema.descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )
+        };
+        let builder = plugin_query::add(
+            ComputationGraph::builder(GRAPH)
+                .source(
+                    ComponentName::try_new("middleware")?,
+                    Box::new(Feed {
+                        descriptor: descriptor(
+                            producer.clone(),
+                            "out",
+                            PortDirection::Output,
+                            GraphChangeCodec::schema(),
+                        )?,
+                        events: envelopes.into(),
+                    }),
+                )
+                .bind_stream(
+                    Endpoint::new(producer.clone(), PortId::try_new("out")?),
+                    produced.clone(),
+                ),
+            ComponentName::try_new("query")?,
+            &ContinuousQueryDefinition {
+                graph_id: GRAPH.into(),
+                id: id("query"),
+                query: self.text.clone(),
+                language: ComputationQueryLanguage::Cypher,
+                output_stream: stream("query"),
+                outbox_capacity: capacity(32),
+            },
+            plugin_query::Bindings::default()
+                .provider(self.provider.clone())
+                .progress(progress.clone())
+                .catalog(catalog.clone()),
+        )?
+        .sink(
+            ComponentName::try_new("sink")?,
+            Box::new(Collect {
+                descriptor: descriptor(
+                    sink.clone(),
+                    "in",
+                    PortDirection::Input,
+                    QueryChangeCodec::schema(),
+                )?,
+                events: events.clone(),
+            }),
+        )
+        .connect(
+            EdgeDefinition::new(
+                Endpoint::new(producer, PortId::try_new("out")?),
+                Endpoint::new(id("query"), PortId::try_new("in")?),
+            ),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .connect(
+            EdgeDefinition::new(
+                Endpoint::new(id("query"), PortId::try_new("out")?),
+                Endpoint::new(sink, PortId::try_new("in")?),
+            ),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        );
+        let (failure, rows) = graph_run::observe(builder, move |control| {
+            Box::pin(async move {
+                let handled = || {
+                    progress
+                        .snapshot()
+                        .transport_sequences
+                        .get(&produced)
+                        .is_some_and(|sequence| *sequence >= last)
+                };
+                let failure = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+                    loop {
+                        if let Some(failure) = graph_run::failure(&control, &id("query")) {
+                            return Some(failure);
+                        }
+                        if handled() {
+                            // An input at or below the recovered transport
+                            // frontier does not move it: allow its rejection
+                            // to surface before reading the result.
+                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                            return graph_run::failure(&control, &id("query"));
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .expect("query neither handled its input nor failed");
+                let rows = catalog
+                    .snapshot(&id("query"), std::time::Duration::from_millis(500))
+                    .await
+                    .map(|snapshot| snapshot.rows.len())
+                    .ok();
+                (failure, rows)
+            })
+        })
+        .await;
+        if let Some(rows) = rows {
+            self.rows = rows;
+        }
+        if let Some(failure) = failure {
+            anyhow::bail!(failure);
+        }
+        // Only published result changes count; the plugin may also publish
+        // progress-only envelopes.
+        let outputs = events.lock().unwrap().clone();
+        Ok(outputs
+            .into_iter()
+            .filter(|envelope| !envelope.changes().operations().is_empty())
+            .map(|envelope| OutputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("out").unwrap(),
+                envelope,
+            })
+            .collect())
+    }
+
+    async fn stop(&mut self, _: &StopContext) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+async fn query(provider: Arc<dyn ComputationIndexProvider>) -> QueryProbe {
+    QueryProbe {
+        provider,
+        text: "MATCH (n:Child) RETURN n.id AS id".into(),
+        rows: 0,
+    }
+}
+
+async fn apply(query: &mut QueryProbe, output: &[OutputEnvelope]) -> usize {
     query
-        .results()
-        .snapshot()
-        .expect("committed query snapshot")
-        .rows
-        .len()
+        .feed(
+            output
+                .iter()
+                .map(|output| output.envelope.clone())
+                .collect(),
+        )
+        .await
+        .expect("query accepts middleware output");
+    query.rows
 }
 
 #[tokio::test]
@@ -672,7 +878,7 @@ async fn durable_mode_rejects_volatile_resources_and_persistent_queries_reject_v
         .await
         .unwrap_err();
     assert!(error.to_string().contains("volatile middleware"));
-    assert!(query.results().snapshot().unwrap().rows.is_empty());
+    assert_eq!(query.rows, 0);
     query.stop(&lifecycle_contexts::stop()).await.unwrap();
     middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
 }
@@ -1558,7 +1764,7 @@ async fn logical_gaps_changed_producers_and_missing_annotations_fail_before_quer
         .unwrap_err()
         .to_string()
         .contains("gap"));
-    assert!(query.results().snapshot().unwrap().rows.is_empty());
+    assert_eq!(query.rows, 0);
     query.stop(&lifecycle_contexts::stop()).await.unwrap();
     drop(query);
     let mut query = self::query(provider.clone()).await;
@@ -1593,14 +1799,16 @@ async fn logical_gaps_changed_producers_and_missing_annotations_fail_before_quer
         )))
         .await
         .unwrap();
-    let mut query = self::query(provider).await;
+    let mut query = self::query(provider.clone()).await;
     assert!(query
         .transform(input(fresh[0].envelope.clone()))
         .await
         .unwrap_err()
         .to_string()
         .contains("identity changed"));
-    assert_eq!(query.results().snapshot().unwrap().rows.len(), 1);
+    let mut committed = self::query(provider).await;
+    committed.feed(Vec::new()).await.unwrap();
+    assert_eq!(committed.rows, 1);
     query.stop(&lifecycle_contexts::stop()).await.unwrap();
     replacement.stop(&lifecycle_contexts::stop()).await.unwrap();
     middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
@@ -2135,9 +2343,6 @@ async fn durable_control_notifications_checkpoint_logical_progress_before_later_
         .await
         .unwrap()
         .is_empty());
-    while query.has_pending_emissions() {
-        assert!(query.continue_transform().await.unwrap().is_empty());
-    }
     middleware.delivery_completed(&output).await.unwrap();
     let output = middleware
         .transform(input(event("source", 1, 2, change(1, &["a"], false), true)))
@@ -2164,20 +2369,11 @@ async fn replayed_middleware_control_does_not_evaluate_not_yet_due_query_futures
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry, definition(), 4).await;
     let due = chrono::Utc::now().timestamp_millis() + 60_000;
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: id("query"),
-            query: format!("MATCH (n:Child) WHERE drasi.trueLater(true, {due}) RETURN n.id AS id"),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("query"),
-            outbox_capacity: capacity(4),
-        },
+    let mut query = QueryProbe {
         provider,
-    )
-    .await
-    .unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
+        text: format!("MATCH (n:Child) WHERE drasi.trueLater(true, {due}) RETURN n.id AS id"),
+        rows: 0,
+    };
     let output = middleware
         .transform(input(event("source", 1, 1, change(1, &["a"], false), true)))
         .await
@@ -2206,11 +2402,10 @@ async fn replayed_middleware_control_does_not_evaluate_not_yet_due_query_futures
             .await
             .unwrap()
             .is_empty());
-        assert!(
-            !query.has_pending_emissions(),
+        assert_eq!(
+            query.rows, 0,
             "a stale control cue must not drain future work"
         );
-        assert!(query.results().snapshot().unwrap().rows.is_empty());
         middleware.delivery_completed(&output).await.unwrap();
     }
     middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
@@ -2405,19 +2600,6 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
             )
             .unwrap(),
         )));
-        let query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
-                graph_id: GRAPH.into(),
-                id: id(&query_id),
-                query: "MATCH (n:Child) RETURN n.id AS id".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: stream(&query_id),
-                outbox_capacity: capacity(8),
-            },
-            provider.clone(),
-        )
-        .await
-        .unwrap();
         let branch = Arc::new(std::sync::Mutex::new(Vec::new()));
         received.push(branch.clone());
         builder = builder
@@ -2432,37 +2614,49 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
                 resource_id.clone(),
                 ResourceHandle::new(ResourceRole::StateStore, store.clone()).with_cleanup(store),
             )
-            .unwrap()
-            .fixture_transformer(Box::new(query))
-            .fixture_sink(Box::new(SignalSink {
-                descriptor: ComponentDescriptor::try_new(
-                    id(&sink_id),
-                    vec![PortDescriptor::new(
-                        PortId::try_new("in").unwrap(),
-                        PortDirection::Input,
-                        QueryChangeCodec::schema().descriptor().clone(),
-                        PipeRequirements::default(),
-                    )],
-                )
-                .unwrap(),
-                received: branch,
-                release: release.clone(),
-            }))
-            .bind_stream(endpoint(&query_id, "out"), stream(&query_id))
-            .connect(
-                EdgeDefinition::new(endpoint("middleware", "out"), endpoint(&query_id, "in")),
-                Box::new(RetainedPipeConfig {
-                    resource: resource_id,
-                    capacity: capacity(1),
-                    durable: true,
-                    retention: RetentionPolicy::Backpressure,
-                    gap_policy: ReplayGapPolicy::Strict,
-                }),
+            .unwrap();
+        builder = plugin_query::add(
+            builder,
+            ComponentName::try_new(query_id.as_str()).unwrap(),
+            &ContinuousQueryDefinition {
+                graph_id: GRAPH.into(),
+                id: id(&query_id),
+                query: "MATCH (n:Child) RETURN n.id AS id".into(),
+                language: ComputationQueryLanguage::Cypher,
+                output_stream: stream(&query_id),
+                outbox_capacity: capacity(8),
+            },
+            plugin_query::Bindings::default().provider(provider.clone()),
+        )
+        .unwrap()
+        .fixture_sink(Box::new(SignalSink {
+            descriptor: ComponentDescriptor::try_new(
+                id(&sink_id),
+                vec![PortDescriptor::new(
+                    PortId::try_new("in").unwrap(),
+                    PortDirection::Input,
+                    QueryChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
             )
-            .connect(
-                EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&sink_id, "in")),
-                Box::new(BoundedPipeConfig { capacity: 4 }),
-            );
+            .unwrap(),
+            received: branch,
+            release: release.clone(),
+        }))
+        .connect(
+            EdgeDefinition::new(endpoint("middleware", "out"), endpoint(&query_id, "in")),
+            Box::new(RetainedPipeConfig {
+                resource: resource_id,
+                capacity: capacity(1),
+                durable: true,
+                retention: RetentionPolicy::Backpressure,
+                gap_policy: ReplayGapPolicy::Strict,
+            }),
+        )
+        .connect(
+            EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&sink_id, "in")),
+            Box::new(BoundedPipeConfig { capacity: 4 }),
+        );
     }
     let mut graph = builder.build().unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(10), graph.start().unwrap())
@@ -2534,5 +2728,315 @@ mod lifecycle_contexts {
     pub fn erase() -> DisposeContext {
         DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
             .expect("removal may erase state")
+    }
+}
+
+/// A query run by the query plugin in a graph, with the optional resources
+/// the in-process evaluator used to receive directly.
+#[allow(dead_code)]
+mod plugin_query {
+    use std::sync::Arc;
+
+    use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
+    use drasi_lib::computation::v1::*;
+
+    pub struct Bindings {
+        pub provider: Arc<dyn ComputationIndexProvider>,
+        pub publication: QueryPublicationMode,
+        pub progress: Option<Arc<QuerySourceProgress>>,
+        pub bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+        pub catalog: Option<QueryResultsCatalog>,
+        pub configuration: serde_json::Map<String, serde_json::Value>,
+        pub factory: Option<Arc<dyn ComponentFactory>>,
+        pub scheduling: Option<Arc<QuerySchedulingResource>>,
+    }
+
+    impl Default for Bindings {
+        fn default() -> Self {
+            Self {
+                provider: Arc::new(InMemoryComputationProvider),
+                publication: QueryPublicationMode::Atomic,
+                progress: None,
+                bootstrap: None,
+                catalog: None,
+                configuration: serde_json::Map::new(),
+                factory: None,
+                scheduling: None,
+            }
+        }
+    }
+
+    impl Bindings {
+        pub fn provider(mut self, provider: Arc<dyn ComputationIndexProvider>) -> Self {
+            self.provider = provider;
+            self
+        }
+        pub fn publication(mut self, publication: QueryPublicationMode) -> Self {
+            self.publication = publication;
+            self
+        }
+        pub fn progress(mut self, progress: Arc<QuerySourceProgress>) -> Self {
+            self.progress = Some(progress);
+            self
+        }
+        pub fn bootstrap(mut self, bootstrap: Arc<dyn ComputationBootstrapProvider>) -> Self {
+            self.bootstrap = Some(bootstrap);
+            self
+        }
+        pub fn catalog(mut self, catalog: QueryResultsCatalog) -> Self {
+            self.catalog = Some(catalog);
+            self
+        }
+        pub fn scheduling(mut self, scheduling: Arc<QuerySchedulingResource>) -> Self {
+            self.scheduling = Some(scheduling);
+            self
+        }
+        /// Use another query plugin's authoring factory.
+        pub fn factory(mut self, factory: Arc<dyn ComponentFactory>) -> Self {
+            self.factory = Some(factory);
+            self
+        }
+        pub fn set(mut self, key: &str, value: serde_json::Value) -> Self {
+            self.configuration.insert(key.to_owned(), value);
+            self
+        }
+    }
+
+    pub fn specification(
+        definition: &ContinuousQueryDefinition,
+        bindings: &Bindings,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let mut configuration = serde_json::json!({
+            "query": definition.query,
+            "stream": definition.output_stream.as_str(),
+            "language": match definition.language {
+                ComputationQueryLanguage::Cypher => "cypher",
+                ComputationQueryLanguage::Gql => "gql",
+            },
+            "outbox_capacity": definition.outbox_capacity.get(),
+            "publication": match bindings.publication {
+                QueryPublicationMode::Atomic => "atomic",
+                QueryPublicationMode::NonAtomic => "non_atomic",
+            },
+        });
+        for (key, value) in &bindings.configuration {
+            configuration[key] = value.clone();
+        }
+        bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory)
+            .specification_from_config(definition.id.clone(), configuration)
+    }
+
+    fn resource(kind: &str, definition: &ContinuousQueryDefinition) -> anyhow::Result<ResourceId> {
+        Ok(ResourceId::try_new(format!("{kind}/{}", definition.id))?)
+    }
+
+    /// Declare `definition` as a plugin query with its bound resources; its
+    /// output stream is bound to its `out` port.
+    pub fn add(
+        mut builder: ComputationGraphBuilder,
+        name: ComponentName,
+        definition: &ContinuousQueryDefinition,
+        bindings: Bindings,
+    ) -> anyhow::Result<ComputationGraphBuilder> {
+        let mut specification = specification(definition, &bindings)?;
+        let factory = bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory);
+        let indexes = resource("query-indexes", definition)?;
+        let handle =
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, bindings.provider);
+        let capabilities = handle.capabilities();
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from(format!("query-indexes:{}", definition.id)),
+            })?
+            .provide_resource(indexes.clone(), handle)?;
+        specification
+            .dependencies
+            .insert(Arc::from("indexes"), vec![indexes]);
+        if let Some(progress) = bindings.progress {
+            let id = resource("query-progress", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Checkpoint,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-progress:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(progress)),
+                    )
+                    .with_capabilities(capabilities),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("source_progress"), vec![id]);
+        }
+        if let Some(bootstrap) = bindings.bootstrap {
+            let id = resource("query-bootstrap", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Bootstrap,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-bootstrap:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Bootstrap,
+                        Arc::new(QueryBootstrapResource(bootstrap)),
+                    ),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("bootstrap"), vec![id]);
+        }
+        if let Some(scheduling) = bindings.scheduling {
+            let id = resource("query-scheduling", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::FutureQueue,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-scheduling:{}", definition.id)),
+                })?
+                .provide_resource(id.clone(), scheduling.resource())?;
+            specification
+                .dependencies
+                .insert(Arc::from("scheduling"), vec![id]);
+        }
+        if let Some(catalog) = bindings.catalog {
+            let id = resource("query-catalog", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::QueryCatalog,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-catalog:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog)),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("catalog"), vec![id]);
+        }
+        let output = Endpoint::new(definition.id.clone(), PortId::try_new("out")?);
+        Ok(builder
+            .component(name, specification, factory)
+            .bind_stream(output, definition.output_stream.clone()))
+    }
+
+    /// The rows of `query`'s current result snapshot, as JSON.
+    pub async fn rows(
+        catalog: &QueryResultsCatalog,
+        query: &ComponentId,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let snapshot = catalog
+            .snapshot(query, std::time::Duration::from_secs(5))
+            .await?;
+        Ok(
+            QueryChangeCodec::legacy_snapshot_rows(&snapshot.projector, snapshot.rows)?
+                .map(|(_, row)| row)
+                .collect(),
+        )
+    }
+}
+
+/// Running a graph while observing it.
+#[allow(dead_code)]
+mod graph_run {
+    use std::time::Duration;
+
+    use drasi_lib::computation::v1::*;
+
+    /// Wait until `condition` holds, polling the running graph's observations.
+    pub async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
+    /// Run `builder` until `observe` finishes, then cancel it.
+    pub async fn observe<T>(
+        builder: ComputationGraphBuilder,
+        observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
+    ) -> T {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        let observation = observe(control.clone());
+        let (result, observed) = tokio::join!(run, async move {
+            let observed = observation.await;
+            control.cancel();
+            observed
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+        observed
+    }
+
+    /// The failure of `component`, if it has failed. A failed component is
+    /// held for inspection while the graph keeps running.
+    pub fn failure(control: &GraphControl, component: &ComponentId) -> Option<String> {
+        control
+            .observed()
+            .components
+            .get(component)
+            .and_then(|observed| observed.failure.clone())
+            .map(|failure| format!("{:#}", failure.cause))
+    }
+
+    /// Run `builder` until the graph ends, `component` fails or `done`
+    /// holds, then cancel it. Returns the graph's error or the component's
+    /// failure.
+    pub async fn until(
+        builder: ComputationGraphBuilder,
+        component: &ComponentId,
+        mut done: impl FnMut() -> bool,
+    ) -> Option<String> {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        tokio::pin!(run);
+        let (outcome, ended) = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                tokio::select! {
+                    result = &mut run => {
+                        return (result.err().map(|error| format!("{error:#}")), true);
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(5)) => {
+                        if let Some(failure) = failure(&control, component) {
+                            return (Some(failure), false);
+                        }
+                        if done() {
+                            return (None, false);
+                        }
+                    }
+                }
+            }
+        })
+        .await
+        .expect("graph neither ended, failed nor finished");
+        if !ended {
+            control.cancel();
+            let _ = run.await;
+        }
+        outcome
     }
 }

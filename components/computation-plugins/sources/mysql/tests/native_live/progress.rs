@@ -25,7 +25,7 @@ struct Group {
     database: Database,
     settings: MySqlConfig,
     consumers: Arc<ConsumerProgressSet>,
-    queries: Vec<ContinuousQueryTransformer>,
+    queries: Vec<LiveQuery>,
 }
 
 impl Group {
@@ -45,7 +45,7 @@ impl Group {
         )?);
         let mut queries = Vec::new();
         for owner in owners {
-            let mut query = ContinuousQueryTransformer::new(
+            let mut query = LiveQuery::new(
                 ContinuousQueryDefinition {
                     graph_id: GRAPH.into(),
                     id: owner.component_id().clone(),
@@ -55,8 +55,7 @@ impl Group {
                     outbox_capacity: NonZeroUsize::new(20).unwrap(),
                 },
                 Arc::new(InMemoryComputationProvider),
-            )
-            .await?
+            )?
             .with_source_progress(owner)?;
             query.start(&lifecycle_ctx::start()).await?;
             queries.push(query);

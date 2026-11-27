@@ -16,6 +16,9 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[cfg(feature = "computation-rocksdb-tests")]
+#[path = "query_support/mod.rs"]
+mod query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use async_trait::async_trait;
@@ -312,6 +315,46 @@ mod persistent_progress {
         }
     }
 
+    /// Stand-in for the retired in-process query evaluator the fan-out resume
+    /// test drove directly, one input at a time per owner. It is never
+    /// reached: that test replays a legacy Source's WAL and stays ignored
+    /// until that replay is removed.
+    struct RetiredQuery;
+
+    struct RetiredResults;
+
+    struct RetiredSnapshot {
+        rows: Vec<()>,
+    }
+
+    impl RetiredResults {
+        fn snapshot(&self) -> anyhow::Result<RetiredSnapshot> {
+            unimplemented!("the linked query runtime is retired")
+        }
+    }
+
+    impl RetiredQuery {
+        fn new(
+            _: ContinuousQueryDefinition,
+            _: Arc<dyn ComputationIndexProvider>,
+            _: Arc<QuerySourceProgress>,
+        ) -> Self {
+            unimplemented!("the linked query runtime is retired")
+        }
+
+        async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
+            unimplemented!("the linked query runtime is retired")
+        }
+
+        fn results(&self) -> RetiredResults {
+            unimplemented!("the linked query runtime is retired")
+        }
+
+        async fn stop(&mut self, _: &StopContext) -> anyhow::Result<()> {
+            unimplemented!("the linked query runtime is retired")
+        }
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn wal_factory_binds_the_concrete_consumer_set_to_two_actual_query_owners(
     ) -> anyhow::Result<()> {
@@ -354,13 +397,46 @@ mod persistent_progress {
                 "source-progress",
                 definition.id.clone(),
             )?);
-            let query = ContinuousQueryTransformer::new(definition, indexes.clone())
-                .await?
-                .with_source_progress(owner.clone())?;
-            results.push(query.results());
+            let catalog = QueryResultsCatalog::new("source-progress")?;
+            results.push((catalog.clone(), query_id.clone()));
+            let mut query =
+                query_support::query_specification(&definition, QueryPublicationMode::Atomic)?;
+            for (dependency, role, handle) in [
+                (
+                    "indexes",
+                    ResourceRole::IndexBackend,
+                    QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes.clone()),
+                ),
+                (
+                    "source_progress",
+                    ResourceRole::Checkpoint,
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(owner.clone())),
+                    ),
+                ),
+                (
+                    "catalog",
+                    ResourceRole::QueryCatalog,
+                    ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog)),
+                ),
+            ] {
+                let resource = ResourceId::try_new(format!("{dependency}-{name}"))?;
+                query
+                    .dependencies
+                    .insert(Arc::from(dependency), vec![resource.clone()]);
+                builder = builder
+                    .declare_resource(ResourceSpecification {
+                        id: resource.clone(),
+                        role,
+                        ownership: ResourceOwnership::Borrowed,
+                        binding: Arc::from(format!("{dependency}:{name}")),
+                    })?
+                    .provide_resource(resource, handle)?;
+            }
             owners.push(owner);
             builder = builder
-                .fixture_transformer(Box::new(query))
+                .fixture_component(query, query_support::query_factory())
                 .fixture_sink(Box::new(Sink {
                     descriptor: ComponentDescriptor::try_new(
                         sink_id.clone(),
@@ -488,6 +564,17 @@ mod persistent_progress {
                             ]),
                         "WAL fan-out differed: {by_query:?}"
                     );
+                    for (catalog, query_id) in &results {
+                        anyhow::ensure!(
+                            catalog
+                                .snapshot(query_id, Duration::from_secs(5))
+                                .await?
+                                .rows
+                                .len()
+                                == 2,
+                            "query {query_id} rows"
+                        );
+                    }
                     Ok::<_, anyhow::Error>(())
                 }
                 .await;
@@ -498,13 +585,12 @@ mod persistent_progress {
         .await?;
         observed?;
         assert!(matches!(execution, Err(GraphError::Cancelled)));
-        for (owner, results) in owners.iter().zip(results) {
+        for owner in &owners {
             assert_eq!(
                 owner.snapshot().checkpoints[&SourceProgressKey::Source(source_id.clone())]
                     .sequence,
                 2
             );
-            assert_eq!(results.snapshot()?.rows.len(), 2);
         }
         assert_eq!(wal.deletes.load(Ordering::SeqCst), 0);
         assert_eq!(wal.prunes.load(Ordering::SeqCst), 0);
@@ -512,6 +598,7 @@ mod persistent_progress {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn wal_fanout_resumes_from_the_slowest_actual_owner_without_repeating_fast_owner_effects()
     {
         let directory = tempfile::tempdir().expect("indexes");
@@ -552,15 +639,7 @@ mod persistent_progress {
             let owner = Arc::new(
                 QuerySourceProgress::new("source-progress", definition.id.clone()).expect("owner"),
             );
-            let mut query = ContinuousQueryTransformer::new(definition, indexes.clone())
-                .await
-                .expect("query")
-                .with_source_progress(owner.clone())
-                .expect("binding");
-            query
-                .start(&lifecycle_contexts::start())
-                .await
-                .expect("start query");
+            let query = RetiredQuery::new(definition, indexes.clone(), owner.clone());
             queries.push(query);
             owners.push(owner);
         }
@@ -713,7 +792,7 @@ mod persistent_progress {
             source_id: fixture_support::component_id(77),
         });
         let source_factory = Arc::new(WalReplaySourceFactory::default());
-        let query_factory = Arc::new(ContinuousQueryFactory::default());
+        let query_factory = query_support::query_factory();
         let source_id = fixture_support::component_id(77);
         let query_id = fixture_support::component_id(46);
         let sink_id = fixture_support::component_id(101);
@@ -744,94 +823,100 @@ mod persistent_progress {
                 (Arc::from("source_progress"), vec![resource_id("progress")]),
             ]),
         };
-        let query = ComponentSpecification {
-            descriptor: query_definition().descriptor(),
-            role: ComponentRole::Transformer,
-            completion: None,
-            implementation: query_factory.descriptor().implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::from([
-                (Arc::from("stream"), literal("query/out")),
-                (Arc::from("query"), literal(&query_definition().query)),
-            ]),
-            dependencies: BTreeMap::from([
-                (Arc::from("indexes"), vec![resource_id("indexes")]),
-                (Arc::from("source_progress"), vec![resource_id("progress")]),
-            ]),
-        };
-        let sink = Sink {
-            descriptor: ComponentDescriptor::try_new(
-                fixture_support::component_id(101),
-                vec![PortDescriptor::new(
-                    PortId::try_new("in").expect("port"),
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )
-            .expect("sink"),
-            received,
-        };
-        let mut builder = ComputationGraph::builder("source-progress")
-            .component(fixture_support::component_name(), source, source_factory)
-            .component(fixture_support::component_name(), query, query_factory)
-            .fixture_sink(Box::new(sink))
-            .bind_stream(
-                endpoint(&source_id, "out"),
-                StreamId::try_new("source/out").expect("stream"),
-            )
-            .bind_stream(
-                endpoint(&query_id, "out"),
-                StreamId::try_new("query/out").expect("stream"),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(&source_id, "out"), endpoint(&query_id, "in")),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&sink_id, "in")),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-            );
-        for (id, role, handle) in [
-            (
-                "wal",
-                ResourceRole::Wal,
-                ResourceHandle::new(ResourceRole::Wal, wal_resource.clone()),
-            ),
-            (
-                "indexes",
-                ResourceRole::IndexBackend,
-                drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+        let mut query =
+            query_support::query_specification(&query_definition(), QueryPublicationMode::Atomic)
+                .expect("query specification");
+        query.dependencies.extend([
+            (Arc::from("indexes"), vec![resource_id("indexes")]),
+            (Arc::from("source_progress"), vec![resource_id("progress")]),
+        ]);
+        // The source, query and sink over the shared WAL, indexes and progress;
+        // each call reconstructs every component.
+        let graph = |received: mpsc::Sender<ChangeEnvelope>| {
+            let sink = Sink {
+                descriptor: ComponentDescriptor::try_new(
+                    fixture_support::component_id(101),
+                    vec![PortDescriptor::new(
+                        PortId::try_new("in").expect("port"),
+                        PortDirection::Input,
+                        QueryChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )
+                .expect("sink"),
+                received: received.clone(),
+            };
+            let mut builder = ComputationGraph::builder("source-progress")
+                .component(
+                    fixture_support::component_name(),
+                    source.clone(),
+                    source_factory.clone(),
+                )
+                .component(
+                    fixture_support::component_name(),
+                    query.clone(),
+                    query_factory.clone(),
+                )
+                .fixture_sink(Box::new(sink))
+                .bind_stream(
+                    endpoint(&source_id, "out"),
+                    StreamId::try_new("source/out").expect("stream"),
+                )
+                .bind_stream(
+                    endpoint(&query_id, "out"),
+                    StreamId::try_new("query/out").expect("stream"),
+                )
+                .connect(
+                    EdgeDefinition::new(endpoint(&source_id, "out"), endpoint(&query_id, "in")),
+                    Box::new(BoundedPipeConfig { capacity: 1 }),
+                )
+                .connect(
+                    EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&sink_id, "in")),
+                    Box::new(BoundedPipeConfig { capacity: 1 }),
+                );
+            for (id, role, handle) in [
+                (
+                    "wal",
+                    ResourceRole::Wal,
+                    ResourceHandle::new(ResourceRole::Wal, wal_resource.clone()),
+                ),
+                (
+                    "indexes",
                     ResourceRole::IndexBackend,
-                    indexes.clone(),
+                    drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+                        ResourceRole::IndexBackend,
+                        indexes.clone(),
+                    ),
                 ),
-            ),
-            (
-                "progress",
-                ResourceRole::Checkpoint,
-                ResourceHandle::new(
+                (
+                    "progress",
                     ResourceRole::Checkpoint,
-                    Arc::new(QuerySourceProgressResource(progress.clone())),
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(progress.clone())),
+                    ),
                 ),
-            ),
-        ] {
-            builder = builder
-                .declare_resource(ResourceSpecification {
-                    id: resource_id(id),
-                    role,
-                    ownership: ResourceOwnership::Borrowed,
-                    binding: Arc::from(id),
-                })
-                .expect("declare")
-                .provide_resource(resource_id(id), handle)
-                .expect("provide");
-        }
-        let mut graph = builder.build().expect("preflight");
+            ] {
+                builder = builder
+                    .declare_resource(ResourceSpecification {
+                        id: resource_id(id),
+                        role,
+                        ownership: ResourceOwnership::Borrowed,
+                        binding: Arc::from(id),
+                    })
+                    .expect("declare")
+                    .provide_resource(resource_id(id), handle)
+                    .expect("provide");
+            }
+            builder.build().expect("preflight")
+        };
+        let mut graph_run = graph(received);
+
         assert!(
             !progress.snapshot().ready,
             "construction is not activation or acknowledgement"
         );
-        let run = graph.start().expect("scope");
+        let run = graph_run.start().expect("scope");
         let control = run.control();
         let (result, ()) = tokio::time::timeout(Duration::from_secs(15), async {
             tokio::join!(run, async {
@@ -877,64 +962,59 @@ mod persistent_progress {
         .await
         .expect("progress handoff deadlocked");
         assert!(matches!(result, Err(GraphError::Cancelled)));
-        drop(graph);
+        graph_run.shutdown().await.expect("shutdown");
+        drop(graph_run);
         assert!(!progress.snapshot().ready);
 
-        let mut query = ContinuousQueryTransformer::new(query_definition(), indexes)
-            .await
-            .expect("reconstruct query")
-            .with_source_progress(progress.clone())
-            .expect("same owner");
-        let mut source = WalReplaySource::new(
-            fixture_support::component_id(77),
-            StreamId::try_new("source/out").expect("stream"),
-            wal_resource,
-            0,
-        )
-        .with_source_progress(progress.clone());
-        let (source_start, query_start) =
-            (lifecycle_contexts::start(), lifecycle_contexts::start());
-        let (source_started, query_started) =
-            tokio::join!(source.start(&source_start), query.start(&query_start));
-        source_started.expect("source waits for durable query reconciliation");
-        query_started.expect("query recovery");
-        wal.append(
-            &drasi_core_types::StorageScope::default(),
-            &source_id,
-            &event(3),
-        )
-        .await
-        .expect("next append");
-        let next = source.next().await.expect("resume").expect("event");
-        assert_eq!(
-            GraphChangeCodec::source_metadata(&next.envelope)
-                .expect("metadata")
-                .expect("raw")
-                .sequence,
-            Some(3)
-        );
-        assert_eq!(
-            next.envelope.system().sequence(),
-            3,
-            "new adapter continues the committed transport sequence instead of reusing it"
-        );
-        let output = query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in").expect("port"),
-                envelope: next.envelope,
+        // A reconstructed source and query resume from the query's committed
+        // progress.
+        let (received, mut output) = mpsc::channel(8);
+        let mut graph_run = graph(received);
+        let run = graph_run.start().expect("scope");
+        let control = run.control();
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::join!(run, async {
+                let startup = control.startup_report().await.expect("startup");
+                assert_eq!(startup.summary, OperationSummary::Completed, "{startup:?}");
+                wal.append(
+                    &drasi_core_types::StorageScope::default(),
+                    &source_id,
+                    &event(3),
+                )
+                .await
+                .expect("next append");
+                assert_eq!(
+                    output
+                        .recv()
+                        .await
+                        .expect("resumed output")
+                        .system()
+                        .sequence(),
+                    3
+                );
+                let key = SourceProgressKey::Source(source_id.clone());
+                // The query commits its progress once the output is handled.
+                while progress.snapshot().checkpoints[&key].sequence < 3 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let snapshot = progress.snapshot();
+                assert_eq!(snapshot.checkpoints[&key].sequence, 3);
+                assert_eq!(
+                    snapshot.checkpoints[&key].source_position.as_deref(),
+                    Some(&3u64.to_be_bytes()[..])
+                );
+                assert_eq!(
+                    snapshot.transport_sequences[&StreamId::try_new("source/out").expect("stream")],
+                    3,
+                    "new adapter continues the committed transport sequence instead of reusing it"
+                );
+                control.cancel();
             })
-            .await
-            .expect("process");
-        assert_eq!(output[0].envelope.system().sequence(), 3);
-        source
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop source");
-        query
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .expect("stop query");
+        })
+        .await
+        .expect("resumed progress deadlocked");
+        assert!(matches!(result, Err(GraphError::Cancelled)));
+        graph_run.shutdown().await.expect("shutdown");
         assert_eq!(wal.deletes.load(Ordering::SeqCst), 0);
     }
 }

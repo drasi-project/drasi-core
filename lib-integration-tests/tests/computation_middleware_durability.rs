@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #![cfg(test)]
+
 #![cfg(feature = "computation-middleware-tests")]
 
 use anyhow::{Context, Result};
@@ -25,7 +26,6 @@ use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
     computation::v1::*,
-    DrasiLib,
 };
 use std::{io::Write, num::NonZeroUsize, process::Stdio, sync::Arc, time::Duration};
 
@@ -103,7 +103,9 @@ fn source_input(sequence: u64, update: bool, raw_metadata: bool) -> Result<Input
     })
 }
 
-async fn persistent_query(path: &std::path::Path) -> Result<ContinuousQueryTransformer> {
+type Query = drasi_host_sdk::computation::NativeComponentProxy;
+
+async fn persistent_query(path: &std::path::Path) -> Result<Query> {
     persistent_query_named(
         path,
         ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?,
@@ -112,23 +114,35 @@ async fn persistent_query(path: &std::path::Path) -> Result<ContinuousQueryTrans
     .await
 }
 
+/// A persistent query from the continuous query plugin, driven directly.
 async fn persistent_query_named(
     path: &std::path::Path,
     id: ComponentId,
     output_stream: StreamId,
-) -> Result<ContinuousQueryTransformer> {
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
+) -> Result<Query> {
+    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .context("indexed query factory")?;
+    let mut query = factory.create_component_with_processing(
+        id,
+        serde_json::json!({
+            "query": "MATCH (n:Child) RETURN n.id AS id",
+            "stream": output_stream.as_str(),
+            "outboxCapacity": 8,
+        }),
+        drasi_computation_plugin_sdk::Scope {
+            instance_id: "middleware-durability".into(),
             graph_id: "middleware-durability".into(),
-            id,
-            query: "MATCH (n:Child) RETURN n.id AS id".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream,
-            outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
+            generation: 1,
         },
         LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false))),
-    )
-    .await?;
+    )?;
+    query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;
     Ok(query)
 }
@@ -152,9 +166,18 @@ async fn durable_middleware(
     Ok(middleware)
 }
 
-fn child_ids(query: &ContinuousQueryTransformer) -> Result<Vec<String>> {
+async fn child_ids(query: &Query) -> Result<Vec<String>> {
     let mut values = Vec::new();
-    for row in query.results().snapshot()?.rows.values() {
+    let rows = query
+        .query_api()
+        .context("query API")?
+        .recovery_reader()
+        .context("query recovery reader")?
+        .recovery_view(None)
+        .await?
+        .snapshot
+        .rows;
+    for row in rows.values() {
         let row = QueryChangeCodec::decode_row(row)?;
         let Some(VariableValue::String(value)) = row.values.get("id") else {
             anyhow::bail!("query row omitted its child ID");
@@ -165,20 +188,18 @@ fn child_ids(query: &ContinuousQueryTransformer) -> Result<Vec<String>> {
     Ok(values)
 }
 
-async fn deliver(
-    query: &mut ContinuousQueryTransformer,
-    outputs: &[OutputEnvelope],
-) -> Result<usize> {
+async fn deliver(query: &mut Query, outputs: &[OutputEnvelope]) -> Result<usize> {
     let mut emitted = 0;
     for output in outputs {
-        emitted += query
+        let output = query
             .transform(InputEnvelope {
                 execution_context: Default::default(),
                 port: PortId::try_new("in")?,
                 envelope: output.envelope.clone(),
             })
-            .await?
-            .len();
+            .await?;
+        query.delivery_completed(&output).await?;
+        emitted += output.len();
     }
     Ok(emitted)
 }
@@ -186,9 +207,10 @@ async fn deliver(
 #[tokio::test]
 async fn persistent_query_must_not_silently_accept_volatile_stateful_middleware() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let registry_owner = lib_integration_tests::query_builder().build().await?;
-    let mut middleware =
-        MiddlewareTransformer::new(definition()?, registry_owner.middleware_registry())?;
+    let mut middleware = MiddlewareTransformer::new(
+        definition()?,
+        drasi_computation_transformer_query::default_middleware_registry(),
+    )?;
     middleware.start(&lifecycle_contexts::start()).await?;
     let mut query = persistent_query(directory.path()).await?;
     let mut output = middleware.transform(input(1, false)?).await?;
@@ -201,17 +223,32 @@ async fn persistent_query_must_not_silently_accept_volatile_stateful_middleware(
         })
         .await;
     assert!(accepted.is_err(), "persistent query must reject a known volatile middleware boundary rather than imply restart safety");
-    assert!(query.results().snapshot()?.rows.is_empty());
+    assert!(
+        format!("{:#}", accepted.as_ref().expect_err("rejected input"))
+            .contains("cannot recover through volatile middleware"),
+        "{accepted:?}"
+    );
+    // A query that refused its first input has no published results yet.
+    match query
+        .query_api()
+        .context("query API")?
+        .recovery_reader()
+        .context("query recovery reader")?
+        .recovery_view(None)
+        .await
+    {
+        Ok(view) => assert!(view.snapshot.rows.is_empty()),
+        Err(drasi_computation_contracts::OutputReadError::NotReady(_)) => {}
+        Err(error) => return Err(error.into()),
+    }
     middleware.stop(&lifecycle_contexts::stop()).await?;
     query.stop(&lifecycle_contexts::stop()).await?;
-    registry_owner.shutdown().await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery() -> Result<()> {
-    let registry_owner = lib_integration_tests::query_builder().build().await?;
-    let registry = registry_owner.middleware_registry();
+    let registry = drasi_computation_transformer_query::default_middleware_registry();
     for raw_metadata in [false, true] {
         for delivered_before_restart in [false, true] {
             let directory = tempfile::tempdir()?;
@@ -227,7 +264,7 @@ async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery()
                 assert_eq!(output.len(), 1);
                 if delivered_before_restart {
                     assert_eq!(deliver(&mut query, &output).await?, 1);
-                    assert_eq!(child_ids(&query)?, ["a", "b"]);
+                    assert_eq!(child_ids(&query).await?, ["a", "b"]);
                 }
                 // No completion callback: publication or its acknowledgement was lost.
                 middleware.stop(&lifecycle_contexts::stop()).await?;
@@ -258,7 +295,7 @@ async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery()
                 usize::from(!delivered_before_restart),
                 "logical progress, not fresh transport sequence, controls duplicate handling"
             );
-            assert_eq!(child_ids(&query)?, ["a", "b"]);
+            assert_eq!(child_ids(&query).await?, ["a", "b"]);
             middleware.delivery_completed(&replay).await?;
             assert!(!middleware.has_pending_emissions());
 
@@ -268,7 +305,7 @@ async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery()
             assert_eq!(update.len(), 1);
             deliver(&mut query, &update).await?;
             assert_eq!(
-                child_ids(&query)?,
+                child_ids(&query).await?,
                 ["a"],
                 "removed children must not survive reconstruction"
             );
@@ -277,7 +314,6 @@ async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery()
             query.stop(&lifecycle_contexts::stop()).await?;
         }
     }
-    registry_owner.shutdown().await?;
     Ok(())
 }
 
@@ -285,10 +321,9 @@ async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery()
 async fn full_middleware_retention_preserves_input_for_retry_after_durable_confirmation(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let registry_owner = lib_integration_tests::query_builder().build().await?;
     let mut middleware = durable_middleware(
         &directory.path().join("middleware"),
-        registry_owner.middleware_registry(),
+        drasi_computation_transformer_query::default_middleware_registry(),
         1,
     )
     .await?;
@@ -302,16 +337,15 @@ async fn full_middleware_retention_preserves_input_for_retry_after_durable_confi
         error.downcast_ref::<MiddlewareRecoveryError>(),
         Some(MiddlewareRecoveryError::RetentionExhausted)
     ));
-    assert!(child_ids(&query)?.is_empty());
+    assert!(child_ids(&query).await?.is_empty());
     deliver(&mut query, &first).await?;
     middleware.delivery_completed(&first).await?;
     let second = middleware.transform(input(2, true)?).await?;
     deliver(&mut query, &second).await?;
-    assert_eq!(child_ids(&query)?, ["a"]);
+    assert_eq!(child_ids(&query).await?, ["a"]);
     middleware.delivery_completed(&second).await?;
     middleware.stop(&lifecycle_contexts::stop()).await?;
     query.stop(&lifecycle_contexts::stop()).await?;
-    registry_owner.shutdown().await?;
     Ok(())
 }
 
@@ -324,10 +358,9 @@ async fn middleware_recovery_crash_worker() -> Result<()> {
     let phase = std::env::var("DRASI_MIDDLEWARE_CRASH_PHASE")?;
     let boundary = std::env::var("DRASI_MIDDLEWARE_CRASH_BOUNDARY")?;
     let raw_metadata = std::env::var("DRASI_MIDDLEWARE_CRASH_RAW")? == "true";
-    let registry_owner = lib_integration_tests::query_builder().build().await?;
     let mut middleware = durable_middleware(
         &root.join("middleware"),
-        registry_owner.middleware_registry(),
+        drasi_computation_transformer_query::default_middleware_registry(),
         8,
     )
     .await?;
@@ -356,11 +389,11 @@ async fn middleware_recovery_crash_worker() -> Result<()> {
         saved.sync_all()?;
         if boundary != "before-delivery" {
             deliver(&mut first, &output).await?;
-            assert_eq!(child_ids(&first)?, ["a", "b"]);
+            assert_eq!(child_ids(&first).await?, ["a", "b"]);
         }
         if matches!(boundary.as_str(), "after-delivery" | "after-confirmation") {
             deliver(&mut second, &output).await?;
-            assert_eq!(child_ids(&second)?, ["a", "b"]);
+            assert_eq!(child_ids(&second).await?, ["a", "b"]);
         }
         if boundary == "after-confirmation" {
             middleware.delivery_completed(&output).await?;
@@ -393,8 +426,8 @@ async fn middleware_recovery_crash_worker() -> Result<()> {
         );
         middleware.delivery_completed(&replay).await?;
     }
-    assert_eq!(child_ids(&first)?, ["a", "b"]);
-    assert_eq!(child_ids(&second)?, ["a", "b"]);
+    assert_eq!(child_ids(&first).await?, ["a", "b"]);
+    assert_eq!(child_ids(&second).await?, ["a", "b"]);
 
     let update = middleware
         .transform(source_input(2, true, raw_metadata)?)
@@ -408,12 +441,11 @@ async fn middleware_recovery_crash_worker() -> Result<()> {
     deliver(&mut first, &update).await?;
     deliver(&mut second, &update).await?;
     middleware.delivery_completed(&update).await?;
-    assert_eq!(child_ids(&first)?, ["a"]);
-    assert_eq!(child_ids(&second)?, ["a"]);
+    assert_eq!(child_ids(&first).await?, ["a"]);
+    assert_eq!(child_ids(&second).await?, ["a"]);
     middleware.stop(&lifecycle_contexts::stop()).await?;
     first.stop(&lifecycle_contexts::stop()).await?;
     second.stop(&lifecycle_contexts::stop()).await?;
-    registry_owner.shutdown().await?;
     Ok(())
 }
 

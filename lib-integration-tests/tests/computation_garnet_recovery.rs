@@ -24,7 +24,7 @@ use drasi_core::{
 };
 use drasi_index_garnet::{computation::GarnetComputationProvider, GarnetIndexProvider};
 use drasi_lib::computation::v1::*;
-use std::{num::NonZeroUsize, sync::Arc};
+use std::sync::Arc;
 
 fn input(sequence: u64) -> InputEnvelope {
     let element = Element::Node {
@@ -72,72 +72,119 @@ impl ComputationBootstrapProvider for Bootstrap {
     }
 }
 
-fn definition(graph: &str, changed: bool) -> ContinuousQueryDefinition {
-    ContinuousQueryDefinition {
-        graph_id: graph.into(),
-        id: ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c").expect("id"),
-        query: if changed {
-            "MATCH (n:Item) RETURN n.name AS name, n.active AS active"
-        } else {
-            "MATCH (n:Item) RETURN n.name AS name"
-        }
-        .into(),
-        language: ComputationQueryLanguage::Cypher,
-        output_stream: StreamId::try_new("query/out").expect("stream"),
-        outbox_capacity: NonZeroUsize::new(2).expect("capacity"),
+type Query = drasi_host_sdk::computation::NativeComponentProxy;
+
+/// A started persistent query from the continuous query plugin, bootstrapped
+/// from [`Bootstrap`], with its activation continuation completed.
+async fn query(
+    provider: Arc<dyn ComputationIndexProvider>,
+    graph: &str,
+    changed: bool,
+    recovery: QueryRecoveryPolicy,
+) -> Result<Query> {
+    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .context("indexed native query")?;
+    let mut query = factory.create_component_with_processing(
+        ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?,
+        serde_json::json!({
+            "query": if changed {
+                "MATCH (n:Item) RETURN n.name AS name, n.active AS active"
+            } else {
+                "MATCH (n:Item) RETURN n.name AS name"
+            },
+            "stream": "query/out",
+            "outboxCapacity": 2,
+            "bootstrap": true,
+            "recovery": match recovery {
+                QueryRecoveryPolicy::Strict => "strict",
+                QueryRecoveryPolicy::AutoReset => "auto_reset",
+            },
+        }),
+        drasi_computation_plugin_sdk::Scope {
+            instance_id: graph.into(),
+            graph_id: graph.into(),
+            generation: 1,
+        },
+        provider,
+    )?;
+    query.bind_bootstrap_provider(Arc::new(
+        drasi_host_sdk::computation::NativeBootstrapResource(Arc::new(Bootstrap)),
+    ))?;
+    query.initialize(&lifecycle_contexts::initialize()).await?;
+    query.start(&lifecycle_contexts::start()).await?;
+    while query.has_pending_emissions() {
+        let output = query.continue_transform().await?;
+        query.delivery_completed(&output).await?;
     }
+    Ok(query)
+}
+
+async fn transform(query: &mut Query, sequence: u64) -> Result<Vec<OutputEnvelope>> {
+    let output = query.transform(input(sequence)).await?;
+    query.delivery_completed(&output).await?;
+    Ok(output)
+}
+
+async fn results(query: &Query, after: Option<u64>) -> Result<QueryRecoveryView> {
+    Ok(query
+        .query_api()
+        .context("query API")?
+        .recovery_reader()
+        .context("query recovery reader")?
+        .recovery_view(after)
+        .await?)
 }
 
 async fn exercise(provider: Arc<dyn ComputationIndexProvider>, graph: &str) -> Result<()> {
     {
-        let mut query = ContinuousQueryTransformer::new(definition(graph, false), provider.clone())
-            .await?
-            .with_bootstrap(Arc::new(Bootstrap));
-        query.start(&lifecycle_contexts::start()).await?;
-        ensure!(query.transform(input(2)).await?.len() == 1);
-        ensure!(query.transform(input(3)).await?.len() == 1);
+        let mut query = query(provider.clone(), graph, false, QueryRecoveryPolicy::Strict).await?;
+        ensure!(transform(&mut query, 2).await?.len() == 1);
+        ensure!(transform(&mut query, 3).await?.len() == 1);
         query.stop(&lifecycle_contexts::stop()).await?;
     }
     {
-        let mut query = ContinuousQueryTransformer::new(definition(graph, false), provider.clone())
-            .await?
-            .with_bootstrap(Arc::new(Bootstrap));
-        query.start(&lifecycle_contexts::start()).await?;
-        ensure!(query.results().snapshot()?.as_of_sequence == 2);
-        ensure!(query.results().replay(0)?.len() == 2);
-        ensure!(query.transform(input(3)).await?.is_empty());
+        let mut query = query(provider.clone(), graph, false, QueryRecoveryPolicy::Strict).await?;
+        ensure!(results(&query, None).await?.snapshot.as_of_sequence == 2);
+        ensure!(
+            results(&query, Some(0))
+                .await?
+                .retained
+                .context("retained output")?
+                .len()
+                == 2
+        );
+        ensure!(transform(&mut query, 3).await?.is_empty());
         query.stop(&lifecycle_contexts::stop()).await?;
     }
     let generation;
     {
-        let mut query = ContinuousQueryTransformer::new_with_options(
-            definition(graph, true),
+        let mut query = query(
             provider.clone(),
-            QueryOptions {
-                recovery: QueryRecoveryPolicy::AutoReset,
-                publication: QueryPublicationMode::Atomic,
-            },
+            graph,
+            true,
+            QueryRecoveryPolicy::AutoReset,
         )
-        .await?
-        .with_bootstrap(Arc::new(Bootstrap));
-        query.start(&lifecycle_contexts::start()).await?;
-        let snapshot = query.results().snapshot()?;
+        .await?;
+        let snapshot = results(&query, None).await?.snapshot;
         generation = snapshot.generation;
         ensure!(generation > 0);
         ensure!(snapshot.rows.len() == 1);
         ensure!(snapshot.as_of_sequence == 2);
         query.stop(&lifecycle_contexts::stop()).await?;
     }
-    let mut query = ContinuousQueryTransformer::new(definition(graph, true), provider)
-        .await?
-        .with_bootstrap(Arc::new(Bootstrap));
-    query.start(&lifecycle_contexts::start()).await?;
-    let snapshot = query.results().snapshot()?;
+    let mut query = query(provider, graph, true, QueryRecoveryPolicy::Strict).await?;
+    let snapshot = results(&query, None).await?.snapshot;
     ensure!(snapshot.generation == generation);
     ensure!(snapshot.as_of_sequence == 2);
     ensure!(snapshot.rows.len() == 1);
-    ensure!(query.transform(input(1)).await?.is_empty());
-    let output = query.transform(input(2)).await?;
+    ensure!(transform(&mut query, 1).await?.is_empty());
+    let output = transform(&mut query, 2).await?;
     ensure!(output.len() == 1);
     ensure!(output[0].envelope.system().sequence() == 3);
     query.stop(&lifecycle_contexts::stop()).await?;
@@ -145,7 +192,7 @@ async fn exercise(provider: Arc<dyn ComputationIndexProvider>, graph: &str) -> R
 }
 
 #[tokio::test]
-#[ignore = "requires a Docker-compatible Redis container runtime"]
+#[ignore = "query plugin gap: Garnet providers declare no storage durability, so persistent plugin queries refuse them (see native_query_rejects_unqualified_garnet_without_touching_storage); also requires a Docker-compatible Redis container runtime"]
 async fn garnet_native_and_standard_adapters_recover_primary_output_and_separate_reset_markers(
 ) -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;

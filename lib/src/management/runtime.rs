@@ -1201,8 +1201,10 @@ impl Driver {
             let ordinary = self
                 .runtime
                 .managed_components(
-                    &configuration.ordinary,
-                    &configuration.queries,
+                    crate::computation::runtime::managed::ManagedRecipes {
+                        ordinary: &configuration.ordinary,
+                        queries: &configuration.queries,
+                    },
                     &configuration.topology,
                     &self.applied,
                     &factories,

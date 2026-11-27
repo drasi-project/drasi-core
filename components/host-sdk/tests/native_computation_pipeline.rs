@@ -123,6 +123,24 @@ fn plugin() -> Result<Vec<Arc<NativePlugin>>> {
         .clone()
         .map_err(anyhow::Error::msg)
 }
+/// The statically linked continuous query plugin.
+fn query_plugin() -> Arc<NativePlugin> {
+    static PLUGIN: OnceLock<Arc<NativePlugin>> = OnceLock::new();
+    PLUGIN
+        .get_or_init(|| {
+            NativePlugin::from_definition(
+                drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+            )
+            .expect("query plugin")
+        })
+        .clone()
+}
+/// The query plugin's `QueryConfig` authoring factory.
+fn query_factory() -> Arc<dyn ComponentFactory> {
+    query_plugin()
+        .query_factory()
+        .expect("query authoring factory")
+}
 fn factory(plugin: &[Arc<NativePlugin>], name: &str) -> Result<Arc<NativeFactory>> {
     plugin
         .iter()
@@ -262,18 +280,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     )?);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id("managed-host")
         .with_component_factories(plugins.computation_factory_registry()?)
         .with_configuration_store(store.clone())
@@ -311,18 +318,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     core.shutdown().await?;
     let restored = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id("managed-host")
         .with_component_factories(plugins.computation_factory_registry()?)
         .with_configuration_store(store)
@@ -490,7 +486,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     }
     let plugin = plugin()?;
     let source = factory(&plugin, COUNTER)?;
-    let query = Arc::new(ContinuousQueryFactory::default());
+    let query = query_factory();
     let values = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::new(SinkFactory {
         descriptor: FactoryDescriptor {
@@ -503,37 +499,16 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         values: values.clone(),
     });
     let indexes = ResourceId::try_new("indexes")?;
-    let query_definition = ContinuousQueryDefinition {
-        graph_id: "managed-query".into(),
-        id: id("query"),
-        query: "MATCH (n:Counter) RETURN n.value AS value".into(),
-        language: ComputationQueryLanguage::Cypher,
-        output_stream: stream("query/out"),
-        outbox_capacity: NonZeroUsize::new(16).unwrap(),
-    };
-    let query_spec = ComponentSpecification {
-        descriptor: query_definition.descriptor(),
-        role: ComponentRole::Transformer,
-        completion: None,
-        implementation: query.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: [
-            (
-                Arc::from("query"),
-                ConfigurationValue::Literal(json!(query_definition.query)),
-            ),
-            (
-                Arc::from("language"),
-                ConfigurationValue::Literal(json!("cypher")),
-            ),
-            (
-                Arc::from("stream"),
-                ConfigurationValue::Literal(json!("query/out")),
-            ),
-        ]
-        .into(),
-        dependencies: [(Arc::from("indexes"), vec![indexes.clone()])].into(),
-    };
+    let mut query_spec = query.specification_from_config(
+        id("query"),
+        json!({
+            "query": "MATCH (n:Counter) RETURN n.value AS value",
+            "language": "cypher", "stream": "query/out", "outbox_capacity": 16,
+        }),
+    )?;
+    query_spec
+        .dependencies
+        .insert(Arc::from("indexes"), vec![indexes.clone()]);
     let sink_spec = ComponentSpecification {
         descriptor: ComponentDescriptor::try_new(
             id("sink"),
@@ -595,6 +570,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     for plugin in plugin {
         plugins.register_computation_plugin(plugin)?;
     }
+    plugins.register_computation_plugin(query_plugin())?;
     let mut factories = plugins.computation_factory_registry()?;
     factories.register(sink)?;
     let resources = Arc::new(drasi_host_sdk::management::HostManagementResources::new(
@@ -608,18 +584,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     )?);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_component_factories(factories)
         .with_management_resources(resources)
         .with_configuration_store(store)

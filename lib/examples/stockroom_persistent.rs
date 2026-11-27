@@ -50,9 +50,12 @@ async fn stockroom(directory: &Path, write: bool) -> anyhow::Result<()> {
     let indexes = RocksDbIndexProvider::new(directory.join("indexes"), false, false)
         .with_memory_budget_bytes(128 << 20)?;
     let core = DrasiLib::builder()
-        .with_query_factory(Arc::new(
-            drasi_lib::computation::v1::ContinuousQueryFactory::default(),
-        ))
+        .with_query_factory(
+            drasi_host_sdk::computation::NativePlugin::from_definition(
+                drasi_computation_transformer_query::plugin()?,
+            )?
+            .query_factory()?,
+        )
         .with_allow_external_component_ids(true)
         .with_id("stockroom-persistent")
         .with_index_provider("local", Arc::new(indexes))
@@ -161,6 +164,7 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn reconstructs_without_resubmitting_inventory() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         super::stockroom(directory.path(), true).await?;

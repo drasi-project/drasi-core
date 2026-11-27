@@ -84,20 +84,18 @@ async fn row_graph(
         Some(path) => libraries::indexes(path)?,
         None => Arc::new(InMemoryComputationProvider),
     };
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: ComponentBatch::GRAPH_ID.into(),
-            id: component_id(46),
-            query: "MATCH (n:person) RETURN n.id AS id, n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("results")?,
-            outbox_capacity: size(16),
-        },
-        indexes,
-    )
-    .await?
-    .with_source_progress(progress.clone())?
-    .with_recovery_scope(INSTANCE)?;
+    let mut query = PluginQuery {
+        instance: INSTANCE.into(),
+        progress: Some(progress.clone()),
+        ..PluginQuery::new(
+            component_id(46),
+            ComponentBatch::GRAPH_ID,
+            "MATCH (n:person) RETURN n.id AS id, n.name AS name",
+            "results",
+            16,
+        )
+    }
+    .create(indexes)?;
     if coordinated {
         let factory = plugins
             .bootstrap
@@ -208,7 +206,7 @@ async fn row_graph(
         .transformer(
             drasi_lib::computation::v1::ComponentName::try_new("query")
                 .expect("query component name"),
-            Box::new(query),
+            Box::new(query.into_component()),
         )
         .sink(
             drasi_lib::computation::v1::ComponentName::try_new("sink")
@@ -264,18 +262,7 @@ async fn row_graph(
         .build()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id(INSTANCE)
         .with_components(batch)
         .build()
@@ -429,19 +416,17 @@ async fn ordinary_row_restart_replays_only_the_unhandled_postgres_transaction_su
     let path = tempfile::tempdir()?;
     for restart in [false, true] {
         let progress = Arc::new(QuerySourceProgress::new("row-replay", component_id(46))?);
-        let mut query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
-                graph_id: "row-replay".into(),
-                id: component_id(46),
-                query: "MATCH (n:person) RETURN n.id AS id,n.name AS name".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new("results")?,
-                outbox_capacity: size(16),
-            },
-            libraries::indexes(path.path())?,
-        )
-        .await?
-        .with_source_progress(progress.clone())?;
+        let mut query = PluginQuery {
+            progress: Some(progress.clone()),
+            ..PluginQuery::new(
+                component_id(46),
+                "row-replay",
+                "MATCH (n:person) RETURN n.id AS id,n.name AS name",
+                "results",
+                16,
+            )
+        }
+        .create(libraries::indexes(path.path())?)?;
         query.start(&lifecycle_ctx::start()).await?;
         let mut source = drasi_computation_source_postgres::PostgresTransactionSource::rows(
             component_id(77),
@@ -500,19 +485,17 @@ async fn ordinary_row_reconnect_keeps_queued_work_and_replays_from_the_actual_pa
     let database = Database::new().await?;
     let path = tempfile::tempdir()?;
     let progress = Arc::new(QuerySourceProgress::new("row-reconnect", component_id(46))?);
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "row-reconnect".into(),
-            id: component_id(46),
-            query: "MATCH (n:person) RETURN n.id AS id,n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("results")?,
-            outbox_capacity: size(16),
-        },
-        libraries::indexes(path.path())?,
-    )
-    .await?
-    .with_source_progress(progress.clone())?;
+    let mut query = PluginQuery {
+        progress: Some(progress.clone()),
+        ..PluginQuery::new(
+            component_id(46),
+            "row-reconnect",
+            "MATCH (n:person) RETURN n.id AS id,n.name AS name",
+            "results",
+            16,
+        )
+    }
+    .create(libraries::indexes(path.path())?)?;
     query.start(&lifecycle_ctx::start()).await?;
     let mut source = drasi_computation_source_postgres::PostgresTransactionSource::rows(
         component_id(77),
@@ -722,11 +705,18 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
 
         settings["tables"] = json!(["initial"]);
         let provider = create(settings.clone(), ComponentBatch::GRAPH_ID)?;
-        let query=ContinuousQueryTransformer::new(ContinuousQueryDefinition {
-            graph_id:ComponentBatch::GRAPH_ID.into(),id:component_id(46),
-            query:"MATCH (n:initial) RETURN n.id AS id,n.label AS label,n.optional AS optional,n.items AS items,n.data AS data".into(),
-            language:ComputationQueryLanguage::Cypher,output_stream:StreamId::try_new("results")?,outbox_capacity:size(8),
-        },Arc::new(InMemoryComputationProvider)).await?.with_recovery_scope(INSTANCE)?.with_bootstrap(provider);
+        let query = PluginQuery {
+            instance: INSTANCE.into(),
+            bootstrap: Some(provider),
+            ..PluginQuery::new(
+                component_id(46),
+                ComponentBatch::GRAPH_ID,
+                "MATCH (n:initial) RETURN n.id AS id,n.label AS label,n.optional AS optional,n.items AS items,n.data AS data",
+                "results",
+                8,
+            )
+        }
+        .create(Arc::new(InMemoryComputationProvider))?;
         let results = query.results();
         let (sender, receiver) = tokio::sync::mpsc::channel(1);
         let ingress = Ingress {
@@ -755,7 +745,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new("query")
                     .expect("query component name"),
-                Box::new(query),
+                Box::new(query.into_component()),
             )
             .sink(
                 drasi_lib::computation::v1::ComponentName::try_new("sink")
@@ -811,18 +801,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             .build()?;
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(plugin_query_factory()?)
             .with_id(INSTANCE)
             .with_components(batch)
             .build()

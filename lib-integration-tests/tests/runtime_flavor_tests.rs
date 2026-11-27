@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder};
 use drasi_lib::channels::ResultDiff;
-use drasi_lib::computation::v1::ComponentLifecycle;
+use drasi_lib::computation::v1::{ComponentBatch, ComponentLifecycle, StreamId};
 use drasi_lib::{ComponentStatus, DrasiLib, Query};
 use drasi_reaction_application::ApplicationReactionBuilder;
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig, PropertyMapBuilder};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::timeout;
@@ -62,6 +62,30 @@ async fn test_spawn_blocking_works_on_multi_thread_runtime() {
     assert_eq!(result, 42);
 }
 
+/// A built-in graph source named `name`, ready to add to an instance.
+fn application_source(name: &str, id: &str) -> (ComponentBatch, ApplicationSourceHandle) {
+    let id = drasi_core::ComponentId::try_new(id).expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let (source, handle) = ApplicationSource::channel(
+        name,
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).expect("capacity"),
+    )
+    .expect("create application source");
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_core::ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(source),
+        )
+        .bind_stream(output, stream)
+        .build()
+        .expect("source batch");
+    (batch, handle)
+}
+
 /// Wait for a component to reach Running status via event notification.
 async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentId) {
     let mut rx = drasi.subscribe_all_component_events();
@@ -100,16 +124,8 @@ async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentI
 /// validating that the library functions correctly (and not just initializes)
 /// on a single-threaded runtime.
 async fn run_source_query_diff_cycle(instance_id: &str) {
-    let config = ApplicationSourceConfig {
-        properties: HashMap::new(),
-        durability: None,
-    };
-    let (app_source, app_handle) = ApplicationSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000013b")
-            .expect("fixture UUID"),
-        config,
-    )
-    .expect("create application source");
+    let (app_source, app_handle) =
+        application_source("flavor-source", "00000000-0000-0000-0000-00000000013b");
 
     let (app_reaction, reaction_handle) = ApplicationReactionBuilder::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000013c")
@@ -136,11 +152,7 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
     let drasi = Arc::new(
         lib_integration_tests::query_builder()
             .with_id(instance_id)
-            .with_source(
-                drasi_core::ComponentName::try_new("flavor-source")
-                    .expect("fixture component name"),
-                app_source,
-            )
+            .with_components(app_source)
             .with_query(query)
             .with_reaction(
                 drasi_core::ComponentName::try_new("flavor-reaction")
@@ -227,14 +239,8 @@ async fn test_source_query_diff_cycle_on_multi_thread_runtime() {
 
 async fn stop_query_helpers_after_native_stop(flavor: &str) -> anyhow::Result<()> {
     for operation in ["query", "query-instance", "all-queries", "instance"] {
-        let (source, source_handle) = ApplicationSource::new(
-            drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            ApplicationSourceConfig {
-                properties: HashMap::new(),
-                durability: None,
-            },
-        )?;
+        let (source, source_handle) =
+            application_source("source", "00000000-0000-0000-0000-00000000004d");
         let query = |id| {
             Query::cypher(id)
                 .query("MATCH (i:Item) RETURN i.name AS name")
@@ -247,10 +253,7 @@ async fn stop_query_helpers_after_native_stop(flavor: &str) -> anyhow::Result<()
         };
         let drasi = lib_integration_tests::query_builder()
             .with_id(format!("query-stop-{flavor}-{operation}"))
-            .with_source(
-                drasi_core::ComponentName::try_new("source").expect("fixture component name"),
-                source,
-            )
+            .with_components(source)
             .with_query(query(
                 drasi_core::ComponentName::try_new("query").expect("fixture component name"),
             )?)
@@ -273,6 +276,7 @@ async fn stop_query_helpers_after_native_stop(flavor: &str) -> anyhow::Result<()
             .id()
             .clone();
         let desired = control.desired_snapshot();
+        // The shared graph source is a neighbour of the query, not one of its helpers.
         let members: BTreeSet<_> = std::iter::once(id.clone())
             .chain(desired.edges.iter().filter_map(|edge| {
                 if edge.definition.to.component == id {
@@ -283,6 +287,7 @@ async fn stop_query_helpers_after_native_stop(flavor: &str) -> anyhow::Result<()
                     None
                 }
             }))
+            .filter(|member| member != source_handle.source_id())
             .collect();
         assert!(members.len() > 1);
         for member in &members {

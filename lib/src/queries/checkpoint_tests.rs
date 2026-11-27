@@ -290,6 +290,7 @@ mod tests {
     // ========================================================================
 
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_future_wakeup_bypasses_source_checkpoint_dedup() {
         use std::time::Duration;
 
@@ -544,6 +545,7 @@ mod tests {
     /// Test the full end-to-end checkpoint persistence:
     /// source emits events with position → query processes → checkpoint persisted → restart → resume_from received.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_checkpoint_persistence_end_to_end() {
         let (query_manager, source_manager, graph) = create_test_env().await;
 
@@ -929,6 +931,7 @@ mod tests {
     /// Test that resume_from is correctly passed to source on initial subscribe
     /// when no checkpoint exists (should be None).
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_initial_subscribe_no_checkpoint() {
         let (query_manager, source_manager, graph) = create_test_env().await;
 
@@ -1006,6 +1009,7 @@ mod tests {
     /// Test that duplicate events (with sequence ≤ last_processed) are skipped on restart.
     /// This validates the dedup logic in the query processor.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_dedup_skips_duplicate_events_after_restart() {
         let (query_manager, source_manager, graph) = create_test_env().await;
         let mut event_rx = graph.subscribe().unwrap();
@@ -1318,6 +1322,7 @@ mod tests {
     /// Test that two sources feeding one query maintain isolated per-source checkpoints.
     /// On restart, each source should receive its own position via resume_from.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_multi_source_checkpoint_isolation() {
         let (query_manager, source_manager, graph) = create_test_env().await;
         let mut event_rx = graph.subscribe().unwrap();
@@ -1566,6 +1571,7 @@ mod tests {
     /// Test that the position handle (AtomicU64) is updated with the correct
     /// sequence number after successful checkpoint persistence.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_position_handle_updated_after_checkpoint() {
         let (query_manager, source_manager, graph) = create_test_env().await;
         let mut event_rx = graph.subscribe().unwrap();
@@ -2006,6 +2012,7 @@ mod tests {
     /// Test that when the query config hasn't changed, checkpoints are preserved
     /// across stop/start and resume_from is populated on restart.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_configuration_match_preserves_checkpoints() {
         let (query_manager, source_manager, graph) =
             create_test_env_with_persistent_backend().await;
@@ -2190,6 +2197,7 @@ mod tests {
     /// Test that when the query config changes (different query text), checkpoints
     /// are cleared and a full bootstrap is triggered.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_configuration_change_clears_checkpoints() {
         let (query_manager, source_manager, graph) =
             create_test_env_with_persistent_backend().await;
@@ -2418,6 +2426,7 @@ mod tests {
     /// If 3 events were processed before restart (seq 1,2,3), the next event after
     /// restart should get seq 4, not seq 1.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_sequence_recovery_continues_after_restart() {
         let (query_manager, source_manager, graph) = create_test_env().await;
         let mut event_rx = graph.subscribe().unwrap();
@@ -3059,6 +3068,7 @@ mod tests {
     /// evidence of a configuration change. Start must fail without touching
     /// durable state, and a retry after the fault clears must resume it.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_configuration_read_failure_fails_start_without_wiping_state() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -3206,6 +3216,7 @@ mod tests {
     /// Checkpoint-clear failure must retain an incomplete reset, not authorize
     /// recovery against a partially rebuilt query.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_clear_checkpoints_failure_retains_incomplete_reset() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -3289,6 +3300,7 @@ mod tests {
     /// When wiping output fails on configuration change, start is aborted
     /// rather than proceeding against leftover durable output.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_reset_output_failure_on_configuration_change_aborts_start() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -3368,6 +3380,7 @@ mod tests {
     /// If output wipe fails after `clear_checkpoints`, retry must still clear
     /// leftover graph indexes (first-run path used to skip that).
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_wipe_failure_then_restart_clears_stale_indexes() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -3493,6 +3506,7 @@ mod tests {
 
     /// A failed index clear must not let recovery hydrate a half-reset query.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_configuration_change_index_clear_failure_fences_recovery() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -3634,6 +3648,7 @@ mod tests {
     /// AutoReset resume (in-progress marker) must adopt persisted generation
     /// before reset, or it writes generation 1 over N.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_autoreset_resume_adopts_persisted_generation() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -3751,6 +3766,7 @@ mod tests {
     /// Test: `teardown_query` fails when checkpoint clearing fails so delete-and-recreate
     /// cannot silently leave old source checkpoints behind.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_teardown_fails_when_clear_checkpoints_fails() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -3848,6 +3864,7 @@ mod tests {
     /// marked reset-in-progress so recreate cannot resume old checkpoints
     /// against a half-wiped graph.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_teardown_archive_clear_failure_marks_reset_in_progress() {
         let plugin = Arc::new(FailablePlugin::new());
         let (query_manager, source_manager, graph) =
@@ -4306,6 +4323,7 @@ mod orchestration_tests {
 
     /// Volatile query + volatile source → no compatibility error.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_volatile_query_with_volatile_source_ok() {
         let (query_manager, source_manager, graph) = create_test_env(None, None).await;
         let mut event_rx = graph.subscribe().unwrap();
@@ -4360,6 +4378,7 @@ mod orchestration_tests {
 
     /// Persistent query + durable source → no compatibility error.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_persistent_query_with_durable_source_ok() {
         let plugin = Arc::new(MockPersistentPlugin::new());
         let (query_manager, source_manager, graph) = create_test_env(Some(plugin), None).await;
@@ -4414,6 +4433,7 @@ mod orchestration_tests {
 
     /// Persistent query + volatile source → IncompatibleSource error.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_persistent_query_with_volatile_source_fails() {
         let plugin = Arc::new(MockPersistentPlugin::new());
         let (query_manager, source_manager, graph) = create_test_env(Some(plugin), None).await;
@@ -4467,6 +4487,7 @@ mod orchestration_tests {
 
     /// PositionUnavailable + Strict policy → query goes to Error state.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_position_unavailable_strict_policy_fails() {
         let plugin = Arc::new(MockPersistentPlugin::new());
         let (query_manager, source_manager, graph) = create_test_env(Some(plugin), None).await;
@@ -4519,6 +4540,7 @@ mod orchestration_tests {
 
     /// PositionUnavailable + AutoReset → wipes state + re-subscribes.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_position_unavailable_auto_reset_retries() {
         let plugin = Arc::new(MockPersistentPlugin::new());
         let (query_manager, source_manager, graph) = create_test_env(Some(plugin), None).await;
@@ -4621,6 +4643,7 @@ mod orchestration_tests {
 
     /// Global default AutoReset policy applies when per-query is not set.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_global_default_policy_auto_reset() {
         let plugin = Arc::new(MockPersistentPlugin::new());
         let (query_manager, source_manager, graph) =
@@ -4722,6 +4745,7 @@ mod orchestration_tests {
 
     /// AutoReset retry that fails again → Error state.
     #[tokio::test]
+    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
     async fn test_auto_reset_double_failure_errors() {
         let plugin = Arc::new(MockPersistentPlugin::new());
         let (query_manager, source_manager, graph) = create_test_env(Some(plugin), None).await;

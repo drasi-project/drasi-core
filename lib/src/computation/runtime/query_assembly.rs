@@ -902,10 +902,8 @@ impl Runtime {
                     .insert("backend".into(), vec![index_resource_id(name)?]);
             }
         }
-        if valid {
-            if managed.is_none() {
-                self.bind_query_input_subscriptions(&mut batch)?;
-            }
+        if valid && managed.is_none() {
+            self.bind_query_input_subscriptions(&mut batch)?;
         }
         batch.bindings.deferred_management_validation = true;
         Ok(batch)

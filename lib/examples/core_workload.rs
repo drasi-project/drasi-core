@@ -19,6 +19,7 @@ use drasi_core::{
     computation::{ComputationIndexProvider, InMemoryComputationProvider},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
+use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::{
     channels::{QueryResult, ResultDiff},
     computation::v1::*,
@@ -26,9 +27,6 @@ use drasi_lib::{
     DrasiLib, Query,
 };
 use drasi_reaction_application::ApplicationReaction;
-use drasi_source_application::{
-    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle,
-};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
@@ -119,26 +117,34 @@ impl Options {
         matches!(self.workload.as_str(), "aggregate" | "persistent-aggregate")
     }
 
-    fn query_config(&self, id: drasi_core_types::ComponentName) -> Result<QueryConfig> {
-        let mut query = Query::cypher(id)
+    fn query_config(&self, index: usize) -> Result<QueryConfig> {
+        let mut query = Query::cypher(query_name(index))
+            .with_id(query_component_id(index))
             .query(self.query())
             .from_input_by_name(
                 drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
             )
             .enable_bootstrap(false);
         if self.workload == "join" {
-            query = query.with_joins(vec![QueryJoinConfig {
-                id: "FACTOR".into(),
-                keys: ["Bench", "Reference"]
-                    .into_iter()
-                    .map(|label| QueryJoinKeyConfig {
-                        label: label.into(),
-                        property: "key".into(),
-                    })
-                    .collect(),
-            }]);
+            query = query.with_joins(self.joins());
         }
         query.build()
+    }
+
+    fn joins(&self) -> Vec<QueryJoinConfig> {
+        if self.workload != "join" {
+            return Vec::new();
+        }
+        vec![QueryJoinConfig {
+            id: "FACTOR".into(),
+            keys: ["Bench", "Reference"]
+                .into_iter()
+                .map(|label| QueryJoinKeyConfig {
+                    label: label.into(),
+                    property: "key".into(),
+                })
+                .collect(),
+        }]
     }
 }
 
@@ -331,14 +337,14 @@ async fn exercise(
     }))
 }
 
+/// The continuous query plugin, loaded statically.
+fn query_plugin() -> Result<Arc<drasi_host_sdk::computation::NativePlugin>> {
+    drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )
+}
+
 async fn ordinary(options: &Options) -> Result<Value> {
-    let (source, input) = ApplicationSource::new(
-        component_id(113).clone(),
-        ApplicationSourceConfig {
-            properties: Default::default(),
-            durability: None,
-        },
-    )?;
     let ids: Vec<_> = (0..options.queries).map(query_name).collect();
     let (reaction, output) = ApplicationReaction::new(
         component_id(311),
@@ -348,24 +354,37 @@ async fn ordinary(options: &Options) -> Result<Value> {
             .collect(),
     );
     let receiver = output.take_receiver().await.context("output receiver")?;
-    let mut builder = DrasiLib::builder()
-        .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+    let core = DrasiLib::builder()
+        .with_query_factory(query_plugin()?.query_factory()?)
         .with_allow_external_component_ids(true)
         .with_id("core-workload")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-            source,
-        );
-    for id in ids {
-        builder = builder.with_query(options.query_config(id)?);
-    }
-    let core = builder
-        .with_reaction(
-            drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
-            reaction,
-        )
         .build()
         .await?;
+    let source_id = component_id(113);
+    let stream = StreamId::try_new(format!("{source_id}/out"))?;
+    let (source, input) = ApplicationSource::channel(
+        "core-workload",
+        ComponentBatch::GRAPH_ID,
+        source_id,
+        stream.clone(),
+        NonZeroUsize::new(options.window).context("window")?,
+    )?;
+    let source_output = source.output();
+    core.add_components(
+        ComponentBatch::builder()
+            .source(ComponentName::try_new("input")?, Box::new(source))
+            .bind_stream(source_output, stream)
+            .build()?,
+    )
+    .await?;
+    for index in 0..options.queries {
+        core.add_query(options.query_config(index)?).await?;
+    }
+    core.add_reaction(
+        drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
+        reaction,
+    )
+    .await?;
     core.start().await?;
     let measured = exercise(options, Input::Ordinary(input), receiver).await;
     let stop = Instant::now();
@@ -516,6 +535,7 @@ async fn native(options: &Options) -> Result<Value> {
     } else {
         Arc::new(InMemoryComputationProvider)
     };
+    let factory = query_plugin()?.query_factory()?;
     let (input, receiver) = mpsc::channel(options.window);
     let (output, results) = mpsc::channel(options.window * options.queries);
     let mut builder = ComputationGraph::builder("core-workload")
@@ -537,31 +557,38 @@ async fn native(options: &Options) -> Result<Value> {
         let id = format!("query-{index}");
         let sink = format!("sink-{index}");
         let stream = StreamId::try_new(format!("{id}/out"))?;
-        let settings = if options.workload == "join" {
-            let config = options
-                .query_config(query_name(index))?
-                .with_assigned_id(query_component_id(index));
-            QueryExecutionSettings::from_configuration(&config)?
-        } else {
-            QueryExecutionSettings::default()
+        // The graph connects the query's input itself, so only the joins are
+        // execution settings here.
+        let execution = QueryExecutionSettings {
+            joins: options.joins(),
+            ..Default::default()
         };
-        let query = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
-                graph_id: "core-workload".into(),
-                id: query_component_id(index),
-                query: options.query().into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: stream.clone(),
-                outbox_capacity: NonZeroUsize::new(options.window).context("window")?,
-            },
-            provider.clone(),
-            QueryOptions::default(),
-            settings,
-            None,
-        )
-        .await?;
+        let mut query = factory.specification_from_config(
+            query_component_id(index),
+            json!({
+                "query": options.query(),
+                "stream": stream.as_str(),
+                "outbox_capacity": options.window,
+                "execution": execution,
+            }),
+        )?;
+        let indexes = ResourceId::try_new(format!("{id}-indexes"))?;
+        query
+            .dependencies
+            .insert(Arc::from("indexes"), vec![indexes.clone()]);
         builder = builder
-            .transformer(ComponentName::try_new(id.as_str())?, Box::new(query))
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from(format!("{id}-indexes")),
+            })?
+            .provide_resource(
+                indexes,
+                QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
+            )?;
+        builder = builder
+            .component(ComponentName::try_new(id.as_str())?, query, factory.clone())
             .sink(
                 ComponentName::try_new(sink.as_str())?,
                 Box::new(NativeSink {

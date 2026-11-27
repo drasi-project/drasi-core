@@ -146,6 +146,9 @@ drasi-wal-redb = { path = "../components/wals/redb" }
 drasi-state-store-redb = { path = "../components/state_stores/redb" }
 drasi-reaction-snapshot-test = { path = "../components/reactions/snapshot-test" }
 drasi-reaction-application = { path = "../components/reactions/application" }
+# Integration tests run queries through the query plugin, loaded statically.
+drasi-host-sdk = { workspace = true }
+drasi-computation-transformer-query = { path = "../components/computation-plugins/transformers/query" }
 
 # Additional testing dependencies
 rstest = "0.18"

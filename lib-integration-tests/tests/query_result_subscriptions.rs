@@ -3,18 +3,16 @@
 
 use anyhow::{Context, Result};
 use drasi_lib::{
+    application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder},
     channels::{QueryResult, ResultDiff},
-    computation::v1::GraphError,
+    computation::v1::{ComponentBatch, GraphError, StreamId},
     config::QueryConfig,
     error::{DrasiError, OperationSubject},
     queries::FetchError,
     DispatchMode, DrasiLib, Query,
 };
-use drasi_source_application::{
-    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle, PropertyMapBuilder,
-};
 use futures::{stream::BoxStream, StreamExt};
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{future::Future, num::NonZeroUsize, sync::Arc, time::Duration};
 
 const DEADLINE: Duration = Duration::from_secs(10);
 // Reuse the UUID across instances to exercise reader-scope isolation.
@@ -44,22 +42,29 @@ async fn fixture(
     mode: DispatchMode,
     retention: usize,
 ) -> Result<(DrasiLib, ApplicationSourceHandle)> {
-    let (source, input) = ApplicationSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
-            .expect("fixture UUID"),
-        ApplicationSourceConfig {
-            properties: Default::default(),
-            durability: None,
-        },
+    let source_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
+        .expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{source_id}/out"))?;
+    let (source, input) = ApplicationSource::channel(
+        id,
+        ComponentBatch::GRAPH_ID,
+        source_id,
+        stream.clone(),
+        NonZeroUsize::new(1).expect("capacity"),
     )?;
+    let output = source.output();
+    let source = ComponentBatch::builder()
+        .source(
+            drasi_core::ComponentName::try_new("input").expect("fixture component name"),
+            Box::new(source),
+        )
+        .bind_stream(output, stream)
+        .build()?;
     let core = lib_integration_tests::query_builder()
         .with_id(id)
         .with_priority_queue_capacity(1)
         .with_dispatch_buffer_capacity(1)
-        .with_source(
-            drasi_core::ComponentName::try_new("input").expect("fixture component name"),
-            source,
-        )
+        .with_components(source)
         .with_query(configuration(mode, retention))
         .build()
         .await?;

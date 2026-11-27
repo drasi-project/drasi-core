@@ -229,6 +229,7 @@ impl Fixture {
 const QUERY: &str = "MATCH (n:Item) RETURN n.value AS value";
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_fresh_trigger_keeps_arrivals_during_slow_start() {
     let root = test_root();
     let fixture = Fixture::new(root.path(), &[("q", 0x13e, QUERY, true)]).await;
@@ -283,6 +284,7 @@ async fn ordinary_fresh_trigger_keeps_arrivals_during_slow_start() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_queued_output_is_redelivered_after_instance_reconstruction() {
     let root = test_root();
     {
@@ -355,6 +357,7 @@ async fn ordinary_queued_output_is_redelivered_after_instance_reconstruction() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_handler_failure_does_not_skip_the_failed_or_later_result() {
     let root = test_root();
     let fixture = Fixture::new(root.path(), &[("q", 0x13e, QUERY, true)]).await;
@@ -415,6 +418,7 @@ async fn ordinary_handler_failure_does_not_skip_the_failed_or_later_result() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_durable_reaction_rejects_any_volatile_query_after_admission() {
     let root = test_root();
     let fixture = Fixture::new(
@@ -464,6 +468,7 @@ async fn ordinary_durable_reaction_rejects_any_volatile_query_after_admission() 
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_fresh_trigger_cannot_seed_checkpoint_zero_from_a_stopped_query() {
     let root = test_root();
     let fixture = Fixture::new(root.path(), &[("q", 0x13e, QUERY, true)]).await;
@@ -504,23 +509,63 @@ async fn native_owned_adapter_checks_query_durability_not_only_its_state_store()
     let state = Arc::new(RedbStateStoreProvider::new(root.path().join("state.redb")).unwrap());
     assert!(state.is_durable());
     let catalog = QueryResultsCatalog::new("native-reaction").unwrap();
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "native-reaction".into(),
-            id: ComponentId::try_new("4e0b9fcc-a53f-5962-9ef0-053c2cff6252").unwrap(),
-            query: QUERY.into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("q/out").unwrap(),
-            outbox_capacity: NonZeroUsize::new(8).unwrap(),
-        },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
-    )
-    .await
-    .unwrap()
-    .with_result_catalog(&catalog)
-    .unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    let query_id = query.descriptor().id().clone();
+    let query_id = ComponentId::try_new("4e0b9fcc-a53f-5962-9ef0-053c2cff6252").unwrap();
+    let query_factory = lib_integration_tests::query_factory();
+    let mut specification = query_factory
+        .specification_from_config(
+            query_id.clone(),
+            serde_json::json!({"query": QUERY, "stream": "q/out", "outbox_capacity": 8}),
+        )
+        .unwrap();
+    let indexes = ResourceId::try_new("query-indexes").unwrap();
+    let results = ResourceId::try_new("query-catalog").unwrap();
+    specification
+        .dependencies
+        .insert(Arc::from("indexes"), vec![indexes.clone()]);
+    specification
+        .dependencies
+        .insert(Arc::from("catalog"), vec![results.clone()]);
+    let mut graph = ComputationGraph::builder("native-reaction")
+        .declare_resource(ResourceSpecification {
+            id: indexes.clone(),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-indexes".into(),
+        })
+        .unwrap()
+        .provide_resource(
+            indexes,
+            QueryIndexProviderResource::handle(
+                ResourceRole::IndexBackend,
+                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            ),
+        )
+        .unwrap()
+        .declare_resource(ResourceSpecification {
+            id: results.clone(),
+            role: ResourceRole::QueryCatalog,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-catalog".into(),
+        })
+        .unwrap()
+        .provide_resource(
+            results,
+            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
+        )
+        .unwrap()
+        .component(
+            ComponentName::try_new("q").unwrap(),
+            specification,
+            query_factory,
+        )
+        .bind_stream(
+            Endpoint::new(query_id.clone(), PortId::try_new("out").unwrap()),
+            StreamId::try_new("q/out").unwrap(),
+        )
+        .build()
+        .unwrap();
+    let run = graph.start().unwrap();
+    let control = run.control();
     let mut reaction = ProbeReaction::new(
         reaction_id(),
         vec![drasi_computation_contracts::ComponentReference::by_id(
@@ -543,21 +588,36 @@ async fn native_owned_adapter_checks_query_durability_not_only_its_state_store()
         host.clone(),
     )
     .unwrap();
-    let error = adapter
-        .start(&lifecycle_contexts::start())
+    let exercise = async {
+        let result = async {
+            control.startup_report().await?;
+            let error = adapter
+                .start(&lifecycle_contexts::start())
+                .await
+                .unwrap_err();
+            assert!(format!("{error:#}").contains("volatile"), "{error:#}");
+            assert_eq!(probe.starts.load(Ordering::SeqCst), 0);
+            assert!(checkpoint(state.as_ref(), &reaction_id(), &query_id)
+                .await
+                .is_none());
+            adapter.stop(&lifecycle_contexts::stop()).await?;
+            host.shutdown().await?;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        control.cancel();
+        result
+    };
+    let (run, exercise) = tokio::time::timeout(DEADLINE, async { tokio::join!(run, exercise) })
         .await
-        .unwrap_err();
-    assert!(format!("{error:#}").contains("volatile"), "{error:#}");
-    assert_eq!(probe.starts.load(Ordering::SeqCst), 0);
-    assert!(checkpoint(state.as_ref(), &reaction_id(), &query_id)
-        .await
-        .is_none());
-    adapter.stop(&lifecycle_contexts::stop()).await.unwrap();
-    host.shutdown().await.unwrap();
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
+        .unwrap();
+    exercise.unwrap();
+    assert!(matches!(run, Err(GraphError::Cancelled)), "{run:?}");
+    graph.shutdown().await.unwrap();
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_bootstrap_completion_fences_its_snapshot_and_later_live_arrival() {
     let root = test_root();
     let fixture = Fixture::new(root.path(), &[("q", 0x13e, QUERY, true)]).await;
@@ -611,6 +671,7 @@ async fn ordinary_bootstrap_completion_fences_its_snapshot_and_later_live_arriva
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_multiple_query_subscriptions_keep_making_progress() {
     let root = test_root();
     let fixture = Fixture::new(
@@ -675,6 +736,7 @@ async fn ordinary_multiple_query_subscriptions_keep_making_progress() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_auto_skip_recovers_a_reconstructed_volatile_query_but_strict_rejects_it() {
     for policy in [
         ReactionRecoveryPolicy::Strict,
@@ -765,6 +827,7 @@ async fn ordinary_auto_skip_recovers_a_reconstructed_volatile_query_but_strict_r
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_auto_skip_recovers_a_query_configuration_reset_but_strict_rejects_it() {
     for policy in [
         ReactionRecoveryPolicy::Strict,

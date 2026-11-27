@@ -14,14 +14,15 @@
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_core::{
-    computation::ComputationQuery,
-    interface::{IndexError, StorageDurability},
-};
+#[cfg(test)]
+use drasi_core::computation::ComputationQuery;
+#[cfg(test)]
+use drasi_core::interface::{IndexError, StorageDurability};
 use std::sync::Arc;
 
 use super::{ChangeEnvelope, StreamId};
 
+#[cfg(test)]
 pub(super) const BOOTSTRAP_STATE: &str = drasi_computation_contracts::BOOTSTRAP_STATE_CHECKPOINT;
 
 pub use drasi_computation_contracts::{
@@ -29,15 +30,19 @@ pub use drasi_computation_contracts::{
     MAX_BOOTSTRAP_STATE_BYTES,
 };
 
+#[cfg(test)]
 pub(super) struct QueryBootstrapState(
     std::sync::Weak<drasi_core::computation::ComputationTransaction>,
 );
 
+#[cfg(test)]
 impl QueryBootstrapState {
+    #[cfg(test)]
     pub(super) fn new(query: &ComputationQuery) -> Self {
         Self(query.retirement_owner())
     }
 
+    #[cfg(test)]
     fn owner(&self) -> anyhow::Result<Arc<drasi_core::computation::ComputationTransaction>> {
         self.0
             .upgrade()
@@ -53,6 +58,7 @@ pub(super) fn validate_bootstrap_state(state: &Bytes) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 #[async_trait]
 impl BootstrapState for QueryBootstrapState {
     fn durability(&self) -> StorageDurability {

@@ -777,7 +777,7 @@ impl Transformer for LinearTransaction {
 }
 
 /// A graph-owned linear sequence of processing steps in one Core transaction.
-/// Continuous queries use `ContinuousQueryTransformer` directly.
+/// Continuous queries are separate query plugin components.
 pub struct TransactionTransformer {
     body: Box<LinearTransaction>,
 }

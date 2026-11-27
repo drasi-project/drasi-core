@@ -4,7 +4,7 @@
 //! The standard SQLite source plugin's replay journal through the Host SDK:
 //! the `drasi.sqlite/replay-transactions` factory bound to an actual query's
 //! `source_progress`, written through its authenticated REST API, and read
-//! directly with `next()` into a real `ContinuousQueryTransformer`.
+//! directly with `next()` into a real continuous query plugin instance.
 
 use anyhow::{Context, Result};
 use drasi_computation_plugin_sdk::Scope;
@@ -99,10 +99,17 @@ fn config(path: &Path, rest_port: Option<u16>) -> Value {
 fn progress() -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new(GRAPH, id(QUERY_ID)).expect("query progress"))
 }
-async fn query(
-    path: &Path,
-    progress: Arc<QuerySourceProgress>,
-) -> Result<ContinuousQueryTransformer> {
+/// The statically linked continuous query plugin's indexed query factory.
+fn query_factory() -> Result<Arc<NativeFactory>> {
+    NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .cloned()
+        .context("indexed query factory")
+}
+/// An initialized plugin query whose committed input progress is `progress`.
+async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<NativeComponentProxy> {
     let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
         path.join("query"),
         RocksIndexOptions::new(
@@ -111,28 +118,23 @@ async fn query(
             RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
         ),
     ));
-    ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: id(QUERY_ID),
-            query: "MATCH (n:items) RETURN n.id AS id, n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("results"),
-            outbox_capacity: size(8),
-        },
+    let limits = limits();
+    let mut query = query_factory()?.create_component_with_processing_owner(
+        id(QUERY_ID),
+        json!({
+            "query": "MATCH (n:items) RETURN n.id AS id, n.value AS value",
+            "stream": "results", "outboxCapacity": 8, "recovery": "strict",
+            "sourceTransactions": {
+                "maxChanges": limits.max_changes, "maxBytes": limits.max_bytes,
+                "maxDurationMs": limits.max_duration_ms,
+            },
+        }),
+        scope(),
         provider,
-        QueryOptions {
-            recovery: QueryRecoveryPolicy::Strict,
-            ..Default::default()
-        },
-        QueryExecutionSettings {
-            source_transactions: Some(limits()),
-            ..Default::default()
-        },
-        None,
-    )
-    .await?
-    .with_source_progress(progress)
+        Some(progress),
+    )?;
+    query.initialize(&hooks::initialize_ctx()).await?;
+    Ok(query)
 }
 /// An initialized replay source bound to the query's actual progress.
 async fn source(
@@ -158,7 +160,7 @@ async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
         .context("source ended")
 }
 async fn apply(
-    query: &mut ContinuousQueryTransformer,
+    query: &mut NativeComponentProxy,
     output: OutputEnvelope,
 ) -> Result<Vec<OutputEnvelope>> {
     let result = query
@@ -171,12 +173,19 @@ async fn apply(
     query.delivery_completed(&result).await?;
     Ok(result)
 }
-fn rows(query: &ContinuousQueryTransformer) -> Vec<Value> {
-    let mut rows: Vec<_> = query
-        .results()
+async fn rows(query: &NativeComponentProxy) -> Vec<Value> {
+    let snapshot = query
+        .output_readers()
+        .ports()
+        .get(&PortId::try_new("out").expect("query output port"))
+        .and_then(|readers| readers.snapshot())
+        .cloned()
+        .expect("query result snapshot reader")
         .snapshot()
-        .expect("query result snapshot")
-        .rows
+        .await
+        .expect("query result snapshot");
+    let mut rows: Vec<_> = snapshot
+        .records()
         .values()
         .map(|row| {
             QueryChangeCodec::row_values_to_json(
@@ -280,7 +289,7 @@ async fn journal_capacity_and_failed_commit_roll_back_both_sql_and_replay_record
     read(port, "SELECT 1").await?;
     source.stop(&hooks::stop_ctx()).await?;
     assert_eq!(journal_state(directory.path())?, (2, 2, 0));
-    assert_eq!(rows(&query).len(), 2);
+    assert_eq!(rows(&query).await.len(), 2);
     query.stop(&hooks::stop_ctx()).await?;
     Ok(())
 }
@@ -324,7 +333,7 @@ async fn application_sql_cannot_shadow_or_attach_side_effects_to_the_replay_jour
     read(port, "SELECT 1").await?;
     source.stop(&hooks::stop_ctx()).await?;
     assert_eq!(journal_state(directory.path())?, (1, 1, 0));
-    assert_eq!(rows(&query), [json!({"id":2,"value":"valid"})]);
+    assert_eq!(rows(&query).await, [json!({"id":2,"value":"valid"})]);
     query.stop(&hooks::stop_ctx()).await?;
     Ok(())
 }
@@ -502,7 +511,7 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
         .await?;
         apply(&mut consumer, next(&mut producer).await?).await?;
         assert_eq!(
-            rows(&consumer),
+            rows(&consumer).await,
             vec![
                 json!({"id": 1, "value": "first"}),
                 json!({"id": 2, "value": "second"}),
@@ -628,9 +637,10 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
             }
         }
         producer.stop(&hooks::stop_ctx()).await?;
+        // A stopped plugin query serves no result snapshot.
+        assert!(rows(&consumer).await.is_empty(), "{fault}");
         consumer.stop(&hooks::stop_ctx()).await?;
         assert_eq!(journal_state(directory.path())?, before, "{fault}");
-        assert!(rows(&consumer).is_empty(), "{fault}");
     }
     Ok(())
 }
@@ -732,11 +742,11 @@ async fn actual_process_exits_recover_sql_and_replay_at_each_commit_boundary() -
         source.stop(&hooks::stop_ctx()).await?;
         if mode == "uncommitted" {
             assert!(stored.is_empty(), "{stored:?}");
-            assert!(rows(&query).is_empty());
+            assert!(rows(&query).await.is_empty());
             assert_eq!(journal_state(directory.path())?, (0, 0, 0));
         } else {
             assert_eq!(stored, [json!({"id": 1})]);
-            assert_eq!(rows(&query), [json!({"id":1,"value":"final"})]);
+            assert_eq!(rows(&query).await, [json!({"id":1,"value":"final"})]);
             assert_eq!(journal_state(directory.path())?, (1, 1, 0));
         }
         query.stop(&hooks::stop_ctx()).await?;

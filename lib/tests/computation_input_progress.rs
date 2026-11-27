@@ -6,6 +6,8 @@ mod fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 mod computation_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -969,9 +971,63 @@ mod query_row_provenance {
         }
     }
 
+    /// One actual output of the query plugin, evaluated in a graph.
     async fn query_outputs() -> Result<Vec<OutputEnvelope>> {
-        let mut query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
+        let input = GraphChangeCodec::encode_change(
+            SourceChange::Insert {
+                element: Element::Node {
+                    metadata: ElementMetadata {
+                        reference: ElementReference::new("data", "item"),
+                        labels: Arc::from([Arc::from("Item")]),
+                        effective_from: 1000,
+                    },
+                    properties: ElementPropertyMap::from(serde_json::json!({"value":1})),
+                },
+            },
+            stream("data"),
+            1,
+            None,
+        )?;
+        let received = Received::default();
+        let builder = ComputationGraph::builder(GRAPH)
+            .fixture_source(Box::new(Source {
+                descriptor: ComponentDescriptor::try_new(
+                    component(45),
+                    vec![PortDescriptor::new(
+                        port("out"),
+                        PortDirection::Output,
+                        GraphChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )?,
+                outputs: vec![output(input)].into(),
+            }))
+            .fixture_sink(Box::new(Sink {
+                descriptor: ComponentDescriptor::try_new(
+                    component(47),
+                    vec![PortDescriptor::new(
+                        port("in"),
+                        PortDirection::Input,
+                        QueryChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )?,
+                received: received.clone(),
+                batching: false,
+            }))
+            .bind_stream(endpoint(&component(45), "out"), stream("data"))
+            .connect(
+                edge(&component(45), &component(46)),
+                Box::new(BoundedPipeConfig { capacity: 2 }),
+            )
+            .connect(
+                edge(&component(46), &component(47)),
+                Box::new(BoundedPipeConfig { capacity: 2 }),
+            );
+        let mut graph = super::query_support::add_query(
+            builder,
+            fixture_support::component_name(),
+            &ContinuousQueryDefinition {
                 graph_id: GRAPH.into(),
                 id: component(46),
                 query: "MATCH (n:Item) RETURN n.value AS value".into(),
@@ -980,31 +1036,17 @@ mod query_row_provenance {
                 outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
             },
             Arc::new(InMemoryComputationProvider),
-        )
-        .await?;
-        query.start(&lifecycle_contexts::start()).await?;
-        let outputs = query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: port("in"),
-                envelope: GraphChangeCodec::encode_change(
-                    SourceChange::Insert {
-                        element: Element::Node {
-                            metadata: ElementMetadata {
-                                reference: ElementReference::new("data", "item"),
-                                labels: Arc::from([Arc::from("Item")]),
-                                effective_from: 1000,
-                            },
-                            properties: ElementPropertyMap::from(serde_json::json!({"value":1})),
-                        },
-                    },
-                    stream("data"),
-                    1,
-                    None,
-                )?,
-            })
-            .await?;
-        query.stop(&lifecycle_contexts::stop()).await?;
+            QueryPublicationMode::Atomic,
+        )?
+        .build()?;
+        graph.start()?.await?;
+        graph.shutdown().await?;
+        let outputs: Vec<_> = received
+            .lock()
+            .expect("rows")
+            .drain(..)
+            .map(|input| output(input.envelope))
+            .collect();
         anyhow::ensure!(outputs.len() == 1, "one actual query output");
         Ok(outputs)
     }
@@ -1234,47 +1276,5 @@ mod query_row_provenance {
             );
         }
         Ok(())
-    }
-}
-
-#[allow(dead_code)]
-mod lifecycle_contexts {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-        PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
-
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-
-    pub fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
-    }
-
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
-    }
-
-    pub fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-
-    pub fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-
-    pub fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("shutdown preserves state")
-    }
-
-    pub fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("removal may erase state")
     }
 }

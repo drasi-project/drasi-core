@@ -1,28 +1,27 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-#[path = "support/mod.rs"]
-mod fixture_support;
-use fixture_support::FixtureDrasiLibBuilderExt as _;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::{
-    channels::{
-        ChangeDispatcher, ChannelChangeDispatcher, ComponentStatusHandle,
-        QuerySubscriptionResponse, SourceEvent, SourceEventWrapper,
+    channels::QuerySubscriptionResponse,
+    computation::v1::{
+        ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId, ComponentLifecycle,
+        ComponentSemanticKind, ComputationComponent, Endpoint, EnvelopeSource, GraphChangeCodec,
+        OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     },
-    computation::v1::{ComponentId, ComponentLifecycle},
-    ComponentStatus, DrasiLib, Query, Source, SourceRuntimeContext, SourceSubscriptionSettings,
-    SubscriptionResponse,
+    DrasiLib, Query,
 };
 use serde_json::json;
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, Mutex};
 
 const WAIT: Duration = Duration::from_secs(10);
 const EXPIRY: &str = "MATCH (n:Item)
@@ -30,33 +29,110 @@ RETURN n.id AS id, n.revision AS revision,
 drasi.trueNowOrLater(datetime.realtime().epochMillis >= n.deadline, n.deadline) AS expired,
 datetime.realtime().epochMillis AS logicalTime";
 
+const INPUT_ID: &str = "00000000-0000-0000-0000-000000000071";
+
+/// Graph input feeding unannotated change envelopes (no volatile producer
+/// identity, so persistent queries accept it). Each instance opened with
+/// [`Input::component`] gets a fresh channel; `history` counts every change
+/// sent across them.
 #[derive(Clone)]
 struct Input {
-    status: ComponentStatusHandle,
     state: Arc<Mutex<InputState>>,
 }
 
 #[derive(Default)]
 struct InputState {
-    history: Vec<Arc<SourceEventWrapper>>,
-    subscribers: HashMap<ComponentId, ChannelChangeDispatcher<SourceEventWrapper>>,
+    history: Vec<SourceChange>,
+    sender: Option<mpsc::Sender<SourceChange>>,
+}
+
+struct Feed {
+    descriptor: ComponentDescriptor,
+    stream: StreamId,
+    receiver: mpsc::Receiver<SourceChange>,
+    sequence: u64,
+}
+
+#[async_trait]
+impl ComputationComponent for Feed {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl EnvelopeSource for Feed {
+    async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
+        let Some(change) = self.receiver.recv().await else {
+            return Ok(None);
+        };
+        self.sequence += 1;
+        let timestamp =
+            chrono::DateTime::from_timestamp_millis(change.get_transaction_time().try_into()?)
+                .context("fixture timestamp")?;
+        Ok(Some(OutputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::try_new("out")?,
+            envelope: GraphChangeCodec::encode_changes(
+                std::slice::from_ref(&change),
+                self.stream.clone(),
+                self.sequence,
+                Some(timestamp),
+            )?,
+        }))
+    }
 }
 
 impl Input {
     fn new() -> Self {
         Self {
-            status: ComponentStatusHandle::new(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
-                    .expect("fixture UUID"),
-            ),
             state: Arc::new(Mutex::new(InputState::default())),
         }
+    }
+
+    fn component(&self) -> ComponentBatch {
+        let id = ComponentId::try_new(INPUT_ID).expect("fixture UUID");
+        let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+        let port = PortId::try_new("out").expect("output port");
+        let (sender, receiver) = mpsc::channel(64);
+        let feed = Feed {
+            descriptor: ComponentDescriptor::try_new(
+                id.clone(),
+                vec![PortDescriptor::new(
+                    port.clone(),
+                    PortDirection::Output,
+                    GraphChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )
+            .expect("source descriptor")
+            .with_semantic_kind(ComponentSemanticKind::Source),
+            stream: stream.clone(),
+            receiver,
+            sequence: 0,
+        };
+        self.state
+            .try_lock()
+            .expect("input is idle while an instance is built")
+            .sender = Some(sender);
+        ComponentBatch::builder()
+            .source(
+                drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
+                Box::new(feed),
+            )
+            .bind_stream(Endpoint::new(id, port), stream)
+            .build()
+            .expect("source batch")
     }
 
     async fn send(&self, id: &str, logical: u64, deadline: u64, revision: u64) -> Result<()> {
         let element = Element::Node {
             metadata: ElementMetadata {
-                reference: ElementReference::new("input", id),
+                reference: ElementReference::new(INPUT_ID, id),
                 labels: Arc::from([Arc::from("Item")]),
                 effective_from: logical,
             },
@@ -70,85 +146,14 @@ impl Input {
         } else {
             SourceChange::update(element)
         };
-        let event = Arc::new(SourceEventWrapper::new(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
-                .expect("fixture UUID"),
-            SourceEvent::Change(change),
-            chrono::DateTime::from_timestamp_millis(logical.try_into()?)
-                .expect("fixture timestamp"),
-            state.history.len() as u64 + 1,
-        ));
-        state.history.push(event.clone());
-        for dispatcher in state.subscribers.values() {
-            dispatcher.dispatch_change(event.clone()).await?;
-        }
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl Source for Input {
-    fn id(&self) -> &drasi_core_types::ComponentId {
-        static ID: std::sync::LazyLock<drasi_core_types::ComponentId> =
-            std::sync::LazyLock::new(|| {
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
-                    .expect("fixture UUID")
-            });
-        &ID
-    }
-    fn type_name(&self) -> &str {
-        "controlled-input-fixture"
-    }
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        HashMap::new()
-    }
-    fn supports_replay(&self) -> bool {
-        true
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.status.wire(context.update_tx).await;
-    }
-    async fn start(&self) -> Result<()> {
-        self.status.set_status(ComponentStatus::Running, None).await;
-        Ok(())
-    }
-    async fn stop(&self) -> Result<()> {
-        self.state.lock().await.subscribers.clear();
-        self.status.set_status(ComponentStatus::Stopped, None).await;
-        Ok(())
-    }
-    async fn status(&self) -> ComponentStatus {
-        self.status.get_status().await
-    }
-    async fn subscribe(
-        &self,
-        settings: SourceSubscriptionSettings,
-    ) -> Result<SubscriptionResponse> {
-        let dispatcher = ChannelChangeDispatcher::new(64);
-        let receiver = dispatcher.create_receiver().await?;
-        let mut state = self.state.lock().await;
-        for event in &state.history {
-            if event.sequence > settings.resume_sequence.unwrap_or(0) {
-                dispatcher.dispatch_change(event.clone()).await?;
-            }
-        }
+        state.history.push(change.clone());
         state
-            .subscribers
-            .insert(settings.query_id.clone(), dispatcher);
-        Ok(SubscriptionResponse {
-            source_id: drasi_core_types::ComponentId::try_new(
-                "00000000-0000-0000-0000-000000000071",
-            )
-            .expect("fixture UUID"),
-            query_id: settings.query_id,
-            receiver,
-            bootstrap_receiver: None,
-            bootstrap_result_receiver: None,
-            position_handle: None,
-        })
+            .sender
+            .as_ref()
+            .context("input has no running instance")?
+            .send(change)
+            .await
+            .context("input channel closed")
     }
 }
 
@@ -220,22 +225,8 @@ async fn production_default_scheduler_uses_wall_clock_without_test_controls() ->
     let source = Input::new();
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
-        .with_fixture_source(
-            drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-            source.clone(),
-        )
+        .with_query_factory(query_support::query_factory())
+        .with_components(source.component())
         .with_query(
             query(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -298,6 +289,11 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             text,
         );
+        // A fixed identity keeps the query's persistent storage across reopenings.
+        query = query.with_id(
+            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000072")
+                .expect("fixture UUID"),
+        );
         if small_output {
             query = query
                 .with_outbox_capacity(2)
@@ -305,23 +301,9 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         }
         let mut builder = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(query_support::query_factory())
             .with_id("timing-tests")
-            .with_fixture_source(
-                drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-                source.clone(),
-            );
+            .with_components(source.component());
         if let Some(provider) = provider {
             query = query.with_storage_backend(StorageBackendRef::Named("store".into()));
             builder = builder.with_index_provider("store", provider);
@@ -439,22 +421,8 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         let deadline = QueryTestControl::new(1000);
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
-            .with_fixture_source(
-                drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-                source.clone(),
-            )
+            .with_query_factory(query_support::query_factory())
+            .with_components(source.component())
             .with_query(
                 query(
                     drasi_core_types::ComponentName::try_new("check")
@@ -727,6 +695,9 @@ datetime.realtime().epochMillis AS logicalTime";
         fn is_volatile(&self) -> bool {
             false
         }
+        fn durability(&self) -> drasi_core::interface::StorageDurability {
+            self.inner.durability()
+        }
         fn supports_atomic_query_output(&self) -> bool {
             self.inner.supports_atomic_query_output()
         }
@@ -858,22 +829,8 @@ datetime.realtime().epochMillis AS logicalTime";
         let healthy = QueryTestControl::new(1000);
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
-            .with_fixture_source(
-                drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-                source.clone(),
-            )
+            .with_query_factory(query_support::query_factory())
+            .with_components(source.component())
             .with_index_provider("store", Storage::new(directory.path(), fault.clone())?)
             .with_query(
                 query(
@@ -1082,18 +1039,7 @@ datetime.realtime().epochMillis AS logicalTime";
         assert!(control.wake(WAIT).await.is_err());
         assert!(DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1"
-                        )
-                        .expect("reference query identity")
-                    )
-                    .expect("reference query factory")
-                    .clone()
-            )
+            .with_query_factory(query_support::query_factory())
             .with_query_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("missing")
                     .expect("fixture component name"),
@@ -1104,18 +1050,7 @@ datetime.realtime().epochMillis AS logicalTime";
             .is_err());
         assert!(DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1"
-                        )
-                        .expect("reference query identity")
-                    )
-                    .expect("reference query factory")
-                    .clone()
-            )
+            .with_query_factory(query_support::query_factory())
             .with_query(
                 query(
                     drasi_core_types::ComponentName::try_new("query")
@@ -1138,18 +1073,7 @@ datetime.realtime().epochMillis AS logicalTime";
             .is_err());
         assert!(DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1"
-                        )
-                        .expect("reference query identity")
-                    )
-                    .expect("reference query factory")
-                    .clone()
-            )
+            .with_query_factory(query_support::query_factory())
             .with_query(
                 query(
                     drasi_core_types::ComponentName::try_new("query")

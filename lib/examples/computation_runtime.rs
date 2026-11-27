@@ -28,40 +28,48 @@ fn component_id(value: u128) -> ComponentId {
 #[allow(clippy::print_stdout)]
 async fn main() -> anyhow::Result<()> {
     const INSTANCE: &str = "native-runtime-example";
+    // The continuous query plugin, loaded statically.
+    let query_factory = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?
+    .query_factory()?;
     let drasi = DrasiLib::builder()
+        .with_query_factory(query_factory.clone())
         .with_allow_external_component_ids(true)
         .with_id(INSTANCE)
         .build()
         .await?;
     let result = async {
         drasi.start().await?;
-        let control = drasi.computation_control()?;
-        let graph_id = control.desired_snapshot().id.to_string();
+        let graph_id = drasi
+            .computation_control()?
+            .desired_snapshot()
+            .id
+            .to_string();
         let capacity = NonZeroUsize::new(16).expect("nonzero capacity");
         let source_stream = StreamId::try_new("orders/out")?;
         let query_stream = StreamId::try_new("orders-query/out")?;
         let (source, input) = ApplicationSource::channel(
             INSTANCE,
-            graph_id.clone(),
+            graph_id,
             component_id(227).clone(),
             source_stream.clone(),
             capacity,
         )?;
         let source_output = source.output();
         let query_id = component_id(764);
-        let query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
-                graph_id,
-                id: query_id.clone(),
-                query: "MATCH (o:Order) RETURN o.name AS name".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: query_stream.clone(),
-                outbox_capacity: capacity,
-            },
-            Arc::new(InMemoryComputationProvider),
-        )
-        .await?
-        .with_recovery_scope(INSTANCE)?;
+        let mut query = query_factory.specification_from_config(
+            query_id.clone(),
+            serde_json::json!({
+                "query": "MATCH (o:Order) RETURN o.name AS name",
+                "stream": query_stream.as_str(),
+                "outbox_capacity": capacity.get(),
+            }),
+        )?;
+        let indexes = ResourceId::try_new("orders-query-indexes")?;
+        query
+            .dependencies
+            .insert("indexes".into(), vec![indexes.clone()]);
         let (reaction, mut receiver) = ApplicationReaction::channel(
             component_id(311).clone(),
             QueryChangeCodec::schema().descriptor().clone(),
@@ -70,46 +78,49 @@ async fn main() -> anyhow::Result<()> {
         let reaction_input = reaction.input();
         let query_input = Endpoint::new(query_id.clone(), PortId::try_new("in")?);
         let query_output = Endpoint::new(query_id, PortId::try_new("out")?);
-        let mut members = Vec::new();
-        for addition in [
-            ComponentAddition::new(
-                ComponentName::try_new("orders")?,
-                ConstructedComponent::source(Box::new(source)),
-            )
-            .bind_stream(PortId::try_new("out")?, source_stream),
-            ComponentAddition::new(
+        // Factory-built components are managed configuration, so the batch
+        // goes through DrasiLib rather than the raw graph control.
+        let batch = ComponentBatch::builder()
+            .source(ComponentName::try_new("orders")?, Box::new(source))
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: "orders-query-indexes".into(),
+            })?
+            .provide_resource(
+                indexes,
+                QueryIndexProviderResource::handle(
+                    ResourceRole::IndexBackend,
+                    Arc::new(InMemoryComputationProvider),
+                ),
+            )?
+            .component(
                 ComponentName::try_new("orders-query")?,
-                ConstructedComponent::transformer(Box::new(query)),
+                query,
+                query_factory,
             )
-            .bind_stream(PortId::try_new("out")?, query_stream),
-            ComponentAddition::new(
-                ComponentName::try_new("output")?,
-                ConstructedComponent::sink(Box::new(reaction)),
-            ),
-        ] {
-            members.push(addition.definition.descriptor.id().clone());
-            control.add_component(addition.defer_activation()).await?;
-        }
-        for (from, to) in [(source_output, query_input), (query_output, reaction_input)] {
-            let connected = control
-                .connect(
-                    EdgeDefinition::new(from, to),
-                    Box::new(BoundedPipeConfig { capacity: 16 }),
-                    RelationshipPolicy::default(),
-                )
-                .await?;
-            anyhow::ensure!(connected.committed, "{connected:?}");
-        }
-        let started = control
-            .start_components(
-                control.desired_snapshot().revision,
-                GraphSelection::Exact(members),
+            .sink(ComponentName::try_new("output")?, Box::new(reaction))
+            .bind_stream(source_output.clone(), source_stream)
+            .bind_stream(query_output.clone(), query_stream)
+            .connect(
+                EdgeDefinition::new(source_output, query_input),
+                Box::new(BoundedPipeConfig { capacity: 16 }),
             )
-            .await?;
-        anyhow::ensure!(
-            started.summary == OperationSummary::Completed,
-            "{started:?}"
-        );
+            .connect(
+                EdgeDefinition::new(query_output, reaction_input),
+                Box::new(BoundedPipeConfig { capacity: 16 }),
+            )
+            .build()?;
+        drasi.add_components(batch).await?;
+        drasi.reconcile_desired_state().await?;
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            drasi
+                .component_by_name(&drasi_core_types::ComponentName::try_new("orders-query")?)?
+                .wait_started(),
+        )
+        .await??;
         input
             .send_node_insert(
                 "one",

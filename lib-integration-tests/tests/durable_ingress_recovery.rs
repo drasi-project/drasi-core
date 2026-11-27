@@ -228,31 +228,37 @@ async fn check_recovery(kind: &str, policy: RecoveryPolicy) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn http_strict() -> Result<()> {
     check_recovery("http", RecoveryPolicy::Strict).await
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn http_auto_reset() -> Result<()> {
     check_recovery("http", RecoveryPolicy::AutoReset).await
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn grpc_strict() -> Result<()> {
     check_recovery("grpc", RecoveryPolicy::Strict).await
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn grpc_auto_reset() -> Result<()> {
     check_recovery("grpc", RecoveryPolicy::AutoReset).await
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn otel_strict() -> Result<()> {
     check_recovery("otel", RecoveryPolicy::Strict).await
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn otel_auto_reset() -> Result<()> {
     check_recovery("otel", RecoveryPolicy::AutoReset).await
 }

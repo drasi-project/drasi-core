@@ -1495,7 +1495,7 @@ async fn native_pipeline_validates_configuration() -> Result<()> {
                 component_id(782),
                 true,
                 component_id(791),
-                "native input bindings",
+                "is not a graph component output",
             ),
         ] {
             let error = core

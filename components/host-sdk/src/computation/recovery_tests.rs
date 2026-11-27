@@ -155,39 +155,36 @@ fn sqlite_configuration(path: &Path, rest_port: Option<u16>) -> serde_json::Valu
     }
     configuration
 }
-async fn query(
-    path: &Path,
-    progress: Arc<QuerySourceProgress>,
-) -> Result<ContinuousQueryTransformer> {
-    ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: id(46),
-            query: "MATCH (n:items) RETURN n.id AS id, n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("results"),
-            outbox_capacity: size(8),
-        },
-        Arc::new(RocksDbComputationProvider::new(
-            path.join("query"),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        )),
-        QueryOptions {
-            recovery: QueryRecoveryPolicy::Strict,
-            ..Default::default()
-        },
-        QueryExecutionSettings {
-            source_transactions: Some(limits()),
-            ..Default::default()
-        },
-        None,
-    )
-    .await?
-    .with_source_progress(progress)
+/// A plugin query on persistent indexes under `path` whose committed input
+/// owner is `progress`.
+async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<NativeComponentProxy> {
+    let limits = limits();
+    super::super::tests::bootstrap_node_tests::indexed_query_factory()
+        .create_component_with_processing_owner(
+            id(46),
+            serde_json::json!({
+                "query": "MATCH (n:items) RETURN n.id AS id, n.value AS value",
+                "stream": "results", "outboxCapacity": 8, "recovery": "strict",
+                "sourceTransactions": {
+                    "maxChanges": limits.max_changes, "maxBytes": limits.max_bytes,
+                    "maxDurationMs": limits.max_duration_ms,
+                },
+            }),
+            sdk::Scope {
+                instance_id: GRAPH.into(),
+                graph_id: GRAPH.into(),
+                generation: 1,
+            },
+            Arc::new(RocksDbComputationProvider::new(
+                path.join("query"),
+                RocksIndexOptions::new(
+                    false,
+                    false,
+                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+                ),
+            )),
+            Some(progress),
+        )
 }
 /// Run one `/api/sql` request through the source's authenticated REST API.
 async fn sql(port: u16, request: serde_json::Value) -> Result<()> {
@@ -226,6 +223,9 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
         .port();
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
+    consumer
+        .initialize(&crate::computation::test_hooks::initialize_ctx())
+        .await?;
     consumer
         .start(&crate::computation::test_hooks::start_ctx())
         .await?;
@@ -280,6 +280,9 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
     consumer
+        .initialize(&crate::computation::test_hooks::initialize_ctx())
+        .await?;
+    consumer
         .start(&crate::computation::test_hooks::start_ctx())
         .await?;
     let mut source = factory.construct(
@@ -316,17 +319,7 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
             .sum::<usize>(),
         1
     );
-    let rows = consumer
-        .results()
-        .snapshot()?
-        .rows
-        .values()
-        .map(|row| {
-            Ok(QueryChangeCodec::row_values_to_json(
-                &QueryChangeCodec::decode_row(row)?.values,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let rows = super::super::tests::bootstrap_node_tests::query_rows(&consumer).await?;
     assert_eq!(rows, [serde_json::json!({"id":1, "value":"final"})]);
     assert!(consumer
         .transform(InputEnvelope {
@@ -360,6 +353,9 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
 
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
+    consumer
+        .initialize(&crate::computation::test_hooks::initialize_ctx())
+        .await?;
     consumer
         .start(&crate::computation::test_hooks::start_ctx())
         .await?;
@@ -457,12 +453,12 @@ async fn native_recovery_graph_requires_the_actual_host_owner_not_matching_names
                 ..Default::default()
             },
         )?;
+        // Graph wiring prepares processing before capturing the recovery contract.
+        let mut query = query(directory.path(), progress).await?;
+        query.prepare_processing().await?;
         let graph = ComputationGraph::builder(GRAPH)
             .source(ComponentName::try_new("source")?, Box::new(source))
-            .transformer(
-                ComponentName::try_new("query")?,
-                Box::new(query(directory.path(), progress).await?),
-            )
+            .transformer(ComponentName::try_new("query")?, Box::new(query))
             .sink(
                 ComponentName::try_new("sink")?,
                 Box::new(sink("sink", QueryChangeCodec::schema())?),

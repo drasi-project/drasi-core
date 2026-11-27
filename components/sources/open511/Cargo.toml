@@ -51,7 +51,6 @@ url = "2"
 [dev-dependencies]
 axum = "0.7"
 drasi-bootstrap-open511 = { workspace = true }
-drasi-reaction-application.workspace = true
 env_logger = "0.11"
 reqwest = { version = "0.12", features = ["json"] }
 tokio-test = "0.4"

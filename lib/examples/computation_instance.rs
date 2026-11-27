@@ -27,10 +27,18 @@ fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
 }
 
+/// The `QueryConfig` authoring factory of the continuous query plugin.
+fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
+    drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?
+    .query_factory()
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let drasi = DrasiLib::builder()
-        .with_query_factory(std::sync::Arc::new(ContinuousQueryFactory::default()))
+        .with_query_factory(query_factory()?)
         .with_allow_external_component_ids(true)
         .with_id(INSTANCE)
         .build()
@@ -76,10 +84,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
         Ok::<_, anyhow::Error>(
             Query::cypher(name)
                 .query("MATCH (o:Order) RETURN o.name AS name")
-                .from_input_by_name(
-                    drasi_core_types::ComponentName::try_new("orders")
-                        .expect("fixture component name"),
-                )
+                .from_input_by_id(component_id(227))
                 .enable_bootstrap(false)
                 .build()?
                 .with_assigned_id(component_id(id)),
@@ -99,6 +104,15 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
         .build()?;
     drasi.add_components(pipeline).await?;
     drasi.start().await?;
+    for name in ["primary", "observer"] {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            drasi
+                .component_by_name(&drasi_core_types::ComponentName::try_new(name)?)?
+                .wait_started(),
+        )
+        .await??;
+    }
     let mut primary = drasi
         .subscribe_query_results_by_name(
             &drasi_core_types::ComponentName::try_new("primary").expect("fixture component name"),

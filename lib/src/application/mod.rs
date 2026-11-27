@@ -27,8 +27,8 @@
 //!   bounded channel ([`ApplicationReaction::channel`]) or a callback
 //!   ([`ApplicationReaction::callback`]).
 //! - [`ApplicationBootstrapProvider`] supplies application-owned data to a
-//!   query's initial snapshot; attach it with
-//!   `ContinuousQueryTransformer::with_bootstrap`.
+//!   query's initial snapshot; bind it as the query's `bootstrap` resource
+//!   (a `QueryBootstrapResource`) or connect it to the query's bootstrap input.
 
 mod bootstrap;
 mod handle;

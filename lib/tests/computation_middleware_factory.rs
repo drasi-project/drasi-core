@@ -16,6 +16,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use std::{
@@ -437,11 +439,161 @@ fn raw_source_input(sequence: u64, skip: bool) -> InputEnvelope {
     }
 }
 
+struct QueuedSource {
+    descriptor: ComponentDescriptor,
+    inputs: std::collections::VecDeque<ChangeEnvelope>,
+}
+
+#[async_trait]
+impl ComputationComponent for QueuedSource {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl EnvelopeSource for QueuedSource {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        match self.inputs.pop_front() {
+            Some(envelope) => Ok(Some(OutputEnvelope::new(
+                PortId::try_new("out").expect("port"),
+                envelope,
+            ))),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+struct ForwardSink {
+    descriptor: ComponentDescriptor,
+    sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
+}
+
+#[async_trait]
+impl ComputationComponent for ForwardSink {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl EnvelopeSink for ForwardSink {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.sender.send(input.envelope).await?;
+        Ok(())
+    }
+}
+
+/// Evaluate each producer's inputs, in order, with the query plugin in a graph
+/// and return its first `outputs` result envelopes. Each producer owns one
+/// stream; the query merges them.
+async fn evaluate(
+    producers: Vec<(StreamId, Vec<ChangeEnvelope>)>,
+    outputs: usize,
+) -> Vec<ChangeEnvelope> {
+    let definition = ContinuousQueryDefinition {
+        graph_id: "middleware-progress".into(),
+        id: fixture_support::component_id(46),
+        query: "MATCH (n:Item) RETURN n.value AS value".into(),
+        language: ComputationQueryLanguage::Cypher,
+        output_stream: StreamId::try_new("query/out").expect("stream"),
+        outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
+    };
+    let (sender, mut received) = tokio::sync::mpsc::channel(outputs.max(1));
+    let mut builder = ComputationGraph::builder("middleware-progress")
+        .sink(
+            ComponentName::try_new("results").expect("name"),
+            Box::new(ForwardSink {
+                descriptor: ComponentDescriptor::try_new(
+                    fixture_support::component_id(47),
+                    vec![PortDescriptor::new(
+                        PortId::try_new("in").expect("port"),
+                        PortDirection::Input,
+                        QueryChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )
+                .expect("sink"),
+                sender,
+            }),
+        )
+        .connect(
+            EdgeDefinition::new(endpoint(46, "out"), endpoint(47, "in")),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
+        );
+    for ((stream, inputs), producer) in producers.into_iter().zip(40..) {
+        builder = builder
+            .source(
+                ComponentName::try_new(format!("inputs-{producer}")).expect("name"),
+                Box::new(QueuedSource {
+                    descriptor: port_descriptor(producer, "out", PortDirection::Output),
+                    inputs: inputs.into(),
+                }),
+            )
+            .bind_stream(endpoint(producer, "out"), stream)
+            .connect(
+                EdgeDefinition::new(endpoint(producer, "out"), endpoint(46, "in")),
+                Box::new(BoundedPipeConfig { capacity: 8 }),
+            );
+    }
+    let mut graph = query_support::add_query(
+        builder,
+        ComponentName::try_new("query").expect("name"),
+        &definition,
+        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        QueryPublicationMode::Atomic,
+    )
+    .expect("query")
+    .build()
+    .expect("graph");
+    let run = graph.start().expect("start");
+    let control = run.control();
+    let (result, results) = tokio::join!(run, async {
+        let mut results = Vec::new();
+        while results.len() < outputs {
+            results.push(
+                tokio::time::timeout(std::time::Duration::from_secs(10), received.recv())
+                    .await
+                    .expect("query output")
+                    .expect("result sink"),
+            );
+        }
+        control.cancel();
+        results
+    });
+    assert!(matches!(result, Ok(()) | Err(GraphError::Cancelled)));
+    graph.shutdown().await.expect("shutdown");
+    results
+}
+
+/// The `value` of each row a result envelope adds.
+fn added(envelope: &ChangeEnvelope) -> Vec<u64> {
+    QueryChangeCodec::to_legacy_result(envelope)
+        .expect("result")
+        .results
+        .into_iter()
+        .map(|diff| match diff {
+            drasi_lib::channels::ResultDiff::Add { data, .. } => {
+                data["value"].as_u64().expect("row value")
+            }
+            other => panic!("unexpected result change {other:?}"),
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn expansion_is_not_deduplicated_and_filtered_events_advance_downstream_progress() {
-    use drasi_core::computation::InMemoryComputationProvider;
-    use std::num::NonZeroUsize;
-
     let mut registry = MiddlewareTypeRegistry::new();
     registry.register(Arc::new(ExpandOrFilter));
     let mut definition = definition();
@@ -449,27 +601,10 @@ async fn expansion_is_not_deduplicated_and_filtered_events_advance_downstream_pr
         vec![SourceMiddlewareConfig::new("expand", "step", serde_json::Map::new())];
     let mut transformer =
         MiddlewareTransformer::new(definition, Arc::new(registry)).expect("transformer");
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "middleware-progress".into(),
-            id: fixture_support::component_id(46),
-            query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out").expect("stream"),
-            outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
-        },
-        Arc::new(InMemoryComputationProvider),
-    )
-    .await
-    .expect("query");
     transformer
         .start(&lifecycle_contexts::start())
         .await
         .expect("start transformer");
-    query
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("start query");
 
     let mut expanded = transformer
         .transform(raw_source_input(77, false))
@@ -477,22 +612,7 @@ async fn expansion_is_not_deduplicated_and_filtered_events_advance_downstream_pr
         .expect("expand");
     assert_eq!(expanded.len(), 1);
     assert_eq!(expanded[0].envelope.changes().operations().len(), 2);
-    let result = query
-        .transform(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in").expect("port"),
-            envelope: expanded.remove(0).envelope,
-        })
-        .await
-        .expect("evaluate");
-    assert_eq!(result.len(), 1);
-    assert_eq!(
-        QueryChangeCodec::to_legacy_result(&result[0].envelope)
-            .expect("result")
-            .results
-            .len(),
-        2
-    );
+    let expanded = expanded.remove(0).envelope;
 
     let filtered = transformer
         .transform(raw_source_input(78, true))
@@ -500,57 +620,42 @@ async fn expansion_is_not_deduplicated_and_filtered_events_advance_downstream_pr
         .expect("filter");
     assert_eq!(filtered.len(), 1);
     assert!(filtered[0].envelope.changes().is_empty());
-    let filtered = &filtered[0].envelope;
-    assert!(query
-        .transform(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in").expect("port"),
-            envelope: filtered.clone(),
-        })
+    let filtered = filtered[0].envelope.clone();
+    let later = transformer
+        .transform(raw_source_input(80, false))
         .await
-        .expect("progress")
-        .is_empty());
-    let raw = raw_source_input(78, false);
-    let duplicate = GraphChangeCodec::derive_changes(
-        filtered,
-        &GraphChangeCodec::decode_changes(&raw.envelope).expect("raw change"),
-        filtered.system().stream().clone(),
-        filtered.system().sequence(),
-    )
-    .expect("payload-bearing duplicate of the filtered producer position");
-    assert!(query
-        .transform(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in").expect("port"),
-            envelope: duplicate,
-        })
-        .await
-        .expect("filtered producer position was checkpointed")
-        .is_empty());
-    let separate_raw_branch = query.transform(raw).await.expect("independent raw input");
-    assert_eq!(separate_raw_branch.len(), 1);
-    assert_eq!(
-        QueryChangeCodec::to_legacy_result(&separate_raw_branch[0].envelope)
-            .expect("raw branch result")
-            .results
-            .len(),
-        1,
-        "a derived filter must not suppress a distinct raw branch with the same causal sequence"
-    );
-    assert!(query
-        .transform(raw_source_input(78, false))
-        .await
-        .expect("duplicate raw source position")
-        .is_empty());
-    assert_eq!(query.results().snapshot().expect("snapshot").rows.len(), 3);
+        .expect("expand later input")
+        .remove(0)
+        .envelope;
     transformer
         .stop(&lifecycle_contexts::stop())
         .await
         .expect("stop transformer");
-    query
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop query");
+
+    // Each stream ends with an input that has a result, so the filtered
+    // position would have produced output before it. A graph producer cannot
+    // repeat an output position, so redelivered positions never reach the
+    // query here.
+    let middleware = expanded.system().stream().clone();
+    let results = evaluate(
+        vec![
+            (middleware, vec![expanded, filtered, later]),
+            (
+                StreamId::try_new("source/out").expect("stream"),
+                vec![raw_source_input(78, false).envelope, raw_source_input(79, false).envelope],
+            ),
+        ],
+        4,
+    )
+    .await;
+    let mut rows: Vec<_> = results.iter().map(added).collect();
+    rows.sort();
+    assert_eq!(
+        rows,
+        vec![vec![77, 77], vec![78], vec![79], vec![80, 80]],
+        "an expansion is not deduplicated, a filtered position produces no rows, and a \
+         derived filter must not suppress a distinct raw branch with the same causal sequence"
+    );
 }
 
 #[allow(dead_code)]

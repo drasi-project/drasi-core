@@ -1024,8 +1024,8 @@ impl Runtime {
                 &GraphEntityId::Component(id.clone()),
             ));
         }
-        let ordinary_queries = self.query_declarations_at(publication)?;
-        for id in ordinary_queries.keys() {
+        let declared_queries = self.query_declarations_at(publication)?;
+        for id in declared_queries.keys() {
             let mut config = self.native_query_configuration_at(publication, id)?;
             config.auto_start = publication.desired.lifecycle_policies[id].auto_start;
             snapshot.queries.push(QueryConfigurationSnapshot {
@@ -1042,6 +1042,40 @@ impl Runtime {
                 &GraphEntityId::Component(id.clone()),
             ));
         }
+        // A query's graph inputs feed it through data edges, not subscriptions.
+        let mut inputs = BTreeSet::new();
+        for query in declared_queries.keys() {
+            let helpers = super::native_query::query_members(publication, query);
+            for edge in publication.desired.edges.iter() {
+                let producer = &edge.definition.from.component;
+                if &edge.definition.to.component == query
+                    && !helpers.contains_key(producer)
+                    && publication.desired.component_by_id(producer).is_some()
+                {
+                    inputs.insert((producer.clone(), query.clone()));
+                }
+            }
+        }
+        for (from, to) in &inputs {
+            if publication
+                .desired
+                .subscriptions
+                .iter()
+                .any(|subscription| subscription == &(from.clone(), to.clone()))
+            {
+                continue;
+            }
+            snapshot.edges.push(GraphEdge {
+                from: GraphEntityId::Component(from.clone()),
+                to: GraphEntityId::Component(to.clone()),
+                relationship: RelationshipKind::Feeds,
+            });
+            snapshot.edges.push(GraphEdge {
+                from: GraphEntityId::Component(to.clone()),
+                to: GraphEntityId::Component(from.clone()),
+                relationship: RelationshipKind::SubscribesTo,
+            });
+        }
         for (from, to) in publication.desired.subscriptions.iter() {
             snapshot.edges.push(GraphEdge {
                 from: GraphEntityId::Component(from.clone()),
@@ -1051,8 +1085,8 @@ impl Runtime {
             if (matches!(
                 records.get(from).map(|record| &record.value),
                 Some(Value::Source(_))
-            ) && ordinary_queries.contains_key(to))
-                || (ordinary_queries.contains_key(from)
+            ) && declared_queries.contains_key(to))
+                || (declared_queries.contains_key(from)
                     && matches!(
                         records.get(to).map(|record| &record.value),
                         Some(Value::Reaction(_))

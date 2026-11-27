@@ -1,6 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+#[path = "query_support/mod.rs"]
+mod query_support;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -270,7 +272,7 @@ async fn managed_native_wiring() -> anyhow::Result<()> {
     factories.register(reaction_factory.clone())?;
     let core = DrasiLib::builder()
         .with_component_factories(factories)
-        .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+        .with_query_factory(query_support::query_factory())
         .build()
         .await?;
     core.start().await?;

@@ -573,7 +573,6 @@ impl DrasiLib {
 mod tests {
     use crate::channels::{ComponentStatus, QueryResult};
     use crate::error::DrasiError;
-    use crate::sources::tests::TestMockSource;
     use crate::test_helpers::creation::{BuilderFixtures, CoreFixtures, ReactionFixture};
     use crate::{DrasiLib, Query};
     use anyhow::Result as AnyhowResult;
@@ -710,22 +709,11 @@ mod tests {
 
     /// Build a started DrasiLib with a mock source and one query.
     async fn build_core_with_query() -> DrasiLib {
-        let source = TestMockSource::fixture("test-source", true);
-        let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+        let (builder, _source) = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test")
-            .with_source_fixture(source)
+            .with_application_source("test-source");
+        let core = builder
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -735,6 +723,7 @@ mod tests {
                     drasi_core_types::ComponentName::try_new("test-source")
                         .expect("fixture component name"),
                 )
+                .enable_bootstrap(false)
                 .auto_start(false)
                 .build()
                 .unwrap(),

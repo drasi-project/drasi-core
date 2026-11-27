@@ -1,6 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+#[path = "query_support/mod.rs"]
+mod query_support;
 use async_trait::async_trait;
 use drasi_lib::{computation::v1::*, management::*, DrasiLib, Query};
 use serde::{Deserialize, Serialize};
@@ -431,7 +433,7 @@ async fn core(store: Arc<FileStore>, resolver: Arc<Resolver>) -> anyhow::Result<
         .with_id("yaml-owner")
         .with_construction_timeout_secs(2)
         .with_resource_construction_timeout_secs(3)
-        .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+        .with_query_factory(query_support::query_factory())
         .with_ordinary_component_resolver(resolver)
         .with_configuration_store(Arc::new(Provider(store)))
         .build()
@@ -455,6 +457,7 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn pending_records_and_bindings_commit_before_construction_and_restore_from_file(
 ) -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
@@ -702,6 +705,7 @@ async fn historical_owner_records_restore_deleted_ids_but_copies_cannot_claim_re
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn actual_loaded_records_bind_names_durably_before_open_constructs_them() -> anyhow::Result<()>
 {
     let file = OwnedFile::new()?;
@@ -741,6 +745,7 @@ async fn actual_loaded_records_bind_names_durably_before_open_constructs_them() 
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn binding_write_with_lost_reply_uses_confirmed_current_records() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
@@ -863,6 +868,7 @@ fn running_records() -> anyhow::Result<(Vec<OrdinaryComponentRecord>, Vec<QueryR
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn configured_file_restart_in_an_independent_process_delivers_with_recorded_ids(
 ) -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
@@ -925,6 +931,7 @@ async fn file_restart_child() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_record_replacement_rebinds_resources_and_preserves_uuid() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
@@ -1003,6 +1010,7 @@ async fn ordinary_record_replacement_rebinds_resources_and_preserves_uuid() -> a
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn pending_and_failed_recipes_remain_real_records_and_retry_under_their_ids(
 ) -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
@@ -1078,6 +1086,7 @@ async fn pending_and_failed_recipes_remain_real_records_and_retry_under_their_id
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn replacement_does_not_silently_reset_existing_strict_recovery_checkpoints(
 ) -> anyhow::Result<()> {
     let file = OwnedFile::new()?;

@@ -205,47 +205,175 @@ async fn shared_source(
     Ok(source)
 }
 
-async fn query(
-    path: &Path,
-    progress: Arc<QuerySourceProgress>,
-) -> Result<ContinuousQueryTransformer> {
+/// A continuous query plugin instance driven directly. Construction is
+/// deferred to [`Query::with_bootstrap`] so a bound provider is part of its
+/// configuration; [`rows`] reads its committed result set as of the last
+/// start or applied transaction.
+pub(crate) struct Query {
+    proxy: Option<NativeComponentProxy>,
+    path: std::path::PathBuf,
+    owner: Arc<QuerySourceProgress>,
+    configuration: Value,
+    initialized: bool,
+    rows: Vec<Value>,
+}
+
+impl Query {
+    fn new(
+        path: &Path,
+        owner: Arc<QuerySourceProgress>,
+        output_stream: &str,
+        recovery: QueryRecoveryPolicy,
+        text: &str,
+    ) -> Result<Self> {
+        let limits = limits();
+        let mut query = Self {
+            proxy: None,
+            path: path.to_owned(),
+            owner,
+            configuration: json!({
+                "query": text, "stream": output_stream, "outboxCapacity": 8,
+                "recovery": match recovery {
+                    QueryRecoveryPolicy::Strict => "strict",
+                    QueryRecoveryPolicy::AutoReset => "auto_reset",
+                },
+                "sourceTransactions": {
+                    "maxChanges": limits.max_changes, "maxBytes": limits.max_bytes,
+                    "maxDurationMs": limits.max_duration_ms,
+                },
+            }),
+            initialized: false,
+            rows: Vec::new(),
+        };
+        // `auto_reset` requires the provider that `with_bootstrap` binds.
+        if recovery == QueryRecoveryPolicy::Strict {
+            query.proxy = Some(query.create()?);
+        }
+        Ok(query)
+    }
+
+    fn create(&self) -> Result<NativeComponentProxy> {
+        let provider: Arc<dyn ComputationIndexProvider> =
+            Arc::new(RocksDbComputationProvider::new(
+                &self.path,
+                RocksIndexOptions::new(
+                    false,
+                    false,
+                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+                ),
+            ));
+        query_factory()?.create_component_with_processing_owner(
+            self.owner.component_id().clone(),
+            self.configuration.clone(),
+            scope(),
+            provider,
+            Some(self.owner.clone()),
+        )
+    }
+
+    /// Reconstruct the query to initialize from `provider`.
+    pub(crate) fn with_bootstrap(
+        mut self,
+        provider: Arc<dyn ComputationBootstrapProvider>,
+    ) -> Self {
+        // The actual progress owner admits one constructed query at a time.
+        drop(self.proxy.take());
+        self.configuration["bootstrap"] = json!(true);
+        let mut proxy = self.create().expect("bootstrapped query construction");
+        proxy
+            .bind_bootstrap_provider(Arc::new(
+                drasi_host_sdk::computation::NativeBootstrapResource(provider),
+            ))
+            .expect("query bootstrap provider binding");
+        self.proxy = Some(proxy);
+        self
+    }
+
+    pub(crate) async fn start(&mut self, context: &StartContext) -> Result<()> {
+        if self.proxy.is_none() {
+            self.proxy = Some(self.create()?);
+        }
+        if !self.initialized {
+            self.proxy_mut()
+                .initialize(&lifecycle_ctx::initialize())
+                .await?;
+            self.initialized = true;
+        }
+        self.proxy_mut().start(context).await?;
+        self.refresh().await
+    }
+
+    async fn refresh(&mut self) -> Result<()> {
+        let snapshot = self
+            .proxy_mut()
+            .output_readers()
+            .ports()
+            .get(&PortId::try_new("out")?)
+            .and_then(|readers| readers.snapshot())
+            .cloned()
+            .context("query result snapshot reader")?
+            .snapshot()
+            .await?;
+        let mut rows = snapshot
+            .records()
+            .values()
+            .map(|row| {
+                Ok(QueryChangeCodec::row_values_to_json(
+                    &QueryChangeCodec::decode_row(row)?.values,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        rows.sort_by_key(|row| row.to_string());
+        self.rows = rows;
+        Ok(())
+    }
+
+    fn proxy_mut(&mut self) -> &mut NativeComponentProxy {
+        self.proxy.as_mut().expect("constructed query")
+    }
+}
+
+impl std::ops::Deref for Query {
+    type Target = NativeComponentProxy;
+    fn deref(&self) -> &NativeComponentProxy {
+        self.proxy.as_ref().expect("constructed query")
+    }
+}
+
+impl std::ops::DerefMut for Query {
+    fn deref_mut(&mut self) -> &mut NativeComponentProxy {
+        self.proxy_mut()
+    }
+}
+
+/// The statically linked continuous query plugin's indexed query factory.
+fn query_factory() -> Result<Arc<NativeFactory>> {
+    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+    plugin(&PLUGIN, || {
+        NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)
+    })?
+    .factories()
+    .iter()
+    .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+    .cloned()
+    .context("indexed query factory")
+}
+
+async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
     query_with_recovery(path, progress, QueryRecoveryPolicy::Strict).await
 }
 async fn query_with_recovery(
     path: &Path,
     progress: Arc<QuerySourceProgress>,
     recovery: QueryRecoveryPolicy,
-) -> Result<ContinuousQueryTransformer> {
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
-        path.join("query"),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
-    ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: id(QUERY_ID),
-            query: "MATCH (n:items) RETURN n.id AS id, n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("results"),
-            outbox_capacity: size(8),
-        },
-        provider,
-        QueryOptions {
-            recovery,
-            ..Default::default()
-        },
-        QueryExecutionSettings {
-            source_transactions: Some(limits()),
-            ..Default::default()
-        },
-        None,
+) -> Result<Query> {
+    Query::new(
+        &path.join("query"),
+        progress,
+        "results",
+        recovery,
+        "MATCH (n:items) RETURN n.id AS id, n.value AS value",
     )
-    .await?
-    .with_source_progress(progress)
 }
 
 async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
@@ -254,10 +382,7 @@ async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
         .context("source ended")
 }
 
-async fn apply(
-    query: &mut ContinuousQueryTransformer,
-    output: OutputEnvelope,
-) -> Result<Vec<OutputEnvelope>> {
+async fn apply(query: &mut Query, output: OutputEnvelope) -> Result<Vec<OutputEnvelope>> {
     let result = query
         .transform(InputEnvelope {
             execution_context: Default::default(),
@@ -266,26 +391,12 @@ async fn apply(
         })
         .await?;
     query.delivery_completed(&result).await?;
+    query.refresh().await?;
     Ok(result)
 }
 
-fn rows(query: &ContinuousQueryTransformer) -> Vec<Value> {
-    let mut rows: Vec<_> = query
-        .results()
-        .snapshot()
-        .expect("query result snapshot")
-        .rows
-        .values()
-        .map(|row| {
-            QueryChangeCodec::row_values_to_json(
-                &QueryChangeCodec::decode_row(row)
-                    .expect("query result row")
-                    .values,
-            )
-        })
-        .collect();
-    rows.sort_by_key(|row| row.to_string());
-    rows
+fn rows(query: &Query) -> Vec<Value> {
+    query.rows.clone()
 }
 
 fn journal_state(path: &Path) -> Result<(u64, u64, u64)> {

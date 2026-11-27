@@ -40,6 +40,7 @@ tokio = { version = "1", features = ["sync", "rt", "time", "macros"] }
 # test-only DrasiLib adapters and build graphs from this plugin's factories
 # through the Host SDK.
 drasi-computation-bootstrap-mysql.workspace = true
+drasi-computation-transformer-query = { path = "../../transformers/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true, features = ["computation"] }

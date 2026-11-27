@@ -518,7 +518,13 @@ async fn adding_an_auto_start_query_during_instance_start_waits_for_the_lifecycl
     );
     control.auto_start.store(true, Ordering::Release);
     control.waiting_start.store(true, Ordering::Release);
-    let core = builder().with_source_fixture(source).build().await.unwrap();
+    // The held Source only blocks startup; the query reads a graph source.
+    let core = builder()
+        .with_source_fixture(source)
+        .with_graph_source("input")
+        .build()
+        .await
+        .unwrap();
     let starting = core.start();
     tokio::pin!(starting);
     tokio::select! {
@@ -527,7 +533,7 @@ async fn adding_an_auto_start_query_during_instance_start_waits_for_the_lifecycl
     }
     let mut query = config(
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        Some(drasi_core_types::ComponentName::try_new("source").expect("fixture component name")),
+        Some(drasi_core_types::ComponentName::try_new("input").expect("fixture component name")),
     );
     query.auto_start = true;
     let adding = core.add_query_with_handle(query);
@@ -575,11 +581,8 @@ async fn quiesced_public_status_is_reconfiguring_not_running() {
 
 #[tokio::test]
 async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
-    let (source, _) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
     let core = builder()
-        .with_source_fixture(source)
+        .with_graph_source("source")
         .with_query(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
@@ -590,11 +593,6 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
         .await
         .unwrap();
     core.start().await.unwrap();
-    core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
     core.start_query_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
@@ -690,18 +688,7 @@ async fn empty_native_instance_accepts_node_first_additions_without_placeholder(
 #[tokio::test]
 async fn default_builder_supports_empty_add_remove_readd_without_placeholder() {
     let core = DrasiLib::builder()
-        .with_query_factory(
-            crate::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &crate::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(crate::computation::v1::test_query_factory())
         .build()
         .await
         .unwrap();
@@ -774,31 +761,17 @@ async fn clean_restart_preserves_query_generation_and_strict_reaction_checkpoint
             drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
             &[drasi_core_types::ComponentName::try_new("query").expect("fixture component name")],
         );
-        let (source, source_control) = ControlledSource::fixture(
-            drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        );
-        source_control.auto_start.store(true, Ordering::Release);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_state_store_provider(store.clone())
-            .with_source_fixture(source)
+            .with_graph_source("source")
             .with_query(
                 crate::Query::cypher(
                     drasi_core_types::ComponentName::try_new("query")
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n:Person) RETURN n.name AS name")
+                .enable_bootstrap(false)
                 .from_input_by_name(
                     drasi_core_types::ComponentName::try_new("source")
                         .expect("fixture component name"),
@@ -900,8 +873,6 @@ async fn clean_restart_preserves_query_generation_and_strict_reaction_checkpoint
             matches!(&result.results[..], [crate::channels::ResultDiff::Add { data, .. }]
             if data == &serde_json::json!({"name": "Carol"}))
         );
-        assert_eq!(source_control.initializations.load(Ordering::Acquire), 1);
-        assert_eq!(source_control.starts.load(Ordering::Acquire), 2);
         core.shutdown().await.unwrap();
     })
     .await
@@ -909,10 +880,6 @@ async fn clean_restart_preserves_query_generation_and_strict_reaction_checkpoint
 }
 
 async fn query_component_ownership() {
-    let (source, source_calls) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
-    source_calls.auto_start.store(true, Ordering::Release);
     let (left_reaction, left_calls, mut left_output) = ControlledReaction::fixture(
         drasi_core_types::ComponentName::try_new("left-output").expect("fixture component name"),
         &[drasi_core_types::ComponentName::try_new("left").expect("fixture component name")],
@@ -933,7 +900,7 @@ async fn query_component_ownership() {
     };
     let core = builder()
         .with_id("query-ownership")
-        .with_source_fixture(source)
+        .with_graph_source("source")
         .with_query(query(
             drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
         ))
@@ -1052,8 +1019,6 @@ async fn query_component_ownership() {
         .unwrap()
         .generation()
     );
-    assert_eq!(source_calls.starts.load(Ordering::Acquire), 1);
-    assert_eq!(source_calls.stops.load(Ordering::Acquire), 0);
     assert_eq!(right_calls.stops.load(Ordering::Acquire), 0);
 
     insert_person(&core, &component_id_by_name(&core, "source"), "two", "Bob").await;
@@ -1142,13 +1107,9 @@ async fn query_component_ownership() {
         core.computation_control().unwrap().desired_snapshot().id,
         root_id
     );
-    assert_eq!(source_calls.initializations.load(Ordering::Acquire), 1);
-    assert_eq!(source_calls.starts.load(Ordering::Acquire), 1);
-    assert_eq!(source_calls.stops.load(Ordering::Acquire), 0);
     assert_eq!(right_calls.starts.load(Ordering::Acquire), 1);
     assert_eq!(right_calls.stops.load(Ordering::Acquire), 0);
     core.shutdown().await.unwrap();
-    assert_eq!(source_calls.stops.load(Ordering::Acquire), 1);
     assert_eq!(right_calls.stops.load(Ordering::Acquire), 1);
 }
 
@@ -1169,12 +1130,11 @@ async fn query_component_ownership_and_sibling_progress_on_multiple_threads() {
 async fn many_queries_share_one_graph() {
     for count in [1, 8, 32] {
         tokio::time::timeout(Duration::from_secs(15), async {
-            let (source, control) = ControlledSource::fixture(
-                drasi_core_types::ComponentName::try_new("shared-input")
-                    .expect("fixture component name"),
-            );
-            control.auto_start.store(true, Ordering::Release);
-            let core = builder().with_source_fixture(source).build().await.unwrap();
+            let core = builder()
+                .with_graph_source("shared-input")
+                .build()
+                .await
+                .unwrap();
             for index in 0..count {
                 let mut query = config(
                     drasi_core_types::ComponentName::try_new(format!("query-{index}"))
@@ -1255,8 +1215,6 @@ async fn many_queries_share_one_graph() {
                 "main-graph query fanout qualification"
             );
             core.shutdown().await.unwrap();
-            assert_eq!(control.starts.load(Ordering::Acquire), 1);
-            assert_eq!(control.stops.load(Ordering::Acquire), 1);
         })
         .await
         .expect("main-graph query fanout exceeded its responsiveness budget");
@@ -1481,9 +1439,6 @@ async fn stop_all_components_stops_running() {
 
 #[tokio::test]
 async fn stop_sweep_continues_past_a_record_superseded_after_it_was_listed() {
-    let (source, source_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    );
     let (first, first_control, _) = ControlledReaction::fixture(
         drasi_core_types::ComponentName::try_new("a-reaction").expect("fixture component name"),
         &[drasi_core_types::ComponentName::try_new("query").expect("fixture component name")],
@@ -1493,7 +1448,7 @@ async fn stop_sweep_continues_past_a_record_superseded_after_it_was_listed() {
         &[drasi_core_types::ComponentName::try_new("query").expect("fixture component name")],
     );
     let core = builder()
-        .with_source_fixture(source)
+        .with_graph_source("source")
         .with_query(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
@@ -1506,11 +1461,6 @@ async fn stop_sweep_continues_past_a_record_superseded_after_it_was_listed() {
         .await
         .unwrap();
     core.start().await.unwrap();
-    core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
     core.start_query_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
@@ -1570,7 +1520,6 @@ async fn stop_sweep_continues_past_a_record_superseded_after_it_was_listed() {
         .unwrap(),
         ComponentStatus::Stopped
     );
-    assert_eq!(source_control.stops.load(Ordering::Acquire), 1);
     core.shutdown().await.unwrap();
 }
 
@@ -1649,7 +1598,7 @@ async fn stop_all_components_handles_already_stopped() {
 #[tokio::test]
 async fn load_configuration_creates_queries_from_config() {
     let core = builder()
-        .with_source_fixture(TestMockSource::fixture("cfg-src", true))
+        .with_graph_source("cfg-src")
         .with_query(config(
             drasi_core_types::ComponentName::try_new("cfg-query").expect("fixture component name"),
             Some(

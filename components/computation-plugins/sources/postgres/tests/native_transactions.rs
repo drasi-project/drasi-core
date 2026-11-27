@@ -305,10 +305,282 @@ fn lsn(value: &str) -> u64 {
 fn progress() -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new("native-postgres", component_id(46)).expect("progress"))
 }
-async fn query(
-    path: &Path,
-    progress: Arc<QuerySourceProgress>,
-) -> Result<ContinuousQueryTransformer> {
+/// The query plugin's `QueryConfig` authoring factory.
+pub(crate) fn plugin_query_factory() -> Result<Arc<dyn ComponentFactory>> {
+    NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?.query_factory()
+}
+
+/// A continuous query built from the query plugin's indexed query factory.
+#[derive(Clone)]
+pub(crate) struct PluginQuery {
+    pub(crate) id: ComponentId,
+    pub(crate) instance: String,
+    pub(crate) graph: String,
+    pub(crate) text: String,
+    pub(crate) stream: String,
+    pub(crate) capacity: usize,
+    pub(crate) recovery: QueryRecoveryPolicy,
+    pub(crate) transactions: Option<SourceTransactionLimits>,
+    pub(crate) progress: Option<Arc<QuerySourceProgress>>,
+    pub(crate) bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+}
+
+impl PluginQuery {
+    pub(crate) fn new(
+        id: ComponentId,
+        graph: &str,
+        text: &str,
+        stream: &str,
+        capacity: usize,
+    ) -> Self {
+        Self {
+            id,
+            instance: graph.into(),
+            graph: graph.into(),
+            text: text.into(),
+            stream: stream.into(),
+            capacity,
+            recovery: QueryRecoveryPolicy::Strict,
+            transactions: None,
+            progress: None,
+            bootstrap: None,
+        }
+    }
+
+    pub(crate) fn create(self, provider: Arc<dyn ComputationIndexProvider>) -> Result<Query> {
+        let proxy = Some(self.construct(&provider)?);
+        Ok(Query {
+            spec: self,
+            provider,
+            proxy,
+            initialized: false,
+            rejected: None,
+        })
+    }
+
+    fn construct(
+        &self,
+        provider: &Arc<dyn ComputationIndexProvider>,
+    ) -> Result<drasi_host_sdk::computation::NativeComponentProxy> {
+        let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+        let factory = plugin
+            .factories()
+            .iter()
+            .find(|factory| {
+                factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
+            })
+            .context("indexed query factory")?;
+        let mut configuration = serde_json::json!({
+            "query": self.text,
+            "stream": self.stream,
+            "outboxCapacity": self.capacity,
+            "volatile": provider.is_volatile(),
+            "bootstrap": self.bootstrap.is_some(),
+            "recovery": match self.recovery {
+                QueryRecoveryPolicy::Strict => "strict",
+                QueryRecoveryPolicy::AutoReset => "auto_reset",
+            },
+        });
+        if let Some(limits) = &self.transactions {
+            configuration["sourceTransactions"] = serde_json::json!({
+                "maxChanges": limits.max_changes.get(),
+                "maxBytes": limits.max_bytes.get(),
+                "maxDurationMs": limits.max_duration_ms.get(),
+            });
+        }
+        let mut query = factory.create_component_with_processing_owner(
+            self.id.clone(),
+            configuration,
+            drasi_computation_plugin_sdk::Scope {
+                instance_id: self.instance.clone(),
+                graph_id: self.graph.clone(),
+                generation: 1,
+            },
+            provider.clone(),
+            self.progress.clone(),
+        )?;
+        if let Some(bootstrap) = &self.bootstrap {
+            query.bind_bootstrap_provider(Arc::new(
+                drasi_host_sdk::computation::NativeBootstrapResource(bootstrap.clone()),
+            ))?;
+        }
+        Ok(query)
+    }
+}
+
+/// A query plugin component configured like the former in-process query:
+/// its bootstrap provider and recovery scope are set before first use, and
+/// starting it directly initializes it first. Other component operations
+/// reach the plugin component itself.
+pub(crate) struct Query {
+    spec: PluginQuery,
+    provider: Arc<dyn ComputationIndexProvider>,
+    // Present except while a reconfiguration replaces it: a query's progress
+    // owner accepts one writer at a time.
+    proxy: Option<drasi_host_sdk::computation::NativeComponentProxy>,
+    initialized: bool,
+    // A rejected bootstrap binding, reported when the query starts.
+    rejected: Option<anyhow::Error>,
+}
+
+impl Query {
+    fn reconfigure(mut self, change: impl FnOnce(&mut PluginQuery)) -> Result<Self> {
+        anyhow::ensure!(!self.initialized, "configure the query before it is used");
+        change(&mut self.spec);
+        self.proxy = None;
+        self.proxy = Some(self.spec.construct(&self.provider)?);
+        Ok(self)
+    }
+
+    /// Bind the query's bootstrap provider. As with the former in-process
+    /// query, a provider the query rejects fails its start.
+    pub(crate) fn with_bootstrap(
+        mut self,
+        bootstrap: Arc<dyn ComputationBootstrapProvider>,
+    ) -> Self {
+        let mut spec = self.spec.clone();
+        spec.bootstrap = Some(bootstrap);
+        self.proxy = None;
+        match spec.construct(&self.provider) {
+            Ok(proxy) => {
+                self.spec = spec;
+                self.proxy = Some(proxy);
+            }
+            Err(error) => {
+                self.rejected = Some(error);
+                self.proxy = Some(
+                    self.spec
+                        .construct(&self.provider)
+                        .expect("the query's previous configuration"),
+                );
+            }
+        }
+        self
+    }
+
+    pub(crate) fn with_recovery_scope(self, instance: &str) -> Result<Self> {
+        self.reconfigure(|spec| spec.instance = instance.into())
+    }
+
+    /// The plugin component for a graph, which initializes and starts it.
+    pub(crate) fn into_component(self) -> drasi_host_sdk::computation::NativeComponentProxy {
+        self.proxy.expect("configured query")
+    }
+
+    pub(crate) async fn start(&mut self, context: &StartContext) -> Result<()> {
+        if let Some(error) = self.rejected.take() {
+            return Err(error);
+        }
+        if !self.initialized {
+            std::ops::DerefMut::deref_mut(self)
+                .initialize(&lifecycle_ctx::initialize())
+                .await?;
+            self.initialized = true;
+        }
+        std::ops::DerefMut::deref_mut(self).start(context).await
+    }
+
+    /// Stop the query; a query that never initialized has nothing to stop.
+    pub(crate) async fn stop(&mut self, context: &StopContext) -> Result<()> {
+        if !self.initialized {
+            return Ok(());
+        }
+        std::ops::DerefMut::deref_mut(self).stop(context).await
+    }
+
+    /// The query's current results.
+    pub(crate) fn results(&self) -> QueryResults {
+        QueryResults(
+            std::ops::Deref::deref(self)
+                .query_api()
+                .and_then(|api| api.recovery_reader())
+                .expect("query recovery reader"),
+        )
+    }
+}
+
+impl std::ops::Deref for Query {
+    type Target = drasi_host_sdk::computation::NativeComponentProxy;
+
+    fn deref(&self) -> &Self::Target {
+        self.proxy.as_ref().expect("configured query")
+    }
+}
+
+impl std::ops::DerefMut for Query {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.proxy.as_mut().expect("configured query")
+    }
+}
+
+/// A query's results, read through its recovery reader.
+#[derive(Clone)]
+pub(crate) struct QueryResults(Arc<dyn drasi_computation_contracts::QueryRecoveryReader>);
+
+impl QueryResults {
+    /// The committed results; empty before the query publishes. The read runs
+    /// on its own thread so synchronous assertions can use it.
+    pub(crate) fn snapshot(&self) -> Result<drasi_computation_contracts::QueryResultSnapshot> {
+        let reader = self.0.clone();
+        let view = std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()?
+                        .block_on(reader.recovery_view(None))
+                        .map_err(anyhow::Error::from)
+                })
+                .join()
+                .map_err(|_| anyhow::anyhow!("query result read panicked"))?
+        });
+        match view {
+            Ok(view) => Ok(view.snapshot),
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<drasi_computation_contracts::OutputReadError>(),
+                    Some(drasi_computation_contracts::OutputReadError::NotReady(_))
+                ) =>
+            {
+                Ok(drasi_computation_contracts::QueryResultSnapshot {
+                    projector: ResultNodeProjector::try_new("unpublished", None)?,
+                    as_of_sequence: 0,
+                    generation: 0,
+                    rows: Default::default(),
+                })
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+fn rocksdb(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
+    Ok(Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+        ),
+    )))
+}
+
+fn person_query(progress: &Arc<QuerySourceProgress>, recovery: QueryRecoveryPolicy) -> PluginQuery {
+    PluginQuery {
+        recovery,
+        transactions: Some(limits(16)),
+        progress: Some(progress.clone()),
+        ..PluginQuery::new(
+            component_id(46),
+            progress.graph_id(),
+            "MATCH (n:person) RETURN n.id AS id, n.name AS name",
+            "results",
+            16,
+        )
+    }
+}
+
+async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
     query_with_recovery(path, progress, QueryRecoveryPolicy::Strict).await
 }
 
@@ -316,37 +588,8 @@ async fn query_with_recovery(
     path: &Path,
     progress: Arc<QuerySourceProgress>,
     recovery: QueryRecoveryPolicy,
-) -> Result<ContinuousQueryTransformer> {
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
-    ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: progress.graph_id().into(),
-            id: component_id(46),
-            query: "MATCH (n:person) RETURN n.id AS id, n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("results")?,
-            outbox_capacity: size(16),
-        },
-        provider,
-        QueryOptions {
-            recovery,
-            ..Default::default()
-        },
-        QueryExecutionSettings {
-            source_transactions: Some(limits(16)),
-            ..Default::default()
-        },
-        None,
-    )
-    .await?
-    .with_source_progress(progress)
+) -> Result<Query> {
+    person_query(&progress, recovery).create(rocksdb(path)?)
 }
 fn source(
     config: PostgresTransactionConfig,
@@ -364,10 +607,7 @@ async fn next(source: &mut PostgresTransactionSource) -> Result<OutputEnvelope> 
         .await??
         .context("source exhausted")
 }
-async fn apply(
-    query: &mut ContinuousQueryTransformer,
-    output: OutputEnvelope,
-) -> Result<Vec<OutputEnvelope>> {
+async fn apply(query: &mut Query, output: OutputEnvelope) -> Result<Vec<OutputEnvelope>> {
     let results = query
         .transform(InputEnvelope {
             execution_context: Default::default(),
@@ -378,7 +618,7 @@ async fn apply(
     query.delivery_completed(&results).await?;
     Ok(results)
 }
-fn rows(query: &ContinuousQueryTransformer) -> Vec<serde_json::Value> {
+fn rows(query: &Query) -> Vec<serde_json::Value> {
     let mut rows = query
         .results()
         .snapshot()
@@ -750,7 +990,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new("query")
                     .expect("query component name"),
-                Box::new(query),
+                Box::new(query.into_component()),
             )
             .sink(
                 drasi_lib::computation::v1::ComponentName::try_new("sink")

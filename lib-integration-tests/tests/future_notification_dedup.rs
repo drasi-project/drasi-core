@@ -3,11 +3,12 @@ use std::{sync::Arc, time::Duration};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
+use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::channels::{ComponentStatus, ResultDiff};
 use drasi_lib::computation::v1::GraphEntityId;
+use drasi_lib::computation::v1::{ComponentBatch, StreamId};
 use drasi_lib::{test_support::QueryTestControl, DrasiLib, Query};
 use drasi_reaction_application::ApplicationReactionBuilder;
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -29,6 +30,29 @@ fn insert(source: &str, id: &str, name: &str, deadline: u64) -> SourceChange {
             })),
         },
     }
+}
+
+/// A built-in graph source named `name`, ready to add to an instance.
+fn application_source(
+    name: &drasi_core::ComponentName,
+    id: drasi_core::ComponentId,
+) -> (ComponentBatch, ApplicationSourceHandle) {
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let (source, handle) = ApplicationSource::channel(
+        name.as_str(),
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).expect("capacity"),
+    )
+    .expect("create application source");
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(name.clone(), Box::new(source))
+        .bind_stream(output, stream)
+        .build()
+        .expect("source batch");
+    (batch, handle)
 }
 
 async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentId) {
@@ -83,14 +107,7 @@ async fn run_future_notification_dedup(runtime: &str) {
             })
             .expect("fixture UUID");
         let clock = QueryTestControl::new(INITIAL_TIME);
-        let (source, source_handle) = ApplicationSource::new(
-            source_component_id,
-            ApplicationSourceConfig {
-                properties: Default::default(),
-                durability: None,
-            },
-        )
-        .expect("create application source");
+        let (source, source_handle) = application_source(&source_name, source_component_id);
         let (reaction, reaction_handle) = ApplicationReactionBuilder::new(
             drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000141")
                 .expect("fixture UUID"),
@@ -118,7 +135,7 @@ async fn run_future_notification_dedup(runtime: &str) {
         .expect("valid query configuration");
         let drasi = lib_integration_tests::query_builder()
             .with_id(format!("future-dedup-{runtime}-{source_id}"))
-            .with_source(source_name.clone(), source)
+            .with_components(source)
             .with_query(query)
             .with_query_test_control_by_name(
                 drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),

@@ -18,6 +18,8 @@
 #[path = "support/mod.rs"]
 mod fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use std::{
     collections::VecDeque,
@@ -2483,15 +2485,14 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
         output_stream: stream("query/out"),
         outbox_capacity: size(8),
     };
-    let mut query = ContinuousQueryTransformer::new(query_definition.clone(), storage.clone())
-        .await
-        .expect("query");
-    query
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("start query");
-    let mut input_from_query = query.transform(input(1, 3)).await.expect("query output");
-    let input_from_query = input_from_query.remove(0).envelope;
+    let query_directory = tempfile::tempdir().expect("query temp");
+    let query_outputs = evaluate(
+        &query_definition,
+        provider(query_directory.path()),
+        vec![input(1, 3), input(2, 4), input(3, 5)],
+    )
+    .await;
+    let input_from_query = query_outputs[0].clone();
     let mut registry = TransactionalTransformerRegistry::default();
     registry
         .register(Arc::new(QueryRowsFactory))
@@ -2557,8 +2558,6 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
     );
     first.delivery_completed(&replay).await.expect("confirm");
 
-    let second_query_output = query.transform(input(2, 4)).await.expect("second result");
-    let third_query_output = query.transform(input(3, 5)).await.expect("third result");
     let mut gap_definition = configured.clone();
     gap_definition.id = id("detect-gap");
     gap_definition.output_stream = stream("detect-gap/out");
@@ -2577,7 +2576,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
             .transform(InputEnvelope {
                 execution_context: Default::default(),
                 port: port("in"),
-                envelope: third_query_output[0].envelope.clone(),
+                envelope: query_outputs[2].clone(),
             })
             .await
             .expect_err("do not skip missing query result");
@@ -2594,7 +2593,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
         .transform(InputEnvelope {
             execution_context: Default::default(),
             port: port("in"),
-            envelope: second_query_output[0].envelope.clone(),
+            envelope: query_outputs[1].clone(),
         })
         .await
         .expect("missing result recovered without cursor advancement");
@@ -2608,21 +2607,16 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
     gap.delivery_completed(&output).await.expect("confirm");
     gap.stop(&lifecycle_contexts::stop()).await.expect("stop");
 
-    query
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop before reset");
-    query
-        .dispose(&lifecycle_contexts::erase())
-        .await
-        .expect("explicitly delete query state");
-    query
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("restart reset query");
-    let reset = query.transform(input(1, 3)).await.expect("reset output");
+    // Deleting the query's state starts a new output epoch.
+    let reset_directory = tempfile::tempdir().expect("reset temp");
+    let reset = evaluate(
+        &query_definition,
+        provider(reset_directory.path()),
+        vec![input(1, 3)],
+    )
+    .await;
     assert_ne!(
-        GraphProducerProgress::from_envelope(&reset[0].envelope)
+        GraphProducerProgress::from_envelope(&reset[0])
             .unwrap()
             .unwrap()
             .identity(),
@@ -2637,7 +2631,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
             .transform(InputEnvelope {
                 execution_context: Default::default(),
                 port: port("in"),
-                envelope: reset[0].envelope.clone()
+                envelope: reset[0].clone()
             })
             .await
             .is_err(),
@@ -2651,22 +2645,13 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
         .stop(&lifecycle_contexts::stop())
         .await
         .expect("stop");
-    query
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop query");
 
-    let mut volatile = ContinuousQueryTransformer::new(
-        query_definition,
+    let output = evaluate(
+        &query_definition,
         Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        vec![input(1, 3)],
     )
-    .await
-    .expect("volatile");
-    volatile
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("start");
-    let output = volatile.transform(input(1, 3)).await.expect("query output");
+    .await;
     configured.id = id("reject-volatile");
     configured.output_stream = stream("reject-volatile/out");
     let mut reject = open(configured, registry, storage).await;
@@ -2674,7 +2659,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
         .transform(InputEnvelope {
             execution_context: Default::default(),
             port: port("in"),
-            envelope: output[0].envelope.clone(),
+            envelope: output[0].clone(),
         })
         .await
         .expect_err("volatile boundary");
@@ -2689,10 +2674,150 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
         .stop(&lifecycle_contexts::stop())
         .await
         .expect("cleanup");
-    volatile
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop");
+}
+
+struct QueuedSource {
+    descriptor: ComponentDescriptor,
+    inputs: VecDeque<ChangeEnvelope>,
+}
+
+#[async_trait]
+impl ComputationComponent for QueuedSource {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl EnvelopeSource for QueuedSource {
+    async fn next(&mut self) -> TestResult<Option<OutputEnvelope>> {
+        match self.inputs.pop_front() {
+            Some(envelope) => Ok(Some(OutputEnvelope::new(port("out"), envelope))),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+struct ForwardSink {
+    descriptor: ComponentDescriptor,
+    sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
+}
+
+#[async_trait]
+impl ComputationComponent for ForwardSink {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl EnvelopeSink for ForwardSink {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, input: InputEnvelope) -> TestResult<()> {
+        self.sender.send(input.envelope).await?;
+        Ok(())
+    }
+}
+
+/// Evaluate `inputs` with the query plugin in a graph and return one result
+/// envelope per input.
+async fn evaluate(
+    definition: &ContinuousQueryDefinition,
+    indexes: Arc<dyn ComputationIndexProvider>,
+    inputs: Vec<InputEnvelope>,
+) -> Vec<ChangeEnvelope> {
+    let expected = inputs.len();
+    let (sender, mut received) = tokio::sync::mpsc::channel(expected);
+    let port_descriptor = |component: &str, name: &str, direction, schema: &Arc<Schema>| {
+        ComponentDescriptor::try_new(
+            id(component),
+            vec![PortDescriptor::new(
+                port(name),
+                direction,
+                schema.descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+        )
+        .expect("descriptor")
+    };
+    let builder = ComputationGraph::builder(definition.graph_id.as_str())
+        .fixture_source(Box::new(QueuedSource {
+            descriptor: port_descriptor(
+                "source",
+                "out",
+                PortDirection::Output,
+                &GraphChangeCodec::schema(),
+            ),
+            inputs: inputs.into_iter().map(|input| input.envelope).collect(),
+        }))
+        .fixture_sink(Box::new(ForwardSink {
+            descriptor: port_descriptor(
+                "sink",
+                "in",
+                PortDirection::Input,
+                &QueryChangeCodec::schema(),
+            ),
+            sender,
+        }))
+        .bind_stream(
+            Endpoint::new(id("source"), port("out")),
+            stream("source/out"),
+        )
+        .connect(
+            EdgeDefinition::new(
+                Endpoint::new(id("source"), port("out")),
+                Endpoint::new(definition.id.clone(), port("in")),
+            ),
+            Box::new(BoundedPipeConfig { capacity: 4 }),
+        )
+        .connect(
+            EdgeDefinition::new(
+                Endpoint::new(definition.id.clone(), port("out")),
+                Endpoint::new(id("sink"), port("in")),
+            ),
+            Box::new(BoundedPipeConfig { capacity: 4 }),
+        );
+    let mut graph = query_support::add_query(
+        builder,
+        fixture_support::component_name(),
+        definition,
+        indexes,
+        QueryPublicationMode::Atomic,
+    )
+    .expect("query")
+    .build()
+    .expect("query graph");
+    let run = graph.start().expect("start query graph");
+    let control = run.control();
+    let (result, outputs) = tokio::join!(run, async {
+        let mut outputs = Vec::new();
+        while outputs.len() < expected {
+            outputs.push(
+                tokio::time::timeout(std::time::Duration::from_secs(10), received.recv())
+                    .await
+                    .expect("query output")
+                    .expect("query sink"),
+            );
+        }
+        control.cancel();
+        outputs
+    });
+    assert!(
+        matches!(result, Ok(()) | Err(GraphError::Cancelled)),
+        "{result:?}"
+    );
+    graph.shutdown().await.expect("query graph shutdown");
+    outputs
 }
 
 #[tokio::test]

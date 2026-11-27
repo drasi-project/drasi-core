@@ -314,7 +314,7 @@ async fn rest_writes_feed_the_actual_persistent_query_and_hide_journals() -> Res
         StatusCode::OK
     );
     apply(&mut consumer, next(&mut producer).await?).await?;
-    assert_eq!(rows(&consumer), [json!({"id":1,"value":"durable"})]);
+    assert_eq!(rows(&consumer).await, [json!({"id":1,"value":"durable"})]);
     producer.stop(&hooks::stop_ctx()).await?;
     consumer.stop(&hooks::stop_ctx()).await?;
     Ok(())

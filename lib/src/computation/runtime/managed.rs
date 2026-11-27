@@ -6,6 +6,12 @@ use crate::management::{
     OrdinaryComponent, OrdinaryComponentRecord, OrdinaryComponentResolver, QueryRecord,
 };
 
+/// The recipes of one desired configuration that management compiles.
+pub(crate) struct ManagedRecipes<'a> {
+    pub(crate) ordinary: &'a [OrdinaryComponentRecord],
+    pub(crate) queries: &'a [QueryRecord],
+}
+
 pub(super) struct ManagedQueryContext<'a> {
     pub(super) record: &'a QueryRecord,
     pub(super) components: &'a BTreeMap<ComponentId, QueryInputDeclaration>,
@@ -37,8 +43,7 @@ impl Runtime {
     /// resources. This does not invoke Host constructors or grant public admission.
     pub(crate) async fn managed_components(
         self: &Arc<Self>,
-        records: &[OrdinaryComponentRecord],
-        query_records: &[QueryRecord],
+        recipes: ManagedRecipes<'_>,
         native: &DesiredTopology,
         previous: &DesiredTopology,
         factories: &FactoryRegistry,
@@ -46,6 +51,10 @@ impl Runtime {
         pending: &BTreeMap<ResourceId, ResourceHandle>,
         updates: &[crate::management::AcceptedComponentUpdate],
     ) -> anyhow::Result<ComponentBatch> {
+        let ManagedRecipes {
+            ordinary: records,
+            queries: query_records,
+        } = recipes;
         let publication = self.control()?.registry_snapshot();
         let requested: BTreeSet<_> = records
             .iter()

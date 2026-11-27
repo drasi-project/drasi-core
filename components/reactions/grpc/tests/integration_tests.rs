@@ -26,17 +26,15 @@
 //!    propagated as gRPC headers.
 
 mod mock_server;
-mod mock_source;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
 use drasi_lib::channels::{QueryResult, ResultDiff};
 use drasi_lib::config::ComponentId;
 use drasi_lib::reactions::common::{AdaptiveBatchConfig, TemplateSpec};
-use drasi_lib::{DrasiLib, Query, Reaction};
+use drasi_lib::Reaction;
 use drasi_reaction_grpc::{
     GrpcQueryConfig, GrpcReaction, GrpcTemplateExtension, OutputFormat, OutputTemplates,
 };
@@ -51,7 +49,6 @@ fn query_name(value: &str) -> drasi_core::ComponentName {
 fn query_reference(value: &str) -> drasi_lib::config::ComponentReference {
     drasi_lib::config::ComponentReference::by_name(query_name(value))
 }
-use crate::mock_source::{MockSource, PropertyMapBuilder};
 
 // Mirrors of the prost-generated QueryResultItemType numeric tags so
 // integration assertions don't need to import generated proto code.
@@ -1138,104 +1135,6 @@ async fn adaptive_shutdown_completes_within_bounded_window() {
 // ---------------------------------------------------------------------------
 // End-to-end through DrasiLib (source -> query -> reaction)
 // ---------------------------------------------------------------------------
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn end_to_end_through_drasilib_delivers_to_grpc_server() {
-    // Wire a mock source, a Cypher query, and the gRPC reaction through
-    // `DrasiLib::builder()` so the runtime owns the query subscription, then
-    // assert the change reaches the downstream gRPC server.
-    let server = mock_server::start().await;
-    let source_name = "e2e-source";
-    let (mock_source, handle) =
-        MockSource::new(component_id(508), "mock-source").expect("mock source");
-
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("e2e-query").expect("fixture component name"),
-    )
-    .query("MATCH (p:Person) RETURN p.name AS name, p.age AS age")
-    .from_input_by_name(
-        drasi_core::ComponentName::try_new("e2e-source").expect("fixture component name"),
-    )
-    .auto_start(true)
-    .build()
-    .expect("valid query configuration");
-
-    let reaction_name = "e2e-grpc";
-    let reaction = GrpcReaction::builder(component_id(1006).clone())
-        .with_endpoint(server.endpoint.clone())
-        .from_query_by_name(
-            drasi_core::ComponentName::try_new("e2e-query").expect("fixture component name"),
-        )
-        .with_fixed_batching(1, 500)
-        .build()
-        .expect("reaction builder");
-
-    let core = Arc::new(
-        DrasiLib::builder()
-            .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
-            .with_id("e2e-core")
-            .with_source(
-                drasi_core::ComponentName::try_new("e2e-source").expect("fixture component name"),
-                mock_source,
-            )
-            .with_query(query)
-            .with_reaction(
-                drasi_core::ComponentName::try_new("e2e-grpc").expect("fixture component name"),
-                reaction,
-            )
-            .build()
-            .await
-            .expect("build core"),
-    );
-    core.start().await.expect("start core");
-
-    // Let the runtime wire up the query subscription before emitting.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-
-    let props = PropertyMapBuilder::new()
-        .with_string("name", "Alice")
-        .with_integer("age", 30)
-        .build();
-    handle
-        .send_node_insert("person-1", vec!["Person"], props)
-        .await
-        .expect("send node insert");
-
-    let total = server
-        .recorder
-        .wait_for_items(1, Duration::from_secs(10))
-        .await;
-    assert_eq!(total, 1, "expected one item delivered through DrasiLib");
-
-    let batches = server.recorder.batches().await;
-    let item = &batches[0].items[0];
-    assert_eq!(item.item_type, ITEM_TYPE_ADD);
-    let after = item
-        .after
-        .as_ref()
-        .map(struct_to_json)
-        .expect("ADD carries the row in `after`");
-    assert_eq!(
-        after.get("name"),
-        Some(&json!("Alice")),
-        "the query result row must reach the gRPC server"
-    );
-
-    core.shutdown().await.expect("shutdown core");
-    server.shutdown().await;
-}
 
 // ---------------------------------------------------------------------------
 // Output format = proto

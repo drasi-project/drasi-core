@@ -95,21 +95,20 @@ impl Reaction for CallbackReaction {
     }
 }
 
+/// The statically linked continuous query plugin's `QueryConfig` factory.
+fn query_factory() -> Arc<dyn drasi_lib::computation::v1::ComponentFactory> {
+    drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+    )
+    .expect("query plugin")
+    .query_factory()
+    .expect("query authoring factory")
+}
+
 async fn callback_flood(instance: &str) {
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id(instance)
         .with_query(
             Query::cypher(

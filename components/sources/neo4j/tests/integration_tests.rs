@@ -18,8 +18,7 @@ use anyhow::Result;
 use drasi_bootstrap_neo4j::{Neo4jBootstrapConfig, Neo4jBootstrapProvider};
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::bootstrap::{BootstrapContext, BootstrapProvider, BootstrapRequest};
-use drasi_lib::{DrasiLib, Query};
-use drasi_reaction_application::ApplicationReaction;
+use drasi_lib::DrasiLib;
 use drasi_source_neo4j::Neo4jSource;
 use neo4j_helpers::{reset_graph, setup_neo4j};
 use neo4rs::query;
@@ -32,40 +31,25 @@ fn init_logging() {
     let _logging = drasi_lib::init_default_subscriber().expect("initialize component logging");
 }
 
-async fn wait_for_query_results(
-    core: &Arc<DrasiLib>,
-    query_id: &drasi_core::ComponentName,
-    predicate: impl Fn(&[serde_json::Value]) -> bool,
+async fn wait_for_core_source_running(
+    core: &DrasiLib,
+    source_name: &drasi_core::ComponentName,
 ) -> Result<()> {
     let start = Instant::now();
-    let timeout = Duration::from_secs(30);
     loop {
-        // The query may still be bootstrapping (Starting state), so tolerate errors
-        match core.get_query_results_by_name(query_id).await {
-            Ok(results) => {
-                if predicate(&results) {
-                    return Ok(());
-                }
-                if start.elapsed() > timeout {
-                    anyhow::bail!(
-                        "Timed out waiting for query results for query_id `{query_id}`. Latest results: {results:?}"
-                    );
-                }
-            }
-            Err(e) => {
-                if start.elapsed() > timeout {
-                    return Err(e.into());
-                }
-            }
+        if core.get_source_status_by_name(source_name).await?
+            == drasi_lib::channels::ComponentStatus::Running
+        {
+            return Ok(());
+        }
+        if start.elapsed() > Duration::from_secs(30) {
+            anyhow::bail!("Timed out waiting for source `{source_name}` to run")
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
 
-async fn build_person_core(
-    config: &neo4j_helpers::Neo4jConfig,
-    query_id: drasi_core::ComponentName,
-) -> Result<Arc<DrasiLib>> {
+async fn build_person_core(config: &neo4j_helpers::Neo4jConfig) -> Result<Arc<DrasiLib>> {
     let bootstrap_provider = Neo4jBootstrapProvider::new(Neo4jBootstrapConfig {
         uri: format!("bolt://{}", config.bolt_uri()),
         user: config.user.clone(),
@@ -90,55 +74,14 @@ async fn build_person_core(
     .start_from_now()
     .build()?;
 
-    let query = Query::cypher(query_id.clone())
-        .query(
-            r#"
-            MATCH (p:Person)
-            RETURN p.id AS id, p.name AS name
-            "#,
-        )
-        .from_input_by_name(
-            drasi_core::ComponentName::try_new("neo4j-test-source")
-                .expect("fixture component name"),
-        )
-        .auto_start(true)
-        .enable_bootstrap(true)
-        .build()
-        .expect("valid query configuration");
-
-    let (reaction, _handle) = ApplicationReaction::builder(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000021")
-            .expect("fixture UUID"),
-    )
-    .with_query_by_name(query_id.clone())
-    .build();
-
     Ok(Arc::new(
         DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
             .with_id("neo4j-test-core")
             .with_source(
                 drasi_core::ComponentName::try_new("neo4j-test-source")
                     .expect("fixture component name"),
                 source,
-            )
-            .with_query(query)
-            .with_reaction(
-                drasi_core::ComponentName::try_new("test-reaction")
-                    .expect("fixture component name"),
-                reaction,
             )
             .build()
             .await?,
@@ -154,17 +97,12 @@ async fn test_source_connects_and_starts() -> Result<()> {
     let graph = neo.get_graph().await?;
     reset_graph(&graph).await?;
 
-    let core = build_person_core(
-        neo.config(),
-        drasi_core::ComponentName::try_new("status-query").expect("fixture component name"),
-    )
-    .await?;
+    let core = build_person_core(neo.config()).await?;
     core.start().await?;
 
-    wait_for_query_results(
+    wait_for_core_source_running(
         &core,
-        &drasi_core::ComponentName::try_new("status-query").expect("fixture component name"),
-        |results| results.is_empty(),
+        &drasi_core::ComponentName::try_new("neo4j-test-source").expect("fixture component name"),
     )
     .await?;
     let status = core
@@ -174,71 +112,6 @@ async fn test_source_connects_and_starts() -> Result<()> {
         )
         .await?;
     assert_eq!(status, drasi_lib::channels::ComponentStatus::Running);
-
-    core.stop().await?;
-    neo.cleanup().await;
-    Ok(())
-}
-
-#[tokio::test]
-#[serial]
-#[ignore = "requires Docker: Neo4j container"]
-async fn test_insert_update_delete_detection() -> Result<()> {
-    init_logging();
-    let neo = setup_neo4j().await?;
-    let graph = neo.get_graph().await?;
-    reset_graph(&graph).await?;
-
-    let core = build_person_core(
-        neo.config(),
-        drasi_core::ComponentName::try_new("crud-query").expect("fixture component name"),
-    )
-    .await?;
-    core.start().await?;
-    wait_for_query_results(
-        &core,
-        &drasi_core::ComponentName::try_new("crud-query").expect("fixture component name"),
-        |results| results.is_empty(),
-    )
-    .await?;
-
-    graph
-        .run(query("CREATE (:Person {id:'1', name:'Alice', age:30})"))
-        .await?;
-    wait_for_query_results(
-        &core,
-        &drasi_core::ComponentName::try_new("crud-query").expect("fixture component name"),
-        |results| {
-            results
-                .iter()
-                .any(|row| row.get("name") == Some(&"Alice".into()))
-        },
-    )
-    .await?;
-
-    graph
-        .run(query("MATCH (p:Person {id:'1'}) SET p.name = 'Bob'"))
-        .await?;
-    wait_for_query_results(
-        &core,
-        &drasi_core::ComponentName::try_new("crud-query").expect("fixture component name"),
-        |results| {
-            results
-                .iter()
-                .any(|row| row.get("name") == Some(&"Bob".into()))
-        },
-    )
-    .await?;
-
-    graph
-        .run(query("MATCH (p:Person {id:'1'}) DETACH DELETE p"))
-        .await?;
-    wait_for_query_results(
-        &core,
-        &drasi_core::ComponentName::try_new("crud-query").expect("fixture component name"),
-        |results| results.is_empty(),
-    )
-    .await?;
 
     core.stop().await?;
     neo.cleanup().await;

@@ -197,7 +197,7 @@ impl EnvelopeSink for Sink {
     }
 }
 
-fn values(results: &QueryResults) -> Result<Vec<Value>> {
+fn values(results: &LiveResults) -> Result<Vec<Value>> {
     results
         .snapshot()?
         .rows
@@ -311,7 +311,7 @@ async fn memory_rows() -> Result<()> {
             &consumers,
             owner.component_id(),
         )?);
-        let query = ContinuousQueryTransformer::new_configured(
+        let query = LiveQuery::new(
             ContinuousQueryDefinition {
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 id: owner.component_id().clone(),
@@ -321,11 +321,8 @@ async fn memory_rows() -> Result<()> {
                 outbox_capacity: NonZeroUsize::new(32).unwrap(),
             },
             Arc::new(InMemoryComputationProvider),
-            QueryOptions::default(),
-            QueryExecutionSettings::default(),
-            None,
-        )
-        .await?
+        )?
+        .configured(QueryRecoveryPolicy::Strict, None)?
         .with_source_progress(owner.clone())?
         .with_bootstrap(snapshot);
         results.push(query.results());
@@ -335,7 +332,7 @@ async fn memory_rows() -> Result<()> {
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new(name)
                     .expect("fixture component name"),
-                Box::new(query),
+                Box::new(query.into_component()),
             )
             .sink(
                 drasi_lib::computation::v1::ComponentName::try_new(sink)
@@ -373,18 +370,7 @@ async fn memory_rows() -> Result<()> {
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id("native-mysql-rows")
         .with_components(builder.build()?)
         .build()
@@ -675,7 +661,7 @@ async fn myisam_rows(tracked: bool) -> Result<()> {
         .iter()
         .zip([("left", "left-sink"), ("right", "right-sink")])
     {
-        let query = ContinuousQueryTransformer::new_configured(
+        let query = LiveQuery::new(
             ContinuousQueryDefinition {
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 id: owner.component_id().clone(),
@@ -685,11 +671,8 @@ async fn myisam_rows(tracked: bool) -> Result<()> {
                 outbox_capacity: NonZeroUsize::new(32).unwrap(),
             },
             Arc::new(InMemoryComputationProvider),
-            QueryOptions::default(),
-            QueryExecutionSettings::default(),
-            None,
-        )
-        .await?
+        )?
+        .configured(QueryRecoveryPolicy::Strict, None)?
         .with_source_progress(owner.clone())?;
         results.push(query.results());
         let (sender, receiver) = mpsc::channel(32);
@@ -698,7 +681,7 @@ async fn myisam_rows(tracked: bool) -> Result<()> {
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new(name)
                     .expect("fixture component name"),
-                Box::new(query),
+                Box::new(query.into_component()),
             )
             .sink(
                 drasi_lib::computation::v1::ComponentName::try_new(sink)
@@ -728,18 +711,7 @@ async fn myisam_rows(tracked: bool) -> Result<()> {
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id("mysql-nontransactional-rows")
         .with_components(builder.build()?)
         .build()

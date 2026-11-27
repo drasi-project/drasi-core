@@ -33,25 +33,82 @@ fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
 }
 
-async fn query(root: &Path) -> Result<ContinuousQueryTransformer> {
-    let mut query = ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: "transaction-query".into(),
-            id: ComponentId::try_new("d873f787-5a45-5cc3-831e-0656a13f3a75")?,
-            query: "MATCH (n:Item) RETURN count(n) AS total".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: NonZeroUsize::new(8).expect("outbox capacity"),
+type Query = drasi_host_sdk::computation::NativeComponentProxy;
+
+/// A started persistent query from the continuous query plugin, configured as
+/// the host configures one from its execution settings.
+async fn plugin_query(
+    root: &Path,
+    graph: &str,
+    id: ComponentId,
+    text: &str,
+    capacity: usize,
+    execution: &QueryExecutionSettings,
+    progress: Option<Arc<QuerySourceProgress>>,
+) -> Result<Query> {
+    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .context("indexed query factory")?;
+    let mut configuration = serde_json::json!({
+        "query": text,
+        "stream": "query/out",
+        "outboxCapacity": capacity,
+    });
+    let settings = serde_json::to_value(execution)?;
+    for (key, value) in settings
+        .as_object()
+        .context("execution settings")?
+        .iter()
+        .filter(|(_, value)| !value.is_null())
+    {
+        configuration[key] = value.clone();
+    }
+    let mut query = factory.create_component_with_processing_owner(
+        id,
+        configuration,
+        drasi_computation_plugin_sdk::Scope {
+            instance_id: graph.into(),
+            graph_id: graph.into(),
+            generation: 1,
         },
         provider(root),
-        QueryOptions::default(),
-        QueryExecutionSettings::default(),
-        None,
-    )
-    .await?
-    .with_delivery_tracking();
+        progress,
+    )?;
+    query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;
     Ok(query)
+}
+
+/// The query's current results and retained output.
+async fn results(
+    query: &Query,
+    after: Option<u64>,
+) -> Result<drasi_computation_contracts::QueryRecoveryView> {
+    Ok(query
+        .query_api()
+        .context("query API")?
+        .recovery_reader()
+        .context("query recovery reader")?
+        .recovery_view(after)
+        .await?)
+}
+
+async fn query(root: &Path) -> Result<Query> {
+    plugin_query(
+        root,
+        "transaction-query",
+        ComponentId::try_new("d873f787-5a45-5cc3-831e-0656a13f3a75")?,
+        "MATCH (n:Item) RETURN count(n) AS total",
+        8,
+        &QueryExecutionSettings::default(),
+        None,
+    )
+    .await
 }
 
 fn definition(key: &str, subscribers: &[&str]) -> QosChannelDefinition {
@@ -116,8 +173,8 @@ fn input(sequence: u64) -> Result<ChangeEnvelope> {
     )?)
 }
 
-fn total(query: &ContinuousQueryTransformer) -> Result<i64> {
-    let snapshot = query.results().snapshot()?;
+async fn total(query: &Query) -> Result<i64> {
+    let snapshot = results(query, None).await?.snapshot;
     anyhow::ensure!(snapshot.rows.len() == 1, "expected one aggregate");
     let row =
         QueryChangeCodec::decode_row(snapshot.rows.values().next().context("aggregate row")?)?;
@@ -230,7 +287,7 @@ async fn query_handoff_worker() -> Result<()> {
                 envelope,
             })
             .await?;
-        assert_eq!(total(&query)?, 1);
+        assert_eq!(total(&query).await?, 1);
         assert_eq!(output.len(), 1);
         if boundary != "before-pipe" {
             outgoing.publish(&output[0].envelope).await?;
@@ -242,11 +299,14 @@ async fn query_handoff_worker() -> Result<()> {
     }
     anyhow::ensure!(phase == "recover", "invalid worker phase");
     assert_eq!(
-        total(&query)?,
+        total(&query).await?,
         1,
         "the query state was committed before process death"
     );
     if boundary == "confirmed" {
+        // The plugin finishes its activation in a continuation; confirmed
+        // output is not replayed.
+        assert!(query.continue_transform().await?.is_empty());
         assert!(!query.has_pending_emissions());
     } else {
         assert!(query.has_pending_emissions());
@@ -275,7 +335,7 @@ async fn query_handoff_worker() -> Result<()> {
         .unwrap()
         .complete(HandlingOutcome::Handled)
         .await?;
-    assert_eq!(total(&query)?, 1);
+    assert_eq!(total(&query).await?, 1);
     let store = Arc::new(RedbStateStoreProvider::new(root.join("consumers.redb"))?);
     for (name, id) in [("fast", component_id(0x504)), ("slow", component_id(0x505))] {
         let mut output_endpoint =
@@ -333,96 +393,55 @@ async fn scheduled_query_worker() -> Result<()> {
     let root = PathBuf::from(std::env::var("DRASI_QUERY_HANDOFF_ROOT")?);
     let phase = std::env::var("DRASI_QUERY_HANDOFF_PHASE")?;
     let boundary = std::env::var("DRASI_QUERY_HANDOFF_BOUNDARY")?;
-    let scheduling = Arc::new(QuerySchedulingResource::default());
-    let mut query = ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: "scheduled-query".into(),
-            id: ComponentId::try_new("d873f787-5a45-5cc3-831e-0656a13f3a75")?,
-            query: "MATCH (n:Item) WHERE drasi.trueLater(true, 2000) RETURN n".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: NonZeroUsize::new(8).unwrap(),
-        },
-        provider(&root),
-        QueryOptions::default(),
-        QueryExecutionSettings::default(),
+    // The plugin schedules its own due work; `on_wakeup` processes it.
+    let mut query = plugin_query(
+        &root,
+        "scheduled-query",
+        ComponentId::try_new("d873f787-5a45-5cc3-831e-0656a13f3a75")?,
+        "MATCH (n:Item) WHERE drasi.trueLater(true, 2000) RETURN n",
+        8,
+        &QueryExecutionSettings::default(),
         None,
     )
-    .await?
-    .with_delivery_tracking()
-    .with_scheduling(scheduling.clone())?;
-    let mut source = QueryScheduledSource::new(
-        ComponentId::try_new("afa4d65a-2e30-54a8-b9ca-84cf8cf78dd5")?,
-        StreamId::try_new("clock/out")?,
-        scheduling,
-    )?;
-    query.start(&lifecycle_contexts::start()).await?;
-    source.start(&lifecycle_contexts::start()).await?;
+    .await?;
     if phase == "seed" {
-        assert!(query
+        let initial = query
             .transform(InputEnvelope {
                 execution_context: Default::default(),
                 port: PortId::try_new("in")?,
-                envelope: input(1)?
+                envelope: input(1)?,
             })
-            .await?
-            .is_empty());
+            .await?;
+        assert!(initial.is_empty());
         if boundary == "after-due-commit" {
-            let notification = tokio::time::timeout(Duration::from_secs(3), source.next())
-                .await??
-                .unwrap();
-            assert_eq!(
-                query
-                    .transform(InputEnvelope {
-                        execution_context: Default::default(),
-                        port: PortId::try_new("in")?,
-                        envelope: notification.envelope
-                    })
-                    .await?
-                    .len(),
-                1
-            );
+            assert_eq!(query.on_wakeup().await?.len(), 1);
         }
         std::process::exit(87);
     }
-    let output = if boundary == "after-due-commit" {
+    if boundary == "after-due-commit" {
         assert!(
             query.has_pending_emissions(),
             "committed timer output awaits durable delivery"
         );
-        query.continue_transform().await?
+    }
+    let recovered = query.continue_transform().await?;
+    let output = if boundary == "after-due-commit" {
+        recovered
     } else {
+        assert!(recovered.is_empty());
         assert!(!query.has_pending_emissions());
-        let notification = tokio::time::timeout(Duration::from_secs(3), source.next())
-            .await??
-            .unwrap();
-        query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in")?,
-                envelope: notification.envelope,
-            })
-            .await?
+        query.on_wakeup().await?
     };
     assert_eq!(output.len(), 1);
     assert_eq!(QueryChangeCodec::query_sequence(&output[0].envelope)?, 1);
     query.delivery_completed(&output).await?;
-    let repeated_hint = GraphChangeCodec::encode_futures_due(
-        StreamId::try_new("clock/out")?,
-        99,
-        chrono::DateTime::from_timestamp_millis(2000).unwrap(),
-    )?;
-    assert!(query
-        .transform(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in")?,
-            envelope: repeated_hint
-        })
-        .await?
-        .is_empty());
-    assert_eq!(query.results().snapshot()?.rows.len(), 1);
-    assert_eq!(query.results().snapshot()?.as_of_sequence, 1);
-    source.stop(&lifecycle_contexts::stop()).await?;
+    assert!(
+        query.on_wakeup().await?.is_empty(),
+        "completed due work does not fire again"
+    );
+    let snapshot = results(&query, None).await?.snapshot;
+    assert_eq!(snapshot.rows.len(), 1);
+    assert_eq!(snapshot.as_of_sequence, 1);
     query.stop(&lifecycle_contexts::stop()).await?;
     Ok(())
 }
@@ -498,38 +517,17 @@ fn scheduled_named_input(
     })
 }
 
-async fn scheduled_pair(
-    root: &Path,
-    progress: Arc<QuerySourceProgress>,
-) -> Result<(ContinuousQueryTransformer, QueryScheduledSource)> {
-    let scheduling = Arc::new(QuerySchedulingResource::default());
-    let mut query = ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: "timer-pressure".into(),
-            id: ComponentId::try_new("d873f787-5a45-5cc3-831e-0656a13f3a75")?,
-            query: "MATCH (n:Item) WHERE drasi.trueLater(n.active, n.due) RETURN n.name AS name"
-                .into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: NonZeroUsize::new(4).expect("query retention"),
-        },
-        provider(root),
-        QueryOptions::default(),
-        QueryExecutionSettings::default(),
-        None,
+async fn scheduled_query(root: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
+    plugin_query(
+        root,
+        "timer-pressure",
+        ComponentId::try_new("d873f787-5a45-5cc3-831e-0656a13f3a75")?,
+        "MATCH (n:Item) WHERE drasi.trueLater(n.active, n.due) RETURN n.name AS name",
+        4,
+        &QueryExecutionSettings::default(),
+        Some(progress),
     )
-    .await?
-    .with_delivery_tracking()
-    .with_scheduling(scheduling.clone())?
-    .with_source_progress(progress)?;
-    let mut source = QueryScheduledSource::new(
-        ComponentId::try_new("afa4d65a-2e30-54a8-b9ca-84cf8cf78dd5")?,
-        StreamId::try_new("clock/out")?,
-        scheduling,
-    )?;
-    query.start(&lifecycle_contexts::start()).await?;
-    source.start(&lifecycle_contexts::start()).await?;
-    Ok((query, source))
+    .await
 }
 
 async fn timer_burst_reconstruction() -> Result<()> {
@@ -541,7 +539,7 @@ async fn timer_burst_reconstruction() -> Result<()> {
     )?);
     let mut sequence = 0;
     {
-        let (mut query, mut clock) = scheduled_pair(directory.path(), progress.clone()).await?;
+        let mut query = scheduled_query(directory.path(), progress.clone()).await?;
         for index in 0..COUNT {
             sequence += 1;
             assert!(query
@@ -570,26 +568,20 @@ async fn timer_burst_reconstruction() -> Result<()> {
                 .await?
                 .is_empty());
         }
-        clock.stop(&lifecycle_contexts::stop()).await?;
         query.stop(&lifecycle_contexts::stop()).await?;
     }
-    let (mut query, mut clock) = scheduled_pair(directory.path(), progress.clone()).await?;
+    let mut query = scheduled_query(directory.path(), progress.clone()).await?;
     let expected: std::collections::BTreeSet<_> = (0..COUNT)
         .filter(|index| index % 4 != 0)
         .map(|index| format!("item-{index}"))
         .collect();
     let mut seen = std::collections::BTreeSet::new();
+    // Activation first, then the recovered due work the plugin schedules.
+    let mut pending = query.continue_transform().await?;
     while seen.len() < expected.len() {
-        let hint = tokio::time::timeout(Duration::from_secs(5), clock.next())
-            .await??
-            .context("recovered due work")?;
-        let mut pending = query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in")?,
-                envelope: hint.envelope,
-            })
-            .await?;
+        if pending.is_empty() {
+            pending = query.on_wakeup().await?;
+        }
         loop {
             for output in &pending {
                 let results = QueryChangeCodec::to_legacy_result(&output.envelope)?;
@@ -616,22 +608,15 @@ async fn timer_burst_reconstruction() -> Result<()> {
             .sequence,
         sequence
     );
-    assert_eq!(query.results().snapshot()?.rows.len(), expected.len());
-    let stale = GraphChangeCodec::encode_futures_due(
-        StreamId::try_new("clock/out")?,
-        999,
-        chrono::DateTime::from_timestamp_millis(2000).context("due")?,
-    )?;
-    assert!(query
-        .transform(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in")?,
-            envelope: stale
-        })
-        .await?
-        .is_empty());
+    assert_eq!(
+        results(&query, None).await?.snapshot.rows.len(),
+        expected.len()
+    );
+    assert!(
+        query.on_wakeup().await?.is_empty(),
+        "fired timers do not fire again"
+    );
     assert!(!query.has_pending_emissions());
-    clock.stop(&lifecycle_contexts::stop()).await?;
     query.stop(&lifecycle_contexts::stop()).await?;
     Ok(())
 }
@@ -673,28 +658,18 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
     let mut connection = endpoint(&outgoing, &output_definition, "receiver")?;
     let mut receiver = connection.pipe.take_receiver()?;
     {
-        let (mut query, mut clock) = scheduled_pair(directory.path(), progress.clone()).await?;
+        let mut query = scheduled_query(directory.path(), progress.clone()).await?;
         assert!(query
             .transform(scheduled_input(1, true, 2000, 1000)?)
             .await?
             .is_empty());
-        let stale = tokio::time::timeout(Duration::from_secs(3), clock.next())
-            .await??
-            .context("scheduled hint")?;
         assert!(query
             .transform(scheduled_input(2, false, 2000, 1500)?)
             .await?
             .is_empty());
         assert!(
-            query
-                .transform(InputEnvelope {
-                    execution_context: Default::default(),
-                    port: PortId::try_new("in")?,
-                    envelope: stale.envelope
-                })
-                .await?
-                .is_empty(),
-            "a hint cannot revive cancelled work"
+            query.on_wakeup().await?.is_empty(),
+            "a wakeup cannot revive cancelled work"
         );
         assert!(query.continue_transform().await?.is_empty());
         assert!(!query.has_pending_emissions());
@@ -702,16 +677,7 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
             .transform(scheduled_input(3, true, 3000, 2500)?)
             .await?
             .is_empty());
-        let due = tokio::time::timeout(Duration::from_secs(3), clock.next())
-            .await??
-            .context("replacement hint")?;
-        let added = query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in")?,
-                envelope: due.envelope,
-            })
-            .await?;
+        let added = query.on_wakeup().await?;
         assert_eq!(added.len(), 1);
         let result = QueryChangeCodec::to_legacy_result(&added[0].envelope)?;
         assert!(
@@ -736,11 +702,10 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
         }
         assert_eq!(outgoing.progress().await?.accepted, 1);
         assert_eq!(outgoing.progress().await?.processed["receiver"], 0);
-        clock.stop(&lifecycle_contexts::stop()).await?;
         query.stop(&lifecycle_contexts::stop()).await?;
     }
     {
-        let (mut query, mut clock) = scheduled_pair(directory.path(), progress.clone()).await?;
+        let mut query = scheduled_query(directory.path(), progress.clone()).await?;
         assert_eq!(
             progress.snapshot().checkpoints
                 [&SourceProgressKey::Stream(StreamId::try_new("input/out")?)]
@@ -748,13 +713,18 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
             4
         );
         assert!(query.has_pending_emissions());
+        let early = query.transform(scheduled_input(5, true, 5000, 4500)?).await;
         assert!(
-            query
-                .transform(scheduled_input(5, true, 5000, 4500)?)
-                .await
-                .is_err(),
+            format!("{:#}", early.err().context("early live input")?)
+                .contains("must complete pending output before another input"),
             "recovered output must be drained before accepting new live input"
         );
+        // The plugin fences a component after a failed call; a new instance
+        // resumes from the same committed state.
+        let _ = query.stop(&lifecycle_contexts::stop()).await;
+        drop(query);
+        let mut query = scheduled_query(directory.path(), progress.clone()).await?;
+        assert!(query.has_pending_emissions());
         let replay = query.continue_transform().await?;
         assert_eq!(replay.len(), 1);
         assert_eq!(QueryChangeCodec::query_sequence(&replay[0].envelope)?, 2);
@@ -781,35 +751,29 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
             .context("deletion ack")?
             .complete(HandlingOutcome::Handled)
             .await?;
-        let repeated = GraphChangeCodec::encode_futures_due(
-            StreamId::try_new("clock/out")?,
-            99,
-            chrono::DateTime::from_timestamp_millis(3000).context("due time")?,
-        )?;
-        assert!(query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in")?,
-                envelope: repeated
-            })
-            .await?
-            .is_empty());
+        assert!(query.on_wakeup().await?.is_empty());
         assert_eq!(
             progress.snapshot().checkpoints
                 [&SourceProgressKey::Stream(StreamId::try_new("input/out")?)]
                 .sequence,
             4
         );
-        let snapshot = query.results().snapshot()?;
+        let snapshot = results(&query, None).await?.snapshot;
         assert!(snapshot.rows.is_empty());
         assert_eq!(snapshot.as_of_sequence, 2);
-        clock.stop(&lifecycle_contexts::stop()).await?;
         query.stop(&lifecycle_contexts::stop()).await?;
     }
-    let (mut query, mut clock) = scheduled_pair(directory.path(), progress).await?;
+    let mut query = scheduled_query(directory.path(), progress).await?;
+    assert!(query.continue_transform().await?.is_empty());
     assert!(!query.has_pending_emissions());
-    assert_eq!(query.results().replay(0)?.len(), 2);
-    clock.stop(&lifecycle_contexts::stop()).await?;
+    assert_eq!(
+        results(&query, Some(0))
+            .await?
+            .retained
+            .context("retained output")?
+            .len(),
+        2
+    );
     query.stop(&lifecycle_contexts::stop()).await?;
     outgoing.shutdown().await?;
     Ok(())

@@ -301,7 +301,7 @@ async fn open(
         .transformer(
             drasi_lib::computation::v1::ComponentName::try_new("query")
                 .expect("query component name"),
-            Box::new(query),
+            Box::new(query.into_component()),
         )
         .sink(
             drasi_lib::computation::v1::ComponentName::try_new("sink")
@@ -357,18 +357,7 @@ async fn open(
         .build()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(plugin_query_factory()?)
         .with_id(INSTANCE)
         .with_components(batch)
         .build()
@@ -546,7 +535,9 @@ async fn native_bootstrap_rejects_a_same_named_but_different_actual_owner() -> R
         .await
         .expect_err("different actual owner");
     assert!(
-        format!("{failure:#}").contains("actual progress owner"),
+        // The query plugin refuses the provider when it is bound.
+        format!("{failure:#}").contains("actual progress owner")
+            || format!("{failure:#}").contains("actual processing owner"),
         "{failure:#}"
     );
     query.stop(&lifecycle_ctx::stop()).await?;
@@ -662,7 +653,7 @@ pub(super) async fn captured(
     database: &Database,
     path: &Path,
     statement: &str,
-) -> Result<(ContinuousQueryTransformer, Vec<OutputEnvelope>)> {
+) -> Result<(Query, Vec<OutputEnvelope>)> {
     let owner = progress();
     let mut query = query(path, owner.clone()).await?;
     query.start(&lifecycle_ctx::start()).await?;

@@ -15,8 +15,8 @@
 use std::sync::{Arc, OnceLock};
 
 use super::{
-    ComponentFactory, ComputationTopologyFactory, ContinuousQueryFactory, FactoryRegistry,
-    LegacyReactionFactory, LegacySourceFactory, MiddlewareTransformerFactory, QueryReplayFactory,
+    ComponentFactory, ComputationTopologyFactory, FactoryRegistry, LegacyReactionFactory,
+    LegacySourceFactory, MiddlewareTransformerFactory, QueryReplayFactory,
     QueryResultsOutletFactory, ReactionPluginAdapterFactory, SourcePluginAdapterFactory,
     SourceTimeMergeFactory, TransactionTransformerFactory, WalReplaySourceFactory,
 };
@@ -28,7 +28,6 @@ impl FactoryRegistry {
         STANDARD
             .get_or_init(|| {
                 let factories: Vec<Arc<dyn ComponentFactory>> = vec![
-                    Arc::new(ContinuousQueryFactory::default()),
                     Arc::new(MiddlewareTransformerFactory::default()),
                     Arc::new(TransactionTransformerFactory::default()),
                     Arc::new(SourceTimeMergeFactory::default()),

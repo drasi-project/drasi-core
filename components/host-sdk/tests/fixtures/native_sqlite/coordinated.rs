@@ -411,14 +411,7 @@ async fn graph_with_options(
         ),
     )?;
     let factories = FactoryRegistry::standard();
-    let query_factory = factories
-        .get(
-            &ContinuousQueryFactory::default()
-                .descriptor()
-                .implementation,
-        )
-        .context("reference query factory")?
-        .clone();
+    let query_factory = super::query_factory();
     let outlet_factory = factories
         .get(
             &QueryResultsOutletFactory::default()
@@ -505,18 +498,7 @@ async fn graph_with_options(
     let core = Arc::new(
         DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(super::query_factory())
             // Parallel tests run graphs with identical instance, graph and
             // component IDs in one process; each source coordinator is found
             // only from its own running graph.
@@ -1126,16 +1108,22 @@ async fn paired_retained_provider_multi_thread_static_and_dynamic() -> Result<()
 /// Expects startup to fail and the query at `partial`, whose initialization
 /// is incomplete, not to publish a completed bootstrap.
 async fn expect_failed_initialization(graph: &Graph, partial: usize) -> Result<()> {
-    let started = graph.core.start().await;
-    let failure: anyhow::Error = match started {
-        Err(error) => error.into(),
-        Ok(()) => graph
-            .core
-            .component_by_name(
-                &drasi_core_types::ComponentName::try_new("first").expect("fixture component name"),
-            )?
-            .wait_started()
-            .await
+    let first = graph.core.component_by_name(
+        &drasi_core_types::ComponentName::try_new("first").expect("fixture component name"),
+    )?;
+    // The paired source keeps starting while it waits for every consumer, so
+    // the refusing query can report its failure before the instance start.
+    let failure: anyhow::Error = tokio::select! {
+        started = graph.core.start() => match started {
+            Err(error) => error.into(),
+            Ok(()) => first
+                .wait_started()
+                .await
+                .err()
+                .context("incomplete or oversized initialization was accepted")?
+                .into(),
+        },
+        refused = first.wait_started() => refused
             .err()
             .context("incomplete or oversized initialization was accepted")?
             .into(),

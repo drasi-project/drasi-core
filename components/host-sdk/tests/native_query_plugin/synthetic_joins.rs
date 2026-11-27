@@ -85,11 +85,8 @@ async fn component_rows(component: &dyn ComputationComponent) -> Result<Vec<serd
     rows(&snapshot)
 }
 
-async fn matches_builtin() -> Result<()> {
-    for (language, core_language) in [
-        ("cypher", ComputationQueryLanguage::Cypher),
-        ("gql", ComputationQueryLanguage::Gql),
-    ] {
+async fn joins_rows() -> Result<()> {
+    for language in ["cypher", "gql"] {
         let joins = join_settings();
         let mut query = plugin_factory("drasi.query/indexed")?.create_component_with_processing(
             ComponentId::try_new("62180e0c-6690-5dff-9c21-c145e9a23680")?,
@@ -101,26 +98,7 @@ async fn matches_builtin() -> Result<()> {
             Arc::new(InMemoryComputationProvider),
         )?;
         query.initialize(&crate::hooks::initialize_ctx()).await?;
-        let mut reference = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
-                graph_id: "synthetic-join-reference".into(),
-                id: ComponentId::try_new("60ac25b9-0f08-58ce-8525-aa526d46f2d6")?,
-                query: JOIN_QUERY.into(),
-                language: core_language,
-                output_stream: StreamId::try_new("reference/out")?,
-                outbox_capacity: NonZeroUsize::new(16).expect("positive capacity"),
-            },
-            Arc::new(InMemoryComputationProvider),
-            QueryOptions::default(),
-            QueryExecutionSettings {
-                joins,
-                ..QueryExecutionSettings::default()
-            },
-            None,
-        )
-        .await?;
         query.start(&crate::hooks::start_ctx()).await?;
-        reference.start(&crate::hooks::start_ctx()).await?;
         for (index, (change, expected)) in [
             (
                 SourceChange::Insert {
@@ -196,28 +174,23 @@ async fn matches_builtin() -> Result<()> {
         .enumerate()
         {
             let input = input(change, index as u64 + 1)?;
-            let actual = query.transform(input.clone()).await?;
-            let reference_output = reference.transform(input).await?;
-            assert_eq!(actual.len(), reference_output.len());
+            let actual = query.transform(input).await?;
             query.delivery_completed(&actual).await?;
-            reference.delivery_completed(&reference_output).await?;
             assert_eq!(component_rows(&query).await?, expected);
-            assert_eq!(component_rows(&reference).await?, expected);
         }
         query.stop(&crate::hooks::stop_ctx()).await?;
-        reference.stop(&crate::hooks::stop_ctx()).await?;
     }
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn synthetic_join_plugin_matches_builtin_current_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), matches_builtin()).await?
+async fn synthetic_join_plugin_joins_rows_current_thread() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), joins_rows()).await?
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn synthetic_join_plugin_matches_builtin_multi_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), matches_builtin()).await?
+async fn synthetic_join_plugin_joins_rows_multi_thread() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), joins_rows()).await?
 }
 
 fn create_database(path: &Path) -> Result<()> {

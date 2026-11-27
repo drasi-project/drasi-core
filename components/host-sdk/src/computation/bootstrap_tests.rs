@@ -454,21 +454,14 @@ async fn native_bootstrap_non_ready_query_reset_reprepares_static_and_dynamic() 
                 None,
                 drasi_computation_plugin_sdk::BootstrapSession::default(),
             )?;
-            let mut query = ContinuousQueryTransformer::new_with_options(
-                definition(),
-                Arc::new(drasi_core::computation::InMemoryComputationProvider),
-                QueryOptions {
-                    recovery: QueryRecoveryPolicy::AutoReset,
-                    ..Default::default()
-                },
-            )
-            .await?
-            .with_bootstrap(bootstrap)
-            .with_source_progress(owner.clone())?;
+            let mut query = volatile_query(owner.clone(), bootstrap, "auto_reset")?;
+            query
+                .initialize(&crate::computation::test_hooks::initialize_ctx())
+                .await?;
             query
                 .start(&crate::computation::test_hooks::start_ctx())
                 .await?;
-            assert_eq!(query.results().snapshot()?.rows.len(), 2);
+            assert_eq!(query_rows(&query).await?.len(), 2);
             assert!(owner.snapshot().bootstrap_complete);
             assert!(!owner.snapshot().persistent);
             query
@@ -547,47 +540,71 @@ async fn native_bootstrap_progress_requires_actual_owner_and_stable_reader() -> 
         drasi_computation_plugin_sdk::BootstrapSession::default(),
     )?;
     assert!(Arc::ptr_eq(bootstrap.source_progress().unwrap(), &owner));
-    let mut query = ContinuousQueryTransformer::new(
-        definition(),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
-    )
-    .await?
-    .with_bootstrap(bootstrap)
-    .with_source_progress(progress())?;
-    let error = query
-        .start(&crate::computation::test_hooks::start_ctx())
-        .await
-        .unwrap_err();
+    let error = match volatile_query(progress(), bootstrap, "strict") {
+        Err(error) => error,
+        Ok(mut query) => {
+            query
+                .initialize(&crate::computation::test_hooks::initialize_ctx())
+                .await?;
+            let error = query
+                .start(&crate::computation::test_hooks::start_ctx())
+                .await
+                .unwrap_err();
+            query
+                .stop(&crate::computation::test_hooks::stop_ctx())
+                .await?;
+            error
+        }
+    };
     assert!(
-        error.to_string().contains("actual progress owner"),
+        format!("{error:#}").contains("actual processing owner"),
         "{error:#}"
     );
-    query
-        .stop(&crate::computation::test_hooks::stop_ctx())
-        .await?;
     Ok(())
 }
 
-fn definition() -> ContinuousQueryDefinition {
-    ContinuousQueryDefinition {
-        graph_id: "native-bootstrap".into(),
-        id: ComponentId::try_new("6ddf3eb2-187f-5740-a6ba-a07f98257ca8").unwrap(),
-        query: "MATCH (n:Item) RETURN n.value AS value".into(),
-        language: ComputationQueryLanguage::Cypher,
-        output_stream: StreamId::try_new("results").unwrap(),
-        outbox_capacity: NonZeroUsize::new(8).unwrap(),
-    }
+use super::bootstrap_node_tests::{indexed_query_factory, query_rows};
+
+const QUERY_ID: &str = "6ddf3eb2-187f-5740-a6ba-a07f98257ca8";
+
+fn configuration(recovery: &str, volatile: bool) -> Value {
+    json!({
+        "query": "MATCH (n:Item) RETURN n.value AS value", "stream": "results",
+        "outboxCapacity": 8, "recovery": recovery, "volatile": volatile, "bootstrap": true,
+    })
 }
+
+/// A plugin query on in-memory indexes whose committed input owner is
+/// `owner`, initialized by `bootstrap`.
+fn volatile_query(
+    owner: Arc<QuerySourceProgress>,
+    bootstrap: Arc<dyn ComputationBootstrapProvider>,
+    recovery: &str,
+) -> anyhow::Result<NativeComponentProxy> {
+    let mut query = indexed_query_factory().create_component_with_processing_owner(
+        ComponentId::try_new(QUERY_ID)?,
+        configuration(recovery, true),
+        scope(),
+        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Some(owner),
+    )?;
+    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bootstrap)))?;
+    Ok(query)
+}
+
+/// The plugin query on persistent indexes under `path`, initialized.
 async fn persisted_query(
     path: &std::path::Path,
     owner: Arc<QuerySourceProgress>,
     bootstrap: Arc<dyn ComputationBootstrapProvider>,
-) -> anyhow::Result<ContinuousQueryTransformer> {
+) -> anyhow::Result<NativeComponentProxy> {
     use drasi_index_rocksdb::{
         computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
-    ContinuousQueryTransformer::new_with_options(
-        definition(),
+    let mut query = indexed_query_factory().create_component_with_processing_owner(
+        ComponentId::try_new(QUERY_ID)?,
+        configuration("auto_reset", false),
+        scope(),
         Arc::new(RocksDbComputationProvider::new(
             path,
             RocksIndexOptions::new(
@@ -596,14 +613,13 @@ async fn persisted_query(
                 RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
             ),
         )),
-        QueryOptions {
-            recovery: QueryRecoveryPolicy::AutoReset,
-            ..Default::default()
-        },
-    )
-    .await?
-    .with_bootstrap(bootstrap)
-    .with_source_progress(owner)
+        Some(owner),
+    )?;
+    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bootstrap)))?;
+    query
+        .initialize(&crate::computation::test_hooks::initialize_ctx())
+        .await?;
+    Ok(query)
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -625,7 +641,7 @@ async fn native_bootstrap_real_library_commits_snapshot_and_recovers_without_res
         query
             .start(&crate::computation::test_hooks::start_ctx())
             .await?;
-        let rows = query.results().snapshot()?.rows;
+        let rows = query_rows(&query).await?;
         assert_eq!(
             rows.len(),
             3,
@@ -685,7 +701,7 @@ async fn native_bootstrap_real_library_preserves_initialization_intent_after_can
             query
                 .start(&crate::computation::test_hooks::start_ctx())
                 .await?;
-            assert_eq!(query.results().snapshot()?.rows.len(), 3);
+            assert_eq!(query_rows(&query).await?.len(), 3);
         }
         query
             .stop(&crate::computation::test_hooks::stop_ctx())

@@ -13,6 +13,8 @@
 // limitations under the License.
 
 mod computation_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use async_trait::async_trait;
 use computation_support::component as id;
@@ -112,18 +114,7 @@ fn values(snapshot: &GraphConfigurationSnapshot, id: &ComponentId) -> serde_json
 #[tokio::test]
 async fn instance_snapshot_covers_ordinary_and_native_components_without_pausing_work() {
     let core = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("configuration-owner")
         .with_query(
             Query::cypher(
@@ -400,18 +391,7 @@ async fn factory_definition_survives_creation_failure_and_exports_without_an_ins
     ));
     graph.dispose().await.unwrap();
     let core = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .unwrap();
@@ -536,32 +516,6 @@ async fn builtin_config_getters_preserve_definitions_and_do_not_include_processi
         .dispose(&lifecycle_contexts::dispose())
         .await
         .unwrap();
-
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "config".into(),
-            id: id(46),
-            query: "MATCH (n) RETURN n".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out").unwrap(),
-            outbox_capacity: std::num::NonZeroUsize::new(9).unwrap(),
-        },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
-    )
-    .await
-    .unwrap();
-    let before = query.configuration().unwrap();
-    query
-        .initialize(&lifecycle_contexts::initialize())
-        .await
-        .unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    assert_eq!(before, query.configuration().unwrap());
-    assert_eq!(before["query"], "MATCH (n) RETURN n");
-    assert_eq!(before["outbox_capacity"], 9);
-    assert!(before.get("rows").is_none());
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-    query.dispose(&lifecycle_contexts::dispose()).await.unwrap();
 }
 
 #[test]

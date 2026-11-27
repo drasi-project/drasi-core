@@ -654,7 +654,7 @@ async fn native_consumer_edges_follow_described_delivery() -> anyhow::Result<()>
         specification
             .dependencies
             .insert("consumer".into(), vec![delivery.clone()]);
-        let queries = Arc::new(ContinuousQueryFactory::default());
+        let queries = super::bootstrap_node_tests::query_factory();
         let mut query = queries.specification_from_config(
             id(78),
             json!({"query": "MATCH (n:items) RETURN n.id AS id", "stream": "query/out"}),

@@ -17,9 +17,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
-use fixture_support::FixtureDrasiLibBuilderExt as _;
-
-mod mock_source;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use drasi_lib::{
     channels::{ComponentStatusHandle, ComponentUpdate},
@@ -120,29 +119,46 @@ async fn plugin_status_reporting_waits_for_capacity_without_losing_updates() {
     ));
 }
 
+/// A built-in application source named `name`, ready to add to an instance.
+fn application_source(
+    name: &str,
+    id: &str,
+) -> (
+    drasi_lib::computation::v1::ComponentBatch,
+    drasi_lib::application::ApplicationSourceHandle,
+) {
+    use drasi_lib::computation::v1::{ComponentBatch, ComponentId, StreamId};
+    let id = ComponentId::try_new(id).expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
+        name,
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).expect("capacity"),
+    )
+    .expect("application source");
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(source),
+        )
+        .bind_stream(output, stream)
+        .build()
+        .expect("source batch");
+    (batch, handle)
+}
+
 #[tokio::test]
 async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shadow() {
     timeout(Duration::from_secs(10), async {
-        let (source, _input) = mock_source::MockSource::new("source").unwrap();
+        let (source, _input) = application_source("source", "00000000-0000-0000-0000-0000000003a1");
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(query_support::query_factory())
             .with_id("inspection-contract")
-            .with_fixture_source(
-                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-                source,
-            )
+            .with_components(source)
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("query")
@@ -317,18 +333,7 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
 #[tokio::test]
 async fn read_only_graph_handles_do_not_keep_the_runtime_alive() {
     let core = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .unwrap();
@@ -354,33 +359,16 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
     use std::collections::BTreeSet;
 
     timeout(Duration::from_secs(10), async {
-        let (source1, _input1) = mock_source::MockSource::new("source-1").unwrap();
-        let (source2, _input2) = mock_source::MockSource::new("source-2").unwrap();
+        let (source1, _input1) =
+            application_source("source-1", "00000000-0000-0000-0000-0000000003a2");
+        let (source2, _input2) =
+            application_source("source-2", "00000000-0000-0000-0000-0000000003a3");
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(query_support::query_factory())
             .with_id("test-instance")
-            .with_fixture_source(
-                drasi_core_types::ComponentName::try_new("source-1")
-                    .expect("fixture component name"),
-                source1,
-            )
-            .with_fixture_source(
-                drasi_core_types::ComponentName::try_new("source-2")
-                    .expect("fixture component name"),
-                source2,
-            )
+            .with_components(source1)
+            .with_components(source2)
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("query-1")
@@ -527,8 +515,8 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
             let name =
                 drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
             assert_eq!(
-                snapshot.get_component_by_name(&name).unwrap().metadata["kind"],
-                "mock"
+                snapshot.get_component_by_name(&name).unwrap().metadata["autoStart"],
+                "true"
             );
         }
         assert_eq!(

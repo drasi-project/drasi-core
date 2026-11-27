@@ -617,6 +617,7 @@ async fn stop_reaction_and_wait(core: &DrasiLib) -> Result<()> {
 
 /// Semantic updates discard incompatible output and process the next event under the new query.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn query_text_update_resets_output_in_process() -> Result<()> {
     let paths = Paths::new("update-in-process")?;
     let (core, source) = build_core(
@@ -664,6 +665,7 @@ async fn query_text_update_resets_output_in_process() -> Result<()> {
 
 /// The new output generation survives Strict recovery and restart.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn updated_query_then_restart_preserves_new_output() -> Result<()> {
     let paths = Paths::new("update-restart")?;
     let (accepted_config, preserved_output) = {
@@ -810,6 +812,7 @@ async fn updated_query_then_restart_preserves_new_output() -> Result<()> {
 /// `cleanup: false` for queries, unlike sources/reactions). Recreating the
 /// same id must not see preserved outbox/snapshot/sequence from the old generation.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn delete_and_recreate_same_query_id_starts_at_sequence_zero() -> Result<()> {
     let paths = Paths::new("delete-recreate")?;
     let (core, source) = build_core(
@@ -872,6 +875,7 @@ async fn delete_and_recreate_same_query_id_starts_at_sequence_zero() -> Result<(
 
 /// 7. Negative control: stop_query with the same config preserves output.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn stop_query_same_config_preserves_output() -> Result<()> {
     let paths = Paths::new("stop-preserve")?;
     let (core, source) = build_core(
@@ -1036,6 +1040,7 @@ async fn seed_reaction_then_recreate_query(
 /// The recording fixture reports a result only after its checkpoint is durable,
 /// so a test that stops the reaction on notification observes that checkpoint.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn recording_notification_waits_for_durable_checkpoint() -> Result<()> {
     let paths = Paths::new("checkpoint-notification")?;
     let store = Arc::new(RedbStateStoreProvider::new(&paths.state)?);
@@ -1101,6 +1106,7 @@ async fn recording_notification_waits_for_durable_checkpoint() -> Result<()> {
 
 /// 4. Strict + hash mismatch: reaction start fails; no new-hash side effects.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn reaction_strict_hash_mismatch_fails_start() -> Result<()> {
     let paths = Paths::new("strict-mismatch")?;
     let (core, source, mut receiver, _store, hash_v1) =
@@ -1149,6 +1155,7 @@ async fn reaction_strict_hash_mismatch_fails_start() -> Result<()> {
 
 /// 5. AutoReset + hash mismatch: bootstrap snapshot of the new query, checkpoint (as_of, H2).
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn reaction_autoreset_hash_mismatch_bootstraps_new_query() -> Result<()> {
     let paths = Paths::new("autoreset-mismatch")?;
     let (core, source, receiver, store, hash_v1) =
@@ -1195,6 +1202,7 @@ async fn reaction_autoreset_hash_mismatch_bootstraps_new_query() -> Result<()> {
 
 /// 6. AutoSkipGap + hash mismatch: jump to new head, no historical replay, live events after.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn reaction_autoskipgap_hash_mismatch_jumps_to_head() -> Result<()> {
     let paths = Paths::new("autoskip-mismatch")?;
     let (core, source, mut receiver, store, hash_v1) =

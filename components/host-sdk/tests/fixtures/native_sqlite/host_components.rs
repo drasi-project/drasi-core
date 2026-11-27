@@ -62,7 +62,7 @@ impl EnvelopeSink for Capture {
 
 struct Hosted {
     core: DrasiLib,
-    results: Vec<QueryResults>,
+    results: Vec<Results>,
     handled: Vec<Events>,
 }
 
@@ -201,10 +201,52 @@ fn plugins(dynamic: bool) -> Result<Plugins> {
     Ok(plugins)
 }
 
-fn values(results: &QueryResults) -> Result<Vec<Value>> {
+/// A plugin query's committed result-set reader.
+type Results = Arc<dyn SnapshotProvider>;
+
+/// The statically linked continuous query plugin, defined once so that every
+/// declaration of a test uses the same actual factories.
+fn query_plugin() -> Result<Arc<NativePlugin>> {
+    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+    if let Some(plugin) = PLUGIN.get() {
+        return Ok(plugin.clone());
+    }
+    let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+    Ok(PLUGIN.get_or_init(|| plugin).clone())
+}
+
+/// The query plugin's `QueryConfig` authoring factory.
+fn query_factory() -> Arc<dyn ComponentFactory> {
+    query_plugin()
+        .and_then(|plugin| plugin.query_factory())
+        .expect("query authoring factory")
+}
+
+/// The query plugin's indexed query factory.
+fn indexed_query_factory() -> Result<Arc<computation::NativeFactory>> {
+    query_plugin()?
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .cloned()
+        .context("indexed query factory")
+}
+
+fn result_reader(query: &computation::NativeComponentProxy) -> Result<Results> {
+    query
+        .output_readers()
+        .ports()
+        .get(&PortId::try_new("out")?)
+        .and_then(|readers| readers.snapshot())
+        .cloned()
+        .context("query result snapshot reader")
+}
+
+async fn values(results: &Results) -> Result<Vec<Value>> {
     let mut values = results
-        .snapshot()?
-        .rows
+        .snapshot()
+        .await?
+        .records()
         .values()
         .map(|record| {
             Ok(QueryChangeCodec::row_values_to_json(
@@ -216,18 +258,25 @@ fn values(results: &QueryResults) -> Result<Vec<Value>> {
     Ok(values)
 }
 
-async fn wait_values(results: &[QueryResults], expected: &[Value]) -> Result<()> {
+async fn wait_values(results: &[Results], expected: &[Value]) -> Result<()> {
+    let mut actual = Vec::new();
     tokio::time::timeout(DEADLINE, async {
         loop {
-            let actual = results.iter().map(values).collect::<Result<Vec<_>>>()?;
-            if actual.iter().all(|rows| rows == expected) {
-                return Ok::<_, anyhow::Error>(());
+            actual.clear();
+            for results in results {
+                actual.push(values(results).await);
+            }
+            if actual
+                .iter()
+                .all(|rows| rows.as_ref().is_ok_and(|rows| rows == expected))
+            {
+                return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .with_context(|| format!("SQLite queries did not reach {expected:?}"))?
+    .with_context(|| format!("SQLite queries did not reach {expected:?}: {actual:?}"))
 }
 
 async fn ordinary_graph(
@@ -280,21 +329,22 @@ async fn ordinary_graph(
                 None,
             ),
         )?;
-        let query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
+        let mut query = indexed_query_factory()?.create_component_with_processing(
+            id(name),
+            json!({
+                "query": "MATCH (n:items) RETURN n.id AS id,n.value AS value",
+                "stream": format!("{name}/out"), "outboxCapacity": 32,
+                "volatile": true, "bootstrap": true,
+            }),
+            drasi_computation_plugin_sdk::Scope {
+                instance_id: INSTANCE.into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
-                id: id(name),
-                query: "MATCH (n:items) RETURN n.id AS id,n.value AS value".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new(format!("{name}/out"))?,
-                outbox_capacity: size(32),
+                generation: 1,
             },
             Arc::new(InMemoryComputationProvider),
-        )
-        .await?
-        .with_recovery_scope(INSTANCE)?
-        .with_bootstrap(bootstrap);
-        results.push(query.results());
+        )?;
+        query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(bootstrap)))?;
+        results.push(result_reader(&query)?);
         let sink = format!("{name}-sink");
         let events: Events = Arc::default();
         let capture = Capture {
@@ -336,18 +386,7 @@ async fn ordinary_graph(
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id(INSTANCE)
         .with_components(builder.build()?)
         .build()
@@ -909,27 +948,26 @@ async fn transaction_graph(
                     RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
                 ),
             ));
-        let query = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
+        let query = indexed_query_factory()?.create_component_with_processing_owner(
+            id(name),
+            json!({
+                "query": "MATCH (n:items) RETURN n.id AS id,n.value AS value",
+                "stream": format!("{name}/out"), "outboxCapacity": 32,
+                "sourceTransactions": {
+                    "maxChanges": config.transactions.max_changes,
+                    "maxBytes": config.transactions.max_bytes,
+                    "maxDurationMs": config.transactions.max_duration_ms,
+                },
+            }),
+            drasi_computation_plugin_sdk::Scope {
+                instance_id: INSTANCE.into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
-                id: id(name),
-                query: "MATCH (n:items) RETURN n.id AS id,n.value AS value".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new(format!("{name}/out"))?,
-                outbox_capacity: size(32),
+                generation: 1,
             },
             provider,
-            QueryOptions::default(),
-            QueryExecutionSettings {
-                source_transactions: Some(config.transactions),
-                ..Default::default()
-            },
-            None,
-        )
-        .await?
-        .with_source_progress(owner.clone())?
-        .with_recovery_scope(INSTANCE)?;
-        results.push(query.results());
+            Some(owner.clone()),
+        )?;
+        results.push(result_reader(&query)?);
         let sink = format!("{name}-sink");
         let events: Events = Arc::default();
         handled.push(events.clone());
@@ -968,18 +1006,7 @@ async fn transaction_graph(
     }
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id(INSTANCE)
         .with_components(builder.build()?)
         .build()

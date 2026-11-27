@@ -240,21 +240,92 @@ impl ConfigurationResolver for Settings {
         Ok(self.0[key].clone())
     }
 }
-fn rows(result: &QueryResults) -> Result<Vec<Value>> {
+/// A plugin query's committed result set, read again in the background so
+/// that the scenarios can inspect it synchronously. A failed read keeps the
+/// last committed rows.
+pub(crate) struct QueryRows(Arc<std::sync::Mutex<Vec<Value>>>);
+
+impl QueryRows {
+    fn new(reader: Arc<dyn SnapshotProvider>) -> Self {
+        let rows = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let current = Arc::downgrade(&rows);
+        tokio::spawn(async move {
+            while current.strong_count() > 0 {
+                if let Ok(snapshot) = reader.snapshot().await {
+                    let values = snapshot
+                        .records()
+                        .values()
+                        .map(|record| {
+                            Ok(QueryChangeCodec::row_values_to_json(
+                                &QueryChangeCodec::decode_row(record)?.values,
+                            ))
+                        })
+                        .collect::<Result<Vec<_>>>();
+                    match (current.upgrade(), values) {
+                        (Some(rows), Ok(values)) => {
+                            *rows.lock().expect("query rows") = values;
+                        }
+                        (None, _) => return,
+                        (Some(_), Err(_)) => {}
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        Self(rows)
+    }
+}
+
+/// The statically linked continuous query plugin, defined once so that every
+/// declaration of a test uses the same actual factories.
+fn query_plugin() -> Result<Arc<NativePlugin>> {
+    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+    if let Some(plugin) = PLUGIN.get() {
+        return Ok(plugin.clone());
+    }
+    let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+    Ok(PLUGIN.get_or_init(|| plugin).clone())
+}
+
+/// The query plugin's `QueryConfig` authoring factory.
+fn query_factory() -> Arc<dyn ComponentFactory> {
+    query_plugin()
+        .and_then(|plugin| plugin.query_factory())
+        .expect("query authoring factory")
+}
+
+/// The query plugin's indexed query factory.
+fn indexed_query_factory() -> Result<Arc<computation::NativeFactory>> {
+    query_plugin()?
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .cloned()
+        .context("indexed query factory")
+}
+
+fn result_reader(query: &computation::NativeComponentProxy) -> Result<QueryRows> {
+    Ok(QueryRows::new(
+        query
+            .output_readers()
+            .ports()
+            .get(&PortId::try_new("out")?)
+            .and_then(|readers| readers.snapshot())
+            .cloned()
+            .context("query result snapshot reader")?,
+    ))
+}
+
+fn rows(result: &QueryRows) -> Result<Vec<Value>> {
     let mut rows = result
-        .snapshot()?
-        .rows
-        .values()
-        .map(|record| {
-            Ok(QueryChangeCodec::row_values_to_json(
-                &QueryChangeCodec::decode_row(record)?.values,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()?;
+        .0
+        .lock()
+        .map_err(|_| anyhow::anyhow!("query rows poisoned"))?
+        .clone();
     rows.sort_by_key(|row| row["id"].as_i64());
     Ok(rows)
 }
-async fn wait_rows(result: &QueryResults, expected: Value) -> Result<()> {
+async fn wait_rows(result: &QueryRows, expected: Value) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(25), async {
         loop {
             if json!(rows(result)?) == expected {
@@ -294,11 +365,10 @@ async fn exercise(dynamic: bool) -> Result<()> {
             },
             Some(owners[index].clone()),
         )?;
-        let query = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
-                graph_id: ComponentBatch::GRAPH_ID.into(),
-                id: id(name),
-                query: format!(
+        let mut query = indexed_query_factory()?.create_component_with_processing_owner(
+            id(name),
+            json!({
+                "query": format!(
                     "MATCH (n:Items) {} RETURN n.id AS id,n.value AS value",
                     if name == "high" {
                         "WHERE n.value >= 20"
@@ -306,20 +376,19 @@ async fn exercise(dynamic: bool) -> Result<()> {
                         ""
                     }
                 ),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: stream(name),
-                outbox_capacity: NonZeroUsize::new(32).expect("positive capacity"),
+                "stream": stream(name), "outboxCapacity": 32,
+                "volatile": true, "bootstrap": true,
+            }),
+            drasi_computation_plugin_sdk::Scope {
+                instance_id: "native-mssql".into(),
+                graph_id: ComponentBatch::GRAPH_ID.into(),
+                generation: 1,
             },
             Arc::new(InMemoryComputationProvider),
-            QueryOptions::default(),
-            Default::default(),
-            None,
-        )
-        .await?
-        .with_source_progress(owners[index].clone())?
-        .with_recovery_scope("native-mssql")?
-        .with_bootstrap(bootstrap);
-        results.push(query.results());
+            Some(owners[index].clone()),
+        )?;
+        query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(bootstrap)))?;
+        results.push(result_reader(&query)?);
         queries.push(query);
     }
     let source_factory = plugins[0].factories()[0].clone();
@@ -406,18 +475,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let core = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id("native-mssql")
         .with_components(builder.build()?)
         .build()

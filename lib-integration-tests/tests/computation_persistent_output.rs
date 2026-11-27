@@ -15,30 +15,123 @@
 #![cfg(test)]
 
 use anyhow::{Context, Result};
+use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::{
-    computation::v1::ComponentId,
+    application::PropertyMapBuilder,
+    computation::v1::{
+        ComponentBatch, ComponentDescriptor, ComponentId, ComponentSemanticKind, Endpoint,
+        GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+        StreamId,
+    },
     config::QueryConfig,
     queries::output_state::SnapshotStream,
     queries::{FetchError, SnapshotResponse},
-    CapacityPolicy, DrasiLib, DurabilityConfig, Query, RecoveryPolicy, StorageBackendRef,
+    DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
 };
-use drasi_source_application::{
-    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle, PropertyMapBuilder,
-};
-use drasi_wal_redb::RedbWalProvider;
 use std::{
-    collections::{BTreeMap, HashMap},
-    path::Path,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
+use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout, Instant};
 
 const SOURCE: &str = "people";
 const QUERY: &str = "names";
 const TEXT: &str = "MATCH (p:Person) RETURN p.name AS name";
 const UPDATED_TEXT: &str = "MATCH (p:Person) RETURN p.name AS name, p.active AS active";
+
+/// Graph input emitting change envelopes without a producer identity, so
+/// persistent queries accept it (the built-in application channel declares a
+/// volatile producer, which persistent query storage refuses). Its stream
+/// sequence is saved beside the query storage so a reopened input continues
+/// after the positions the query has already consumed.
+struct Feed {
+    descriptor: ComponentDescriptor,
+    stream: StreamId,
+    receiver: mpsc::Receiver<SourceChange>,
+    sequence_file: PathBuf,
+    sequence: u64,
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::computation::v1::ComputationComponent for Feed {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::computation::v1::EnvelopeSource for Feed {
+    async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
+        let Some(change) = self.receiver.recv().await else {
+            return Ok(None);
+        };
+        self.sequence += 1;
+        std::fs::write(&self.sequence_file, self.sequence.to_string())?;
+        Ok(Some(OutputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::try_new("out")?,
+            envelope: GraphChangeCodec::encode_changes(
+                std::slice::from_ref(&change),
+                self.stream.clone(),
+                self.sequence,
+                Some(chrono::Utc::now()),
+            )?,
+        }))
+    }
+}
+
+struct FeedHandle {
+    namespace: Arc<str>,
+    sender: mpsc::Sender<SourceChange>,
+}
+
+fn feed_source(root: &Path, id: ComponentId) -> Result<(ComponentBatch, FeedHandle)> {
+    let stream = StreamId::try_new(format!("{id}/out"))?;
+    let port = PortId::try_new("out")?;
+    let sequence_file = root.join("feed-sequence");
+    let sequence = match std::fs::read_to_string(&sequence_file) {
+        Ok(saved) => saved.parse()?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error.into()),
+    };
+    let (sender, receiver) = mpsc::channel(64);
+    let feed = Feed {
+        descriptor: ComponentDescriptor::try_new(
+            id.clone(),
+            vec![PortDescriptor::new(
+                port.clone(),
+                PortDirection::Output,
+                GraphChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+        )?
+        .with_semantic_kind(ComponentSemanticKind::Source),
+        stream: stream.clone(),
+        receiver,
+        sequence_file,
+        sequence,
+    };
+    let handle = FeedHandle {
+        namespace: Arc::from(id.to_string()),
+        sender,
+    };
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_core::ComponentName::try_new(SOURCE).expect("fixture component name"),
+            Box::new(feed),
+        )
+        .bind_stream(Endpoint::new(id, port), stream)
+        .build()?;
+    Ok((batch, handle))
+}
 
 fn component_id(instance: &str, name: &str) -> ComponentId {
     let namespace = ComponentId::try_new("1f1f29a9-5710-5d4c-9a85-21c7052c603a")
@@ -75,29 +168,15 @@ async fn build(
     root: &Path,
     instance: &str,
     mut query: QueryConfig,
-) -> Result<(DrasiLib, ApplicationSourceHandle)> {
+) -> Result<(DrasiLib, FeedHandle)> {
     let query_name = query.name.clone();
     query.id = Some(component_id(instance, query_name.as_str()));
-    let (source, handle) = ApplicationSource::new(
-        component_id(instance, SOURCE).clone(),
-        ApplicationSourceConfig {
-            properties: HashMap::new(),
-            durability: Some(DurabilityConfig {
-                enabled: true,
-                max_events: 128,
-                capacity_policy: CapacityPolicy::RejectIncoming,
-            }),
-        },
-    )?;
+    let (source, handle) = feed_source(root, component_id(instance, SOURCE))?;
     let core = lib_integration_tests::query_builder()
         .with_id(instance)
         .with_allow_external_component_ids(true)
-        .with_source(
-            drasi_core::ComponentName::try_new("people").expect("fixture component name"),
-            source,
-        )
+        .with_components(source)
         .with_query(query)
-        .with_wal_provider(Arc::new(RedbWalProvider::new(root.join("wal"))))
         .with_index_provider(
             "rocks",
             Arc::new(RocksDbIndexProvider::new(
@@ -132,17 +211,23 @@ async fn ready_named(core: &DrasiLib, query: &drasi_core::ComponentName) -> Resu
     Ok(())
 }
 
-async fn insert(source: &ApplicationSourceHandle, id: &str) -> Result<()> {
+async fn insert(source: &FeedHandle, id: &str) -> Result<()> {
+    let element = Element::Node {
+        metadata: ElementMetadata {
+            reference: ElementReference::new(&source.namespace, id),
+            labels: Arc::from([Arc::from("Person")]),
+            effective_from: chrono::Utc::now().timestamp_millis() as u64,
+        },
+        properties: PropertyMapBuilder::new()
+            .with_string("name", id)
+            .with_bool("active", true)
+            .build(),
+    };
     source
-        .send_node_insert(
-            id,
-            vec!["Person"],
-            PropertyMapBuilder::new()
-                .with_string("name", id)
-                .with_bool("active", true)
-                .build(),
-        )
+        .sender
+        .send(SourceChange::Insert { element })
         .await
+        .map_err(|_| anyhow::anyhow!("feed closed"))
 }
 
 async fn snapshot(core: &DrasiLib, minimum: u64) -> Result<SnapshotResponse> {
@@ -177,7 +262,7 @@ async fn snapshot_named(
     }
 }
 
-async fn shutdown(core: DrasiLib, source: ApplicationSourceHandle) -> Result<()> {
+async fn shutdown(core: DrasiLib, source: FeedHandle) -> Result<()> {
     core.shutdown().await?;
     drop(source);
     drop(core);

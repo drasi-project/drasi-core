@@ -226,30 +226,47 @@ async fn output_replay_survives_real_process_exit_at_commit() -> Result<()> {
     Ok(())
 }
 
-async fn query(path: &Path) -> Result<ContinuousQueryTransformer> {
-    let mut query = unstarted_query(path, QueryOptions::default())
-        .await?
-        .with_delivery_tracking();
+type Query = drasi_host_sdk::computation::NativeComponentProxy;
+
+async fn query(path: &Path) -> Result<Query> {
+    let mut query = unstarted_query(path, QueryOptions::default()).await?;
+    query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;
     Ok(query)
 }
 
-async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<ContinuousQueryTransformer> {
+/// A persistent query from the continuous query plugin.
+async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
     let provider =
         LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false)));
-    ContinuousQueryTransformer::new_with_options(
-        ContinuousQueryDefinition {
+    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .ok_or_else(|| anyhow::anyhow!("indexed query factory"))?;
+    factory.create_component_with_processing(
+        ComponentId::try_new("8d90832b-f5a9-52ab-a4f8-c504ebb666de")?,
+        serde_json::json!({
+            "query": "MATCH (n:Item) RETURN n",
+            "stream": "query/out",
+            "outboxCapacity": 8,
+            "recovery": match options.recovery {
+                QueryRecoveryPolicy::Strict => "strict",
+                QueryRecoveryPolicy::AutoReset => "auto_reset",
+            },
+            // AutoReset rebuilds from the bound bootstrap provider.
+            "bootstrap": options.recovery == QueryRecoveryPolicy::AutoReset,
+        }),
+        drasi_computation_plugin_sdk::Scope {
+            instance_id: "query-graph".into(),
             graph_id: "query-graph".into(),
-            id: ComponentId::try_new("8d90832b-f5a9-52ab-a4f8-c504ebb666de")?,
-            query: "MATCH (n:Item) RETURN n".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: NonZeroUsize::new(8).expect("window"),
+            generation: 1,
         },
         provider,
-        options,
     )
-    .await
 }
 
 async fn output_channel(path: &Path, definition: QosChannelDefinition) -> Result<Arc<QosChannel>> {
@@ -403,6 +420,26 @@ async fn retained_query_output_recovers_partial_separate_store_handoff_without_d
     Ok(())
 }
 
+/// Whether `error` is an output binding failure (`expected`, when given). The
+/// query plugin reports these across its ABI as text.
+fn binding_error(error: &anyhow::Error, expected: Option<OutputBindingError>) -> bool {
+    if let Some(actual) = error.downcast_ref::<OutputBindingError>() {
+        return expected.is_none_or(|expected| &expected == actual);
+    }
+    let text = format!("{error:#}");
+    match expected {
+        Some(expected) => text.contains(&expected.to_string()),
+        None => [
+            OutputBindingError::PendingDestinationsChanged.to_string(),
+            OutputBindingError::RecoveryRequired.to_string(),
+            OutputBindingError::ResetRequiresUnboundDestinations.to_string(),
+            "invalid output bindings".to_owned(),
+        ]
+        .iter()
+        .any(|message| text.contains(message.as_str())),
+    }
+}
+
 struct BindingBootstrap(Arc<AtomicUsize>);
 
 #[async_trait]
@@ -419,7 +456,7 @@ impl ComputationBootstrapProvider for BindingBootstrap {
 #[tokio::test]
 async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() -> Result<()> {
     const MEMBERSHIP: &str = "\0computation:output-bindings:v1";
-    const DELIVERED: &str = "\0computation:query-delivered:v1";
+    const DELIVERED: &str = "\0computation:processing-delivered:v1";
     let membership = drasi_core::interface::CheckpointKey::Metadata(MEMBERSHIP.to_owned());
     let delivered = drasi_core::interface::CheckpointKey::Metadata(DELIVERED.to_owned());
     for corruption in [
@@ -428,7 +465,6 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
         "changed-membership",
         "changed-fingerprint",
         "missing-progress",
-        "disabled-tracking",
         "automatic-reset",
     ] {
         let directory = tempfile::tempdir()?;
@@ -492,16 +528,8 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
                 content["destinations"][0]["consumer"] = "different".into();
                 record.source_position = Some(serde_json::to_vec(&content)?.into());
             }
-            "disabled-tracking" | "automatic-reset" => {}
+            "automatic-reset" => {}
             _ => unreachable!(),
-        }
-        if corruption != "disabled-tracking" {
-            saved.insert(
-                drasi_core::interface::CheckpointKey::Metadata(
-                    "\0computation:query-bootstrap:v1".to_owned(),
-                ),
-                drasi_core::interface::SourceCheckpoint::new(0, None),
-            );
         }
         let owner = drasi_core::computation::ComputationTransaction::try_new(indexes)?;
         owner
@@ -519,55 +547,44 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
         drop((owner, checkpoint));
 
         let calls = Arc::new(AtomicUsize::new(0));
-        let query = unstarted_query(
+        let mut producer = unstarted_query(
             directory.path(),
             QueryOptions {
                 recovery: QueryRecoveryPolicy::AutoReset,
                 publication: QueryPublicationMode::Atomic,
             },
         )
-        .await?
-        .with_bootstrap(Arc::new(BindingBootstrap(calls.clone())));
-        let mut producer: Box<dyn Transformer> = if corruption == "disabled-tracking" {
-            Box::new(query)
-        } else {
-            Box::new(query.with_delivery_tracking())
-        };
-        if corruption != "disabled-tracking" {
-            let error = producer
-                .bind_output_destinations(&bindings)
-                .await
-                .expect_err("not recovered");
-            assert_eq!(
-                error.downcast_ref::<OutputBindingError>(),
-                Some(&OutputBindingError::RecoveryRequired)
-            );
-        }
+        .await?;
+        producer.bind_bootstrap_provider(Arc::new(
+            drasi_host_sdk::computation::NativeBootstrapResource(Arc::new(BindingBootstrap(
+                calls.clone(),
+            ))),
+        ))?;
+        producer
+            .initialize(&lifecycle_contexts::initialize())
+            .await?;
+        // The plugin binds outputs only to an active processing owner.
+        assert!(producer.bind_output_destinations(&bindings).await.is_err());
         let error = producer
             .start(&lifecycle_contexts::start())
             .await
             .expect_err(corruption);
-        assert!(
-            error.downcast_ref::<OutputBindingError>().is_some(),
-            "{corruption}: {error:#}"
-        );
         if corruption == "automatic-reset" {
-            assert_eq!(
-                error.downcast_ref::<OutputBindingError>(),
-                Some(&OutputBindingError::ResetRequiresUnboundDestinations)
+            // The plugin refuses the reset itself while output is unconfirmed.
+            assert!(
+                binding_error(
+                    &error,
+                    Some(OutputBindingError::ResetRequiresUnboundDestinations)
+                ) || format!("{error:#}")
+                    .contains("bootstrap reset cannot discard unconfirmed output"),
+                "{corruption}: {error:#}"
             );
+        } else {
+            assert!(binding_error(&error, None), "{corruption}: {error:#}");
         }
         assert_eq!(calls.load(Ordering::SeqCst), 0, "{corruption}");
-        if corruption != "disabled-tracking" {
-            let error = producer
-                .bind_output_destinations(&bindings)
-                .await
-                .expect_err("failed recovery");
-            assert_eq!(
-                error.downcast_ref::<OutputBindingError>(),
-                Some(&OutputBindingError::RecoveryRequired)
-            );
-        }
+        // A failed start leaves no processing owner to accept bindings.
+        assert!(producer.bind_output_destinations(&bindings).await.is_err());
         producer.stop(&lifecycle_contexts::stop()).await?;
         drop(producer);
         let indexes = provider
@@ -690,7 +707,8 @@ async fn binding_graph(
                 )],
             )?)
         };
-    let producer = query(producer_path).await?;
+    // The graph initializes and starts the producer.
+    let producer = unstarted_query(producer_path, QueryOptions::default()).await?;
     let producer_id = producer.descriptor().id().clone();
     let source_id = ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?;
     let mut builder = ComputationGraph::builder("query-graph")

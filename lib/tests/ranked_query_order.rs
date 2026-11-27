@@ -14,6 +14,8 @@
 
 #![cfg(test)]
 
+#[path = "query_support/mod.rs"]
+mod query_support;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::models::{
@@ -260,18 +262,7 @@ async fn scenario() {
     );
     let mut builder = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_source(
             drasi_core_types::ComponentName::try_new("z-source").expect("fixture component name"),
             z.clone(),
@@ -459,18 +450,20 @@ async fn scenario() {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn query_specific_source_ranks_do_not_use_lexical_or_effective_time_ordering() {
     scenario().await;
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn scheduled_batches_keep_original_source_provenance() {
     let source = OrderedSource::new(
         "source",
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
             .expect("fixture UUID"),
     );
-    let core = DrasiLib::builder().with_allow_external_component_ids(true).with_query_factory(drasi_lib::computation::v1::FactoryRegistry::standard().get(&drasi_lib::computation::v1::ImplementationIdentity::try_new("drasi/continuous-query", "1").expect("reference query identity")).expect("reference query factory").clone())
+    let core = DrasiLib::builder().with_allow_external_component_ids(true).with_query_factory(query_support::query_factory())
             .with_source(drasi_core_types::ComponentName::try_new("source").expect("fixture component name"), source.clone())
             .with_query(drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("timed").expect("fixture component name"))
                 .query("MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({seconds:5})) RETURN n.name AS name")

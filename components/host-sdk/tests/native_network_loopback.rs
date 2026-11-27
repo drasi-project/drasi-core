@@ -60,6 +60,20 @@ mod http_family;
 mod sink_inputs;
 #[path = "native_network/sse.rs"]
 mod sse_tests;
+/// The statically linked continuous query plugin's `QueryConfig` factory.
+fn query_factory() -> Arc<dyn ComponentFactory> {
+    static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();
+    FACTORY
+        .get_or_init(|| {
+            NativePlugin::from_definition(
+                drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+            )
+            .expect("query plugin")
+            .query_factory()
+            .expect("query authoring factory")
+        })
+        .clone()
+}
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -1203,37 +1217,17 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
         } else {
             json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction",receiver.address),"maxRetries":0})
         };
-        let query = ContinuousQueryDefinition {
-            graph_id: "network-evaluator".into(),
-            id: ComponentId::try_new("148802ca-c82a-5a87-9bfe-b3a01e4674d8")?,
-            query: "MATCH (r:Room) RETURN r.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("q/out"),
-            outbox_capacity: std::num::NonZeroUsize::new(32).unwrap(),
-        };
         let indexes = ResourceId::try_new("memory-indexes")?;
-        let spec = ComponentSpecification {
-            descriptor: query.descriptor(),
-            role: ComponentRole::Transformer,
-            completion: None,
-            implementation: ImplementationIdentity::try_new("drasi/continuous-query", "1")?,
-            configuration_version: 1,
-            configuration: [
-                (
-                    "query".into(),
-                    ConfigurationValue::Literal(query.query.clone().into()),
-                ),
-                ("stream".into(), ConfigurationValue::Literal("q/out".into())),
-                (
-                    "execution".into(),
-                    ConfigurationValue::Literal(
-                        json!({"inputs": [{"component": NETWORK_SOURCE_ID, "port": "out"}]}),
-                    ),
-                ),
-            ]
-            .into(),
-            dependencies: [("indexes".into(), vec![indexes.clone()])].into(),
-        };
+        let mut spec = query_factory().specification_from_config(
+            ComponentId::try_new(RESULT_QUERY_ID)?,
+            json!({
+                "query": "MATCH (r:Room) RETURN r.value AS value", "stream": "q/out",
+                "outbox_capacity": 32,
+                "execution": {"inputs": [{"component": NETWORK_SOURCE_ID, "port": "out"}]},
+            }),
+        )?;
+        spec.dependencies
+            .insert("indexes".into(), vec![indexes.clone()]);
         let endpoint = |id: &str, port: &str| -> Result<Endpoint> {
             Ok(Endpoint::new(
                 ComponentId::try_new(id)?,
@@ -1272,7 +1266,7 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
                 drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
                     .expect("fixture component name"),
                 spec,
-                Arc::new(ContinuousQueryFactory::default()),
+                query_factory(),
             )
             .component(
                 drasi_lib::computation::v1::ComponentName::try_new("sink")?,

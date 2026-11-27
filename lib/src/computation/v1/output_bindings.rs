@@ -59,8 +59,10 @@ pub struct OutputReservations(Vec<super::qos_pipe::QosReservation>);
 
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
+#[cfg(test)]
 struct SharedHandoffError(#[source] anyhow::Error);
 
+#[cfg(test)]
 pub(super) fn index_error(error: anyhow::Error) -> drasi_core::interface::IndexError {
     drasi_core::interface::IndexError::other(SharedHandoffError(error))
 }
@@ -186,6 +188,7 @@ impl OutputBindings {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn validate_query(
         &self,
         query: &drasi_core::computation::ComputationQuery,

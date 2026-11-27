@@ -192,18 +192,7 @@ mod tests {
     #[tokio::test]
     async fn get_graph_empty_has_instance_root() {
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("empty-graph")
             .build()
             .await
@@ -237,18 +226,7 @@ mod tests {
     async fn get_graph_with_components() {
         let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("graph-test")
             .with_source_fixture(source)
             .with_query(
@@ -289,22 +267,11 @@ mod tests {
 
     #[tokio::test]
     async fn get_dependents_source_with_query() {
-        let source = TestMockSource::fixture("src1", true);
-        let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+        let (builder, _source) = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("dep-test")
-            .with_source_fixture(source)
+            .with_application_source("src1");
+        let core = builder
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -349,18 +316,7 @@ mod tests {
     async fn get_dependents_leaf_returns_empty() {
         let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("leaf-test")
             .with_source_fixture(source)
             .with_query(
@@ -396,22 +352,11 @@ mod tests {
 
     #[tokio::test]
     async fn get_dependencies_query_depends_on_source() {
-        let source = TestMockSource::fixture("src1", true);
-        let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+        let (builder, _source) = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("deps-test")
-            .with_source_fixture(source)
+            .with_application_source("src1");
+        let core = builder
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -456,18 +401,7 @@ mod tests {
     async fn get_dependencies_source_has_none() {
         let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("no-deps-test")
             .with_source_fixture(source)
             .build()
@@ -491,18 +425,7 @@ mod tests {
     async fn can_remove_component_safe() {
         let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("remove-safe")
             .with_source_fixture(source)
             .with_query(
@@ -533,22 +456,11 @@ mod tests {
 
     #[tokio::test]
     async fn can_remove_component_unsafe_has_dependents() {
-        let source = TestMockSource::fixture("src1", true);
-        let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+        let (builder, _source) = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("remove-unsafe")
-            .with_source_fixture(source)
+            .with_application_source("src1");
+        let core = builder
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),

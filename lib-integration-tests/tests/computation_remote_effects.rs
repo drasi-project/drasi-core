@@ -683,6 +683,7 @@ async fn partial_failure(transport: Transport, fault: Fault) -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn partial_http_and_grpc_effects_replay_without_skipping_the_unfinished_query_result(
 ) -> Result<()> {
     for transport in [
@@ -699,6 +700,7 @@ async fn partial_http_and_grpc_effects_replay_without_skipping_the_unfinished_qu
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn grpc_success_requires_confirmation_of_every_item_before_checkpointing() -> Result<()> {
     for transport in [Transport::Grpc, Transport::GrpcAdaptive] {
         for fault in [
@@ -726,6 +728,7 @@ async fn remote_effect_crash_worker() -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn process_death_after_remote_effect_before_reply_replays_from_durable_query_output(
 ) -> Result<()> {
     for transport in [
@@ -809,6 +812,7 @@ async fn append_member(pipeline: &Pipeline, name: &str) -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn direct_additions_and_each_stage_restart_preserve_real_effects_and_saved_positions(
 ) -> Result<()> {
     for transport in [
@@ -1025,6 +1029,7 @@ async fn capture_fixture(pipeline: &Pipeline, recorder: &Recorder) -> Result<Dur
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_reconstruction_preserves_durable_identity_and_pending_work() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(60), durable_reconstruction()).await?
 }

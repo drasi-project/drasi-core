@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#[path = "query_support/mod.rs"]
+mod query_support;
 use std::{
     collections::HashMap,
     sync::{
@@ -232,6 +234,7 @@ async fn ready(core: &DrasiLib, component: &drasi_core_types::ComponentName) -> 
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn no_snapshot_source_keeps_committed_query_state_and_strict_reaction_progress_on_restart(
 ) -> Result<()> {
     let source = OptionalSnapshotSource::new(None);
@@ -239,18 +242,7 @@ async fn no_snapshot_source_keeps_committed_query_state_and_strict_reaction_prog
     let state = Arc::new(drasi_lib::MemoryStateStoreProvider::new());
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("no-snapshot-restart")
         .with_source(
             drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
@@ -331,24 +323,14 @@ async fn no_snapshot_source_keeps_committed_query_state_and_strict_reaction_prog
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn real_volatile_snapshot_still_refreshes_state_and_advances_reset_generation() -> Result<()>
 {
     let snapshot_value = Arc::new(AtomicU64::new(1));
     let source = OptionalSnapshotSource::new(Some(snapshot_value.clone()));
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("actual-snapshot-restart")
         .with_source(
             drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),

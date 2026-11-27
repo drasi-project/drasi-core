@@ -9,7 +9,7 @@ struct Graph {
     core: DrasiLib,
     _directory: tempfile::TempDir,
     owners: Vec<Arc<QuerySourceProgress>>,
-    rows: Vec<QueryResults>,
+    rows: Vec<QueryRows>,
     outputs: Vec<mpsc::Receiver<ChangeEnvelope>>,
 }
 
@@ -141,16 +141,7 @@ async fn graph_mode(
     for (label, owner) in ["left", "right"].into_iter().zip(&owners) {
         let mut definition = query_definition(label);
         definition.query = query_text.into();
-        let mut query = ContinuousQueryTransformer::new_configured(
-            definition,
-            indexes.clone(),
-            QueryOptions::default(),
-            QueryExecutionSettings::default(),
-            None,
-        )
-        .await?
-        .with_source_progress(owner.clone())?
-        .with_recovery_scope(INSTANCE)?;
+        let mut bootstrap = None;
         if let Some((settings, labels)) = &bootstrap_settings {
             let factory = plugins[1]
                 .bootstrap_factories()
@@ -172,14 +163,21 @@ async fn graph_mode(
                 );
                 configuration["labels"] = json!(labels);
             }
-            query = query.with_bootstrap(bootstrap_provider(
+            bootstrap = Some(bootstrap_provider(
                 factory,
                 id(label),
                 configuration,
                 tracked.then(|| owner.clone()),
-            )?);
+            )? as Arc<dyn ComputationBootstrapProvider>);
         }
-        rows.push(query.results());
+        let (query, results) = plugin_query(
+            &definition,
+            indexes.clone(),
+            Some(owner.clone()),
+            None,
+            bootstrap,
+        )?;
+        rows.push(results);
         let (sender, receiver) = mpsc::channel(32);
         outputs.push(receiver);
         builder = query_branch(
@@ -191,18 +189,7 @@ async fn graph_mode(
         )?;
     }
     let core = DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(crate::query_factory())
         .with_id(INSTANCE)
         .with_allow_external_component_ids(true)
         .with_components(builder.build()?)

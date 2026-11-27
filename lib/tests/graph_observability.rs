@@ -4,6 +4,8 @@
 #![cfg(test)]
 
 mod computation_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use async_trait::async_trait;
 use computation_support::*;
@@ -77,28 +79,16 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
     }
     let metrics = RecordingMetrics::default();
     let spans = RecordingSpans::default();
-    let query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "query-boundaries".into(),
-            id: id("query"),
-            query: "MATCH (n:Person) RETURN n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("query"),
-            outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
-        },
-        Arc::new(InMemoryComputationProvider),
-    )
-    .await
-    .unwrap();
+    let definition = ContinuousQueryDefinition {
+        graph_id: "query-boundaries".into(),
+        id: id("query"),
+        query: "MATCH (n:Person) RETURN n.name AS name".into(),
+        language: ComputationQueryLanguage::Cypher,
+        output_stream: stream("query"),
+        outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
+    };
     let input_schema = GraphChangeCodec::schema().descriptor().clone();
-    let output_schema = query
-        .descriptor()
-        .ports()
-        .iter()
-        .find(|port| port.direction() == PortDirection::Output)
-        .unwrap()
-        .schema()
-        .clone();
+    let output_schema = QueryChangeCodec::schema().descriptor().clone();
     let input = GraphChangeCodec::encode_change(
         SourceChange::Insert {
             element: Element::Node {
@@ -116,7 +106,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
     )
     .unwrap();
     async {
-        let mut graph = ComputationGraph::builder("query-boundaries")
+        let builder = ComputationGraph::builder("query-boundaries")
             .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
             .source(
                 name("source"),
@@ -134,7 +124,6 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
                     Some(OutputEnvelope::new(port("out"), input)),
                 )),
             )
-            .transformer(name("query"), Box::new(query))
             .sink(
                 name("sink"),
                 Box::new(Sink(
@@ -151,7 +140,6 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
                 )),
             )
             .bind_stream(endpoint(&id("source"), "out"), stream("source"))
-            .bind_stream(endpoint(&id("query"), "out"), stream("query"))
             .connect(
                 edge(&id("source"), &id("query")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -159,30 +147,54 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
             .connect(
                 edge(&id("query"), &id("sink")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
-            )
-            .build()
-            .unwrap();
+            );
+        let mut graph = query_support::add_query(
+            builder,
+            name("query"),
+            &definition,
+            Arc::new(InMemoryComputationProvider),
+            QueryPublicationMode::Atomic,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
         graph.start().unwrap().await.unwrap();
         graph.dispose().await.unwrap();
     }
     .with_subscriber(tracing_subscriber::registry().with(spans.clone()))
     .await;
     let spans = spans.0.lock().unwrap();
-    for name in [
-        "query.process",
-        "query.prepare_input",
-        "query.evaluate",
-        "query.prepare_output",
-        "query.commit",
-        "query.finalize",
-        "query.confirm_outputs",
-    ] {
-        assert_eq!(
-            spans.iter().filter(|span| span.name == name).count(),
-            1,
-            "{name}"
-        );
-    }
+    // The plugin's evaluator phases (prepare, evaluate, commit, finalize) are
+    // plugin spans, collected through the native span collector rather than
+    // this host subscriber; host-sdk's query observability tests cover them.
+    let processing: Vec<_> = spans
+        .iter()
+        .filter(|span| span.name == "query.process")
+        .collect();
+    assert_eq!(processing.len(), 1);
+    assert_eq!(
+        processing[0].fields.get("change_count").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        processing[0].fields.get("output_count").map(String::as_str),
+        Some("1")
+    );
+    let confirmations: Vec<_> = spans
+        .iter()
+        .filter(|span| span.name == "query.confirm_outputs")
+        .collect();
+    assert_eq!(
+        confirmations
+            .iter()
+            .filter(|span| span.fields.get("output_count").map(String::as_str) == Some("1"))
+            .count(),
+        1
+    );
+    assert!(confirmations.iter().all(|span| matches!(
+        span.fields.get("output_count").map(String::as_str),
+        Some("0" | "1")
+    )));
     assert!(!spans.iter().any(|span| span.name == "component.process"));
     assert!(!spans
         .iter()
@@ -192,22 +204,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
             "drasi.component.calls",
             &[("component_id", id("query").as_str()), ("operation", "confirm_outputs")]
         ),
-        1
-    );
-    let evaluation = spans
-        .iter()
-        .find(|span| span.name == "query.evaluate")
-        .unwrap();
-    assert_eq!(
-        evaluation.fields.get("change_count").map(String::as_str),
-        Some("1")
-    );
-    assert_eq!(
-        evaluation
-            .fields
-            .get("result_change_count")
-            .map(String::as_str),
-        Some("1")
+        confirmations.len() as u64
     );
     assert_eq!(
         metrics.count(

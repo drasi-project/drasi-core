@@ -1,6 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+#[path = "query_support/mod.rs"]
+mod query_support;
 use async_trait::async_trait;
 use drasi_lib::{computation::v1::*, management::*, DrasiLib, Query};
 use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
@@ -27,6 +29,32 @@ fn source(id: ComponentId) -> anyhow::Result<ApplicationSource> {
         },
     )?
     .0)
+}
+
+/// Add a built-in application source named `name` under a fresh external
+/// ID; eager component objects need the instance's external-ID opt-in.
+async fn add_application_source(
+    core: &DrasiLib,
+    name: &str,
+) -> anyhow::Result<(ComponentId, drasi_lib::application::ApplicationSourceHandle)> {
+    let id = ComponentId::generate();
+    let stream = StreamId::try_new(format!("{id}/out"))?;
+    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
+        name,
+        ComponentBatch::GRAPH_ID,
+        id.clone(),
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).expect("capacity"),
+    )?;
+    let output = source.output();
+    core.add_components(
+        ComponentBatch::builder()
+            .source(ComponentName::try_new(name)?, Box::new(source))
+            .bind_stream(output, stream)
+            .build()?,
+    )
+    .await?;
+    Ok((id, handle))
 }
 
 #[tokio::test]
@@ -280,7 +308,7 @@ async fn owned_native_admission_resolves_ordinary_named_inputs_without_a_backgro
     tokio::time::timeout(Duration::from_secs(10), async {
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+            .with_query_factory(query_support::query_factory())
             .build()
             .await?;
         let query = core
@@ -552,7 +580,7 @@ async fn scoped_native_factory_and_batch_permissions_cannot_be_reused() -> anyho
 async fn reaction_factory_waits_for_names_and_keeps_each_uuid_binding() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(15), async {
         let core = DrasiLib::builder()
-            .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+            .with_query_factory(query_support::query_factory())
             .build()
             .await?;
         let received = Arc::new(Mutex::new(Vec::new()));
@@ -676,7 +704,8 @@ async fn reaction_factory_waits_for_names_and_keeps_each_uuid_binding() -> anyho
 async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -> anyhow::Result<()>
 {
     let core = DrasiLib::builder()
-        .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+        .with_allow_external_component_ids(true)
+        .with_query_factory(query_support::query_factory())
         .build()
         .await?;
     let query = core
@@ -697,13 +726,8 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
     assert!(waiting.failure.is_none(), "{waiting:?}");
     assert!(waiting.waiting_for.iter().any(|wait| matches!(wait,
         DependencyWait::ComponentName { name: dependency } if dependency.as_str() == "orders")));
-    let upstream = core
-        .create_source(
-            drasi_core_types::ComponentName::try_new("incoming").expect("fixture component name"),
-            true,
-            source,
-        )
-        .await?;
+    let (upstream, _input) = add_application_source(&core, "incoming").await?;
+    let upstream = core.component_by_id(&upstream)?;
     upstream.wait_created().await?;
     upstream.rename(name("orders")).await?;
     let query_id = query.id().clone();
@@ -717,14 +741,8 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
         drasi_core_types::ComponentName::try_new("purchases").expect("fixture component name"),
     )
     .await?;
-    let replacement = core
-        .create_source(
-            drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-            true,
-            source,
-        )
-        .await?;
-    assert_ne!(replacement.id(), upstream.id());
+    let (replacement, _replacement_input) = add_application_source(&core, "orders").await?;
+    assert_ne!(&replacement, upstream.id());
     let after = core.get_query_config_by_id(&query_id).await?;
     assert_eq!(after.inputs[0].component.as_id(), Some(upstream.id()));
     assert_eq!(
@@ -771,7 +789,7 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
                 true,
                 source,
             )
-            .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+            .with_query_factory(query_support::query_factory())
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("view")
@@ -871,30 +889,12 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
 async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(15), async {
         let core = DrasiLib::builder()
-            .with_query_factory(Arc::new(ContinuousQueryFactory::default()))
+            .with_allow_external_component_ids(true)
+            .with_query_factory(query_support::query_factory())
             .build()
             .await?;
-        let input = Arc::new(Mutex::new(None));
-        let captured_input = input.clone();
-        let upstream = core
-            .create_source(
-                drasi_core_types::ComponentName::try_new("events").expect("fixture component name"),
-                true,
-                move |id| {
-                    let (source, handle) = ApplicationSource::new(
-                        id.clone(),
-                        ApplicationSourceConfig {
-                            properties: Default::default(),
-                            durability: None,
-                        },
-                    )?;
-                    *captured_input
-                        .lock()
-                        .expect("component creation identity fixture") = Some(handle);
-                    Ok(source)
-                },
-            )
-            .await?;
+        let (upstream, input) = add_application_source(&core, "events").await?;
+        let upstream = core.component_by_id(&upstream)?;
         let query = core
             .add_query_with_handle(
                 Query::cypher(
@@ -949,16 +949,11 @@ async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> any
             .await
             .expect("component creation identity fixture");
         let mut subscription = core.subscribe_query_results_by_id(query.id()).await?;
-        let input = input
-            .lock()
-            .expect("component creation identity fixture")
-            .take()
-            .expect("component creation identity fixture");
         input
             .send_node_insert(
                 "one",
                 vec!["Item"],
-                drasi_source_application::PropertyMapBuilder::new()
+                drasi_lib::application::PropertyMapBuilder::new()
                     .with_integer("value", 1)
                     .build(),
             )
@@ -995,7 +990,7 @@ async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> any
             .send_node_insert(
                 "two",
                 vec!["Item"],
-                drasi_source_application::PropertyMapBuilder::new()
+                drasi_lib::application::PropertyMapBuilder::new()
                     .with_integer("value", 2)
                     .build(),
             )

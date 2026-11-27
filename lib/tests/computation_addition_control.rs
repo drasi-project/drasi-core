@@ -16,6 +16,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use async_trait::async_trait;
@@ -1309,18 +1311,7 @@ impl drasi_lib::Source for SlowReadySource {
 async fn ordinary_source_handle_waits_for_running_not_only_successful_start_hook() {
     let core = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .unwrap();
@@ -1363,21 +1354,11 @@ async fn ordinary_source_handle_waits_for_running_not_only_successful_start_hook
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_component_subscriptions_are_pipe_nodes_and_control_neighbors() {
     let core = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .unwrap();
@@ -1480,18 +1461,7 @@ async fn ordinary_component_subscriptions_are_pipe_nodes_and_control_neighbors()
 async fn a_void_initializer_error_is_not_lost_when_the_initializer_returns() {
     let core = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .unwrap();

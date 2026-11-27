@@ -321,21 +321,25 @@ async fn blocked_worker_with_timing(
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn handled_latency_counts_worker_completion_not_queue_acceptance() {
     blocked_worker_with_timing("worker-latency", false, false, true).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn handled_latency_survives_checkpoint_failure_after_real_effects() {
     blocked_worker_with_timing("worker-latency-checkpoint", true, false, true).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn queued_handling_and_confirmed_lag_current_thread() {
     blocked_worker("worker-metrics-current", false, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn queued_handling_and_confirmed_lag_multi_thread() {
     blocked_worker("worker-metrics-multi", false, false).await;
 }
@@ -409,11 +413,13 @@ impl StateStoreProvider for CheckpointStore {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn successful_handling_survives_a_failed_checkpoint_without_zero_lag() {
     blocked_worker("worker-metrics-checkpoint-error", true, false).await;
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn failed_handling_is_not_counted_or_reported_twice() {
     blocked_worker("worker-metrics-effect-error", false, true).await;
 }

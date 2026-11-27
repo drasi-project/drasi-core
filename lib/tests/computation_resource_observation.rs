@@ -1093,7 +1093,6 @@ async fn compatibility_observers_reuse_untagged_legacy_bindings_without_weakenin
 fn standard_registry_keeps_every_native_and_legacy_factory_registered() {
     let mut registry = FactoryRegistry::standard();
     let factories: Vec<Arc<dyn ComponentFactory>> = vec![
-        Arc::new(ContinuousQueryFactory::default()),
         Arc::new(LegacySourceFactory::default()),
         Arc::new(SourcePluginAdapterFactory::default()),
         Arc::new(LegacyReactionFactory::default()),

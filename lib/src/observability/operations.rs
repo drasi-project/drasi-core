@@ -39,6 +39,8 @@ pub(crate) enum ObservedOperation {
     FinalizeQuery,
     Control,
     Bootstrap,
+    // Only the unit-test query evaluator uses this.
+    #[cfg_attr(not(test), allow(dead_code))]
     Snapshot,
     Scheduled,
     Reaction,
@@ -477,6 +479,7 @@ impl ComponentObservations {
         self.query_observer_for(QueryPhase::Steady, true)
     }
 
+    #[cfg(test)]
     pub(crate) fn query_observer_for(
         self: &Arc<Self>,
         phase: QueryPhase,
@@ -505,6 +508,7 @@ impl ComponentObservations {
                 .allows_metric("drasi.query.commit.duration")
     }
 
+    #[cfg(test)]
     pub(crate) fn query_input(&self, phase: QueryPhase) {
         if self.query.get().is_none() {
             return;
@@ -516,6 +520,7 @@ impl ComponentObservations {
         });
     }
 
+    #[cfg(test)]
     pub(crate) fn query_results(&self, output: &crate::computation::v1::ChangeEnvelope) {
         if self.query.get().is_none() {
             return;
@@ -582,6 +587,7 @@ impl ComponentObservations {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn query_state(&self, outbox: usize, live: usize) {
         if self.query.get().is_none() {
             return;
@@ -757,6 +763,7 @@ impl ComponentObservations {
         self.begin_with_links(operation, parent, fields, &[], false)
     }
 
+    #[cfg(test)]
     fn begin_query_phase(
         self: &Arc<Self>,
         phase: QueryProcessingPhase,
@@ -888,6 +895,7 @@ impl ComponentObservations {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn query_phase<T, E>(
         self: Arc<Self>,
         phase: QueryProcessingPhase,
@@ -1116,12 +1124,14 @@ impl OperationObservation {
     }
 }
 
+#[cfg(test)]
 pub(crate) struct QueryOperationObserver {
     owner: Arc<ComponentObservations>,
     phase: QueryPhase,
     detail: bool,
 }
 
+#[cfg(test)]
 impl drasi_core::computation::QueryObserver for QueryOperationObserver {
     fn start(
         &self,
@@ -1200,6 +1210,7 @@ impl OperationObservation {
         result
     }
 
+    #[cfg(test)]
     async fn run_phase<T, E>(
         mut self: Box<Self>,
         future: impl Future<Output = Result<T, E>>,

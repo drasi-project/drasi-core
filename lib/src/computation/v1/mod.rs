@@ -200,7 +200,7 @@
 //! unacknowledged stored work; durable providers distinguish uncertain commit
 //! outcomes rather than claiming definite rejection. Generic cross-component
 //! transactions and exactly-once external effects are not inferred from these
-//! profiles. [`ContinuousQueryTransformer`] owns query evaluation/publication and
+//! profiles. The query plugin's component owns query evaluation/publication and
 //! scheduled work; [`LegacyReactionSink`] remains acceptance-only.
 //! [`MiddlewareTransformer::new_durable`] adds restart-safe graph-change
 //! middleware using an atomic persistent index bundle and lossless durable
@@ -286,7 +286,14 @@ pub(crate) use producer_progress::ProducerBoundary;
 pub use producer_progress::{GraphInputProgress, GraphProducerIdentity, GraphProducerProgress};
 mod query;
 mod query_api;
+#[cfg(test)]
+mod query_evaluator;
 pub use query_api::QueryApi;
+#[cfg(test)]
+pub(crate) use query_evaluator::{
+    query_reset_key, test_query_factory, ContinuousQueryTransformer, QUERY_CONFIGURATION,
+    TEST_QUERY_IMPLEMENTATION,
+};
 mod query_identity;
 pub use query_identity::*;
 mod query_configuration;

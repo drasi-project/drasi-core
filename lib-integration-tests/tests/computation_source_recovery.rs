@@ -442,6 +442,7 @@ async fn rows(core: &DrasiLib, expected: &[&str]) -> Result<SnapshotResponse> {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_runtime_replays_uncheckpointed_wal_without_reset_in_both_dispatch_modes(
 ) -> Result<()> {
     for dispatch in [DispatchMode::Channel, DispatchMode::Broadcast] {
@@ -512,6 +513,7 @@ async fn ordinary_runtime_replays_uncheckpointed_wal_without_reset_in_both_dispa
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_missing(
 ) -> Result<()> {
     for policy in [RecoveryPolicy::Strict, RecoveryPolicy::AutoReset] {
@@ -582,6 +584,7 @@ async fn ordinary_multisource_recovery_keeps_committed_rows_when_only_one_checkp
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn real_retention_gaps_remain_strict_or_rebootstrap_under_the_requested_policy() -> Result<()>
 {
     for dispatch in [DispatchMode::Channel, DispatchMode::Broadcast] {

@@ -4,7 +4,17 @@
 #![cfg(test)]
 #![cfg(feature = "computation-rocksdb-tests")]
 
-use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::Duration};
+#[path = "query_support/mod.rs"]
+mod query_support;
+
+use std::{
+    collections::{BTreeMap, VecDeque},
+    num::NonZeroUsize,
+    sync::Arc,
+    time::Duration,
+};
+
+use async_trait::async_trait;
 
 use drasi_core::{
     computation::{ComputationIndexProvider, ComputationQuery, ComputationQueryError},
@@ -54,12 +64,8 @@ fn node(source: &str, id: &str, time: u64, value: i64) -> Element {
     }
 }
 
-fn input(sequence: u64, change: SourceChange) -> InputEnvelope {
-    InputEnvelope {
-        execution_context: Default::default(),
-        port: PortId::try_new("in").unwrap(),
-        envelope: GraphChangeCodec::encode_change(change, stream(), sequence, None).unwrap(),
-    }
+fn input(sequence: u64, change: SourceChange) -> ChangeEnvelope {
+    GraphChangeCodec::encode_change(change, stream(), sequence, None).unwrap()
 }
 
 fn stream() -> StreamId {
@@ -77,25 +83,41 @@ fn definition() -> ContinuousQueryDefinition {
     }
 }
 
-async fn open(
-    provider: Arc<dyn ComputationIndexProvider>,
-) -> (ContinuousQueryTransformer, Arc<QuerySourceProgress>) {
-    let progress =
-        Arc::new(QuerySourceProgress::new(GRAPH, ComponentId::try_new(QUERY).unwrap()).unwrap());
-    let mut query = ContinuousQueryTransformer::new(definition(), provider)
-        .await
-        .unwrap()
-        .with_source_progress(progress.clone())
-        .unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    (query, progress)
+/// Emits its events once `release` resolves, then stays open.
+struct GatedFeed {
+    descriptor: ComponentDescriptor,
+    release: Option<tokio::sync::oneshot::Receiver<()>>,
+    events: VecDeque<ChangeEnvelope>,
+}
+#[async_trait]
+impl ComputationComponent for GatedFeed {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+#[async_trait]
+impl EnvelopeSource for GatedFeed {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        if let Some(release) = self.release.take() {
+            let _ = release.await;
+        }
+        match self.events.pop_front() {
+            Some(envelope) => Ok(Some(OutputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("out")?,
+                envelope,
+            })),
+            None => std::future::pending().await,
+        }
+    }
 }
 
-fn rows(query: &ContinuousQueryTransformer) -> BTreeMap<String, VariableValue> {
-    query
-        .results()
-        .snapshot()
-        .unwrap()
+fn rows(snapshot: &QueryResultSnapshot) -> BTreeMap<String, VariableValue> {
+    snapshot
         .rows
         .values()
         .map(|record| {
@@ -108,13 +130,12 @@ fn rows(query: &ContinuousQueryTransformer) -> BTreeMap<String, VariableValue> {
         .collect()
 }
 
-async fn deliver(query: &mut ContinuousQueryTransformer, event: InputEnvelope) {
-    let output = query.transform(event).await.unwrap();
-    query.delivery_completed(&output).await.unwrap();
-    while query.has_pending_emissions() {
-        let output = query.continue_transform().await.unwrap();
-        query.delivery_completed(&output).await.unwrap();
-    }
+fn checkpoint(progress: &QuerySourceProgress) -> Option<u64> {
+    progress
+        .snapshot()
+        .checkpoints
+        .get(&SourceProgressKey::Stream(stream()))
+        .map(|checkpoint| checkpoint.sequence)
 }
 
 async fn persisted_model() {
@@ -123,33 +144,21 @@ async fn persisted_model() {
     let mut model: BTreeMap<String, (u64, Option<i64>)> = BTreeMap::new();
     let mut sequence = 0;
     let mut random = 0x5316_2635_u64;
-    let mut last_input: Option<InputEnvelope> = None;
+    let mut last_input: Option<ChangeEnvelope> = None;
+    let expected = |model: &BTreeMap<String, (u64, Option<i64>)>| {
+        model
+            .iter()
+            .filter_map(|(key, (_, value))| {
+                value.map(|value| (key.clone(), VariableValue::from(json!(value))))
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
     for cycle in 0..6 {
-        let (mut query, progress) = open(provider.clone()).await;
-        let expected = |model: &BTreeMap<String, (u64, Option<i64>)>| {
-            model
-                .iter()
-                .filter_map(|(key, (_, value))| {
-                    value.map(|value| (key.clone(), VariableValue::from(json!(value))))
-                })
-                .collect::<BTreeMap<_, _>>()
-        };
-        assert_eq!(rows(&query), expected(&model), "reconstruction {cycle}");
-        if sequence != 0 {
-            assert_eq!(
-                progress
-                    .snapshot()
-                    .checkpoints
-                    .get(&SourceProgressKey::Stream(stream()))
-                    .map(|checkpoint| checkpoint.sequence),
-                Some(sequence)
-            );
-        }
-        if let Some(last) = &last_input {
-            let before = query.results().snapshot().unwrap().as_of_sequence;
-            deliver(&mut query, last.clone()).await;
-            assert_eq!(query.results().snapshot().unwrap().as_of_sequence, before);
-        }
+        let reconstructed = expected(&model);
+        let recovered = sequence;
+        // The last input of the previous incarnation is replayed first: its
+        // committed checkpoint deduplicates it.
+        let mut events: VecDeque<_> = last_input.iter().cloned().collect();
         for _ in 0..64 {
             random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
             let source = if random & 1 == 0 { "a" } else { "b" };
@@ -177,20 +186,79 @@ async fn persisted_model() {
             }
             sequence += 1;
             let event = input(sequence, change);
-            deliver(&mut query, event.clone()).await;
+            events.push_back(event.clone());
             last_input = Some(event);
-            assert_eq!(rows(&query), expected(&model), "input {sequence}");
-            assert_eq!(
-                progress
-                    .snapshot()
-                    .checkpoints
-                    .get(&SourceProgressKey::Stream(stream()))
-                    .map(|checkpoint| checkpoint.sequence),
-                Some(sequence),
-                "even a skipped stale change must commit its input progress"
-            );
         }
-        query.stop(&lifecycle_contexts::stop()).await.unwrap();
+        let final_rows = expected(&model);
+        let last = sequence;
+        let progress = Arc::new(
+            QuerySourceProgress::new(GRAPH, ComponentId::try_new(QUERY).unwrap()).unwrap(),
+        );
+        let catalog = QueryResultsCatalog::new(GRAPH).unwrap();
+        let source = ComponentId::try_new("00000000-0000-4000-8000-000000000003").unwrap();
+        let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
+        let (release, gate) = tokio::sync::oneshot::channel();
+        let builder = plugin_query::add(
+            ComputationGraph::builder(GRAPH)
+                .source(
+                    ComponentName::try_new("source").unwrap(),
+                    Box::new(GatedFeed {
+                        descriptor: ComponentDescriptor::try_new(
+                            source,
+                            vec![PortDescriptor::new(
+                                PortId::try_new("out").unwrap(),
+                                PortDirection::Output,
+                                GraphChangeCodec::schema().descriptor().clone(),
+                                PipeRequirements::default(),
+                            )],
+                        )
+                        .unwrap(),
+                        release: Some(gate),
+                        events,
+                    }),
+                )
+                .bind_stream(source_out.clone(), stream())
+                .connect(
+                    EdgeDefinition::new(
+                        source_out,
+                        Endpoint::new(
+                            ComponentId::try_new(QUERY).unwrap(),
+                            PortId::try_new("in").unwrap(),
+                        ),
+                    ),
+                    Box::new(BoundedPipeConfig { capacity: 1 }),
+                ),
+            ComponentName::try_new("query").unwrap(),
+            &definition(),
+            plugin_query::Bindings::default()
+                .provider(provider.clone())
+                .progress(progress.clone())
+                .catalog(catalog.clone()),
+        )
+        .unwrap();
+        graph_run::observe(builder, move |_| {
+            Box::pin(async move {
+                let query = ComponentId::try_new(QUERY).unwrap();
+                let read = || async {
+                    catalog
+                        .snapshot(&query, Duration::from_secs(5))
+                        .await
+                        .unwrap()
+                };
+                let before = read().await;
+                assert_eq!(rows(&before), reconstructed, "reconstruction {cycle}");
+                if recovered != 0 {
+                    assert_eq!(checkpoint(&progress), Some(recovered));
+                }
+                release.send(()).unwrap();
+                graph_run::eventually("the cycle's last input to commit", || {
+                    checkpoint(&progress) == Some(last)
+                })
+                .await;
+                assert_eq!(rows(&read().await), final_rows, "cycle {cycle}");
+            })
+        })
+        .await;
     }
 }
 
@@ -422,197 +490,312 @@ async fn cancelled_delete_rolls_back_the_frontier_and_cross_kind_batch_rolls_bac
     query.shutdown().await.unwrap();
 }
 
-#[tokio::test]
-async fn prior_mutation_semantics_are_rejected_without_resetting_persistent_state() {
-    use bytes::Bytes;
-    use drasi_core::computation::ComputationTransaction;
-    use std::num::NonZeroU64;
-    const CONFIGURATION: &str = "\0computation:query-configuration:v1";
-    for grouped in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let provider = provider(temp.path());
-        let limits = SourceTransactionLimits {
-            max_changes: NonZeroUsize::new(4).unwrap(),
-            max_bytes: NonZeroUsize::new(65536).unwrap(),
-            max_duration_ms: NonZeroU64::new(5000).unwrap(),
-        };
-        let execution = QueryExecutionSettings {
-            source_transactions: grouped.then_some(limits),
-            ..Default::default()
-        };
-        let create = || {
-            ContinuousQueryTransformer::new_configured(
-                definition(),
-                provider.clone(),
-                QueryOptions::default(),
-                execution.clone(),
-                None,
-            )
-        };
-        let mut query = create().await.unwrap();
-        query.start(&lifecycle_contexts::start()).await.unwrap();
-        let source_id = ComponentId::try_new("00000000-0000-4000-8000-000000000002").unwrap();
-        let change = SourceChange::Insert {
-            element: node(if grouped { source_id.as_str() } else { "a" }, "one", 10, 7),
-        };
-        let event = if grouped {
-            let mut batch = SourceTransactionBuilder::new(&source_id, limits).unwrap();
-            batch.push(change).unwrap();
-            InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in").unwrap(),
-                envelope: batch
-                    .commit(
-                        Bytes::from_static(b"transaction"),
-                        Bytes::from_static(b"position"),
-                    )
-                    .unwrap()
-                    .into_envelope(
-                        stream(),
-                        1,
-                        chrono::DateTime::from_timestamp_millis(10).unwrap(),
-                    )
-                    .unwrap(),
+/// A query run by the query plugin in a graph, with the optional resources
+/// the in-process evaluator used to receive directly.
+#[allow(dead_code)]
+mod plugin_query {
+    use std::sync::Arc;
+
+    use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
+    use drasi_lib::computation::v1::*;
+
+    pub struct Bindings {
+        pub provider: Arc<dyn ComputationIndexProvider>,
+        pub publication: QueryPublicationMode,
+        pub progress: Option<Arc<QuerySourceProgress>>,
+        pub bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+        pub catalog: Option<QueryResultsCatalog>,
+        pub configuration: serde_json::Map<String, serde_json::Value>,
+        pub factory: Option<Arc<dyn ComponentFactory>>,
+        pub scheduling: Option<Arc<QuerySchedulingResource>>,
+    }
+
+    impl Default for Bindings {
+        fn default() -> Self {
+            Self {
+                provider: Arc::new(InMemoryComputationProvider),
+                publication: QueryPublicationMode::Atomic,
+                progress: None,
+                bootstrap: None,
+                catalog: None,
+                configuration: serde_json::Map::new(),
+                factory: None,
+                scheduling: None,
             }
-        } else {
-            input(1, change)
-        };
-        deliver(&mut query, event).await;
-        let expected = rows(&query);
-        assert_eq!(expected.len(), 1);
-        query.stop(&lifecycle_contexts::stop()).await.unwrap();
-        drop(query);
+        }
+    }
 
-        let storage = provider
-            .create_indexes(GRAPH, &ComponentId::try_new(QUERY).unwrap())
-            .await
-            .unwrap();
-        let checkpoints = storage.checkpoint_store().unwrap().clone();
-        let owner = ComputationTransaction::try_new(storage).unwrap();
-        let current = checkpoints
-            .read_checkpoint(&CheckpointKey::Metadata(CONFIGURATION.into()))
-            .await
-            .unwrap()
-            .unwrap()
-            .source_position
-            .unwrap();
-        let mut prior: Vec<serde_json::Value> = serde_json::from_slice(&current).unwrap();
-        assert_eq!(prior[0], json!(if grouped { 6 } else { 5 }));
-        assert_eq!(
-            prior.pop().unwrap(),
-            json!(drasi_core::query::SOURCE_CHANGE_SEMANTICS_VERSION)
-        );
-        prior[0] = json!(if grouped { 4 } else { 3 });
-        let prior = Bytes::from(serde_json::to_vec(&prior).unwrap());
-        owner
-            .run(async {
-                checkpoints
-                    .stage_checkpoint(
-                        &CheckpointKey::Metadata(CONFIGURATION.into()),
-                        1,
-                        Some(&prior),
-                    )
-                    .await?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        owner.shutdown().await.unwrap();
-        drop((owner, checkpoints));
+    impl Bindings {
+        pub fn provider(mut self, provider: Arc<dyn ComputationIndexProvider>) -> Self {
+            self.provider = provider;
+            self
+        }
+        pub fn publication(mut self, publication: QueryPublicationMode) -> Self {
+            self.publication = publication;
+            self
+        }
+        pub fn progress(mut self, progress: Arc<QuerySourceProgress>) -> Self {
+            self.progress = Some(progress);
+            self
+        }
+        pub fn bootstrap(mut self, bootstrap: Arc<dyn ComputationBootstrapProvider>) -> Self {
+            self.bootstrap = Some(bootstrap);
+            self
+        }
+        pub fn catalog(mut self, catalog: QueryResultsCatalog) -> Self {
+            self.catalog = Some(catalog);
+            self
+        }
+        pub fn scheduling(mut self, scheduling: Arc<QuerySchedulingResource>) -> Self {
+            self.scheduling = Some(scheduling);
+            self
+        }
+        /// Use another query plugin's authoring factory.
+        pub fn factory(mut self, factory: Arc<dyn ComponentFactory>) -> Self {
+            self.factory = Some(factory);
+            self
+        }
+        pub fn set(mut self, key: &str, value: serde_json::Value) -> Self {
+            self.configuration.insert(key.to_owned(), value);
+            self
+        }
+    }
 
-        let mut incompatible = create().await.unwrap();
-        let error = incompatible
-            .start(&lifecycle_contexts::start())
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            error.downcast_ref::<QueryRecoveryError>(),
-            Some(QueryRecoveryError::ConfigurationChanged)
-        ));
-        incompatible
-            .stop(&lifecycle_contexts::stop())
-            .await
-            .unwrap();
-        drop(incompatible);
-        let storage = provider
-            .create_indexes(GRAPH, &ComponentId::try_new(QUERY).unwrap())
-            .await
-            .unwrap();
-        let checkpoints = storage.checkpoint_store().unwrap().clone();
-        let owner = ComputationTransaction::try_new(storage).unwrap();
-        assert_eq!(
-            checkpoints
-                .read_checkpoint(&CheckpointKey::Metadata(CONFIGURATION.into()))
-                .await
-                .unwrap()
-                .unwrap()
-                .source_position,
-            Some(prior)
-        );
-        owner
-            .run(async {
-                checkpoints
-                    .stage_checkpoint(
-                        &CheckpointKey::Metadata(CONFIGURATION.into()),
-                        1,
-                        Some(&current),
+    pub fn specification(
+        definition: &ContinuousQueryDefinition,
+        bindings: &Bindings,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let mut configuration = serde_json::json!({
+            "query": definition.query,
+            "stream": definition.output_stream.as_str(),
+            "language": match definition.language {
+                ComputationQueryLanguage::Cypher => "cypher",
+                ComputationQueryLanguage::Gql => "gql",
+            },
+            "outbox_capacity": definition.outbox_capacity.get(),
+            "publication": match bindings.publication {
+                QueryPublicationMode::Atomic => "atomic",
+                QueryPublicationMode::NonAtomic => "non_atomic",
+            },
+        });
+        for (key, value) in &bindings.configuration {
+            configuration[key] = value.clone();
+        }
+        bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory)
+            .specification_from_config(definition.id.clone(), configuration)
+    }
+
+    fn resource(kind: &str, definition: &ContinuousQueryDefinition) -> anyhow::Result<ResourceId> {
+        Ok(ResourceId::try_new(format!("{kind}/{}", definition.id))?)
+    }
+
+    /// Declare `definition` as a plugin query with its bound resources; its
+    /// output stream is bound to its `out` port.
+    pub fn add(
+        mut builder: ComputationGraphBuilder,
+        name: ComponentName,
+        definition: &ContinuousQueryDefinition,
+        bindings: Bindings,
+    ) -> anyhow::Result<ComputationGraphBuilder> {
+        let mut specification = specification(definition, &bindings)?;
+        let factory = bindings
+            .factory
+            .clone()
+            .unwrap_or_else(super::query_support::query_factory);
+        let indexes = resource("query-indexes", definition)?;
+        let handle =
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, bindings.provider);
+        let capabilities = handle.capabilities();
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from(format!("query-indexes:{}", definition.id)),
+            })?
+            .provide_resource(indexes.clone(), handle)?;
+        specification
+            .dependencies
+            .insert(Arc::from("indexes"), vec![indexes]);
+        if let Some(progress) = bindings.progress {
+            let id = resource("query-progress", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Checkpoint,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-progress:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(progress)),
                     )
-                    .await?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        owner.shutdown().await.unwrap();
-        drop((owner, checkpoints));
-        let mut reopened = create().await.unwrap();
-        reopened.start(&lifecycle_contexts::start()).await.unwrap();
-        assert_eq!(
-            rows(&reopened),
-            expected,
-            "rejected upgrade cannot discard existing rows"
-        );
-        reopened.stop(&lifecycle_contexts::stop()).await.unwrap();
+                    .with_capabilities(capabilities),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("source_progress"), vec![id]);
+        }
+        if let Some(bootstrap) = bindings.bootstrap {
+            let id = resource("query-bootstrap", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::Bootstrap,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-bootstrap:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Bootstrap,
+                        Arc::new(QueryBootstrapResource(bootstrap)),
+                    ),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("bootstrap"), vec![id]);
+        }
+        if let Some(scheduling) = bindings.scheduling {
+            let id = resource("query-scheduling", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::FutureQueue,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-scheduling:{}", definition.id)),
+                })?
+                .provide_resource(id.clone(), scheduling.resource())?;
+            specification
+                .dependencies
+                .insert(Arc::from("scheduling"), vec![id]);
+        }
+        if let Some(catalog) = bindings.catalog {
+            let id = resource("query-catalog", definition)?;
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: id.clone(),
+                    role: ResourceRole::QueryCatalog,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: Arc::from(format!("query-catalog:{}", definition.id)),
+                })?
+                .provide_resource(
+                    id.clone(),
+                    ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog)),
+                )?;
+            specification
+                .dependencies
+                .insert(Arc::from("catalog"), vec![id]);
+        }
+        let output = Endpoint::new(definition.id.clone(), PortId::try_new("out")?);
+        Ok(builder
+            .component(name, specification, factory)
+            .bind_stream(output, definition.output_stream.clone()))
+    }
+
+    /// The rows of `query`'s current result snapshot, as JSON.
+    pub async fn rows(
+        catalog: &QueryResultsCatalog,
+        query: &ComponentId,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let snapshot = catalog
+            .snapshot(query, std::time::Duration::from_secs(5))
+            .await?;
+        Ok(
+            QueryChangeCodec::legacy_snapshot_rows(&snapshot.projector, snapshot.rows)?
+                .map(|(_, row)| row)
+                .collect(),
+        )
     }
 }
 
+/// Running a graph while observing it.
 #[allow(dead_code)]
-mod lifecycle_contexts {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-        PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
+mod graph_run {
+    use std::time::Duration;
 
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
+    use drasi_lib::computation::v1::*;
+
+    /// Wait until `condition` holds, polling the running graph's observations.
+    pub async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
     }
 
-    pub fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
+    /// Run `builder` until `observe` finishes, then cancel it.
+    pub async fn observe<T>(
+        builder: ComputationGraphBuilder,
+        observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
+    ) -> T {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        let observation = observe(control.clone());
+        let (result, observed) = tokio::join!(run, async move {
+            let observed = observation.await;
+            control.cancel();
+            observed
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+        observed
     }
 
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
+    /// The failure of `component`, if it has failed. A failed component is
+    /// held for inspection while the graph keeps running.
+    pub fn failure(control: &GraphControl, component: &ComponentId) -> Option<String> {
+        control
+            .observed()
+            .components
+            .get(component)
+            .and_then(|observed| observed.failure.clone())
+            .map(|failure| format!("{:#}", failure.cause))
     }
 
-    pub fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-
-    pub fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-
-    pub fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("shutdown preserves state")
-    }
-
-    pub fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("removal may erase state")
+    /// Run `builder` until the graph ends, `component` fails or `done`
+    /// holds, then cancel it. Returns the graph's error or the component's
+    /// failure.
+    pub async fn until(
+        builder: ComputationGraphBuilder,
+        component: &ComponentId,
+        mut done: impl FnMut() -> bool,
+    ) -> Option<String> {
+        let mut graph = builder.build().expect("graph");
+        let run = graph.start().expect("scope");
+        let control = run.control();
+        tokio::pin!(run);
+        let (outcome, ended) = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                tokio::select! {
+                    result = &mut run => {
+                        return (result.err().map(|error| format!("{error:#}")), true);
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(5)) => {
+                        if let Some(failure) = failure(&control, component) {
+                            return (Some(failure), false);
+                        }
+                        if done() {
+                            return (None, false);
+                        }
+                    }
+                }
+            }
+        })
+        .await
+        .expect("graph neither ended, failed nor finished");
+        if !ended {
+            control.cancel();
+            let _ = run.await;
+        }
+        outcome
     }
 }

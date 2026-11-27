@@ -65,7 +65,7 @@ impl EnvelopeSink for Drain {
 
 struct Harness {
     core: DrasiLib,
-    results: Vec<QueryResults>,
+    results: Vec<crate::QueryRows>,
     owners: Vec<Arc<QuerySourceProgress>>,
     gate: Arc<Gate>,
 }
@@ -113,25 +113,26 @@ impl Harness {
             } else {
                 "Items"
             };
-            let query = ContinuousQueryTransformer::new_configured(
-                ContinuousQueryDefinition {
-                    graph_id: ComponentBatch::GRAPH_ID.into(),
-                    id: id(name),
-                    query: format!("MATCH (n:{label}) RETURN n.id AS id,n.value AS value"),
-                    language: ComputationQueryLanguage::Cypher,
-                    output_stream: stream(name),
-                    outbox_capacity: NonZeroUsize::new(1).expect("positive capacity"),
-                },
-                indexes.clone(),
-                QueryOptions::default(),
-                Default::default(),
-                None,
-            )
-            .await?
-            .with_source_progress(owners[index].clone())?
-            .with_recovery_scope("mssql-coverage")?
-            .with_bootstrap(provider);
-            results.push(query.results());
+            let mut query = crate::indexed_query_factory()?
+                .create_component_with_processing_owner(
+                    id(name),
+                    json!({
+                        "query": format!("MATCH (n:{label}) RETURN n.id AS id,n.value AS value"),
+                        "stream": stream(name), "outboxCapacity": 1,
+                        "volatile": indexes.is_volatile(), "bootstrap": true,
+                    }),
+                    drasi_computation_plugin_sdk::Scope {
+                        instance_id: "mssql-coverage".into(),
+                        graph_id: ComponentBatch::GRAPH_ID.into(),
+                        generation: 1,
+                    },
+                    indexes.clone(),
+                    Some(owners[index].clone()),
+                )?;
+            query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(
+                provider,
+            )))?;
+            results.push(crate::result_reader(&query)?);
             let drain = format!("{name}-drain");
             builder = builder
                 .transformer(
@@ -204,18 +205,7 @@ impl Harness {
                 .provide_resource(resource(name), handle)?;
         }
         let core = DrasiLib::builder()
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::query_factory())
             .with_id("mssql-coverage")
             .with_components(
                 builder

@@ -15,9 +15,9 @@
 use super::managers;
 use crate::test_helpers::creation::BuilderFixtures;
 use crate::{
+    application::ApplicationSourceHandle,
     channels::{ComponentStatus, QueryResult, ResultDiff},
     queries::Query,
-    sources::tests::TestMockSource,
     DrasiLib,
 };
 use drasi_core::models::{
@@ -34,23 +34,23 @@ fn assigned_id(core: &DrasiLib, name: &str) -> crate::ComponentId {
         .clone()
 }
 
-async fn pipeline(text: &str, capacity: usize) -> (Arc<DrasiLib>, Arc<dyn Query>) {
+/// Graph sources deliver to queries through their bound output stream.
+fn input_origin(source_id: &crate::ComponentId) -> serde_json::Value {
+    json!(crate::computation::v1::QueryInputOrigin::Stream(
+        crate::computation::v1::StreamId::try_new(format!("{source_id}/out")).unwrap()
+    ))
+}
+
+async fn pipeline(
+    text: &str,
+    capacity: usize,
+) -> (Arc<DrasiLib>, Arc<dyn Query>, ApplicationSourceHandle) {
+    let (builder, source) = DrasiLib::builder()
+        .with_query_factory(crate::computation::v1::test_query_factory())
+        .with_id("runtime-parity")
+        .with_application_source("source");
     let core = Arc::new(
-        DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
-            .with_id("runtime-parity")
-            .with_source_fixture(TestMockSource::fixture("source", true))
+        builder
             .with_query(
                 crate::Query::cypher(
                     drasi_core_types::ComponentName::try_new("query")
@@ -100,7 +100,7 @@ async fn pipeline(text: &str, capacity: usize) -> (Arc<DrasiLib>, Arc<dyn Query>
         );
         assert_eq!(
             specification.implementation.name.as_ref(),
-            "drasi/continuous-query"
+            crate::computation::v1::TEST_QUERY_IMPLEMENTATION
         );
         assert_eq!(
             snapshot.observed.components[&id].realization,
@@ -111,19 +111,12 @@ async fn pipeline(text: &str, capacity: usize) -> (Arc<DrasiLib>, Arc<dyn Query>
             ComponentLifecycle::Running
         );
     }
-    (core, query)
+    (core, query, source)
 }
 
-async fn insert(core: &DrasiLib, id: &str, name: &str) {
-    let source = core
-        .source_instance(&assigned_id(core, "source"))
-        .await
-        .unwrap();
+async fn insert(source: &ApplicationSourceHandle, id: &str, name: &str) {
     source
-        .as_any()
-        .downcast_ref::<TestMockSource>()
-        .unwrap()
-        .inject_event(SourceChange::Insert {
+        .send(SourceChange::Insert {
             element: Element::Node {
                 metadata: ElementMetadata {
                     reference: ElementReference::new("source", id),
@@ -158,13 +151,11 @@ async fn native_runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() 
         assert_eq!(&result.query_id, query_id);
         assert_eq!(
             result.metadata.get("input_origin"),
-            Some(&json!(crate::computation::v1::QueryInputOrigin::Source(
-                source_id.clone()
-            )))
+            Some(&input_origin(source_id))
         );
         let mut value = serde_json::to_value(result).unwrap();
         value["query_id"] = json!("<query-id>");
-        value["metadata"]["input_origin"] = json!({"Source": "<source-id>"});
+        value["metadata"]["input_origin"] = json!({"Stream": "<source-stream>"});
         value["timestamp"] = json!("<wall-clock>");
         if let Some(profile) = value
             .get_mut("profiling")
@@ -196,7 +187,7 @@ async fn native_runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() 
     }
 
     async fn trace() -> serde_json::Value {
-        let (core, query) = pipeline("MATCH (n:Person) RETURN n.name AS name", 8).await;
+        let (core, query, source) = pipeline("MATCH (n:Person) RETURN n.name AS name", 8).await;
         let query_id = assigned_id(&core, "query");
         let source_id = assigned_id(&core, "source");
         let mut output = query
@@ -207,8 +198,6 @@ async fn native_runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() 
             .await
             .unwrap()
             .receiver;
-        let source = core.source_instance(&source_id).await.unwrap();
-        let source = source.as_any().downcast_ref::<TestMockSource>().unwrap();
         let changes = [
             SourceChange::Insert {
                 element: person("one", "same", 1000),
@@ -231,7 +220,7 @@ async fn native_runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() 
         let mut snapshots = Vec::new();
         let mut identities = Vec::new();
         for (index, change) in changes.into_iter().enumerate() {
-            source.inject_event(change).await.unwrap();
+            source.send(change).await.unwrap();
             let result = receive(output.as_mut()).await;
             assert_eq!(result.sequence, index as u64 + 1);
             assert_eq!(result.query_id, query_id);
@@ -274,12 +263,7 @@ async fn native_runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() 
             assert_eq!(
                 result.metadata,
                 HashMap::from([
-                    (
-                        "input_origin".into(),
-                        json!(crate::computation::v1::QueryInputOrigin::Source(
-                            source_id.clone()
-                        )),
-                    ),
+                    ("input_origin".into(), input_origin(&source_id),),
                     ("processed_by".into(), json!("drasi-core")),
                     ("result_count".into(), json!(1)),
                 ])
@@ -323,7 +307,7 @@ async fn native_runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() 
 }
 
 async fn bounded_fanout() {
-    let (core, query) = pipeline("MATCH (n:Person) RETURN n.name AS name", 1).await;
+    let (core, query, source) = pipeline("MATCH (n:Person) RETURN n.name AS name", 1).await;
     let query_id = assigned_id(&core, "query");
     let source_id = assigned_id(&core, "source");
     let mut slow = query
@@ -342,9 +326,9 @@ async fn bounded_fanout() {
         .await
         .unwrap()
         .receiver;
-    insert(&core, "1", "Alice").await;
+    insert(&source, "1", "Alice").await;
     let first = receive(fast.as_mut()).await;
-    insert(&core, "2", "Bob").await;
+    insert(&source, "2", "Bob").await;
     let slow_first = receive(slow.as_mut()).await;
     let second = receive(fast.as_mut()).await;
     assert_eq!(first.sequence, 1);
@@ -355,12 +339,7 @@ async fn bounded_fanout() {
         assert_eq!(
             result.metadata,
             HashMap::from([
-                (
-                    "input_origin".into(),
-                    json!(crate::computation::v1::QueryInputOrigin::Source(
-                        source_id.clone()
-                    )),
-                ),
+                ("input_origin".into(), input_origin(&source_id),),
                 ("processed_by".into(), json!("drasi-core")),
                 ("result_count".into(), json!(1)),
             ])
@@ -394,7 +373,7 @@ async fn bounded_fanout_preserves_complete_results_multi_thread() {
 
 #[tokio::test]
 async fn native_slow_subscriber_does_not_block_other_deliveries() {
-    let (core, query) = pipeline("MATCH (n:Person) RETURN n.name AS name", 1).await;
+    let (core, query, source) = pipeline("MATCH (n:Person) RETURN n.name AS name", 1).await;
     let mut slow = query
         .subscribe(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000366")
@@ -411,9 +390,9 @@ async fn native_slow_subscriber_does_not_block_other_deliveries() {
         .await
         .unwrap()
         .receiver;
-    insert(&core, "1", "Alice").await;
+    insert(&source, "1", "Alice").await;
     assert_eq!(receive(fast.as_mut()).await.sequence, 1);
-    insert(&core, "2", "Bob").await;
+    insert(&source, "2", "Bob").await;
     assert_eq!(receive(fast.as_mut()).await.sequence, 2);
     assert_eq!(receive(slow.as_mut()).await.sequence, 1);
     assert_eq!(receive(slow.as_mut()).await.sequence, 2);
@@ -422,7 +401,7 @@ async fn native_slow_subscriber_does_not_block_other_deliveries() {
 
 #[tokio::test]
 async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
-    let (core, query) = pipeline(
+    let (core, query, source) = pipeline(
         "MATCH (n:Person) WHERE drasi.trueLater(true, 2000) RETURN n.name AS name",
         1,
     )
@@ -436,7 +415,7 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
         .unwrap()
         .receiver;
     let earliest = chrono::Utc::now();
-    insert(&core, "1", "Alice").await;
+    insert(&source, "1", "Alice").await;
     let result = receive(receiver.as_mut()).await;
     assert_eq!(result.query_id, assigned_id(&core, "query"));
     assert_eq!(result.sequence, 1);
@@ -521,25 +500,15 @@ async fn partially_started_native_instance_can_stop_its_successful_components() 
             self
         }
     }
-    let core = DrasiLib::builder()
-        .with_query_factory(
-            crate::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &crate::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+    let (builder, _good) = DrasiLib::builder()
+        .with_query_factory(crate::computation::v1::test_query_factory())
         .with_source_factory(
             drasi_core_types::ComponentName::try_new("bad").expect("fixture component name"),
             true,
             |id| Ok(FailingSource(id.clone())),
         )
-        .with_source_fixture(TestMockSource::fixture("good", true))
+        .with_application_source("good");
+    let core = builder
         .with_query(
             crate::Query::cypher(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),

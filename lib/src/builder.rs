@@ -1382,18 +1382,7 @@ mod tests {
     #[tokio::test]
     async fn test_drasi_lib_builder_empty() {
         let core = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .build()
             .await
             .unwrap();
@@ -1404,18 +1393,7 @@ mod tests {
     #[tokio::test]
     async fn test_drasi_lib_builder_with_id() {
         let core = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test-server")
             .build()
             .await
@@ -1430,16 +1408,7 @@ mod tests {
         // In the instance-based approach, sources are added after build()
         let core = DrasiLibBuilder::new()
             .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
+                crate::computation::v1::test_query_factory(),
             )
             .with_id("test-server")
             .with_query(
@@ -1464,18 +1433,7 @@ mod tests {
     #[tokio::test]
     async fn test_builder_creates_initialized_server() {
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("builder-test")
             .build()
             .await;
@@ -1494,18 +1452,7 @@ mod tests {
         // after the builder creates the core. Here we just test query config addition.
         // Source must be registered before a query can reference it
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("complex-server")
             .with_source_factory(
                 drasi_core_types::ComponentName::try_new("source1")
@@ -1542,18 +1489,7 @@ mod tests {
     #[test]
     fn test_builder_with_id_sets_id() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("my-server");
         assert_eq!(builder.server_id, Some("my-server".to_string()));
     }
@@ -1561,18 +1497,7 @@ mod tests {
     #[test]
     fn test_builder_with_id_accepts_string() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id(String::from("owned-id"));
         assert_eq!(builder.server_id, Some("owned-id".to_string()));
     }
@@ -1580,18 +1505,7 @@ mod tests {
     #[test]
     fn test_builder_with_priority_queue_capacity() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_priority_queue_capacity(50000);
         assert_eq!(builder.priority_queue_capacity, Some(50000));
     }
@@ -1599,18 +1513,7 @@ mod tests {
     #[test]
     fn test_builder_with_dispatch_buffer_capacity() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_dispatch_buffer_capacity(2000);
         assert_eq!(builder.dispatch_buffer_capacity, Some(2000));
     }
@@ -1624,18 +1527,7 @@ mod tests {
         .build()
         .unwrap();
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_query(q);
         assert_eq!(builder.query_configs.len(), 1);
         assert!(builder.query_configs[0].id.is_none());
@@ -1660,18 +1552,7 @@ mod tests {
         .build()
         .unwrap();
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_query(q1)
             .with_query(q2);
         assert_eq!(builder.query_configs.len(), 2);
@@ -1697,18 +1578,7 @@ mod tests {
             },
         };
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .add_storage_backend(backend);
         assert_eq!(builder.storage_backends.len(), 1);
         assert_eq!(builder.storage_backends[0].id, "mem1");
@@ -1731,18 +1601,7 @@ mod tests {
             },
         };
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .add_storage_backend(b1)
             .add_storage_backend(b2);
         assert_eq!(builder.storage_backends.len(), 2);
@@ -1752,18 +1611,8 @@ mod tests {
 
     #[test]
     fn test_builder_default_values() {
-        let builder = DrasiLibBuilder::new().with_query_factory(
-            crate::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &crate::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        );
+        let builder =
+            DrasiLibBuilder::new().with_query_factory(crate::computation::v1::test_query_factory());
         assert_eq!(builder.server_id, None);
         assert_eq!(builder.priority_queue_capacity, None);
         assert_eq!(builder.dispatch_buffer_capacity, None);
@@ -1793,18 +1642,7 @@ mod tests {
         .unwrap();
 
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("chained")
             .with_priority_queue_capacity(20000)
             .with_dispatch_buffer_capacity(3000)
@@ -1821,18 +1659,7 @@ mod tests {
     #[tokio::test]
     async fn test_builder_default_id_when_none_set() {
         let core = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .build()
             .await
             .unwrap();
@@ -1850,18 +1677,7 @@ mod tests {
             },
         };
         let core = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .add_storage_backend(backend)
             .build()
             .await;
@@ -1880,18 +1696,7 @@ mod tests {
         .build()
         .unwrap();
         let result = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_query(query)
             .build()
             .await;
@@ -1968,18 +1773,7 @@ mod tests {
         .build()
         .unwrap();
         let core = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .add_storage_backend(backend)
             .with_query(query)
             .build()
@@ -2005,18 +1799,7 @@ mod tests {
         .build()
         .unwrap();
         let result = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .add_storage_backend(backend)
             .with_query(query)
             .build()
@@ -2090,18 +1873,7 @@ mod tests {
         .build()
         .unwrap();
         let result = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_query(query)
             .build()
             .await;
@@ -2220,18 +1992,7 @@ mod tests {
             },
         };
         let err = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .add_storage_backend(backend)
             .with_index_provider("mem", Arc::new(MockPersistentPlugin))
             .build()
@@ -2294,18 +2055,7 @@ mod tests {
         // A query with no explicit storage_backend should resolve to the default
         // provider injected via with_default_index_provider.
         let core = DrasiLibBuilder::new()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_default_index_provider("rocks", Arc::new(MockPersistentPlugin))
             .with_query(
                 Query::cypher(

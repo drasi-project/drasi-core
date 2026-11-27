@@ -561,21 +561,25 @@ async fn query_contract() -> Result<()> {
         RocksDbIndexProvider::new(directory.path(), false, false)
             .with_memory_budget_bytes(32 << 20)?,
     ));
-    let query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: ComponentId::try_new("bcabe476-8ac6-5d54-8fe4-8f803b96ab96")?,
-            query: "MATCH (n:Item) RETURN count(n) AS count".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: size(16),
-        },
-        provider,
-    )
-    .await?
-    .with_recovery_scope(GRAPH)?
-    .with_delivery_tracking();
-    let rows = query.results();
+    let query_id = ComponentId::try_new("bcabe476-8ac6-5d54-8fe4-8f803b96ab96")?;
+    let query_factory = lib_integration_tests::query_factory();
+    let mut query = query_factory.specification_from_config(
+        query_id.clone(),
+        serde_json::json!({
+            "query": "MATCH (n:Item) RETURN count(n) AS count",
+            "stream": "query/out",
+            "outbox_capacity": 16,
+        }),
+    )?;
+    let indexes = ResourceId::try_new("query-indexes")?;
+    let catalog_id = ResourceId::try_new("query-catalog")?;
+    query
+        .dependencies
+        .insert(Arc::from("indexes"), vec![indexes.clone()]);
+    query
+        .dependencies
+        .insert(Arc::from("catalog"), vec![catalog_id.clone()]);
+    let catalog = QueryResultsCatalog::new(GRAPH)?;
     let (reaction, mut received) = ApplicationReaction::channel(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000136")
             .expect("fixture UUID"),
@@ -596,15 +600,36 @@ async fn query_contract() -> Result<()> {
             binding: "application-input".into(),
         })?
         .provide_resource(resource.clone(), journal.resource())?
+        .declare_resource(ResourceSpecification {
+            id: indexes.clone(),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-indexes".into(),
+        })?
+        .provide_resource(
+            indexes,
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
+        )?
+        .declare_resource(ResourceSpecification {
+            id: catalog_id.clone(),
+            role: ResourceRole::QueryCatalog,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-catalog".into(),
+        })?
+        .provide_resource(
+            catalog_id,
+            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
+        )?
         .source(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-source-2")
                 .expect("fixture component name"),
             Box::new(source),
         )
-        .transformer(
+        .component(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
-            Box::new(query),
+            query,
+            query_factory,
         )
         .sink(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-2")
@@ -665,7 +690,7 @@ async fn query_contract() -> Result<()> {
                 })
                 .collect::<Result<Vec<_>>>()?;
             assert_eq!(delivered, [serde_json::json!({"count": 1})]);
-            let snapshot = rows.snapshot()?;
+            let snapshot = catalog.snapshot(&query_id, Duration::from_secs(5)).await?;
             assert_eq!(snapshot.rows.len(), 1);
             let row = snapshot.rows.values().next().context("aggregate row")?;
             assert_eq!(

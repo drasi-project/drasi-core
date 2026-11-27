@@ -20,6 +20,8 @@ use drasi_query_common::QueryExecutionSettingsExt;
 mod tests;
 
 pub(super) enum QueryApiOutput {
+    // Only the unit-test query evaluator uses this.
+    #[cfg_attr(not(test), allow(dead_code))]
     Local(LocalQueryOutput),
     Native {
         reader: Arc<dyn QueryViewProvider>,

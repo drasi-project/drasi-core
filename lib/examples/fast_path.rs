@@ -22,9 +22,14 @@ use anyhow::{ensure, Context, Result};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_lib::{channels::ResultDiff, config::ComponentId, DrasiLib, Query};
+use drasi_lib::{
+    application::ApplicationSource,
+    channels::ResultDiff,
+    computation::v1::{ComponentBatch, ComponentFactory, ComponentName, StreamId},
+    config::ComponentId,
+    DrasiLib, Query,
+};
 use drasi_reaction_application::ApplicationReaction;
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
 
 struct MeasuredSystem;
 static MEASURING: AtomicBool = AtomicBool::new(false);
@@ -99,6 +104,14 @@ fn change(value: u64) -> SourceChange {
     }
 }
 
+/// The `QueryConfig` authoring factory of the continuous query plugin.
+fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
+    drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?
+    .query_factory()
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     if std::env::var_os("DRASI_FAST_PATH_ALLOCATION_SIZES").is_some() {
@@ -111,13 +124,6 @@ async fn main() -> Result<()> {
         (1..=10_000_000).contains(&events) && (1..=64).contains(&window) && args.next().is_none(),
         "expected event count 1..10000000 and window 1..64"
     );
-    let (source, input) = ApplicationSource::new(
-        component_id(113).clone(),
-        ApplicationSourceConfig {
-            properties: Default::default(),
-            durability: None,
-        },
-    )?;
     let (reaction, output) = ApplicationReaction::new(
         component_id(311).clone(),
         vec![drasi_computation_contracts::ComponentReference::by_name(
@@ -126,33 +132,45 @@ async fn main() -> Result<()> {
     );
     let mut receiver = output.take_receiver().await.context("output receiver")?;
     let core = DrasiLib::builder()
-        .with_query_factory(std::sync::Arc::new(
-            drasi_lib::computation::v1::ContinuousQueryFactory::default(),
-        ))
+        .with_query_factory(query_factory()?)
         .with_allow_external_component_ids(true)
         .with_id("fast-path")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-            source,
-        )
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("projection")
-                    .expect("fixture component name"),
-            )
-            .query("MATCH (n:Bench) RETURN n.value AS value")
-            .from_input_by_name(
-                drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .build()?,
-        )
-        .with_reaction(
-            drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
-            reaction,
-        )
         .build()
         .await?;
+    let source_id = component_id(113);
+    let stream = StreamId::try_new(format!("{source_id}/out"))?;
+    let (source, input) = ApplicationSource::channel(
+        "fast-path",
+        ComponentBatch::GRAPH_ID,
+        source_id.clone(),
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).context("source capacity")?,
+    )?;
+    let source_output = source.output();
+    core.add_components(
+        ComponentBatch::builder()
+            .source(ComponentName::try_new("input")?, Box::new(source))
+            .bind_stream(source_output, stream)
+            .build()?,
+    )
+    .await?;
+    core.add_query(
+        Query::cypher(
+            drasi_core_types::ComponentName::try_new("projection").expect("fixture component name"),
+        )
+        .query("MATCH (n:Bench) RETURN n.value AS value")
+        .from_input_by_name(
+            drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
+        )
+        .enable_bootstrap(false)
+        .build()?,
+    )
+    .await?;
+    core.add_reaction(
+        drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
+        reaction,
+    )
+    .await?;
     core.start().await?;
     let mut sequence = 0_u64;
     let mut starts = Vec::with_capacity(window);

@@ -141,28 +141,47 @@ impl SnapshotConsumer for Sink {
     }
 }
 
-async fn producer(capacity: usize) -> Result<ContinuousQueryTransformer> {
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
+type Query = drasi_host_sdk::computation::NativeComponentProxy;
+
+/// A volatile query from the continuous query plugin, driven directly.
+async fn producer(capacity: usize) -> Result<Query> {
+    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin()?,
+    )?;
+    let factory = plugin
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .context("indexed query factory")?;
+    let mut query = factory.create_component_with_processing(
+        ComponentId::try_new("00000000-0000-0000-0000-00000000002e")?,
+        serde_json::json!({
+            "query": "MATCH (n:Person) RETURN n.name AS name",
+            "stream": "query/out",
+            "outboxCapacity": capacity,
+            "volatile": true,
+        }),
+        drasi_computation_plugin_sdk::Scope {
+            instance_id: "consumer-contract".into(),
             graph_id: "consumer-contract".into(),
-            id: ComponentId::try_new("00000000-0000-0000-0000-00000000002e")?,
-            query: "MATCH (n:Person) RETURN n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: NonZeroUsize::new(capacity).expect("capacity"),
+            generation: 1,
         },
         Arc::new(InMemoryComputationProvider),
-    )
-    .await?;
+    )?;
+    query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;
     Ok(query)
 }
 
-async fn insert(
-    query: &mut ContinuousQueryTransformer,
-    sequence: u64,
-    name: &str,
-) -> Result<ChangeEnvelope> {
+fn results(query: &Query) -> Result<Arc<dyn drasi_computation_contracts::QueryRecoveryReader>> {
+    query
+        .query_api()
+        .context("query API")?
+        .recovery_reader()
+        .context("query recovery reader")
+}
+
+async fn insert(query: &mut Query, sequence: u64, name: &str) -> Result<ChangeEnvelope> {
     let envelope = GraphChangeCodec::encode_change(
         SourceChange::Insert {
             element: Element::Node {
@@ -186,21 +205,22 @@ async fn insert(
         })
         .await?;
     assert_eq!(output.len(), 1);
+    query.delivery_completed(&output).await?;
     Ok(output.remove(0).envelope)
 }
 
 async fn consumer(
-    query: &ContinuousQueryTransformer,
+    query: &Query,
     progress: Arc<dyn ConsumerProgressStore>,
     applied: Arc<Applied>,
     policy: ConsumerRecoveryPolicy,
 ) -> Result<(QueryReplayTransformer, CheckpointedSink)> {
-    let mut replay = QueryReplayTransformer::new(
+    let mut replay = QueryReplayTransformer::with_reader(
         ComponentId::try_new("3980ccaf-a77f-5bdf-b4df-7f85ade115a5")?,
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
             .expect("fixture UUID"),
         StreamId::try_new("replay/out")?,
-        query.results(),
+        results(query)?,
         progress.clone(),
         policy,
     );
@@ -286,7 +306,14 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
         if !empty_replacement {
             insert(&mut replacement, 1, "Bob").await?;
         }
-        assert_eq!(replacement.results().snapshot()?.generation, 0);
+        assert_eq!(
+            results(&replacement)?
+                .recovery_view(None)
+                .await?
+                .snapshot
+                .generation,
+            0
+        );
         let (mut replay, mut sink) =
             consumer(&replacement, progress.clone(), applied.clone(), policy).await?;
         let recovered = replay.on_wakeup().await;

@@ -23,6 +23,8 @@ use std::{
 };
 
 mod computation_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use computation_support::{component, edge, endpoint, port, stream};
 #[path = "computation_support/metrics.rs"]
 mod recording;
@@ -129,6 +131,68 @@ fn input(sequence: u64, changes: Vec<SourceChange>) -> ChangeEnvelope {
     GraphChangeCodec::encode_changes(&changes, stream("source"), sequence, None).unwrap()
 }
 
+/// Declare the plugin query, with `bootstrap` as its snapshot when given.
+fn query(
+    builder: ComputationGraphBuilder,
+    bootstrap: Option<Vec<ChangeEnvelope>>,
+) -> ComputationGraphBuilder {
+    let definition = ContinuousQueryDefinition {
+        graph_id: "query-metrics".into(),
+        id: id("query"),
+        query: "MATCH (n:Person) RETURN n.name AS name".into(),
+        language: ComputationQueryLanguage::Cypher,
+        output_stream: stream("query"),
+        outbox_capacity: NonZeroUsize::new(8).unwrap(),
+    };
+    let indexes = ResourceId::try_new("query-indexes").unwrap();
+    let mut specification =
+        query_support::query_specification(&definition, QueryPublicationMode::Atomic).unwrap();
+    specification
+        .dependencies
+        .insert(Arc::from("indexes"), vec![indexes.clone()]);
+    let mut builder = builder
+        .declare_resource(ResourceSpecification {
+            id: indexes.clone(),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: Arc::from("query-indexes"),
+        })
+        .unwrap()
+        .provide_resource(
+            indexes,
+            QueryIndexProviderResource::handle(
+                ResourceRole::IndexBackend,
+                Arc::new(InMemoryComputationProvider),
+            ),
+        )
+        .unwrap();
+    if let Some(bootstrap) = bootstrap {
+        let snapshot = ResourceId::try_new("query-bootstrap").unwrap();
+        specification
+            .dependencies
+            .insert(Arc::from("bootstrap"), vec![snapshot.clone()]);
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: snapshot.clone(),
+                role: ResourceRole::Bootstrap,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from("query-bootstrap"),
+            })
+            .unwrap()
+            .provide_resource(
+                snapshot,
+                ResourceHandle::new(
+                    ResourceRole::Bootstrap,
+                    Arc::new(QueryBootstrapResource(Arc::new(Bootstrap(bootstrap)))),
+                ),
+            )
+            .unwrap();
+    }
+    builder
+        .component(name("query"), specification, query_support::query_factory())
+        .bind_stream(endpoint(&id("query"), "out"), definition.output_stream)
+}
+
 async fn run(
     metrics: &RecordingMetrics,
     profile: TelemetryProfile,
@@ -136,25 +200,9 @@ async fn run(
     bootstrap: Option<Vec<ChangeEnvelope>>,
     expected: usize,
 ) -> Vec<ChangeEnvelope> {
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "query-metrics".into(),
-            id: id("query"),
-            query: "MATCH (n:Person) RETURN n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("query"),
-            outbox_capacity: NonZeroUsize::new(8).unwrap(),
-        },
-        Arc::new(InMemoryComputationProvider),
-    )
-    .await
-    .unwrap();
-    if let Some(bootstrap) = bootstrap {
-        query = query.with_bootstrap(Arc::new(Bootstrap(bootstrap)));
-    }
     let received = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(tokio::sync::Notify::new());
-    let mut graph = ComputationGraph::builder("query-metrics")
+    let builder = ComputationGraph::builder("query-metrics")
         .with_telemetry(
             TelemetryOptions::new(
                 TelemetrySettings::new(profile)
@@ -183,7 +231,6 @@ async fn run(
                 inputs: inputs.into(),
             }),
         )
-        .transformer(name("query"), Box::new(query))
         .sink(
             name("sink"),
             Box::new(Sink {
@@ -203,7 +250,6 @@ async fn run(
             }),
         )
         .bind_stream(endpoint(&id("source"), "out"), stream("source"))
-        .bind_stream(endpoint(&id("query"), "out"), stream("query"))
         .connect(
             edge(&id("source"), &id("query")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -211,9 +257,8 @@ async fn run(
         .connect(
             edge(&id("query"), &id("sink")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
-        )
-        .build()
-        .unwrap();
+        );
+    let mut graph = query(builder, bootstrap).build().unwrap();
     let run = graph.start().unwrap();
     let control = run.control();
     let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {

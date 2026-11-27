@@ -20,15 +20,41 @@
 //! - The streaming APIs work correctly for sources, queries, and reactions
 
 use async_trait::async_trait;
+use drasi_lib::application::ApplicationSource;
+use drasi_lib::computation::v1::{ComponentBatch, StreamId};
 use drasi_lib::{
     channels::QueryResult, computation::v1::GraphEntityId, ComponentEvent, ComponentStatus,
     ComponentType, DrasiLib, LogLevel, Query, Reaction, ReactionRuntimeContext, Source, SourceBase,
     SourceBaseParams, SourceRuntimeContext, SourceSubscriptionSettings, SubscriptionResponse,
 };
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 use tokio::time::timeout;
 use tracing::Instrument;
+
+/// Built-in graph input named `name`, ready to add to the instance `scope`.
+fn application_input(scope: &str, name: &str, id: &str) -> ComponentBatch {
+    let id = drasi_core::ComponentId::try_new(id).expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let (source, _) = ApplicationSource::channel(
+        scope,
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        NonZeroUsize::new(16).expect("capacity"),
+    )
+    .expect("application source");
+    let output = source.output();
+    ComponentBatch::builder()
+        .source(
+            drasi_core::ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(source),
+        )
+        .bind_stream(output, stream)
+        .build()
+        .expect("source batch")
+}
 
 // ============================================================================
 // Test Source Implementation
@@ -460,11 +486,11 @@ async fn test_source_event_streaming() {
 /// Test that query events are captured and can be streamed.
 #[tokio::test]
 async fn test_query_event_streaming() {
-    let source = TestSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003d7")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    let source = application_input(
+        "query-event-streaming",
+        "query-event-source",
+        "00000000-0000-0000-0000-0000000003d7",
+    );
 
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("test-query-events").expect("fixture component name"),
@@ -473,15 +499,13 @@ async fn test_query_event_streaming() {
         drasi_core::ComponentName::try_new("query-event-source").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
+    .enable_bootstrap(false)
     .build()
     .expect("valid query configuration");
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("query-event-source")
-                .expect("fixture component name"),
-            source,
-        )
+        .with_id("query-event-streaming")
+        .with_components(source)
         .with_query(query)
         .build()
         .await
@@ -546,11 +570,11 @@ async fn test_query_event_streaming() {
 /// Test that query logs are captured and can be streamed.
 #[tokio::test]
 async fn test_query_log_streaming() {
-    let source = TestSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003d8")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    let source = application_input(
+        "query-log-streaming",
+        "query-log-source",
+        "00000000-0000-0000-0000-0000000003d8",
+    );
 
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("test-query-logs").expect("fixture component name"),
@@ -559,14 +583,13 @@ async fn test_query_log_streaming() {
         drasi_core::ComponentName::try_new("query-log-source").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
+    .enable_bootstrap(false)
     .build()
     .expect("valid query configuration");
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("query-log-source").expect("fixture component name"),
-            source,
-        )
+        .with_id("query-log-streaming")
+        .with_components(source)
         .with_query(query)
         .build()
         .await
@@ -602,6 +625,7 @@ async fn test_query_log_streaming() {
 
 /// Test that reaction events are captured and can be streamed.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_event_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003da")
@@ -703,6 +727,7 @@ async fn test_reaction_event_streaming() {
 
 /// Test that reaction logs are captured and can be streamed.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_log_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003db")
@@ -790,6 +815,7 @@ async fn test_reaction_log_streaming() {
 
 /// Test full lifecycle with log and event streaming for all component types.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_full_lifecycle_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003dc")

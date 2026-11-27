@@ -32,11 +32,12 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
         .build()
         .await
         .expect("library");
+    let stream = StreamId::try_new(format!("{source_id}/out")).expect("source stream");
     let (source, source_handle) = ApplicationSource::channel(
         "native-application-query",
         ComponentBatch::GRAPH_ID,
         source_id.clone(),
-        StreamId::try_new(format!("{source_id}/out")).expect("source stream"),
+        stream.clone(),
         NonZeroUsize::new(16).expect("capacity"),
     )
     .expect("application source");
@@ -49,6 +50,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
                     .expect("fixture component name"),
                 Box::new(source),
             )
+            .bind_stream(output.clone(), stream)
             .build()
             .expect("source batch"),
     )

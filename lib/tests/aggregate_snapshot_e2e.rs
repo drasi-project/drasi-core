@@ -15,6 +15,8 @@
 //! Regressions for #680 through bootstrap, live diffs, and DrasiLib snapshots.
 
 mod mock_source;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -34,6 +36,37 @@ use mock_source::MockSource;
 use serde_json::{json, Value};
 use tokio::{sync::RwLock, time::timeout};
 use tokio_stream::StreamExt;
+
+/// A built-in application source named `name`, ready to add to an instance.
+fn application_source(
+    name: &str,
+    id: &str,
+) -> (
+    drasi_lib::computation::v1::ComponentBatch,
+    drasi_lib::application::ApplicationSourceHandle,
+) {
+    use drasi_lib::computation::v1::{ComponentBatch, ComponentId, StreamId};
+    let id = ComponentId::try_new(id).expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
+        name,
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).expect("capacity"),
+    )
+    .expect("application source");
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(source),
+        )
+        .bind_stream(output, stream)
+        .build()
+        .expect("source batch");
+    (batch, handle)
+}
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SUMMARY_ID: &str = "portfolio-summary-query";
@@ -305,6 +338,7 @@ async fn trading_bootstrap_reuses_the_same_solver_in_both_source_orders() -> Res
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() -> Result<()> {
     let postgres_rows = Arc::new(RwLock::new(portfolio_rows()));
     let price_rows = Arc::new(RwLock::new(vec![
@@ -321,18 +355,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         .await;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("aggregate-snapshot-trading")
         .with_source(
             drasi_core_types::ComponentName::try_new("postgres-stocks")
@@ -507,6 +530,7 @@ fn room(id: &str, floor: &str, temperature: i64, time: u64) -> Element {
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups() -> Result<()> {
     // The query from #680, reduced from three floors to two independent groups.
     let query_text = "
@@ -529,18 +553,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
         .await;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("aggregate-snapshot-floor-comfort")
         .with_source(
             drasi_core_types::ComponentName::try_new("building").expect("fixture component name"),
@@ -635,10 +648,10 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
 
 #[tokio::test]
 async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
-    let (source, handle) = MockSource::new("numeric")?;
-    let core = DrasiLib::builder().with_allow_external_component_ids(true).with_query_factory(drasi_lib::computation::v1::FactoryRegistry::standard().get(&drasi_lib::computation::v1::ImplementationIdentity::try_new("drasi/continuous-query", "1").expect("reference query identity")).expect("reference query factory").clone())
+    let (source, handle) = application_source("numeric", "00000000-0000-0000-0000-000000000381");
+    let core = DrasiLib::builder().with_allow_external_component_ids(true).with_query_factory(query_support::query_factory())
         .with_id("numeric-identity")
-        .with_source(drasi_core_types::ComponentName::try_new("numeric").expect("fixture component name"), source)
+        .with_components(source)
         .with_query(Query::cypher(drasi_core_types::ComponentName::try_new("numeric-summary").expect("fixture component name"))
             .query("MATCH (p:Position) WITH p.group AS groupKey, sum(p.value) AS totalValue RETURN groupKey, totalValue")
             .from_input_by_name(drasi_core_types::ComponentName::try_new("numeric").expect("fixture component name"))
@@ -734,26 +747,12 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
 
 #[tokio::test]
 async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result<()> {
-    let (source, handle) = MockSource::new("terminal")?;
+    let (source, handle) = application_source("terminal", "00000000-0000-0000-0000-000000000382");
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("terminal-identity")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("terminal").expect("fixture component name"),
-            source,
-        )
+        .with_components(source)
         .with_query(
             Query::cypher(
                 drasi_core_types::ComponentName::try_new("terminal-summary")

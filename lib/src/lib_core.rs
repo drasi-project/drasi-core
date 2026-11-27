@@ -1223,18 +1223,7 @@ mod tests {
 
     async fn create_test_server() -> DrasiLib {
         DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test-server")
             .build()
             .await
@@ -1351,18 +1340,7 @@ mod tests {
     #[tokio::test]
     async fn test_build_minimal_instance() {
         let result = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test")
             .build()
             .await;
@@ -1406,18 +1384,7 @@ mod tests {
     #[tokio::test]
     async fn test_get_config_returns_runtime_config() {
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("config-test")
             .build()
             .await
@@ -1430,18 +1397,7 @@ mod tests {
     #[tokio::test]
     async fn test_component_graph_returns_graph_backed_read_facade() {
         let core = DrasiLib::builder()
-            .with_query_factory(
-                crate::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &crate::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("graph-test")
             .build()
             .await
@@ -1472,18 +1428,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_builder_returns_drasi_lib_builder() {
-        let builder = DrasiLib::builder().with_query_factory(
-            crate::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &crate::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        );
+        let builder =
+            DrasiLib::builder().with_query_factory(crate::computation::v1::test_query_factory());
         let result = builder.with_id("builder-test").build().await;
         assert!(
             result.is_ok(),
@@ -1504,7 +1450,6 @@ mod tests {
 
         use crate::config::snapshot::ConfigurationSnapshot;
         use crate::reactions::Reaction;
-        use crate::sources::tests::TestMockSource;
         use async_trait::async_trait;
         use std::collections::HashMap;
 
@@ -1742,29 +1687,22 @@ mod tests {
                 drasi_core_types::ComponentName::try_new("pg-source")
                     .expect("fixture component name"),
             );
-            let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+            // Queries read graph outputs; pg-source stays a standalone Source.
+            let (builder, _app_source) = DrasiLib::builder()
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("snapshot-test")
                 .with_source_fixture(source)
+                .with_application_source("app-source");
+            let core = builder
                 .with_query(
                     Query::cypher(
                         drasi_core_types::ComponentName::try_new("q1")
                             .expect("fixture component name"),
                     )
                     .query("MATCH (n:Person) RETURN n.name")
+                    .enable_bootstrap(false)
                     .from_input_by_name(
-                        drasi_core_types::ComponentName::try_new("pg-source")
+                        drasi_core_types::ComponentName::try_new("app-source")
                             .expect("fixture component name"),
                     )
                     .auto_start(false)
@@ -1808,18 +1746,7 @@ mod tests {
             // with a manually constructed guard to verify the check exists.
             // This validates the guard is wired up in the snapshot method.
             let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("uninit")
                 .build()
                 .await
@@ -1881,13 +1808,13 @@ mod tests {
                 q1.config.inputs.iter().any(|s| s.component.as_id()
                     == Some(
                         core.component_by_name(
-                            &drasi_core_types::ComponentName::try_new("pg-source")
+                            &drasi_core_types::ComponentName::try_new("app-source")
                                 .expect("fixture component name")
                         )
                         .unwrap()
                         .id()
                     )),
-                "Query should reference pg-source"
+                "Query should reference app-source"
             );
         }
 
@@ -1942,7 +1869,7 @@ mod tests {
             let source_id = snapshot
                 .sources
                 .iter()
-                .find(|source| source.name.as_str() == "pg-source")
+                .find(|source| source.name.as_str() == "app-source")
                 .unwrap()
                 .id
                 .clone();
@@ -1966,7 +1893,10 @@ mod tests {
                 e.from == crate::computation::v1::GraphEntityId::Component(source_id.clone())
                     && e.to == crate::computation::v1::GraphEntityId::Component(query_id.clone())
             });
-            assert!(has_source_to_query, "Should have edge from pg-source to q1");
+            assert!(
+                has_source_to_query,
+                "Should have edge from app-source to q1"
+            );
 
             // Check query→reaction edge exists
             let has_query_to_reaction = snapshot.edges.iter().any(|e| {
@@ -2058,32 +1988,21 @@ mod tests {
             let s1 = PropertiedSource::fixture(
                 drasi_core_types::ComponentName::try_new("src-a").expect("fixture component name"),
             );
-            let s2 = TestMockSource::fixture("src-b", false);
-
-            let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+            let (builder, _s2) = DrasiLib::builder()
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("multi-test")
                 .with_source_fixture(s1)
-                .with_source_fixture(s2)
+                .with_application_source("src-b");
+            let core = builder
                 .with_query(
                     Query::cypher(
                         drasi_core_types::ComponentName::try_new("qa")
                             .expect("fixture component name"),
                     )
                     .query("MATCH (n:A) RETURN n")
+                    .enable_bootstrap(false)
                     .from_input_by_name(
-                        drasi_core_types::ComponentName::try_new("src-a")
+                        drasi_core_types::ComponentName::try_new("src-b")
                             .expect("fixture component name"),
                     )
                     .auto_start(false)
@@ -2096,6 +2015,7 @@ mod tests {
                             .expect("fixture component name"),
                     )
                     .query("MATCH (n:B) RETURN n")
+                    .enable_bootstrap(false)
                     .from_input_by_name(
                         drasi_core_types::ComponentName::try_new("src-b")
                             .expect("fixture component name"),
@@ -2127,21 +2047,16 @@ mod tests {
             assert_eq!(snapshot.queries.len(), 2, "Should have 2 queries");
             assert_eq!(snapshot.reactions.len(), 2, "Should have 2 reactions");
 
-            // PropertiedSource has properties, TestMockSource has empty
+            // PropertiedSource reports its own properties
             let src_a = snapshot
                 .sources
                 .iter()
                 .find(|s| s.name.as_str() == "src-a")
                 .unwrap();
             assert!(!src_a.properties.is_empty(), "src-a should have properties");
-            let src_b = snapshot
-                .sources
-                .iter()
-                .find(|s| s.name.as_str() == "src-b")
-                .unwrap();
             assert!(
-                src_b.properties.is_empty(),
-                "src-b (TestMockSource) should have empty properties"
+                snapshot.sources.iter().any(|s| s.name.as_str() == "src-b"),
+                "src-b (application source) should be in the snapshot"
             );
         }
 
@@ -2189,18 +2104,7 @@ mod tests {
                     .expect("fixture component name"),
             );
             let builder = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("bootstrap-test")
                 .with_source_fixture(source)
                 .with_query(
@@ -2253,18 +2157,7 @@ mod tests {
                     .expect("fixture component name"),
             );
             let builder = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("bp-roundtrip")
                 .with_source_fixture(source);
             let builder = builder.with_bootstrap_for_source_by_name(
@@ -2521,18 +2414,7 @@ mod tests {
                 raw_config.clone(),
             );
             let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("raw-config-test")
                 .with_source_fixture(source)
                 .with_query(
@@ -2585,12 +2467,6 @@ mod tests {
 
         #[tokio::test]
         async fn snapshot_preserves_secret_references_in_reaction_properties() {
-            // First, create a source so the query has something to reference
-            let source = PropertiedSource::fixture(
-                drasi_core_types::ComponentName::try_new("pg-source")
-                    .expect("fixture component name"),
-            );
-
             let raw_config = serde_json::json!({
                 "endpoint": "https://api.example.com/webhook",
                 "apiKey": { "kind": "secret", "name": "API_KEY" },
@@ -2605,27 +2481,19 @@ mod tests {
                 raw_config,
             );
 
-            let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+            // First, create a graph source so the query has something to reference
+            let (builder, _source) = DrasiLib::builder()
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("raw-config-reaction-test")
-                .with_source_fixture(source)
+                .with_application_source("pg-source");
+            let core = builder
                 .with_query(
                     Query::cypher(
                         drasi_core_types::ComponentName::try_new("q1")
                             .expect("fixture component name"),
                     )
                     .query("MATCH (n) RETURN n")
+                    .enable_bootstrap(false)
                     .from_input_by_name(
                         drasi_core_types::ComponentName::try_new("pg-source")
                             .expect("fixture component name"),
@@ -2688,18 +2556,7 @@ mod tests {
                 raw_config,
             );
             let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("camelcase-test")
                 .with_source_fixture(source)
                 .with_query(
@@ -2764,18 +2621,7 @@ mod tests {
                 raw_config,
             );
             let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("mixed-config-test")
                 .with_source_fixture(source)
                 .with_query(
@@ -2870,18 +2716,7 @@ mod tests {
             bootstrap_props.insert("timeoutSeconds".to_string(), serde_json::json!(60));
 
             let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("builder-bp-test")
                 .with_source_fixture(source)
                 .with_bootstrap_for_source_by_name(
@@ -2956,18 +2791,7 @@ mod tests {
             );
 
             let core = DrasiLib::builder()
-                .with_query_factory(
-                    crate::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &crate::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(crate::computation::v1::test_query_factory())
                 .with_id("rt-bp-test")
                 .with_source_fixture(source)
                 .with_bootstrap_for_source_by_name(

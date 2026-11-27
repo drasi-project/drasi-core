@@ -31,6 +31,16 @@ use tokio::sync::Notify;
 
 const DEADLINE: Duration = Duration::from_secs(10);
 
+/// The statically linked continuous query plugin's `QueryConfig` factory.
+fn query_factory() -> Arc<dyn ComponentFactory> {
+    NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+    )
+    .expect("query plugin")
+    .query_factory()
+    .expect("query authoring factory")
+}
+
 fn stream(name: &str) -> StreamId {
     StreamId::try_new(name).expect("stream")
 }
@@ -442,18 +452,7 @@ struct World {
 async fn world(name: &str) -> Result<World> {
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id(name)
         .build()
         .await?;

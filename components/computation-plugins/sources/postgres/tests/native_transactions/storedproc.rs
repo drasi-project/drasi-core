@@ -155,7 +155,7 @@ async fn captured_many(
     database: &Database,
     path: &Path,
     statements: &[&str],
-) -> Result<(ContinuousQueryTransformer, Vec<OutputEnvelope>)> {
+) -> Result<(Query, Vec<OutputEnvelope>)> {
     let owner = progress();
     let mut query = query(path, owner.clone()).await?;
     query.start(&lifecycle_ctx::start()).await?;
@@ -173,18 +173,15 @@ async fn captured_many(
             })
             .await?;
         anyhow::ensure!(produced.len() == 1, "one query output per statement");
+        // The query plugin accepts its next input only after confirming this one.
+        query.delivery_completed(&produced).await?;
         outputs.push(produced.remove(0));
     }
     source.stop(&lifecycle_ctx::stop()).await?;
     Ok((query, outputs))
 }
 
-async fn finish(
-    mut query: ContinuousQueryTransformer,
-    outputs: &[OutputEnvelope],
-    database: Database,
-) -> Result<()> {
-    query.delivery_completed(outputs).await?;
+async fn finish(mut query: Query, _outputs: &[OutputEnvelope], database: Database) -> Result<()> {
     query.stop(&lifecycle_ctx::stop()).await?;
     database.shutdown().await
 }

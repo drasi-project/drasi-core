@@ -126,20 +126,31 @@ fn closed(error: &anyhow::Error) {
         "expected closed or cancelled capability, got {code}"
     );
 }
-async fn query(owner: Arc<QuerySourceProgress>) -> anyhow::Result<ContinuousQueryTransformer> {
-    ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: owner.component_id().clone(),
-            query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new(format!("{}/out", owner.component_id()))?,
-            outbox_capacity: NonZeroUsize::new(8).unwrap(),
+/// A plugin query on in-memory indexes whose committed input owner is `owner`.
+fn query(owner: Arc<QuerySourceProgress>) -> anyhow::Result<NativeComponentProxy> {
+    plugin_query(GRAPH, owner, "MATCH (n:Item) RETURN n.value AS value", 8)
+}
+
+fn plugin_query(
+    instance: &str,
+    owner: Arc<QuerySourceProgress>,
+    text: &str,
+    outbox_capacity: usize,
+) -> anyhow::Result<NativeComponentProxy> {
+    super::bootstrap_node_tests::indexed_query_factory().create_component_with_processing_owner(
+        owner.component_id().clone(),
+        json!({
+            "query": text, "stream": format!("{}/out", owner.component_id()),
+            "outboxCapacity": outbox_capacity, "volatile": true,
+        }),
+        sdk::Scope {
+            instance_id: instance.into(),
+            graph_id: owner.graph_id().into(),
+            generation: 1,
         },
         Arc::new(InMemoryComputationProvider),
+        Some(owner),
     )
-    .await?
-    .with_source_progress(owner)
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -152,8 +163,13 @@ async fn consumer_progress_static_and_dynamic_producers_observe_actual_independe
         for role in [ComponentRole::Source, ComponentRole::Transformer] {
             let factory = factory(&plugin, role);
             let progress = owners();
-            let mut first = query(progress.owners()[&id(451)].clone()).await?;
-            let mut second = query(progress.owners()[&id(768)].clone()).await?;
+            let mut first = query(progress.owners()[&id(451)].clone())?;
+            let mut second = query(progress.owners()[&id(768)].clone())?;
+            for query in [&mut first, &mut second] {
+                query
+                    .initialize(&crate::computation::test_hooks::initialize_ctx())
+                    .await?;
+            }
             let retained = role == ComponentRole::Source;
             let mut proxy = create(
                 &factory,
@@ -631,10 +647,7 @@ async fn consumer_progress_graph_factory_resolves_the_actual_typed_checkpoint_re
                 specification,
                 factory.clone(),
             )
-            .transformer(
-                ComponentName::try_new("query")?,
-                Box::new(query(owner).await?),
-            )
+            .transformer(ComponentName::try_new("query")?, Box::new(query(owner)?))
             .sink(
                 ComponentName::try_new("drain")?,
                 Box::new(Drain(ComponentDescriptor::try_new(
@@ -1189,18 +1202,7 @@ mod graph_fanout {
     ) -> anyhow::Result<()> {
         let core = drasi_lib::DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(super::super::bootstrap_node_tests::query_factory())
             .with_id(instance)
             .build()
             .await?;
@@ -1286,20 +1288,15 @@ mod graph_fanout {
                 "MATCH (n:Item) RETURN n.value AS value",
                 "MATCH (n:Item) RETURN n.value * 10 AS scaled",
             ]) {
-                let query = ContinuousQueryTransformer::new(
-                    ContinuousQueryDefinition {
-                        graph_id: graph_id.clone(),
-                        id: owner.component_id().clone(),
-                        query: text.into(),
-                        language: ComputationQueryLanguage::Cypher,
-                        output_stream: StreamId::try_new(format!("{}/out", owner.component_id()))?,
-                        outbox_capacity: NonZeroUsize::new(4).expect("fixture capacity"),
-                    },
-                    Arc::new(InMemoryComputationProvider),
-                )
-                .await?
-                .with_source_progress(owner.clone())?;
-                results.push((name.to_owned(), query.results()));
+                let query = super::plugin_query(instance, owner.clone(), text, 4)?;
+                let reader = query
+                    .output_readers()
+                    .ports()
+                    .get(&PortId::try_new("out")?)
+                    .and_then(|readers| readers.snapshot())
+                    .cloned()
+                    .context("query result snapshot reader")?;
+                results.push((name.to_owned(), reader));
                 builder = builder
                     .transformer(ComponentName::try_new(name)?, Box::new(query))
                     .bind_stream(
@@ -1493,8 +1490,9 @@ mod graph_fanout {
                 }
                 for (name, results) in &results {
                     let rows = results
-                        .snapshot()?
-                        .rows
+                        .snapshot()
+                        .await?
+                        .records()
                         .values()
                         .map(|row| {
                             Ok(QueryChangeCodec::row_values_to_json(

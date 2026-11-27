@@ -42,31 +42,18 @@ fn plugin_rows(
 }
 
 /// An ordinary (row-consuming) persistent query.
-async fn row_query(
-    path: &Path,
-    progress: Arc<QuerySourceProgress>,
-) -> Result<ContinuousQueryTransformer> {
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
-    ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: progress.graph_id().into(),
-            id: component_id(46),
-            query: "MATCH (n:person) RETURN n.id AS id, n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("results")?,
-            outbox_capacity: size(64),
-        },
-        provider,
-    )
-    .await?
-    .with_source_progress(progress)
+async fn row_query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
+    PluginQuery {
+        progress: Some(progress.clone()),
+        ..PluginQuery::new(
+            component_id(46),
+            progress.graph_id(),
+            "MATCH (n:person) RETURN n.id AS id, n.name AS name",
+            "results",
+            64,
+        )
+    }
+    .create(rocksdb(path)?)
 }
 
 async fn plugin_next(source: &mut PluginSource) -> Result<OutputEnvelope> {
@@ -82,7 +69,7 @@ fn is_progress_record(output: &OutputEnvelope) -> bool {
 /// Applies outputs until one satisfies `wanted`, which is returned (applied).
 async fn apply_until(
     source: &mut PluginSource,
-    query: &mut ContinuousQueryTransformer,
+    query: &mut Query,
     mut wanted: impl FnMut(&OutputEnvelope) -> bool,
 ) -> Result<OutputEnvelope> {
     loop {

@@ -5,7 +5,7 @@ use super::*;
 use drasi_computation_contracts::GraphChangeBatch;
 use drasi_computation_sink_sse::SSE_SINK;
 use drasi_host_sdk::computation::{NativeOutputSnapshotsResource, OutputSelector};
-use std::{collections::BTreeMap, num::NonZeroUsize};
+use std::collections::BTreeMap;
 
 async fn roundtrip(statically_linked: bool) -> Result<()> {
     let port = free_port()?;
@@ -289,16 +289,7 @@ impl EventReader {
 
 async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
     const QUERY: &str = "scope.q";
-    let query_factory = drasi_lib::computation::v1::FactoryRegistry::standard()
-        .get(
-            &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                "drasi/continuous-query",
-                "1",
-            )
-            .expect("reference query identity"),
-        )
-        .expect("reference query factory")
-        .clone();
+    let query_factory = crate::query_factory();
     let core = drasi_lib::DrasiLib::builder()
         .with_query_factory(query_factory.clone())
         .with_id(format!("sse-host-{statically_linked}"))
@@ -342,41 +333,18 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                     Duration::from_millis(250),
                     4,
                 )?);
-                let query = ContinuousQueryDefinition {
-                    graph_id: graph_id.clone(),
-                    id: query_id.clone(),
-                    query: "MATCH (r:Room) RETURN r.value AS value".into(),
-                    language: ComputationQueryLanguage::Cypher,
-                    output_stream: stream("scope.q/out"),
-                    outbox_capacity: NonZeroUsize::new(32).expect("nonzero outbox capacity"),
-                };
-                let query_spec = ComponentSpecification {
-                    descriptor: query.descriptor(),
-                    role: ComponentRole::Transformer,
-                    completion: None,
-                    implementation: ImplementationIdentity::try_new("drasi/continuous-query", "1")?,
-                    configuration_version: 1,
-                    configuration: BTreeMap::from([
-                        (
-                            "query".into(),
-                            ConfigurationValue::Literal(query.query.clone().into()),
-                        ),
-                        (
-                            "stream".into(),
-                            ConfigurationValue::Literal("scope.q/out".into()),
-                        ),
-                        (
-                            "execution".into(),
-                            ConfigurationValue::Literal(
-                                json!({"inputs": [{"component": source_id, "port": "out"}]}),
-                            ),
-                        ),
-                    ]),
-                    dependencies: BTreeMap::from([
-                        ("indexes".into(), vec![indexes_id.clone()]),
-                        ("catalog".into(), vec![catalog_id.clone()]),
-                    ]),
-                };
+                let mut query_spec = query_factory.specification_from_config(
+                    query_id.clone(),
+                    json!({
+                        "query": "MATCH (r:Room) RETURN r.value AS value",
+                        "stream": "scope.q/out", "outbox_capacity": 32,
+                        "execution": {"inputs": [{"component": source_id, "port": "out"}]},
+                    }),
+                )?;
+                query_spec.dependencies = BTreeMap::from([
+                    ("indexes".into(), vec![indexes_id.clone()]),
+                    ("catalog".into(), vec![catalog_id.clone()]),
+                ]);
                 let mut sink_spec = sink.specification(
             sink_id.clone(),
             json!({
@@ -667,18 +635,7 @@ async fn post_event(
 /// an untouched sink on the old producer keeps its instance.
 async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result<()> {
     let core = drasi_lib::DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(crate::query_factory())
         .with_id(format!("sse-rebind-{statically_linked}"))
         .build()
         .await?;

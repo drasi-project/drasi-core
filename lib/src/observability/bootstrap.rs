@@ -39,6 +39,7 @@ impl Drop for CurrentGuard {
 }
 
 impl BootstrapTrace {
+    #[cfg(test)]
     pub(crate) fn capture() -> Self {
         Self {
             owner: ComponentObservations::current_or_disabled(),
@@ -103,10 +104,12 @@ impl BootstrapTrace {
             .await)
     }
 
+    #[cfg(test)]
     pub(crate) fn guard(&self) -> BootstrapTraceGuard {
         BootstrapTraceGuard(self.clone())
     }
 
+    #[cfg(test)]
     fn finish(&self, outcome: usize) {
         let mut state = self.state.lock().unwrap_or_else(|error| {
             log::error!("Closing poisoned bootstrap telemetry: {error}");
@@ -121,14 +124,18 @@ impl BootstrapTrace {
     }
 }
 
+#[cfg(test)]
 pub(crate) struct BootstrapTraceGuard(BootstrapTrace);
 
+#[cfg(test)]
 impl BootstrapTraceGuard {
+    #[cfg(test)]
     pub(crate) fn finish(&self, success: bool) {
         self.0.finish(if success { 0 } else { 1 });
     }
 }
 
+#[cfg(test)]
 impl Drop for BootstrapTraceGuard {
     fn drop(&mut self) {
         self.0.finish(2);

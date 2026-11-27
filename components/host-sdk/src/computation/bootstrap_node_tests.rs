@@ -12,7 +12,58 @@ const SINK: &str = "28c0b5df-4504-5437-b597-468cb73ff237";
 const SOURCE: &str = "f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2";
 
 fn graph_id() -> &'static str {
-    "native-bootstrap"
+    ComponentBatch::GRAPH_ID
+}
+
+/// The statically linked continuous query plugin.
+pub(crate) fn query_plugin() -> Arc<NativePlugin> {
+    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+    PLUGIN
+        .get_or_init(|| {
+            NativePlugin::from_definition(
+                drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+            )
+            .expect("query plugin")
+        })
+        .clone()
+}
+
+/// The query plugin's `QueryConfig` authoring factory.
+pub(crate) fn query_factory() -> Arc<dyn ComponentFactory> {
+    query_plugin()
+        .query_factory()
+        .expect("query authoring factory")
+}
+
+/// The query plugin's indexed query factory.
+pub(crate) fn indexed_query_factory() -> Arc<NativeFactory> {
+    query_plugin()
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .cloned()
+        .expect("indexed query factory")
+}
+
+/// The committed result rows of a plugin query.
+pub(crate) async fn query_rows(query: &NativeComponentProxy) -> anyhow::Result<Vec<Value>> {
+    query
+        .output_readers()
+        .ports()
+        .get(&PortId::try_new("out")?)
+        .and_then(|readers| readers.snapshot())
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("query result snapshot reader"))?
+        .snapshot()
+        .await?
+        .records()
+        .values()
+        .map(|row| {
+            Ok(QueryChangeCodec::row_values_to_json(
+                &QueryChangeCodec::decode_row(row)?.values,
+            ))
+        })
+        .collect()
 }
 
 fn progress() -> Arc<QuerySourceProgress> {
@@ -102,79 +153,81 @@ fn endpoint(component: &str, port: &str) -> Endpoint {
     )
 }
 
-async fn query(
-    path: &std::path::Path,
-    owner: Arc<QuerySourceProgress>,
-) -> anyhow::Result<ContinuousQueryTransformer> {
-    use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
-    ContinuousQueryTransformer::new_with_options(
-        ContinuousQueryDefinition {
-            graph_id: owner.graph_id().into(),
-            id: owner.query_id().clone(),
-            query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("results")?,
-            outbox_capacity: NonZeroUsize::new(8).unwrap(),
-        },
-        Arc::new(RocksDbComputationProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        )),
-        QueryOptions {
-            recovery: QueryRecoveryPolicy::AutoReset,
-            ..Default::default()
-        },
-    )
-    .await?
-    .with_source_progress(owner)
+fn name(value: &str) -> anyhow::Result<ComponentName> {
+    Ok(ComponentName::try_new(value)?)
 }
 
-/// Runs a provider node wired to a query's bootstrap input until the query
-/// has started and returns the query's row count.
+/// Runs a provider node wired to a plugin query's bootstrap input until the
+/// query has started and returns the query's row count.
 pub(crate) async fn run(
     node: Arc<NativeBootstrapNodeFactory>,
     configuration: serde_json::Value,
     path: &std::path::Path,
     owner: Arc<QuerySourceProgress>,
 ) -> anyhow::Result<usize> {
+    use drasi_index_rocksdb::{
+        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    };
     let query_id = owner.query_id().to_string();
     let query_id = query_id.as_str();
-    let query = query(path, owner.clone()).await?;
-    let results = query.results();
-    let mut specification =
+    let mut provider =
         node.specification_from_config(ComponentId::try_new(PROVIDER)?, configuration)?;
     let progress_id = ResourceId::try_new("query-progress")?;
-    let mut builder = ComputationGraph::builder(owner.graph_id().to_owned());
+    let indexes_id = ResourceId::try_new("query-indexes")?;
     if node.bootstrap_factory().metadata().source_progress {
-        specification
+        provider
             .dependencies
             .insert("source_progress".into(), vec![progress_id.clone()]);
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: progress_id.clone(),
-                role: ResourceRole::Checkpoint,
-                ownership: ResourceOwnership::Borrowed,
-                binding: "query-progress".into(),
-            })?
-            .provide_resource(
-                progress_id,
-                ResourceHandle::new(
-                    ResourceRole::Checkpoint,
-                    Arc::new(QuerySourceProgressResource(owner.clone())),
-                ),
-            )?;
     }
-    let mut graph = builder
-        .component(ComponentName::try_new("provider")?, specification, node)
-        .transformer(ComponentName::try_new("query")?, Box::new(query))
-        .source(ComponentName::try_new("source")?, Box::new(idle()?))
-        .sink(ComponentName::try_new("sink")?, Box::new(sink()?))
+    let mut query = query_factory().specification_from_config(
+        owner.query_id().clone(),
+        json!({
+            "query": "MATCH (n:Item) RETURN n.value AS value", "stream": "results",
+            "outbox_capacity": 8, "recovery": "auto_reset",
+        }),
+    )?;
+    query
+        .dependencies
+        .insert("indexes".into(), vec![indexes_id.clone()]);
+    query
+        .dependencies
+        .insert("source_progress".into(), vec![progress_id.clone()]);
+    let indexes = Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+        ),
+    ));
+    let batch = ComponentBatch::builder()
+        .declare_resource(ResourceSpecification {
+            id: progress_id.clone(),
+            role: ResourceRole::Checkpoint,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-progress".into(),
+        })?
+        .provide_resource(
+            progress_id,
+            ResourceHandle::new(
+                ResourceRole::Checkpoint,
+                Arc::new(QuerySourceProgressResource(owner.clone())),
+            ),
+        )?
+        .declare_resource(ResourceSpecification {
+            id: indexes_id.clone(),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "query-indexes".into(),
+        })?
+        .provide_resource(
+            indexes_id,
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
+        )?
+        .component(name("provider")?, provider, node)
+        .component(name("query")?, query, query_factory())
+        .source(name("source")?, Box::new(idle()?))
+        .sink(name("sink")?, Box::new(sink()?))
         .bind_stream(endpoint(SOURCE, "out"), StreamId::try_new("live")?)
         .bind_stream(endpoint(query_id, "out"), StreamId::try_new("results")?)
         .connect(
@@ -193,25 +246,31 @@ pub(crate) async fn run(
             Box::new(BoundedPipeConfig { capacity: 16 }),
         )
         .build()?;
-    let run = graph.start()?;
-    let control = run.control();
-    let (result, rows) = tokio::join!(run, async {
-        let started = tokio::time::timeout(
+    let core = drasi_lib::DrasiLib::builder()
+        .with_id("native-bootstrap")
+        .with_allow_external_component_ids(true)
+        .with_query_factory(query_factory())
+        .with_components(batch)
+        .build()
+        .await?;
+    let rows = async {
+        core.start().await?;
+        tokio::time::timeout(
             Duration::from_secs(20),
-            control
-                .component_handle_by_id(&owner.query_id().clone())
-                .unwrap()
-                .wait_started(),
+            core.component_by_name(&name("query")?)?.wait_started(),
         )
-        .await;
-        let rows = results.snapshot().map(|snapshot| snapshot.rows.len());
-        control.cancel();
-        (started, rows)
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
-    rows.0
-        .map_err(|_| anyhow::anyhow!("query did not start: {:#?}", control.observed()))??;
-    Ok(rows.1?)
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "query did not start: {:#?}",
+                core.computation_control().map(|control| control.observed())
+            )
+        })??;
+        Ok::<_, anyhow::Error>(core.get_query_results_by_name(&name("query")?).await?.len())
+    }
+    .await;
+    core.shutdown().await?;
+    rows
 }
 
 fn nodes() -> anyhow::Result<Vec<Arc<NativeBootstrapNodeFactory>>> {

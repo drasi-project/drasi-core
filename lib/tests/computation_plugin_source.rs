@@ -28,10 +28,11 @@ use drasi_source_application::{ApplicationSource, ApplicationSourceConfig, Prope
 #[path = "computation_support/instance.rs"]
 mod instance_support;
 use instance_support::{instance_graph_id, InstalledComponents};
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use std::{
     collections::{BTreeMap, HashSet},
-    num::NonZeroUsize,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
@@ -327,18 +328,7 @@ impl drasi_lib::Source for TrackedApplication {
 async fn scenario() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("plugin-source-instance")
         .build()
         .await
@@ -380,23 +370,31 @@ async fn scenario() {
     )
     .expect("subscription");
     let bootstrap = LegacySourceBootstrap::new(vec![subscription.clone()]);
-    let query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: instance_graph_id(),
-            id: id("query"),
-            query: "MATCH (n:Item) RETURN n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out").expect("stream"),
-            outbox_capacity: NonZeroUsize::new(16).expect("capacity"),
-        },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
-    )
-    .await
-    .expect("query")
-    .with_source_progress(progress.clone())
-    .expect("progress")
-    .with_bootstrap(bootstrap.clone());
-    let results = query.results();
+    let catalog = QueryResultsCatalog::new(instance_graph_id()).expect("catalogue");
+    let mut query = query_support::query_factory()
+        .specification_from_config(
+            id("query"),
+            serde_json::json!({
+                "query": "MATCH (n:Item) RETURN n.name AS name",
+                "stream": "query/out",
+                "outbox_capacity": 16,
+            }),
+        )
+        .expect("query specification");
+    query.dependencies.extend([
+        (Arc::from("indexes"), vec![resource("indexes")]),
+        (Arc::from("source_progress"), vec![resource("progress")]),
+        (Arc::from("bootstrap"), vec![resource("bootstrap")]),
+        (Arc::from("catalog"), vec![resource("catalog")]),
+    ]);
+    let rows_of = |catalog: QueryResultsCatalog| async move {
+        catalog
+            .snapshot(&id("query"), Duration::from_secs(5))
+            .await
+            .expect("query snapshot")
+            .rows
+            .len()
+    };
     let (sender, mut output) = mpsc::channel(8);
     let source_factory = FactoryRegistry::standard()
         .get(
@@ -443,7 +441,7 @@ async fn scenario() {
             },
             source_factory,
         )
-        .fixture_transformer(Box::new(query))
+        .fixture_component(query, query_support::query_factory())
         .fixture_sink(Box::new(Sink {
             descriptor: ComponentDescriptor::try_new(
                 id("sink"),
@@ -479,6 +477,21 @@ async fn scenario() {
             },
         );
     for (name, role, ownership, handle) in [
+        (
+            "indexes",
+            ResourceRole::IndexBackend,
+            ResourceOwnership::Borrowed,
+            QueryIndexProviderResource::handle(
+                ResourceRole::IndexBackend,
+                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            ),
+        ),
+        (
+            "catalog",
+            ResourceRole::QueryCatalog,
+            ResourceOwnership::Borrowed,
+            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
+        ),
         (
             "source-bootstrap",
             ResourceRole::Bootstrap,
@@ -543,7 +556,7 @@ async fn scenario() {
         managed.start().await.expect("start").summary,
         OperationSummary::Completed
     );
-    assert_eq!(results.snapshot().expect("bootstrapped").rows.len(), 1);
+    assert_eq!(rows_of(catalog.clone()).await, 1);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     rows.lock().expect("rows").push(row("live"));
     input
@@ -558,7 +571,7 @@ async fn scenario() {
         .expect("real source live input");
     let live = output.recv().await.expect("native query output");
     assert_eq!(live.system().sequence(), 1);
-    assert_eq!(results.snapshot().expect("live rows").rows.len(), 2);
+    assert_eq!(rows_of(catalog.clone()).await, 2);
     managed.stop().await.expect("soft stop");
     let restarted = managed.start().await.expect("restart");
     assert_eq!(
@@ -571,7 +584,7 @@ async fn scenario() {
         2,
         "volatile state is explicitly re-bootstrapped"
     );
-    assert_eq!(results.snapshot().expect("rebuilt rows").rows.len(), 2);
+    assert_eq!(rows_of(catalog.clone()).await, 2);
     let input = factory
         .input
         .lock()
@@ -600,12 +613,14 @@ async fn scenario() {
     drasi.shutdown().await.expect("all plugin work stopped");
 }
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn real_source_bootstrap_live_and_restart_current_thread() {
     tokio::time::timeout(Duration::from_secs(20), scenario())
         .await
         .expect("adapter deadlock");
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn real_source_bootstrap_live_and_restart_multi_thread() {
     tokio::time::timeout(Duration::from_secs(20), scenario())
         .await

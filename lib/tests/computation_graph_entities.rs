@@ -16,6 +16,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 mod computation_support;
@@ -1890,8 +1892,7 @@ fn native_semantic_kinds_follow_declared_execution_roles() {
         descriptor: query.desired.descriptor.clone(),
         role: query.desired.role,
         completion: None,
-        implementation: ImplementationIdentity::try_new("drasi/continuous-query", "1")
-            .expect("implementation"),
+        implementation: query_support::query_implementation(),
         configuration_version: 1,
         configuration: Default::default(),
         dependencies: Default::default(),
@@ -2613,18 +2614,7 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
         .expect("right graph");
     let instance = drasi_lib::DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_components(left.auto_start(false))
         .with_components(right.auto_start(false))
         .build()

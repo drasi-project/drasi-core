@@ -3,6 +3,8 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use std::{sync::Arc, time::Duration};
 
@@ -136,18 +138,7 @@ async fn native_query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(20), async {
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(query_support::query_factory())
             .build()
             .await?;
         let entered = Arc::new(tokio::sync::Notify::new());
@@ -308,32 +299,23 @@ async fn preconstructed_native_query_exposes_its_existing_results_without_a_cata
         };
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(
-                drasi_lib::computation::v1::FactoryRegistry::standard()
-                    .get(
-                        &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                            "drasi/continuous-query",
-                            "1",
-                        )
-                        .expect("reference query identity"),
-                    )
-                    .expect("reference query factory")
-                    .clone(),
-            )
+            .with_query_factory(query_support::query_factory())
             .build()
             .await?;
-        let query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
-                graph_id: core.computation_info().await?.id,
-                id: fixture_support::component_id(461),
-                query: "MATCH (n:Item) RETURN n.value AS value".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new("direct/out")?,
-                outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
-            },
-            Arc::new(drasi_core::computation::InMemoryComputationProvider),
-        )
-        .await?;
+        let definition = ContinuousQueryDefinition {
+            graph_id: core.computation_info().await?.id,
+            id: fixture_support::component_id(461),
+            query: "MATCH (n:Item) RETURN n.value AS value".into(),
+            language: ComputationQueryLanguage::Cypher,
+            output_stream: StreamId::try_new("direct/out")?,
+            outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
+        };
+        let indexes = ResourceId::try_new("direct-indexes")?;
+        let mut query =
+            query_support::query_specification(&definition, QueryPublicationMode::Atomic)?;
+        query
+            .dependencies
+            .insert(Arc::from("indexes"), vec![indexes.clone()]);
         let (sender, receiver) = tokio::sync::mpsc::channel(2);
         let (output, mut received) = tokio::sync::mpsc::channel(2);
         let batch = ComponentBatch::builder()
@@ -352,7 +334,24 @@ async fn preconstructed_native_query_exposes_its_existing_results_without_a_cata
                     receiver,
                 }),
             )
-            .transformer(ComponentName::try_new("direct")?, Box::new(query))
+            .declare_resource(ResourceSpecification {
+                id: indexes.clone(),
+                role: ResourceRole::IndexBackend,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from("direct-indexes"),
+            })?
+            .provide_resource(
+                indexes,
+                QueryIndexProviderResource::handle(
+                    ResourceRole::IndexBackend,
+                    Arc::new(drasi_core::computation::InMemoryComputationProvider),
+                ),
+            )?
+            .component(
+                ComponentName::try_new("direct")?,
+                query,
+                query_support::query_factory(),
+            )
             .sink(
                 ComponentName::try_new("output")?,
                 Box::new(NativeOutput {

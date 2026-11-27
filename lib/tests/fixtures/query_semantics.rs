@@ -27,25 +27,6 @@ pub struct Case {
     steps: Vec<Step>,
 }
 
-pub async fn reference(case: Case) -> Result<()> {
-    let mut query = ContinuousQueryTransformer::new_configured(
-        case.definition()?,
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
-        QueryOptions::default(),
-        case.execution(),
-        None,
-    )
-    .await?;
-    let reader = query
-        .output_readers()
-        .ports()
-        .get(&PortId::try_new("out")?)
-        .and_then(|output| output.snapshot())
-        .cloned()
-        .context("reference snapshot provider")?;
-    case.exercise(&mut query, reader).await
-}
-
 struct Step {
     input: InputEnvelope,
     rows: Rows,

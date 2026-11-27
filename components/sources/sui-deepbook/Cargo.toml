@@ -54,8 +54,6 @@ bcs = "0.1"
 prost-types = "0.14"
 
 [dev-dependencies]
-axum = "0.7"
-drasi-reaction-application.workspace = true
 tokio-test = "0.4"
 env_logger = "0.11"
 

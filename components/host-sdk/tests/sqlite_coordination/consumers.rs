@@ -55,7 +55,7 @@ async fn consumer(
     path: &Path,
     owner: Arc<QuerySourceProgress>,
     output_stream: &str,
-) -> Result<ContinuousQueryTransformer> {
+) -> Result<Query> {
     consumer_with_recovery(path, owner, output_stream, QueryRecoveryPolicy::Strict).await
 }
 
@@ -64,7 +64,7 @@ async fn consumer_with_recovery(
     owner: Arc<QuerySourceProgress>,
     output_stream: &str,
     recovery: QueryRecoveryPolicy,
-) -> Result<ContinuousQueryTransformer> {
+) -> Result<Query> {
     consumer_with_text(
         path,
         owner,
@@ -81,37 +81,14 @@ async fn consumer_with_text(
     output_stream: &str,
     recovery: QueryRecoveryPolicy,
     text: &str,
-) -> Result<ContinuousQueryTransformer> {
-    let provider = Arc::new(RocksDbComputationProvider::new(
-        path.join(owner.component_id().as_str()),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
-    ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: GRAPH.into(),
-            id: owner.component_id().clone(),
-            query: text.into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream(output_stream),
-            outbox_capacity: size(8),
-        },
-        provider,
-        QueryOptions {
-            recovery,
-            ..Default::default()
-        },
-        QueryExecutionSettings {
-            source_transactions: Some(limits()),
-            ..Default::default()
-        },
-        None,
+) -> Result<Query> {
+    Query::new(
+        &path.join(owner.component_id().as_str()),
+        owner,
+        output_stream,
+        recovery,
+        text,
     )
-    .await?
-    .with_source_progress(owner)
 }
 
 async fn group_replay() -> Result<()> {

@@ -20,11 +20,14 @@ use fixture_support::FixtureGraphBuilderExt as _;
 
 mod computation_support;
 use computation_support::*;
+#[path = "query_support/mod.rs"]
+mod query_support;
 use drasi_lib::{computation::v1::*, DrasiLib};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     num::NonZeroUsize,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 fn graph() -> ComputationGraph {
@@ -127,18 +130,7 @@ fn components() -> ComponentBatch {
 async fn inspection_history_is_coherent_for_instance_components() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .expect("instance");
@@ -175,75 +167,22 @@ async fn inspection_history_is_coherent_for_instance_components() {
 #[tokio::test]
 async fn computation_topology_is_queryable_as_typed_graph_changes() {
     let target = graph();
-    let mut source =
-        ComputationTopologySource::new(component(733), stream("topology"), target.inspector());
-    let mut query = ContinuousQueryTransformer::new(ContinuousQueryDefinition {
-        graph_id: "inspection-query".into(), id: component(46),
-        query: "MATCH (g:ComputationGraph)-[:HAS_COMPONENT]->(c:ComputationComponent) RETURN c.id AS id".into(),
-        language: ComputationQueryLanguage::Cypher, output_stream: stream("query"),
-        outbox_capacity: NonZeroUsize::new(16).expect("capacity"),
-    }, Arc::new(drasi_core::computation::InMemoryComputationProvider)).await.expect("query");
-    query
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("start query");
-    source
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("start topology source");
-    for _ in 0..6 {
-        let event = source
-            .next()
-            .await
-            .expect("next")
-            .expect("initial topology");
-        query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: port("in"),
-                envelope: event.envelope,
-            })
-            .await
-            .expect("query topology");
-    }
-    let ids: BTreeSet<_> = query
-        .results()
-        .snapshot()
-        .expect("snapshot")
-        .rows
-        .values()
-        .map(|row| QueryChangeCodec::decode_row(row).expect("row").values["id"].to_string())
-        .collect();
-    assert_eq!(
-        ids,
-        BTreeSet::from([component(77).to_string(), component(101).to_string()])
-    );
-    source
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop source");
-    query
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop query");
+    let expected = BTreeSet::from([component(77).to_string(), component(101).to_string()]);
+    let rows = query_topology(
+        target.inspector(),
+        "inspection-query",
+        "MATCH (g:ComputationGraph)-[:HAS_COMPONENT]->(c:ComputationComponent) RETURN c.id AS id",
+        |rows| column(rows, "id") == expected,
+    )
+    .await;
+    assert_eq!(column(&rows, "id"), expected);
 }
 
 #[tokio::test]
 async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit() {
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .build()
         .await
         .expect("instance");
@@ -264,72 +203,17 @@ async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit(
     })
     .await;
     let inspector = control.inspector();
-    let mut source =
-        ComputationTopologySource::new(component(733), stream("topology"), inspector.clone());
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "orphan-inspection".into(),
-            id: component(46),
-            query: "MATCH (r:ComputationRelationship) RETURN r.binding AS binding".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("query"),
-            outbox_capacity: NonZeroUsize::new(16).expect("capacity"),
-        },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+    let rows = query_topology(
+        inspector.clone(),
+        "orphan-inspection",
+        "MATCH (r:ComputationRelationship) RETURN r.binding AS binding",
+        |rows| !rows.is_empty(),
     )
-    .await
-    .expect("query");
-    query
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("query start");
-    source
-        .start(&lifecycle_contexts::start())
-        .await
-        .expect("topology start");
-    let topology = inspector.topology();
-    let initial_events = 1
-        + topology.nodes.len()
-        + topology.links.len()
-        + topology
-            .nodes
-            .values()
-            .filter(|entity| {
-                matches!(
-                    entity,
-                    GraphEntity::Component(_)
-                        | GraphEntity::Resource(_)
-                        | GraphEntity::Pipe(_)
-                        | GraphEntity::SubscriptionPipe(_)
-                )
-            })
-            .count()
-        + inspector.snapshot().desired.edges.len()
-        + inspector.snapshot().desired.unbound_relationships.len() * 4;
-    for _ in 0..initial_events {
-        let envelope = tokio::time::timeout(std::time::Duration::from_secs(5), source.next())
-            .await
-            .expect("initial topology must be finite and complete")
-            .expect("event")
-            .expect("topology")
-            .envelope;
-        query
-            .transform(InputEnvelope {
-                execution_context: Default::default(),
-                port: port("in"),
-                envelope,
-            })
-            .await
-            .expect("projection");
-    }
-    let rows = query.results().snapshot().expect("snapshot").rows;
+    .await;
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        QueryChangeCodec::decode_row(rows.values().next().expect("row"))
-            .expect("decode")
-            .values["binding"]
-            .to_string(),
-        "Declared"
+        column(&rows, "binding"),
+        BTreeSet::from(["Declared".to_string()])
     );
     for index in 0..270 {
         apply_topology(&drasi, |topology| {
@@ -347,15 +231,140 @@ async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit(
         inspector.history(0).is_err(),
         "evicted history must not look complete"
     );
-    source
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("topology stop");
-    query
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("query stop");
     drasi.shutdown().await.expect("shutdown");
+}
+
+type Rows = HashMap<RecordId, Record>;
+
+/// The query's current result rows, maintained from its output changes.
+struct RowSink {
+    descriptor: ComponentDescriptor,
+    rows: tokio::sync::watch::Sender<Rows>,
+}
+
+#[async_trait::async_trait]
+impl ComputationComponent for RowSink {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait::async_trait]
+impl EnvelopeSink for RowSink {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.rows.send_modify(|rows| {
+            for operation in input.envelope.changes().operations() {
+                match operation {
+                    ChangeOperation::Added { after, .. }
+                    | ChangeOperation::Updated { after, .. } => {
+                        rows.insert(after.identity().clone(), after.clone());
+                    }
+                    ChangeOperation::Deleted { identity, .. } => {
+                        rows.remove(identity.identity());
+                    }
+                }
+            }
+        });
+        Ok(())
+    }
+}
+
+fn column(rows: &[Record], name: &str) -> BTreeSet<String> {
+    rows.iter()
+        .map(|row| QueryChangeCodec::decode_row(row).expect("row").values[name].to_string())
+        .collect()
+}
+
+/// Run `query` over the topology `inspector` describes, through the query
+/// plugin in a graph, until its result rows satisfy `done`.
+async fn query_topology(
+    inspector: ComputationInspector,
+    graph_id: &str,
+    query: &str,
+    done: impl Fn(&[Record]) -> bool,
+) -> Vec<Record> {
+    let (rows, mut observed) = tokio::sync::watch::channel(Rows::new());
+    let definition = ContinuousQueryDefinition {
+        graph_id: graph_id.into(),
+        id: component(46),
+        query: query.into(),
+        language: ComputationQueryLanguage::Cypher,
+        output_stream: stream("query"),
+        outbox_capacity: NonZeroUsize::new(16).expect("capacity"),
+    };
+    let builder = ComputationGraph::builder(graph_id)
+        .source(
+            ComponentName::try_new("topology").expect("component name"),
+            Box::new(ComputationTopologySource::new(
+                component(733),
+                stream("topology"),
+                inspector,
+            )),
+        )
+        .sink(
+            ComponentName::try_new("rows").expect("component name"),
+            Box::new(RowSink {
+                descriptor: ComponentDescriptor::try_new(
+                    component(734),
+                    vec![PortDescriptor::new(
+                        port("in"),
+                        PortDirection::Input,
+                        QueryChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )
+                .expect("sink descriptor"),
+                rows,
+            }),
+        )
+        .bind_stream(endpoint(&component(733), "out"), stream("topology"))
+        .connect(
+            edge(&component(733), &component(46)),
+            Box::new(BoundedPipeConfig { capacity: 16 }),
+        )
+        .connect(
+            edge(&component(46), &component(734)),
+            Box::new(BoundedPipeConfig { capacity: 16 }),
+        );
+    let mut graph = query_support::add_query(
+        builder,
+        ComponentName::try_new("query").expect("component name"),
+        &definition,
+        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        QueryPublicationMode::Atomic,
+    )
+    .expect("query declaration")
+    .build()
+    .expect("topology query graph");
+    let run = graph.start().expect("start topology query");
+    let control = run.control();
+    let (result, rows) = tokio::join!(run, async {
+        let rows = tokio::time::timeout(
+            Duration::from_secs(10),
+            observed.wait_for(|rows| done(&rows.values().cloned().collect::<Vec<_>>())),
+        )
+        .await
+        .expect("topology query results")
+        .expect("row sink")
+        .values()
+        .cloned()
+        .collect::<Vec<_>>();
+        control.cancel();
+        rows
+    });
+    assert!(
+        matches!(result, Ok(()) | Err(GraphError::Cancelled)),
+        "{result:?}"
+    );
+    graph.shutdown().await.expect("topology query shutdown");
+    rows
 }
 
 async fn apply_topology(drasi: &DrasiLib, edit: impl FnOnce(&mut DesiredTopology)) {
@@ -374,46 +383,4 @@ async fn apply_topology(drasi: &DrasiLib, edit: impl FnOnce(&mut DesiredTopology
         .await
         .expect("reconciliation");
     assert!(status.applied && status.error.is_none(), "{status:?}");
-}
-
-#[allow(dead_code)]
-mod lifecycle_contexts {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-        PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
-
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-
-    pub fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
-    }
-
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
-    }
-
-    pub fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-
-    pub fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-
-    pub fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("shutdown preserves state")
-    }
-
-    pub fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("removal may erase state")
-    }
 }

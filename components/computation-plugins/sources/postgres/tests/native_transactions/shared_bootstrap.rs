@@ -450,7 +450,10 @@ pub(super) async fn late_query_group(output: SharedOutput) -> Result<()> {
 
         let mut addition = ComponentBatch::builder()
             .source(ComponentName::try_new("source")?, Box::new(source))
-            .transformer(ComponentName::try_new("late")?, Box::new(late))
+            .transformer(
+                ComponentName::try_new("late")?,
+                Box::new(late.into_component()),
+            )
             .sink(ComponentName::try_new("late-sink")?, Box::new(sink))
             .bind_stream(
                 endpoint(

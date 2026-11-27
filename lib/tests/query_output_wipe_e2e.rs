@@ -14,13 +14,14 @@
 
 //! In-process wipe tests for #823 using a persistent RocksDB index.
 
-mod mock_source;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use anyhow::Result;
 use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ComponentStatus;
 use drasi_lib::{DrasiLib, IndexBackendPlugin, Query, StorageBackendRef};
-use mock_source::{MockSource, MockSourceHandle, PropertyMapBuilder};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -29,6 +30,121 @@ const SOURCE_ID: &str = "test-source";
 const QUERY_ID: &str = "q1";
 const QUERY_V1: &str = "MATCH (p:Person) RETURN p.name AS name, p.age AS age";
 const QUERY_V2: &str = "MATCH (p:Person) RETURN p.name AS name, p.age AS age, p.age AS age2";
+// The query plugin assesses valid semantic updates (QUERY_V2 is accepted and
+// rebuilds the output); an unparsable query is an update it rejects.
+const QUERY_REJECTED: &str = "MATCH (p:Person RETURN p.name";
+
+/// Graph input emitting change envelopes without a producer identity, so
+/// persistent queries accept it (the built-in application channel declares a
+/// volatile producer, which persistent query storage refuses).
+struct Feed {
+    descriptor: drasi_lib::computation::v1::ComponentDescriptor,
+    stream: drasi_lib::computation::v1::StreamId,
+    receiver: tokio::sync::mpsc::Receiver<drasi_core::models::SourceChange>,
+    sequence: u64,
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::computation::v1::ComputationComponent for Feed {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &drasi_lib::computation::v1::ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::computation::v1::EnvelopeSource for Feed {
+    async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::computation::v1::OutputEnvelope>> {
+        let Some(change) = self.receiver.recv().await else {
+            return Ok(None);
+        };
+        self.sequence += 1;
+        Ok(Some(drasi_lib::computation::v1::OutputEnvelope {
+            execution_context: Default::default(),
+            port: drasi_lib::computation::v1::PortId::try_new("out")?,
+            envelope: drasi_lib::computation::v1::GraphChangeCodec::encode_changes(
+                std::slice::from_ref(&change),
+                self.stream.clone(),
+                self.sequence,
+                Some(chrono::Utc::now()),
+            )?,
+        }))
+    }
+}
+
+#[derive(Clone)]
+struct FeedHandle {
+    namespace: Arc<str>,
+    sender: tokio::sync::mpsc::Sender<drasi_core::models::SourceChange>,
+}
+
+impl FeedHandle {
+    async fn send_node_insert(
+        &self,
+        id: &str,
+        labels: Vec<&str>,
+        properties: drasi_core::models::ElementPropertyMap,
+    ) -> Result<()> {
+        let element = drasi_core::models::Element::Node {
+            metadata: drasi_core::models::ElementMetadata {
+                reference: drasi_core::models::ElementReference::new(&self.namespace, id),
+                labels: labels.into_iter().map(Arc::from).collect(),
+                effective_from: chrono::Utc::now().timestamp_millis() as u64,
+            },
+            properties,
+        };
+        self.sender
+            .send(drasi_core::models::SourceChange::Insert { element })
+            .await
+            .map_err(|_| anyhow::anyhow!("feed closed"))
+    }
+}
+
+/// A [`Feed`] named `name`, ready to add to an instance.
+fn feed_source(name: &str, id: &str) -> (drasi_lib::computation::v1::ComponentBatch, FeedHandle) {
+    use drasi_lib::computation::v1::{
+        ComponentBatch, ComponentDescriptor, ComponentId, ComponentSemanticKind, Endpoint,
+        GraphChangeCodec, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
+    };
+    let id = ComponentId::try_new(id).expect("fixture UUID");
+    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
+    let port = PortId::try_new("out").expect("output port");
+    let (sender, receiver) = tokio::sync::mpsc::channel(64);
+    let feed = Feed {
+        descriptor: ComponentDescriptor::try_new(
+            id.clone(),
+            vec![PortDescriptor::new(
+                port.clone(),
+                PortDirection::Output,
+                GraphChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+        )
+        .expect("source descriptor")
+        .with_semantic_kind(ComponentSemanticKind::Source),
+        stream: stream.clone(),
+        receiver,
+        sequence: 0,
+    };
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
+            Box::new(feed),
+        )
+        .bind_stream(Endpoint::new(id, port), stream)
+        .build()
+        .expect("source batch");
+    (
+        batch,
+        FeedHandle {
+            namespace: Arc::from(name),
+            sender,
+        },
+    )
+}
 
 fn persistent_query(text: &str) -> drasi_lib::config::QueryConfig {
     let mut query = Query::cypher(
@@ -51,7 +167,7 @@ fn persistent_query(text: &str) -> drasi_lib::config::QueryConfig {
     query
 }
 
-async fn insert_person(handle: &MockSourceHandle, id: &str, name: &str, age: i64) -> Result<()> {
+async fn insert_person(handle: &FeedHandle, id: &str, name: &str, age: i64) -> Result<()> {
     let props = PropertyMapBuilder::new()
         .with_string("name", name)
         .with_integer("age", age)
@@ -100,30 +216,15 @@ async fn wait_for_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
     }
 }
 
-async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, MockSourceHandle)> {
-    let (mock_source, handle) = MockSource::new(SOURCE_ID)?;
+async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHandle)> {
+    let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
     let rocks: Arc<dyn IndexBackendPlugin> =
         Arc::new(RocksDbIndexProvider::new(tmp.path(), false, false));
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("query-output-wipe-e2e")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("test-source")
-                .expect("fixture component name"),
-            mock_source,
-        )
+        .with_components(mock_source)
         .with_query(persistent_query(query_text))
         .with_index_provider("rocks", rocks)
         .build()
@@ -169,11 +270,14 @@ async fn unassessed_query_change_preserves_output_in_process() -> Result<()> {
     let error = core
         .update_query_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            persistent_query(QUERY_V2),
+            persistent_query(QUERY_REJECTED),
         )
         .await
-        .expect_err("the registered factory does not assess semantic updates");
-    assert!(format!("{error:#}").contains("does not support configuration updates"));
+        .expect_err("the query factory rejects an unparsable update");
+    assert!(
+        format!("{error:#}").contains("Failed to update query"),
+        "{error:#}"
+    );
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -371,11 +475,14 @@ async fn rejected_change_followed_by_unchanged_query_does_not_lock() -> Result<(
     let error = core
         .update_query_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            persistent_query(QUERY_V2),
+            persistent_query(QUERY_REJECTED),
         )
         .await
-        .expect_err("semantic change needs a factory assessment");
-    assert!(format!("{error:#}").contains("does not support configuration updates"));
+        .expect_err("the query factory rejects an unparsable update");
+    assert!(
+        format!("{error:#}").contains("Failed to update query"),
+        "{error:#}"
+    );
     wait_for_status(
         &core,
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -421,27 +528,12 @@ fn volatile_query(text: &str) -> drasi_lib::config::QueryConfig {
 
 #[tokio::test]
 async fn volatile_recreation_and_removal_succeed() -> Result<()> {
-    let (mock_source, handle) = MockSource::new(SOURCE_ID)?;
+    let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id("query-output-wipe-volatile")
-        .with_source(
-            drasi_core_types::ComponentName::try_new("test-source")
-                .expect("fixture component name"),
-            mock_source,
-        )
+        .with_components(mock_source)
         .with_query(volatile_query(QUERY_V1))
         .build()
         .await?;

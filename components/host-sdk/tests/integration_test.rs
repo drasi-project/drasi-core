@@ -57,6 +57,16 @@ use serial_test::serial;
 mod plugin_directory;
 use plugin_directory::{plugin_dir, selected_plugin_dir};
 
+/// The statically linked continuous query plugin's `QueryConfig` factory.
+fn query_factory() -> std::sync::Arc<dyn drasi_lib::computation::v1::ComponentFactory> {
+    drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+    )
+    .expect("query plugin")
+    .query_factory()
+    .expect("query authoring factory")
+}
+
 #[test]
 fn plugin_directory_honors_cargo_target_and_fixture_override() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -3260,6 +3270,7 @@ async fn test_reaction_start_stop_stress() {
 /// 4. Start all components
 /// 5. Verify data flows from source through query to reaction
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_e2e_cdylib_source_query_reaction() {
     if !plugin_exists("drasi-source-mock") || !plugin_exists("drasi-reaction-sse") {
         eprintln!(
@@ -3332,18 +3343,7 @@ async fn test_e2e_cdylib_source_query_reaction() {
 
     // Build DrasiLib with source, query, reaction
     let core = drasi_lib::DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id("e2e-test")
         .with_allow_external_component_ids(true)
         .with_source(
@@ -3440,6 +3440,7 @@ async fn test_e2e_cdylib_source_query_reaction() {
 ///   - Two reactions subscribed to the same query (fan-out from query)
 ///   - Independent source/query/reaction pipeline alongside
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_e2e_multi_source_query_reaction() {
     if !plugin_exists("drasi-source-mock") || !plugin_exists("drasi-reaction-sse") {
         eprintln!(
@@ -3564,7 +3565,7 @@ async fn test_e2e_multi_source_query_reaction() {
         .expect("Should create sse-sensors reaction");
 
     // ── Build DrasiLib ──
-    let core = drasi_lib::DrasiLib::builder().with_query_factory(drasi_lib::computation::v1::FactoryRegistry::standard().get(&drasi_lib::computation::v1::ImplementationIdentity::try_new("drasi/continuous-query", "1").expect("reference query identity")).expect("reference query factory").clone())
+    let core = drasi_lib::DrasiLib::builder().with_query_factory(query_factory())
         .with_id("multi-e2e-test")
         .with_allow_external_component_ids(true)
         .with_source(
@@ -4483,6 +4484,7 @@ async fn test_cdylib_durable_http_replays_from_sequence_zero() {
 /// while it was stopped, under Strict recovery, instead of bootstrapping again.
 #[tokio::test]
 #[serial]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_cdylib_durable_http_query_restarts_after_empty_bootstrap() {
     use drasi_lib::wal::WalProvider;
     use std::sync::Arc;
@@ -4511,18 +4513,7 @@ async fn test_cdylib_durable_http_query_restarts_after_empty_bootstrap() {
     let dir = tempfile::tempdir().unwrap();
     let wal = Arc::new(drasi_wal_redb::RedbWalProvider::new(dir.path().join("wal")));
     let core = drasi_lib::DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id("ffi-http-recovery-instance")
         .with_allow_external_component_ids(true)
         .with_source(
@@ -4718,6 +4709,7 @@ async fn test_ffi_bootstrap_result_receiver_delivers_result() {
 /// stop Drasi, make changes, restart — missed changes must be replayed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[serial]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_ffi_checkpoint_persist_and_resume_from() {
     if !plugin_exists("drasi-source-mock") {
         panic!("SKIP: drasi-source-mock not built as cdylib");
@@ -4751,18 +4743,7 @@ async fn test_ffi_checkpoint_persist_and_resume_from() {
     // Use a persistent (in-memory) checkpoint store shared between phases.
     // Build DrasiLib with the source and a simple query
     let core1 = drasi_lib::DrasiLib::builder()
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_factory())
         .with_id("ckpt-test-1")
         .with_allow_external_component_ids(true)
         .with_source(

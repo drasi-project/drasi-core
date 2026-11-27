@@ -8,6 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::{
     computation::v1::*,
     config::{AssignedQueryConfig, ComponentReference, QueryConfig},
@@ -19,7 +20,7 @@ use drasi_lib::{
 };
 use drasi_reaction_application::{ApplicationReaction, ApplicationReactionHandle};
 use drasi_source_application::{
-    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle, PropertyMapBuilder,
+    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle,
 };
 use serde_json::json;
 
@@ -32,24 +33,29 @@ fn source_config() -> ApplicationSourceConfig {
     }
 }
 
-type SourceHandleSlot = Arc<Mutex<Option<ApplicationSourceHandle>>>;
-
-fn source_factory(
-    slot: SourceHandleSlot,
-    config: ApplicationSourceConfig,
-) -> impl FnOnce(ComponentId) -> Result<ApplicationSource> + Send {
-    move |id| {
-        let (source, handle) = ApplicationSource::new(id.clone(), config)?;
-        *slot.lock().expect("source handle slot lock") = Some(handle);
-        Ok(source)
-    }
-}
-
-fn take_source_handle(slot: &SourceHandleSlot) -> Result<ApplicationSourceHandle> {
-    slot.lock()
-        .expect("source handle slot lock")
-        .take()
-        .context("application source handle was not constructed")
+/// A built-in graph source named `name`, ready to add to an instance.
+fn graph_source(
+    name: &str,
+    id: &str,
+) -> Result<(
+    ComponentBatch,
+    drasi_lib::application::ApplicationSourceHandle,
+)> {
+    let id = ComponentId::try_new(id)?;
+    let stream = StreamId::try_new(format!("{id}/out"))?;
+    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
+        name,
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).expect("capacity"),
+    )?;
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(ComponentName::try_new(name)?, Box::new(source))
+        .bind_stream(output, stream)
+        .build()?;
+    Ok((batch, handle))
 }
 
 fn named_id(core: &DrasiLib, name: &drasi_core::ComponentName) -> Result<ComponentId> {
@@ -298,25 +304,15 @@ async fn remove_native_components(
 }
 
 async fn query_mutations(native: bool) -> Result<()> {
-    let left_input = Arc::new(Mutex::new(None));
-    let right_input = Arc::new(Mutex::new(None));
+    let (left, left_input) = graph_source("left", "00000000-0000-0000-0000-0000000007a1")?;
+    let (right, right_input) = graph_source("right", "00000000-0000-0000-0000-0000000007a2")?;
     let core = lib_integration_tests::query_builder()
         .with_allow_external_component_ids(true)
         .with_id(format!("mutation-{native}"))
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("left").expect("fixture component name"),
-            true,
-            source_factory(left_input.clone(), source_config()),
-        )
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("right").expect("fixture component name"),
-            true,
-            source_factory(right_input.clone(), source_config()),
-        )
+        .with_components(left)
+        .with_components(right)
         .build()
         .await?;
-    let left_input = take_source_handle(&left_input)?;
-    let right_input = take_source_handle(&right_input)?;
     for id in ["left", "right"] {
         named_component(&core, &drasi_core::ComponentName::try_new(id)?)?
             .wait_created()

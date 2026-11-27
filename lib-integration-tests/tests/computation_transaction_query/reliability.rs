@@ -4,10 +4,7 @@
 use super::*;
 use drasi_lib::config::{QueryJoinConfig, QueryJoinKeyConfig};
 
-async fn joined_query(
-    root: &Path,
-    progress: Arc<QuerySourceProgress>,
-) -> Result<ContinuousQueryTransformer> {
+async fn joined_query(root: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
     let query_id = ComponentId::try_new("cb395b4e-0cc9-5f81-82f5-b8aa1f76909b")?;
     // Inputs below arrive directly as streams, not named graph components.
     let config = drasi_lib::Query::cypher(drasi_core::ComponentName::try_new("query").expect("fixture component name"))
@@ -21,25 +18,16 @@ async fn joined_query(
         }])
         .build()?
         .with_assigned_id(query_id.clone());
-    let mut query = ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: "mixed-source".into(),
-            id: query_id,
-            query: config.query.clone(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out")?,
-            outbox_capacity: NonZeroUsize::new(8).expect("nonzero capacity"),
-        },
-        provider(root),
-        QueryOptions::default(),
-        QueryExecutionSettings::from_configuration(&config)?,
-        None,
+    plugin_query(
+        root,
+        "mixed-source",
+        query_id,
+        &config.query,
+        8,
+        &QueryExecutionSettings::from_configuration(&config)?,
+        Some(progress),
     )
-    .await?
-    .with_delivery_tracking()
-    .with_source_progress(progress)?;
-    query.start(&lifecycle_contexts::start()).await?;
-    Ok(query)
+    .await
 }
 
 fn source_input(
@@ -78,8 +66,8 @@ fn source_input(
     })
 }
 
-fn assert_joined(
-    query: &ContinuousQueryTransformer,
+async fn assert_joined(
+    query: &Query,
     orders: &BTreeMap<u64, i64>,
     customers: &BTreeMap<u64, String>,
 ) -> Result<()> {
@@ -90,7 +78,7 @@ fn assert_joined(
         }
     }
     let mut actual = BTreeMap::new();
-    for encoded in query.results().snapshot()?.rows.values() {
+    for encoded in results(query, None).await?.snapshot.rows.values() {
         let row = QueryChangeCodec::decode_row(encoded)?;
         let json = serde_json::to_value(row.values)?;
         let region = json["region"].as_str().context("region")?.to_owned();
@@ -165,7 +153,7 @@ async fn mixed_source_recovery() -> Result<()> {
             }
             let output = query.transform(input.clone()).await?;
             query.delivery_completed(&output).await?;
-            assert_joined(&query, &orders, &customers)?;
+            assert_joined(&query, &orders, &customers).await?;
             assert_eq!(
                 progress.snapshot().checkpoints
                     [&SourceProgressKey::Stream(StreamId::try_new(format!("{source}/out"))?)]
@@ -179,7 +167,7 @@ async fn mixed_source_recovery() -> Result<()> {
             query.stop(&lifecycle_contexts::stop()).await?;
             drop(query);
             query = joined_query(directory.path(), progress.clone()).await?;
-            assert_joined(&query, &orders, &customers)?;
+            assert_joined(&query, &orders, &customers).await?;
             for (source, input) in &last {
                 assert!(
                     query.transform(input.clone()).await?.is_empty(),
@@ -192,7 +180,7 @@ async fn mixed_source_recovery() -> Result<()> {
                     sequence
                 );
             }
-            assert_joined(&query, &orders, &customers)?;
+            assert_joined(&query, &orders, &customers).await?;
         }
     }
     assert_eq!((admitted, skipped), (32, 96));

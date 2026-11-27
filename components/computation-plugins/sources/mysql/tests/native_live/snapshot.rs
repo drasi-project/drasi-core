@@ -72,7 +72,7 @@ fn native_snapshot_requires_opt_in_and_the_actual_paired_owner() -> Result<()> {
     Ok(())
 }
 
-fn rows(query: &ContinuousQueryTransformer) -> Result<Vec<serde_json::Value>> {
+fn rows(query: &LiveQuery) -> Result<Vec<serde_json::Value>> {
     let mut rows = query
         .results()
         .snapshot()?

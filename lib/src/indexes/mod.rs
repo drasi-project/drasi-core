@@ -105,6 +105,7 @@ pub mod factory;
 pub use config::{StorageBackendConfig, StorageBackendRef, StorageBackendSpec};
 pub use factory::{IndexError, IndexFactory};
 
+#[cfg(test)]
 pub(crate) fn operation_error(
     query: &crate::ComponentId,
     operation: &str,
@@ -117,6 +118,7 @@ pub(crate) fn operation_error(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn check_clear(
     query: &crate::ComponentId,
     operation: &str,

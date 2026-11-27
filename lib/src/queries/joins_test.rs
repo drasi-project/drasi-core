@@ -17,7 +17,6 @@ mod query_joins_tests {
     use crate::channels::*;
     use crate::config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig};
     use crate::sources::convert_json_to_element_value;
-    use crate::sources::tests::{create_test_mock_source, TestMockSource};
     use crate::test_helpers::managers::{QueryManager, SourceManager};
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -64,7 +63,8 @@ mod query_joins_tests {
                 .collect(),
             auto_start: false,
             joins: Some(joins),
-            enable_bootstrap: true,
+            // Application sources supply no initial state.
+            enable_bootstrap: false,
             priority_queue_capacity: None,
             dispatch_buffer_capacity: None,
             dispatch_mode: None,
@@ -124,13 +124,13 @@ mod query_joins_tests {
         )
     }
 
-    /// Helper: register a source in the graph, then provision it in the source manager.
+    /// Helper: add a graph application source and return its input handle.
     async fn add_source(
         source_manager: &SourceManager,
         _graph: &crate::component_graph::ComponentGraphView,
-        source: crate::test_helpers::creation::SourceFixture<impl crate::sources::Source + 'static>,
-    ) -> anyhow::Result<()> {
-        source_manager.add(source).await
+        name: &str,
+    ) -> anyhow::Result<crate::application::ApplicationSourceHandle> {
+        source_manager.add_application(name).await
     }
 
     /// Helper: register a query in the graph, then provision it in the query manager.
@@ -148,13 +148,13 @@ mod query_joins_tests {
         let (query_manager, source_manager, graph) = create_test_environment().await;
 
         // Create two mock sources using instance-based approach
-        let vehicles_source = create_test_mock_source("vehicles".to_string());
-        let drivers_source = create_test_mock_source("drivers".to_string());
+        let vehicles_source = "vehicles";
+        let drivers_source = "drivers";
 
-        add_source(&source_manager, &graph, vehicles_source)
+        let vehicles_source = add_source(&source_manager, &graph, vehicles_source)
             .await
             .unwrap();
-        add_source(&source_manager, &graph, drivers_source)
+        let drivers_source = add_source(&source_manager, &graph, drivers_source)
             .await
             .unwrap();
 
@@ -198,30 +198,12 @@ mod query_joins_tests {
         .await;
 
         // Get mock source instances
-        let vehicles_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("vehicles")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("vehicles source should exist");
-        let drivers_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("drivers")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("drivers source should exist");
+        let vehicles_mock = vehicles_source.clone();
+        let drivers_mock = drivers_source.clone();
 
         // Downcast to MockSource to access inject_event
-        let vehicles_source = vehicles_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("Should be TestMockSource");
-        let drivers_source = drivers_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("Should be TestMockSource");
+        let vehicles_source = &vehicles_mock;
+        let drivers_source = &drivers_mock;
 
         // Push vehicle data
         let vehicle1 = create_node_with_properties(
@@ -236,7 +218,7 @@ mod query_joins_tests {
         );
 
         vehicles_source
-            .inject_event(SourceChange::Insert { element: vehicle1 })
+            .send(SourceChange::Insert { element: vehicle1 })
             .await
             .unwrap();
 
@@ -253,7 +235,7 @@ mod query_joins_tests {
         );
 
         drivers_source
-            .inject_event(SourceChange::Insert { element: driver1 })
+            .send(SourceChange::Insert { element: driver1 })
             .await
             .unwrap();
 
@@ -286,13 +268,13 @@ mod query_joins_tests {
         let (query_manager, source_manager, graph) = create_test_environment().await;
 
         // Setup sources using instance-based approach
-        let orders_source = create_test_mock_source("orders".to_string());
-        let restaurants_source = create_test_mock_source("restaurants".to_string());
+        let orders_source = "orders";
+        let restaurants_source = "restaurants";
 
-        add_source(&source_manager, &graph, orders_source)
+        let orders_source = add_source(&source_manager, &graph, orders_source)
             .await
             .unwrap();
-        add_source(&source_manager, &graph, restaurants_source)
+        let restaurants_source = add_source(&source_manager, &graph, restaurants_source)
             .await
             .unwrap();
 
@@ -335,28 +317,10 @@ mod query_joins_tests {
         .await;
 
         // Get mock source instances
-        let restaurants_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("restaurants")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("restaurants source");
-        let orders_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("orders")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("orders source");
-        let restaurants_source = restaurants_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
-        let orders_source = orders_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
+        let restaurants_mock = restaurants_source.clone();
+        let orders_mock = orders_source.clone();
+        let restaurants_source = &restaurants_mock;
+        let orders_source = &orders_mock;
 
         // Add initial data
         let restaurant1 = create_node_with_properties(
@@ -366,7 +330,7 @@ mod query_joins_tests {
             HashMap::from([("id", json!("REST001")), ("name", json!("Pizza Palace"))]),
         );
         restaurants_source
-            .inject_event(SourceChange::Insert {
+            .send(SourceChange::Insert {
                 element: restaurant1,
             })
             .await
@@ -383,7 +347,7 @@ mod query_joins_tests {
             ]),
         );
         orders_source
-            .inject_event(SourceChange::Insert {
+            .send(SourceChange::Insert {
                 element: order1.clone(),
             })
             .await
@@ -421,7 +385,7 @@ mod query_joins_tests {
             ]),
         );
         orders_source
-            .inject_event(SourceChange::Update {
+            .send(SourceChange::Update {
                 removed_properties: Default::default(),
                 element: updated_order,
             })
@@ -452,7 +416,7 @@ mod query_joins_tests {
             _ => panic!("Expected node element"),
         };
         orders_source
-            .inject_event(SourceChange::Delete { metadata })
+            .send(SourceChange::Delete { metadata })
             .await
             .unwrap();
 
@@ -481,17 +445,17 @@ mod query_joins_tests {
         let (query_manager, source_manager, graph) = create_test_environment().await;
 
         // Create three sources using instance-based approach
-        let orders_source = create_test_mock_source("orders".to_string());
-        let drivers_source = create_test_mock_source("drivers".to_string());
-        let restaurants_source = create_test_mock_source("restaurants".to_string());
+        let orders_source = "orders";
+        let drivers_source = "drivers";
+        let restaurants_source = "restaurants";
 
-        add_source(&source_manager, &graph, orders_source)
+        let orders_source = add_source(&source_manager, &graph, orders_source)
             .await
             .unwrap();
-        add_source(&source_manager, &graph, drivers_source)
+        let drivers_source = add_source(&source_manager, &graph, drivers_source)
             .await
             .unwrap();
-        add_source(&source_manager, &graph, restaurants_source)
+        let restaurants_source = add_source(&source_manager, &graph, restaurants_source)
             .await
             .unwrap();
 
@@ -541,39 +505,12 @@ mod query_joins_tests {
         .await;
 
         // Get mock source instances
-        let orders_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("orders")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("orders source");
-        let drivers_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("drivers")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("drivers source");
-        let restaurants_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("restaurants")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("restaurants source");
-        let orders_source = orders_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
-        let drivers_source = drivers_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
-        let restaurants_source = restaurants_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
+        let orders_mock = orders_source.clone();
+        let drivers_mock = drivers_source.clone();
+        let restaurants_mock = restaurants_source.clone();
+        let orders_source = &orders_mock;
+        let drivers_source = &drivers_mock;
+        let restaurants_source = &restaurants_mock;
 
         // Add data for all three sources
         let restaurant = create_node_with_properties(
@@ -583,7 +520,7 @@ mod query_joins_tests {
             HashMap::from([("id", json!("REST001")), ("name", json!("Burger Barn"))]),
         );
         restaurants_source
-            .inject_event(SourceChange::Insert {
+            .send(SourceChange::Insert {
                 element: restaurant,
             })
             .await
@@ -596,7 +533,7 @@ mod query_joins_tests {
             HashMap::from([("id", json!("DRV001")), ("name", json!("Alice Smith"))]),
         );
         drivers_source
-            .inject_event(SourceChange::Insert { element: driver })
+            .send(SourceChange::Insert { element: driver })
             .await
             .unwrap();
 
@@ -611,7 +548,7 @@ mod query_joins_tests {
             ]),
         );
         orders_source
-            .inject_event(SourceChange::Insert { element: order })
+            .send(SourceChange::Insert { element: order })
             .await
             .unwrap();
 
@@ -643,11 +580,11 @@ mod query_joins_tests {
         let (query_manager, source_manager, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
-        let source1 = create_test_mock_source("source1".to_string());
-        let source2 = create_test_mock_source("source2".to_string());
+        let source1 = "source1";
+        let source2 = "source2";
 
-        add_source(&source_manager, &graph, source1).await.unwrap();
-        add_source(&source_manager, &graph, source2).await.unwrap();
+        let source1 = add_source(&source_manager, &graph, source1).await.unwrap();
+        let source2 = add_source(&source_manager, &graph, source2).await.unwrap();
 
         let join_config = create_query_join_config(
             "TEST_JOIN",
@@ -692,28 +629,10 @@ mod query_joins_tests {
         .await;
 
         // Get mock source instances
-        let source1_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("source1")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("source1");
-        let source2_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("source2")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("source2");
-        let source1_source = source1_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
-        let source2_source = source2_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
+        let source1_mock = source1.clone();
+        let source2_mock = source2.clone();
+        let source1_source = &source1_mock;
+        let source2_source = &source2_mock;
 
         // Add nodes with non-matching link IDs
         let node_a = create_node_with_properties(
@@ -723,7 +642,7 @@ mod query_joins_tests {
             HashMap::from([("linkId", json!("LINK001"))]),
         );
         source1_source
-            .inject_event(SourceChange::Insert { element: node_a })
+            .send(SourceChange::Insert { element: node_a })
             .await
             .unwrap();
 
@@ -734,7 +653,7 @@ mod query_joins_tests {
             HashMap::from([("linkId", json!("LINK999"))]), // Different ID - no match
         );
         source2_source
-            .inject_event(SourceChange::Insert { element: node_b })
+            .send(SourceChange::Insert { element: node_b })
             .await
             .unwrap();
 
@@ -763,11 +682,11 @@ mod query_joins_tests {
         let (query_manager, source_manager, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
-        let source1 = create_test_mock_source("source1".to_string());
-        let source2 = create_test_mock_source("source2".to_string());
+        let source1 = "source1";
+        let source2 = "source2";
 
-        add_source(&source_manager, &graph, source1).await.unwrap();
-        add_source(&source_manager, &graph, source2).await.unwrap();
+        let source1 = add_source(&source_manager, &graph, source1).await.unwrap();
+        let source2 = add_source(&source_manager, &graph, source2).await.unwrap();
 
         let join_config = create_query_join_config(
             "NULL_TEST_JOIN",
@@ -812,28 +731,10 @@ mod query_joins_tests {
         .await;
 
         // Get mock source instances
-        let source1_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("source1")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("source1");
-        let source2_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("source2")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("source2");
-        let source1_source = source1_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
-        let source2_source = source2_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
+        let source1_mock = source1.clone();
+        let source2_mock = source2.clone();
+        let source1_source = &source1_mock;
+        let source2_source = &source2_mock;
 
         // Add node without the join property
         let node_a = create_node_with_properties(
@@ -843,7 +744,7 @@ mod query_joins_tests {
             HashMap::from([("otherprop", json!("value"))]), // Missing optionalId
         );
         source1_source
-            .inject_event(SourceChange::Insert { element: node_a })
+            .send(SourceChange::Insert { element: node_a })
             .await
             .unwrap();
 
@@ -854,7 +755,7 @@ mod query_joins_tests {
             HashMap::from([("optionalId", json!(null))]), // Null value
         );
         source2_source
-            .inject_event(SourceChange::Insert { element: node_b })
+            .send(SourceChange::Insert { element: node_b })
             .await
             .unwrap();
 
@@ -883,13 +784,13 @@ mod query_joins_tests {
         let (query_manager, source_manager, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
-        let products_source = create_test_mock_source("products".to_string());
-        let categories_source = create_test_mock_source("categories".to_string());
+        let products_source = "products";
+        let categories_source = "categories";
 
-        add_source(&source_manager, &graph, products_source)
+        let products_source = add_source(&source_manager, &graph, products_source)
             .await
             .unwrap();
-        add_source(&source_manager, &graph, categories_source)
+        let categories_source = add_source(&source_manager, &graph, categories_source)
             .await
             .unwrap();
 
@@ -937,28 +838,10 @@ mod query_joins_tests {
         .await;
 
         // Get mock source instances
-        let products_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("products")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("products");
-        let categories_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("categories")
-                    .expect("fixture component name"),
-            )
-            .await
-            .expect("categories");
-        let products_source = products_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
-        let categories_source = categories_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
+        let products_mock = products_source.clone();
+        let categories_mock = categories_source.clone();
+        let products_source = &products_mock;
+        let categories_source = &categories_mock;
 
         // Add category
         let category = create_node_with_properties(
@@ -968,7 +851,7 @@ mod query_joins_tests {
             HashMap::from([("id", json!("CAT001")), ("name", json!("Electronics"))]),
         );
         categories_source
-            .inject_event(SourceChange::Insert { element: category })
+            .send(SourceChange::Insert { element: category })
             .await
             .unwrap();
 
@@ -984,7 +867,7 @@ mod query_joins_tests {
                 ]),
             );
             products_source
-                .inject_event(SourceChange::Insert { element: product })
+                .send(SourceChange::Insert { element: product })
                 .await
                 .unwrap();
         }
@@ -1014,13 +897,13 @@ mod query_joins_tests {
         let (query_manager, source_manager, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
-        let users_source = create_test_mock_source("users".to_string());
-        let posts_source = create_test_mock_source("posts".to_string());
+        let users_source = "users";
+        let posts_source = "posts";
 
-        add_source(&source_manager, &graph, users_source)
+        let users_source = add_source(&source_manager, &graph, users_source)
             .await
             .unwrap();
-        add_source(&source_manager, &graph, posts_source)
+        let posts_source = add_source(&source_manager, &graph, posts_source)
             .await
             .unwrap();
 
@@ -1066,26 +949,10 @@ mod query_joins_tests {
         .await;
 
         // Get mock source instances AFTER query is started and subscribed
-        let users_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("users").expect("fixture component name"),
-            )
-            .await
-            .expect("users");
-        let posts_mock = source_manager
-            .get_source_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("posts").expect("fixture component name"),
-            )
-            .await
-            .expect("posts");
-        let users_source = users_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
-        let posts_source = posts_mock
-            .as_any()
-            .downcast_ref::<TestMockSource>()
-            .expect("MockSource");
+        let users_mock = users_source.clone();
+        let posts_mock = posts_source.clone();
+        let users_source = &users_mock;
+        let posts_source = &posts_mock;
 
         // Inject data after query is subscribed (simulates initial data load)
         let user1 = create_node_with_properties(
@@ -1095,7 +962,7 @@ mod query_joins_tests {
             HashMap::from([("userId", json!("USER001")), ("name", json!("Bob"))]),
         );
         users_source
-            .inject_event(SourceChange::Insert { element: user1 })
+            .send(SourceChange::Insert { element: user1 })
             .await
             .unwrap();
 
@@ -1110,7 +977,7 @@ mod query_joins_tests {
             ]),
         );
         posts_source
-            .inject_event(SourceChange::Insert { element: post1 })
+            .send(SourceChange::Insert { element: post1 })
             .await
             .unwrap();
 
@@ -1145,7 +1012,7 @@ mod query_joins_tests {
             ]),
         );
         posts_source
-            .inject_event(SourceChange::Insert { element: post2 })
+            .send(SourceChange::Insert { element: post2 })
             .await
             .unwrap();
 

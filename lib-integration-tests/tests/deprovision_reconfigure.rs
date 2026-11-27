@@ -829,6 +829,7 @@ async fn test_source_remove_stopped_with_cleanup() {
 
 /// Removing a reaction with cleanup=true calls deprovision.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_remove_with_cleanup_calls_deprovision() {
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("deprov-rxn-q-1").expect("fixture component name"),
@@ -897,6 +898,7 @@ async fn test_reaction_remove_with_cleanup_calls_deprovision() {
 
 /// Removing a reaction with cleanup=false does NOT call deprovision.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_remove_without_cleanup_skips_deprovision() {
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("deprov-rxn-q-2").expect("fixture component name"),
@@ -1099,6 +1101,7 @@ async fn test_source_update_stopped_replaces_without_restart() {
 
 /// Updating a running reaction stops it, replaces the instance, and restarts it.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_update_running_stops_and_restarts() {
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("reconfig-rxn-q-1").expect("fixture component name"),
@@ -1253,6 +1256,7 @@ async fn test_source_update_emits_reconfiguring_event() {
 
 /// Verify that Reconfiguring event is emitted during reaction update.
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_update_emits_reconfiguring_event() {
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("reconfig-evt-rxn-q").expect("fixture component name"),

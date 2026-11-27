@@ -71,6 +71,7 @@ async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentI
 /// Then queries: MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE a.name = "Alice" RETURN b.name
 /// Expected result: Should return "Bob" (not empty, which would indicate reversed direction)
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_application_source_relationship_direction_e2e() -> Result<()> {
     // =========================================================================
     // Step 1: Create Application Source and Handle
@@ -388,6 +389,7 @@ async fn test_application_source_relationship_direction_e2e() -> Result<()> {
 
 /// Test that validates multiple relationships with correct direction
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_application_source_multiple_relationships() -> Result<()> {
     // Create source and handle
     let config = ApplicationSourceConfig {

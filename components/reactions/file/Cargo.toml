@@ -51,7 +51,6 @@ utoipa = { workspace = true }
 [dev-dependencies]
 tokio-test = "0.4"
 tempfile = "3.0"
-drasi-source-application.workspace = true
 
 [features]
 dynamic-plugin = []

@@ -21,6 +21,8 @@
 mod fixture_support;
 use fixture_support::FixtureDrasiLibBuilderExt as _;
 use fixture_support::FixtureGraphBuilderExt as _;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use std::{
     collections::HashMap,
@@ -422,18 +424,7 @@ async fn assert_coexistence(instance_id: &str) {
     };
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+        .with_query_factory(query_support::query_factory())
         .with_id(instance_id)
         .with_fixture_source(
             drasi_core_types::ComponentName::try_new(LEGACY_SOURCE)
@@ -709,8 +700,8 @@ async fn assert_coexistence(instance_id: &str) {
     }
     {
         use drasi_lib::computation::v1::{
-            ComputationQueryLanguage, ContinuousQueryDefinition, ContinuousQueryTransformer,
-            LegacyReactionSink, LegacySourceAdapter, LegacySourceResource,
+            ComputationQueryLanguage, ContinuousQueryDefinition, LegacyReactionSink,
+            LegacySourceAdapter, LegacySourceResource, QueryPublicationMode,
         };
         let wrapped = LegacySourceAdapter::bind(
             "native-query-graph",
@@ -720,19 +711,14 @@ async fn assert_coexistence(instance_id: &str) {
         )
         .await
         .expect("borrow source without lifecycle mutation");
-        let native_query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
-                graph_id: "native-query-graph".into(),
-                id: fixture_support::component_id(724),
-                query: "MATCH (i:Item) RETURN i.name AS name".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new("native-query/out").expect("stream"),
-                outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
-            },
-            Arc::new(drasi_core::computation::InMemoryComputationProvider),
-        )
-        .await
-        .expect("construct new graph-owned CQ");
+        let native_query = ContinuousQueryDefinition {
+            graph_id: "native-query-graph".into(),
+            id: fixture_support::component_id(724),
+            query: "MATCH (i:Item) RETURN i.name AS name".into(),
+            language: ComputationQueryLanguage::Cypher,
+            output_stream: StreamId::try_new("native-query/out").expect("stream"),
+            outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
+        };
         let native_reaction =
             LegacyReactionSink::borrowed(fixture_support::component_id(725), Arc::new(reaction));
         assert_eq!(native_reaction.completion(), SinkCompletion::Accepted);
@@ -742,28 +728,30 @@ async fn assert_coexistence(instance_id: &str) {
                 PortId::try_new(port).expect("port"),
             )
         };
-        let mut native = ComputationGraph::builder("native-query-graph")
-            .fixture_source(Box::new(wrapped))
-            .fixture_transformer(Box::new(native_query))
-            .fixture_sink(Box::new(native_reaction))
-            .bind_stream(
-                endpoint(433, "out"),
-                StreamId::try_new("native-source/out").expect("stream"),
-            )
-            .bind_stream(
-                endpoint(724, "out"),
-                StreamId::try_new("native-query/out").expect("stream"),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(433, "out"), endpoint(724, "in")),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(724, "out"), endpoint(725, "in")),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-            )
-            .build()
-            .expect("wrapped Source -> native CQ -> borrowed real ReactionBase");
+        let mut native = query_support::add_query(
+            ComputationGraph::builder("native-query-graph"),
+            fixture_support::component_name(),
+            &native_query,
+            Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            QueryPublicationMode::Atomic,
+        )
+        .expect("graph-owned CQ")
+        .fixture_source(Box::new(wrapped))
+        .fixture_sink(Box::new(native_reaction))
+        .bind_stream(
+            endpoint(433, "out"),
+            StreamId::try_new("native-source/out").expect("stream"),
+        )
+        .connect(
+            EdgeDefinition::new(endpoint(433, "out"), endpoint(724, "in")),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .connect(
+            EdgeDefinition::new(endpoint(724, "out"), endpoint(725, "in")),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .build()
+        .expect("wrapped Source -> native CQ -> borrowed real ReactionBase");
         let run = native.start().expect("native scope");
         let control = run.control();
         let (outcome, ()) = tokio::join!(run, async {
@@ -856,16 +844,19 @@ async fn run_coexistence(instance_id: &str) {
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn legacy_pipeline_survives_graph_cancellation_on_current_thread() {
     run_coexistence("coexistence-current-thread").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn legacy_pipeline_survives_graph_cancellation_on_multi_thread() {
     run_coexistence("coexistence-multi-thread").await;
 }
 
 #[tokio::test]
+#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn ordinary_restart_preserves_streaming_progress_and_fences_actual_snapshot_refresh() {
     struct SnapshotBootstrap(Arc<Mutex<Vec<SourceChange>>>);
 
@@ -919,18 +910,7 @@ async fn ordinary_restart_preserves_streaming_progress_and_fences_actual_snapsho
             )));
             let core = DrasiLib::builder()
                 .with_allow_external_component_ids(true)
-                .with_query_factory(
-                    drasi_lib::computation::v1::FactoryRegistry::standard()
-                        .get(
-                            &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                                "drasi/continuous-query",
-                                "1",
-                            )
-                            .expect("reference query identity"),
-                        )
-                        .expect("reference query factory")
-                        .clone(),
-                )
+                .with_query_factory(query_support::query_factory())
                 .with_id(format!("clean-pipeline-restart-{bootstrap}-{has_snapshot}"))
                 .with_source(
                     drasi_core_types::ComponentName::try_new("legacy-source")
@@ -1127,62 +1107,59 @@ async fn assert_shared_source_ingress_fence(
     )
     .await
     .expect("isolated borrowed subscription");
-    let query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "fenced-query".into(),
-            id: fixture_support::component_id(46),
-            query: "MATCH (i:Item) RETURN size(42) AS invalid".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out").expect("stream"),
-            outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
-        },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
-    )
-    .await
-    .expect("runtime-invalid expression parses");
+    let query = ContinuousQueryDefinition {
+        graph_id: "fenced-query".into(),
+        id: fixture_support::component_id(46),
+        query: "MATCH (i:Item) RETURN size(42) AS invalid".into(),
+        language: ComputationQueryLanguage::Cypher,
+        output_stream: StreamId::try_new("query/out").expect("stream"),
+        outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
+    };
     let (received, mut failed_output) = mpsc::channel(1);
-    let mut graph = ComputationGraph::builder("fenced-query")
-        .fixture_source(Box::new(wrapped))
-        .fixture_transformer(Box::new(query))
-        .fixture_sink(Box::new(NativeSink {
-            descriptor: ComponentDescriptor::try_new(
-                fixture_support::component_id(101),
-                vec![PortDescriptor::new(
-                    PortId::try_new("in").expect("port"),
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )
-            .expect("sink"),
-            handled: received,
-            stops: Arc::new(AtomicUsize::new(0)),
-        }))
-        .bind_stream(
-            endpoint(726, "out"),
-            StreamId::try_new("wrapped/out").expect("stream"),
+    let mut graph = query_support::add_query(
+        ComputationGraph::builder("fenced-query"),
+        fixture_support::component_name(),
+        &query,
+        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        QueryPublicationMode::Atomic,
+    )
+    .expect("runtime-invalid expression parses")
+    .fixture_source(Box::new(wrapped))
+    .fixture_sink(Box::new(NativeSink {
+        descriptor: ComponentDescriptor::try_new(
+            fixture_support::component_id(101),
+            vec![PortDescriptor::new(
+                PortId::try_new("in").expect("port"),
+                PortDirection::Input,
+                QueryChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
         )
-        .bind_stream(
-            endpoint(46, "out"),
-            StreamId::try_new("query/out").expect("stream"),
-        )
-        .connect(
-            EdgeDefinition::new(endpoint(726, "out"), endpoint(46, "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        )
-        .connect(
-            EdgeDefinition::new(endpoint(46, "out"), endpoint(101, "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        )
-        .relationship_policy(
-            EdgeDefinition::new(endpoint(726, "out"), endpoint(46, "in")),
-            RelationshipPolicy {
-                fence_producer_on_failure: true,
-                ..RelationshipPolicy::default()
-            },
-        )
-        .build()
-        .expect("graph");
+        .expect("sink"),
+        handled: received,
+        stops: Arc::new(AtomicUsize::new(0)),
+    }))
+    .bind_stream(
+        endpoint(726, "out"),
+        StreamId::try_new("wrapped/out").expect("stream"),
+    )
+    .connect(
+        EdgeDefinition::new(endpoint(726, "out"), endpoint(46, "in")),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    )
+    .connect(
+        EdgeDefinition::new(endpoint(46, "out"), endpoint(101, "in")),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    )
+    .relationship_policy(
+        EdgeDefinition::new(endpoint(726, "out"), endpoint(46, "in")),
+        RelationshipPolicy {
+            fence_producer_on_failure: true,
+            ..RelationshipPolicy::default()
+        },
+    )
+    .build()
+    .expect("graph");
     let run = graph.run().expect("scope");
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {

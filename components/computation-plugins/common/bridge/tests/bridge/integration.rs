@@ -105,19 +105,6 @@ async fn receiver_core(
     receiver_core_gated(link, config, path, None).await
 }
 
-fn query_factory() -> Arc<dyn ComponentFactory> {
-    drasi_lib::computation::v1::FactoryRegistry::standard()
-        .get(
-            &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                "drasi/continuous-query",
-                "1",
-            )
-            .expect("reference query identity"),
-        )
-        .expect("reference query factory")
-        .clone()
-}
-
 async fn receiver_core_gated(
     link: Link,
     config: &BridgeConfig,
@@ -171,7 +158,6 @@ async fn receiver_core_gated(
         .build()?;
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
         .with_id("right")
         .with_components(batch)
         .build()
@@ -358,7 +344,6 @@ async fn exchange_each_portable_schema(link: Link) -> Result<()> {
             .build()?;
         let left = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_query_factory(query_factory())
             .with_id("left")
             .with_components(batch)
             .build()
@@ -451,7 +436,6 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
         .build()?;
     let left = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_query_factory(query_factory())
         .with_id("left")
         .with_components(batch)
         .build()

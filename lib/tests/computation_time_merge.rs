@@ -6,6 +6,8 @@ mod fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 mod computation_support;
+#[path = "query_support/mod.rs"]
+mod query_support;
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
@@ -727,30 +729,118 @@ async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() 
         outputs.iter().map(timestamp).collect::<Vec<_>>(),
         [10, 20, 80, 90]
     );
-    let mut query = ContinuousQueryTransformer::new(
-        ContinuousQueryDefinition {
-            graph_id: "merge-test".into(),
-            id: component(46),
-            query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: stream("query"),
-            outbox_capacity: size(8),
-        },
-        Arc::new(InMemoryComputationProvider),
-    )
-    .await
-    .unwrap();
-    query.start(&lifecycle_contexts::start()).await.unwrap();
-    for (index, output) in outputs.into_iter().enumerate() {
-        assert!(GraphChangeCodec::source_metadata(&output.envelope)
-            .unwrap()
-            .is_some());
-        let results = query.transform(input(output.envelope)).await.unwrap();
-        query.delivery_completed(&results).await.unwrap();
-        assert_eq!(query.results().snapshot().unwrap().rows.len(), index + 1);
-    }
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
     merger.stop(&lifecycle_contexts::stop()).await.unwrap();
+    let definition = ContinuousQueryDefinition {
+        graph_id: "merge-test".into(),
+        id: component(46),
+        query: "MATCH (n:Item) RETURN n.value AS value".into(),
+        language: ComputationQueryLanguage::Cypher,
+        output_stream: stream("query"),
+        outbox_capacity: size(8),
+    };
+    let expected = outputs.len();
+    let (sender, mut received) = tokio::sync::mpsc::channel(expected);
+    let builder = ComputationGraph::builder("merge-test")
+        .source(
+            ComponentName::try_new("merged").unwrap(),
+            Box::new(QuietSource {
+                descriptor: ComponentDescriptor::try_new(
+                    component(45),
+                    vec![PortDescriptor::new(
+                        port("out"),
+                        PortDirection::Output,
+                        GraphChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )
+                .unwrap(),
+                outputs: outputs
+                    .into_iter()
+                    .map(|output| {
+                        assert!(GraphChangeCodec::source_metadata(&output.envelope)
+                            .unwrap()
+                            .is_some());
+                        OutputEnvelope::new(port("out"), output.envelope)
+                    })
+                    .collect(),
+            }),
+        )
+        .sink(
+            ComponentName::try_new("rows").unwrap(),
+            Box::new(ForwardSink {
+                descriptor: ComponentDescriptor::try_new(
+                    component(47),
+                    vec![PortDescriptor::new(
+                        port("in"),
+                        PortDirection::Input,
+                        QueryChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )
+                .unwrap(),
+                sender,
+            }),
+        )
+        .bind_stream(endpoint(&component(45), "out"), stream("merge"))
+        .connect(
+            edge(&component(45), &component(46)),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
+        )
+        .connect(
+            edge(&component(46), &component(47)),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
+        );
+    let mut graph = query_support::add_query(
+        builder,
+        ComponentName::try_new("query").unwrap(),
+        &definition,
+        Arc::new(InMemoryComputationProvider),
+        QueryPublicationMode::Atomic,
+    )
+    .unwrap()
+    .build()
+    .unwrap();
+    let run = graph.start().unwrap();
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        for _ in 0..expected {
+            let envelope = received.recv().await.expect("query output");
+            let operations = envelope.changes().operations();
+            assert_eq!(operations.len(), 1);
+            assert!(matches!(operations[0], ChangeOperation::Added { .. }));
+        }
+        control.cancel();
+    });
+    assert!(matches!(result, Ok(()) | Err(GraphError::Cancelled)));
+    graph.shutdown().await.unwrap();
+}
+
+/// Forwards each received query output.
+struct ForwardSink {
+    descriptor: ComponentDescriptor,
+    sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
+}
+
+#[async_trait::async_trait]
+impl ComputationComponent for ForwardSink {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait::async_trait]
+impl EnvelopeSink for ForwardSink {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        self.sender.send(input.envelope).await?;
+        Ok(())
+    }
 }
 
 struct QuietSource {
