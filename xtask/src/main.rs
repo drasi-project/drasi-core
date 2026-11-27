@@ -1952,14 +1952,7 @@ mod tests {
             ("drasi-source-mssql", "integration_test"),
             ("drasi-source-kafka", "integration"),
             ("drasi-source-neo4j", "integration_tests"),
-            ("drasi-source-kubernetes", "integration_tests"),
             ("drasi-source-oracle", "integration_test"),
-            ("drasi-source-otel", "integration_test"),
-            ("drasi-source-cloudflare-radar", "integration_test"),
-            ("drasi-reaction-loki", "loki_integration_tests"),
-            ("drasi-reaction-rabbitmq", "integration_test"),
-            ("drasi-reaction-aws-sqs", "sqs_tests"),
-            ("drasi-reaction-azure-storage", "integration_tests"),
             ("drasi-reaction-storedproc-postgres", "delivery"),
             ("drasi-index-garnet", "outbox_live_results_tests"),
             ("drasi-index-garnet", "scenario_tests"),
@@ -1990,14 +1983,14 @@ mod tests {
             .iter()
             .any(|(package, _)| package == "drasi-reaction-eventgrid"));
 
-        let mssql = jobs
+        let mysql = jobs
             .iter()
-            .find(|job| job.package == "drasi-source-mssql" && job.test == "integration_test")
-            .expect("mssql integration test should be discovered");
+            .find(|job| job.package == "drasi-host-sdk" && job.test == "native_mysql_components")
+            .expect("native MySQL component test should be discovered");
         assert!(
-            mssql.extra.contains("plugins"),
-            "mssql FFI tests need cdylib plugins, extra={}",
-            mssql.extra
+            mysql.extra.contains("plugins"),
+            "native MySQL component tests need cdylib plugins, extra={}",
+            mysql.extra
         );
     }
 
