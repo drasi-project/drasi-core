@@ -217,6 +217,10 @@ impl Runtime {
                     if let Some(record) = desired.ordinary.iter_mut().find(|record| record.id == id)
                     {
                         record.name = name;
+                    } else if let Some(record) =
+                        desired.queries.iter_mut().find(|record| record.id == id)
+                    {
+                        record.name = name;
                     } else if let Some(record) = desired
                         .topology
                         .components
@@ -264,20 +268,19 @@ impl Runtime {
         let operation = if owner
             .configuration()?
             .desired
-            .ordinary
+            .queries
             .iter()
             .any(|record| record.id == id)
         {
-            let record =
-                crate::management::OrdinaryComponentDefinition::query(config.into_authoring())?
-                    .with_assigned_id(id.clone());
+            let record = crate::management::QueryDefinition::new(config.into_authoring())?
+                .with_assigned_id(id.clone());
             crate::management::AuthoringOperation::Edit {
                 generations: BTreeMap::from([(id.clone(), generation)]),
                 delete_owned_resources: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
                     let current = desired
-                        .ordinary
+                        .queries
                         .iter_mut()
                         .find(|record| record.id == id)
                         .ok_or_else(|| anyhow::anyhow!("query {id} was removed"))?;
@@ -313,7 +316,7 @@ impl Runtime {
         }
         let publication = self.control()?.registry_snapshot();
         let records = self.records_matching_at(&publication, |id| components.contains(id))?;
-        let queries = self.ordinary_queries_at(&publication)?;
+        let queries = self.query_declarations_at(&publication)?;
         let mut native = BTreeSet::new();
         for id in components {
             if let Some(record) = records.get(id) {
@@ -475,16 +478,24 @@ impl Runtime {
                         BTreeSet::new()
                     },
                     edit: Box::new(move |desired| {
-                        let before = desired.ordinary.len() + desired.topology.components.len();
+                        let members = |desired: &crate::management::DesiredInstance| {
+                            desired.ordinary.len()
+                                + desired.queries.len()
+                                + desired.topology.components.len()
+                        };
+                        let before = members(desired);
                         desired
                             .ordinary
+                            .retain(|record| !selected.contains(&record.id));
+                        desired
+                            .queries
                             .retain(|record| !selected.contains(&record.id));
                         desired
                             .topology
                             .components
                             .retain(|node| !selected.contains(node.descriptor.id()));
                         anyhow::ensure!(
-                            before != desired.ordinary.len() + desired.topology.components.len(),
+                            before != members(desired),
                             "component {id} is not owned by this configuration"
                         );
                         desired.topology.relationships.retain(|edge| {

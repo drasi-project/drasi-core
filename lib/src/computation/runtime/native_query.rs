@@ -24,10 +24,6 @@ pub(crate) fn query_members(
     publication: &GraphRegistrySnapshot,
     id: &ComponentId,
 ) -> std::collections::BTreeMap<ComponentId, ComponentGeneration> {
-    let reader = SourcePluginAdapterFactory::default()
-        .descriptor()
-        .implementation
-        .clone();
     let timer = QueryScheduledSourceFactory::default()
         .descriptor()
         .implementation
@@ -45,7 +41,7 @@ pub(crate) fn query_members(
                 .desired
                 .specifications
                 .get(helper)
-                .is_some_and(|spec| spec.implementation == reader || spec.implementation == timer)
+                .is_some_and(|spec| spec.implementation == timer)
                 && publication.desired.data_dependents(helper) == owner
             {
                 selected.push(helper.clone());
@@ -85,41 +81,40 @@ pub(super) async fn start_query(
     id: &ComponentId,
     expected: Option<ComponentGeneration>,
 ) -> anyhow::Result<()> {
-    if let Some(report) = request_query_start(control, id, expected).await? {
-        if report.summary != OperationSummary::Completed {
-            let observed = control.observed();
-            let native_declaration = control
-                .desired_snapshot()
-                .specifications
-                .get(id)
-                .is_some_and(|spec| !spec.dependencies.contains_key("declaration"));
-            if native_declaration
-                && observed.components.get(id).is_some_and(|node| {
-                    node.realization != RealizationState::Created && node.failure.is_none()
-                })
-            {
-                return super::accept_waiting_start(report, &observed);
-            }
-            let waiting: BTreeSet<_> = report
-                .components
-                .keys()
-                .filter_map(|id| {
-                    observed
-                        .components
-                        .get(id)
-                        .and_then(ObservedComponent::waiting_reason)
-                })
-                .collect();
-            if !waiting.is_empty() {
-                return Err(
-                    anyhow::Error::new(LifecycleReportError::Start(report)).context(format!(
-                        "Query '{id}' is not ready: {}",
-                        waiting.into_iter().collect::<Vec<_>>().join("; ")
-                    )),
-                );
-            }
-            return Err(LifecycleReportError::Start(report).into());
+    let report = request_query_start(control, id, expected).await?;
+    if report.summary != OperationSummary::Completed {
+        let observed = control.observed();
+        let native_declaration = control
+            .desired_snapshot()
+            .specifications
+            .get(id)
+            .is_some_and(|spec| !spec.dependencies.contains_key("declaration"));
+        if native_declaration
+            && observed.components.get(id).is_some_and(|node| {
+                node.realization != RealizationState::Created && node.failure.is_none()
+            })
+        {
+            return super::accept_waiting_start(report, &observed);
         }
+        let waiting: BTreeSet<_> = report
+            .components
+            .keys()
+            .filter_map(|id| {
+                observed
+                    .components
+                    .get(id)
+                    .and_then(ObservedComponent::waiting_reason)
+            })
+            .collect();
+        if !waiting.is_empty() {
+            return Err(
+                anyhow::Error::new(LifecycleReportError::Start(report)).context(format!(
+                    "Query '{id}' is not ready: {}",
+                    waiting.into_iter().collect::<Vec<_>>().join("; ")
+                )),
+            );
+        }
+        return Err(LifecycleReportError::Start(report).into());
     }
     Ok(())
 }
@@ -128,7 +123,7 @@ async fn request_query_start(
     control: &GraphControl,
     id: &ComponentId,
     expected: Option<ComponentGeneration>,
-) -> anyhow::Result<Option<StartReport>> {
+) -> anyhow::Result<StartReport> {
     let publication = control.registry_snapshot();
     let state = publication
         .observed
@@ -155,68 +150,12 @@ async fn request_query_start(
         .filter(|spec| publication.has_query_authoring(spec))
         .and_then(|spec| spec.dependencies.get("declaration"))
         .and_then(|resources| resources.first())
-        .map(|resource| {
-            publication
-                .resource(resource)?
-                .get::<OrdinaryQueryDeclaration>()
-        })
+        .map(|resource| publication.resource(resource)?.get::<QueryDeclaration>())
         .transpose()?;
-    let mut subscriptions = Vec::new();
-    let mut waiting_for_subscriptions = false;
-    if let Some(declaration) = declaration {
-        if let Some(cause) = &declaration.failure {
-            return Err(GraphError::Reported {
-                cause: cause.clone(),
-            }
-            .into());
-        }
-        for member in members.keys() {
-            let Some(specification) = publication.desired.specifications.get(member) else {
-                continue;
-            };
-            if let Some(resources) = specification.dependencies.get("subscription") {
-                for resource in resources {
-                    if !publication
-                        .observed
-                        .resources
-                        .get(resource)
-                        .is_some_and(|observed| {
-                            observed.realization == ResourceRealization::Created
-                        })
-                    {
-                        waiting_for_subscriptions = true;
-                        continue;
-                    }
-                    let subscription = publication
-                        .resource(resource)?
-                        .get::<LegacySourceSubscription>()?;
-                    subscription.prepare_start();
-                    subscriptions.push(subscription);
-                }
-            }
-        }
+    if let Some(cause) = declaration.and_then(|declaration| declaration.failure.clone()) {
+        return Err(GraphError::Reported { cause }.into());
     }
-    let mut activation = Box::pin(control.start_members(members.clone()));
-    let report = if subscriptions.is_empty() || waiting_for_subscriptions {
-        activation.await?
-    } else {
-        let subscribed = async {
-            for subscription in subscriptions {
-                subscription.wait_subscribed().await?;
-            }
-            Ok::<_, anyhow::Error>(())
-        };
-        tokio::select! {
-            biased;
-            report = &mut activation => report?,
-            result = subscribed => {
-                result?;
-                // Only the reply waiter is dropped; the graph still owns startup and cleanup.
-                return Ok(None);
-            }
-        }
-    };
-    Ok(Some(report))
+    Ok(control.start_members(members).await?)
 }
 
 pub(super) async fn stop_query(
@@ -443,12 +382,10 @@ impl Runtime {
         );
         self.query_observation_at(&publication, id)?;
         if self
-            .ordinary_queries_at(&publication)?
+            .query_declarations_at(&publication)?
             .contains_key(&id.clone())
         {
-            return self
-                .ordinary_query_update_plan(&publication, id, config)
-                .await;
+            return self.query_update_plan(&publication, id, config).await;
         }
         let query_id = id.clone();
         let original = publication
@@ -526,10 +463,6 @@ impl Runtime {
         )?
         .query_factory(factory)
         .with_catalog(catalog.as_ref().clone());
-        let reader = SourcePluginAdapterFactory::default()
-            .descriptor()
-            .implementation
-            .clone();
         let timer = QueryScheduledSourceFactory::default()
             .descriptor()
             .implementation
@@ -538,7 +471,6 @@ impl Runtime {
             .descriptor()
             .implementation
             .clone();
-        let mut sources = BTreeMap::new();
         let mut native_sources = BTreeMap::new();
         let seed_edge = original_config
             .bootstrap_provider
@@ -619,7 +551,6 @@ impl Runtime {
                 );
                 if edge.to.port.as_str() == "in"
                     && pipe.source_id.is_none()
-                    && pipe.source_dispatch.is_none()
                     && !pipe.drop_when_full
                     && pipe.source_rank == rank
                     && input_queue.as_ref() == Some(&pipe.queue)
@@ -629,21 +560,12 @@ impl Runtime {
                     continue;
                 }
             }
-            let spec = spec.ok_or_else(|| {
-                anyhow::anyhow!(
-                "query '{id}' has an externally supplied input; use computation topology operations"
-            )
-            })?;
             anyhow::ensure!(
-                spec.implementation == reader,
-                "query '{id}' has custom input connections; use computation topology operations"
+                spec.is_some(),
+                "query '{id}' has an externally supplied input; use computation topology operations"
             );
-            let subscription = publication
-                .resource(&dependency(spec, "subscription")?)?
-                .get::<LegacySourceSubscription>()?;
-            sources.insert(
-                subscription.host().id().to_owned(),
-                (subscription.host().clone(), subscription.options()),
+            anyhow::bail!(
+                "query '{id}' has custom input connections; use computation topology operations"
             );
         }
         let native_only =
@@ -683,38 +605,24 @@ impl Runtime {
                         .iter()
                         .any(|port| port.direction() == PortDirection::Output)
             });
-            if native_output || native_only {
-                let component = source.id()?.clone();
-                let explicit = source.port.clone();
-                builder = match (native_output, explicit) {
-                    (false, Some(port)) => builder.native_source(Endpoint::new(component, port))?,
-                    (false, None) => builder.pending_native_source(source.id()?)?,
-                    (true, explicit) => builder.native_source(
-                        publication.output_endpoint(&component, explicit.as_ref())?,
-                    )?,
-                };
-                continue;
-            }
-            let (mut host, options) = match sources.remove(source.id()?) {
-                Some(existing) => existing,
-                None => (
-                    self.source_host(source.id()?).await?,
-                    SourceSubscriptionOptions {
-                        borrowed_recovery: true,
-                        allow_broadcast_loss: true,
-                        ..Default::default()
-                    },
-                ),
+            anyhow::ensure!(
+                native_output
+                    || publication
+                        .desired
+                        .nodes
+                        .iter()
+                        .all(|node| source.component.as_id() != Some(node.descriptor.id())),
+                "query input '{}' has no graph output port",
+                source.component
+            );
+            let component = source.id()?.clone();
+            let explicit = source.port.clone();
+            builder = match (native_output, explicit) {
+                (false, Some(port)) => builder.native_source(Endpoint::new(component, port))?,
+                (false, None) => builder.pending_native_source(source.id()?)?,
+                (true, explicit) => builder
+                    .native_source(publication.output_endpoint(&component, explicit.as_ref())?)?,
             };
-            if publication
-                .desired
-                .subscriptions
-                .iter()
-                .any(|(from, to)| source.component.as_id() == Some(from) && to == &query_id)
-            {
-                host = self.source_host(source.id()?).await?;
-            }
-            builder = builder.source(host, options)?;
         }
         if native_only && config.enable_bootstrap && config.bootstrap_provider.is_none() {
             if let Some(bootstrap) = supplied_seed {
@@ -740,7 +648,7 @@ impl Runtime {
             builder = builder.query_provider(id, provider.0.clone(), publication_mode)?;
         }
         let mut batch = builder.query(config).build()?;
-        self.bind_batch_source_dependencies(&mut batch).await?;
+        self.bind_query_input_subscriptions(&mut batch)?;
         let generated_query = batch
             .definition
             .components
@@ -1288,63 +1196,6 @@ impl Query for NativeQuery {
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
-    }
-    async fn subscription_count(&self) -> usize {
-        let publication = self.control.registry_snapshot();
-        if publication
-            .observed
-            .components
-            .get(self.handle.id())
-            .is_none_or(|state| state.generation != self.handle.generation())
-        {
-            return 0;
-        }
-        let reader = SourcePluginAdapterFactory::default()
-            .descriptor()
-            .implementation
-            .clone();
-        let mut resources = BTreeSet::new();
-        for member in query_members(&publication, self.handle.id()).keys() {
-            let Some(specification) = publication.desired.specifications.get(member) else {
-                continue;
-            };
-            if specification.implementation == reader {
-                resources.extend(
-                    specification
-                        .dependencies
-                        .get("subscription")
-                        .into_iter()
-                        .flatten()
-                        .cloned(),
-                );
-            }
-        }
-        resources
-            .iter()
-            .filter(|resource| {
-                publication
-                    .observed
-                    .resources
-                    .get(*resource)
-                    .is_some_and(|state| state.realization == ResourceRealization::Created)
-            })
-            .filter(|resource| {
-                match publication
-                    .resource(resource)
-                    .and_then(|handle| handle.get::<LegacySourceSubscription>())
-                {
-                    Ok(subscription) => subscription.is_subscribed(),
-                    Err(error) => {
-                        log::warn!(
-                            "Could not inspect query '{}' subscription '{}': {error:#}",
-                            self.handle.id(),
-                            resource
-                        );
-                        false
-                    }
-                }
-            })
-            .count()
     }
     async fn subscribe(&self, _: ComponentId) -> anyhow::Result<QuerySubscriptionResponse> {
         let receiver = self.subscribe_native().await?;

@@ -147,7 +147,7 @@ fn builder(
 
 async fn ordinary_factory(volatile: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let native = factory()?.for_ordinary_queries()?;
+    let native = factory()?.query_authoring_factory()?;
     let implementation = native.descriptor().implementation.clone();
     let (source, sender) = source()?;
     let mut config = drasi_lib::Query::cypher(component_name()?)
@@ -400,21 +400,24 @@ async fn ordinary_native_queries_transfer_large_results_and_retained_history() -
     const ROWS_PER_BATCH: usize = 17;
     let directory = tempfile::tempdir()?;
     let (source, sender) = source()?;
-    let core = builder(directory.path(), factory()?.for_ordinary_queries()?, true)
-        .with_query(
-            drasi_lib::Query::cypher(component_name()?)
-                .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
-                .from_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source")
-                        .expect("fixture component name"),
-                )
-                .enable_bootstrap(false)
-                .with_outbox_capacity(BATCHES)
-                .build()?,
-        )
-        .with_component_batch_factory(source)
-        .build()
-        .await?;
+    let core = builder(
+        directory.path(),
+        factory()?.query_authoring_factory()?,
+        true,
+    )
+    .with_query(
+        drasi_lib::Query::cypher(component_name()?)
+            .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
+            .from_input_by_name(
+                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+            )
+            .enable_bootstrap(false)
+            .with_outbox_capacity(BATCHES)
+            .build()?,
+    )
+    .with_component_batch_factory(source)
+    .build()
+    .await?;
     let run = tokio::time::timeout(Duration::from_secs(120), async {
         core.start().await?;
         let mut subscription = core
@@ -504,10 +507,14 @@ async fn ordinary_native_queries_transfer_large_results_and_retained_history() -
 async fn ordinary_non_atomic() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let (source, sender) = source()?;
-    let core = builder(directory.path(), factory()?.for_ordinary_queries()?, true)
-        .with_component_batch_factory(source)
-        .build()
-        .await?;
+    let core = builder(
+        directory.path(),
+        factory()?.query_authoring_factory()?,
+        true,
+    )
+    .with_component_batch_factory(source)
+    .build()
+    .await?;
     let work = async {
         let source_id = core
             .component_by_name(&ComponentName::try_new("source")?)?
@@ -617,7 +624,7 @@ async fn ordinary_queries_use_native_memory_factory_multi_thread() -> Result<()>
 #[cfg(feature = "test-support")]
 async fn ordinary_clock(volatile: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let native = factory()?.for_ordinary_queries()?;
+    let native = factory()?.query_authoring_factory()?;
     let (source, sender) = source()?;
     let clock = drasi_lib::test_support::QueryTestControl::new(1000);
     let config = drasi_lib::Query::cypher(component_name()?)

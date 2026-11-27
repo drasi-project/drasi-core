@@ -28,6 +28,20 @@ use std::sync::{
 };
 use tokio::sync::{watch, Mutex};
 
+/// The resource that exposes a registered Source's host to its service record.
+pub(super) fn host_resource_id(
+    source: &ComponentId,
+) -> crate::computation::v1::GraphResult<crate::computation::v1::ResourceId> {
+    let encoded: String = source
+        .as_str()
+        .bytes()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(crate::computation::v1::ResourceId::try_new(format!(
+        "source-host/{encoded}"
+    ))?)
+}
+
 #[derive(Default)]
 struct Life {
     initialized: bool,

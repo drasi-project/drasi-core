@@ -697,31 +697,8 @@ impl LegacySourceSubscription {
     pub fn host(&self) -> &Arc<SourcePluginHost> {
         &self.host
     }
-    pub(crate) fn options(&self) -> SourceSubscriptionOptions {
-        self.options.clone()
-    }
     pub fn stream(&self) -> &StreamId {
         &self.stream
-    }
-    pub(crate) fn prepare_start(&self) {
-        self.phase.send_replace(SubscriptionPhase::Waiting);
-    }
-    pub(crate) fn is_subscribed(&self) -> bool {
-        matches!(*self.phase.borrow(), SubscriptionPhase::Ready)
-    }
-    pub(crate) async fn wait_subscribed(&self) -> anyhow::Result<()> {
-        let mut phase = self.phase.subscribe();
-        loop {
-            match phase.borrow_and_update().clone() {
-                SubscriptionPhase::Ready => return Ok(()),
-                SubscriptionPhase::Failed(error) => return Err(error.into()),
-                SubscriptionPhase::Closed => {
-                    anyhow::bail!("source subscription closed before binding")
-                }
-                _ => {}
-            }
-            phase.changed().await?;
-        }
     }
     fn checkpoint(
         &self,

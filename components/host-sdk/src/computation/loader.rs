@@ -118,8 +118,8 @@ impl NativePlugin {
         let mut next = registry.clone();
         for factory in &self.factories {
             next.register(factory.clone())?;
-            if factory.supports_ordinary_queries() {
-                next.register(factory.for_ordinary_queries()?)?;
+            if factory.supports_query_authoring() {
+                next.register(factory.query_authoring_factory()?)?;
             }
         }
         for factory in &self.bootstrap_factories {

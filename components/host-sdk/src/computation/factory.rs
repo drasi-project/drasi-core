@@ -1443,7 +1443,7 @@ impl ComponentFactory for NativeFactory {
             "native factory implementation, version, role or completion mismatch"
         );
         if specification.dependencies.contains_key("catalog") {
-            if self.supports_ordinary_queries() {
+            if self.supports_query_authoring() {
                 anyhow::bail!(
                     "native query implementation '{}' does not bind a query result catalog; \
                      declare the query with implementation '{}' to use a 'catalog' dependency",

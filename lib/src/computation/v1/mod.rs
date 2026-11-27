@@ -294,8 +294,7 @@ mod query_construction;
 pub use query_configuration::QueryMiddlewareResource as MiddlewareRegistryResource;
 pub use query_configuration::*;
 pub use query_construction::{
-    validate_query_sources, QueryAuthoring, QueryConstruction, QueryConstructor,
-    QueryFactoryNotRegistered,
+    QueryAuthoring, QueryConstruction, QueryConstructor, QueryFactoryNotRegistered,
 };
 mod query_catalog;
 pub use query_catalog::*;

@@ -382,17 +382,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     let saved = drasi
         .desired_configuration()
         .expect("accepted waiting configuration");
-    let queries: Vec<_> = saved
-        .desired
-        .ordinary
-        .iter()
-        .filter(|record| {
-            matches!(
-                &record.component,
-                drasi_lib::management::OrdinaryComponent::Query { .. }
-            )
-        })
-        .collect();
+    let queries = &saved.desired.queries;
     assert_eq!(queries.len(), 1);
     assert_eq!(queries[0].id, query_id);
     if declare_before_start {

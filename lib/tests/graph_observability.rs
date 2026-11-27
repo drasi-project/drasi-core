@@ -1451,7 +1451,6 @@ async fn queue_edge_info_reports_each_producer_of_a_shared_input_queue() {
         capacity: 8,
         source_rank: rank,
         source_id: None,
-        source_dispatch: None,
         drop_when_full: false,
     };
     let mut graph = ComputationGraph::builder("fan-in")

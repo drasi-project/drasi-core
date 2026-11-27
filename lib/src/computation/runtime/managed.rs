@@ -2,11 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::management::{OrdinaryComponent, OrdinaryComponentRecord, OrdinaryComponentResolver};
+use crate::management::{
+    OrdinaryComponent, OrdinaryComponentRecord, OrdinaryComponentResolver, QueryRecord,
+};
 
 pub(super) struct ManagedQueryContext<'a> {
-    pub(super) record: &'a OrdinaryComponentRecord,
-    pub(super) sources: &'a BTreeMap<ComponentId, Arc<SourcePluginHost>>,
+    pub(super) record: &'a QueryRecord,
     pub(super) components: &'a BTreeMap<ComponentId, QueryInputDeclaration>,
 }
 
@@ -37,6 +38,7 @@ impl Runtime {
     pub(crate) async fn managed_components(
         self: &Arc<Self>,
         records: &[OrdinaryComponentRecord],
+        query_records: &[QueryRecord],
         native: &DesiredTopology,
         previous: &DesiredTopology,
         factories: &FactoryRegistry,
@@ -45,15 +47,18 @@ impl Runtime {
         updates: &[crate::management::AcceptedComponentUpdate],
     ) -> anyhow::Result<ComponentBatch> {
         let publication = self.control()?.registry_snapshot();
-        let requested: BTreeSet<_> = records.iter().map(|record| record.id.clone()).collect();
+        let requested: BTreeSet<_> = records
+            .iter()
+            .map(|record| record.id.clone())
+            .chain(query_records.iter().map(|record| record.id.clone()))
+            .collect();
         // Removed members may be awaiting cleanup with their resource binding already withdrawn.
         let current = self.records_matching_at(&publication, |id| requested.contains(id))?;
-        let queries = self.ordinary_queries_at(&publication)?;
+        let queries = self.query_declarations_at(&publication)?;
         let mut batch = ComponentBatch {
             definition: crate::management::DesiredInstance::default().topology,
             bindings: TopologyBindings::default(),
         };
-        let mut sources = BTreeMap::new();
         let mut projected: BTreeMap<_, _> = native
             .components
             .iter()
@@ -65,31 +70,26 @@ impl Runtime {
             })
             .collect();
 
-        for record in records {
-            if matches!(record.component, OrdinaryComponent::Query { .. }) {
-                let factory = self.query_factory().ok_or(QueryFactoryNotRegistered)?;
-                let descriptor = factory
-                    .query_authoring()
-                    .ok_or(QueryFactoryNotRegistered)?
-                    .query_descriptor(record.id.clone())?;
-                anyhow::ensure!(
-                    descriptor.id() == &record.id,
-                    "query factory substituted its assigned UUID"
-                );
-                projected.insert(
-                    record.id.clone(),
-                    QueryInputDeclaration {
-                        descriptor,
-                        primary_ports: factory.primary_ports(),
-                    },
-                );
-            }
+        for record in query_records {
+            let factory = self.query_factory().ok_or(QueryFactoryNotRegistered)?;
+            let descriptor = factory
+                .query_authoring()
+                .ok_or(QueryFactoryNotRegistered)?
+                .query_descriptor(record.id.clone())?;
+            anyhow::ensure!(
+                descriptor.id() == &record.id,
+                "query factory substituted its assigned UUID"
+            );
+            projected.insert(
+                record.id.clone(),
+                QueryInputDeclaration {
+                    descriptor,
+                    primary_ports: factory.primary_ports(),
+                },
+            );
         }
 
-        for record in records
-            .iter()
-            .filter(|record| !matches!(record.component, OrdinaryComponent::Query { .. }))
-        {
+        for record in records {
             let update = updates
                 .iter()
                 .find(|update| update.component_id == record.id);
@@ -161,9 +161,6 @@ impl Runtime {
                             .is_some_and(|old| record.same_construction(&old))
                 });
             if let Some(local) = local {
-                if let Value::Source(source) = &local.value {
-                    sources.insert(record.id.clone(), source.borrowed.clone());
-                }
                 if let Value::Reaction(reaction) = &local.value {
                     reaction.bind_committed(&record.references()?)?;
                 }
@@ -187,9 +184,6 @@ impl Runtime {
                 };
                 merge(&mut batch, declaration)?;
             } else if let Some(retained) = retained {
-                if let Value::Source(source) = &retained.value {
-                    sources.insert(record.id.clone(), source.borrowed.clone());
-                }
                 if let Value::Reaction(reaction) = &retained.value {
                     reaction.bind_committed(&record.references()?)?;
                 }
@@ -234,7 +228,6 @@ impl Runtime {
                             self.control()?,
                             Arc::downgrade(self),
                         );
-                        sources.insert(record.id.clone(), source.borrowed.clone());
                         Value::Source(source)
                     }
                     OrdinaryComponent::Reaction { inputs, .. } => {
@@ -257,9 +250,6 @@ impl Runtime {
                             ),
                             self,
                         ))
-                    }
-                    OrdinaryComponent::Query { .. } => {
-                        unreachable!("queries are compiled separately")
                     }
                     OrdinaryComponent::ProcessLocal { .. } => {
                         unreachable!("process-local bindings are handled before reconstruction")
@@ -313,10 +303,7 @@ impl Runtime {
             );
         }
 
-        for record in records
-            .iter()
-            .filter(|record| matches!(record.component, OrdinaryComponent::Query { .. }))
-        {
+        for record in query_records {
             let update = updates
                 .iter()
                 .find(|update| update.component_id == record.id);
@@ -339,13 +326,13 @@ impl Runtime {
                     .into_keys()
                     .collect();
                 let inputs = record
-                    .references()?
+                    .references()
                     .into_iter()
                     .filter_map(|input| input.as_id().cloned())
                     .collect();
                 retain_members(previous, &publication, &members, &inputs)?
             } else {
-                let config = record.query_configuration()?;
+                let config = record.query_configuration();
                 let catalog = publication
                     .desired
                     .specifications
@@ -357,10 +344,9 @@ impl Runtime {
                     .map(|catalog| (*catalog).clone());
                 let context = ManagedQueryContext {
                     record,
-                    sources: &sources,
                     components: &projected,
                 };
-                self.ordinary_query_batch_with_context(&config, catalog, Some(&context))
+                self.query_batch_with_context(&config, catalog, Some(&context))
                     .await?
             };
             if retaining && publication.desired.component_by_id(&record.id).is_some() && !failed {
@@ -368,7 +354,7 @@ impl Runtime {
                     .into_keys()
                     .collect();
                 let inputs = record
-                    .references()?
+                    .references()
                     .into_iter()
                     .filter_map(|input| input.as_id().cloned())
                     .collect();
@@ -413,44 +399,6 @@ impl Runtime {
                 node.lifecycle.auto_start = record.auto_start;
                 if node.descriptor.id() == &record.id {
                     node.name = record.name.clone();
-                }
-            }
-            let source_owners: BTreeSet<_> = current
-                .values()
-                .filter(|record| matches!(record.value, Value::Source(_)))
-                .map(|record| record.resource.clone())
-                .collect();
-            query
-                .definition
-                .resources
-                .retain(|resource| !source_owners.contains(&resource.id));
-            query
-                .bindings
-                .resources
-                .retain(|id, _| !source_owners.contains(id));
-            for (id, host) in &sources {
-                let resource = ComputationPipelineBuilder::source_resource_id(id)?;
-                if query
-                    .definition
-                    .resources
-                    .iter()
-                    .any(|spec| spec.id == resource)
-                {
-                    if batch
-                        .definition
-                        .resources
-                        .iter()
-                        .any(|spec| spec.id == resource)
-                    {
-                        query
-                            .definition
-                            .resources
-                            .retain(|spec| spec.id != resource);
-                        query.definition.resource_dependencies.remove(&resource);
-                        query.bindings.resources.remove(&resource);
-                    } else {
-                        query.bindings.resources.insert(resource, host.resource());
-                    }
                 }
             }
             merge(&mut batch, query)?;
@@ -583,7 +531,7 @@ impl Runtime {
             ..Default::default()
         };
         if let Value::Source(source) = &record.value {
-            let host_id = ComputationPipelineBuilder::source_resource_id(&definition.id)?;
+            let host_id = source::host_resource_id(&definition.id)?;
             specification
                 .dependencies
                 .insert("source_host".into(), vec![host_id.clone()]);

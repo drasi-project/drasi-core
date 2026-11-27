@@ -280,8 +280,7 @@ impl Driver {
                 let additions = queries
                     .into_iter()
                     .map(|query| {
-                        OrdinaryComponentDefinition::query(query)
-                            .map(NewComponentDefinition::Ordinary)
+                        super::super::QueryDefinition::new(query).map(NewComponentDefinition::Query)
                     })
                     .collect::<Result<Vec<_>>>()?;
                 let input = ConfigurationRequest::adding(additions);
@@ -419,6 +418,7 @@ impl Driver {
             let (name, requested) = match &definition {
                 NewComponentDefinition::Native(definition) => (&definition.name, &definition.id),
                 NewComponentDefinition::Ordinary(definition) => (&definition.name, &definition.id),
+                NewComponentDefinition::Query(definition) => (&definition.name, &definition.id),
             };
             if let Some(id) = requested {
                 control.check_new_component(id, name, false)?;
@@ -436,13 +436,14 @@ impl Driver {
                 NewComponentDefinition::Ordinary(definition) => {
                     anyhow::ensure!(!matches!(definition.component, OrdinaryComponent::ProcessLocal { .. }),
                         "process-local bindings can only be supplied through the instance construction API");
-                    if matches!(definition.component, OrdinaryComponent::Query { .. }) {
-                        anyhow::ensure!(
-                            self.runtime.query_factory().is_some(),
-                            QueryFactoryNotRegistered
-                        );
-                    }
                     desired.ordinary.push(definition.with_assigned_id(id));
+                }
+                NewComponentDefinition::Query(definition) => {
+                    anyhow::ensure!(
+                        self.runtime.query_factory().is_some(),
+                        QueryFactoryNotRegistered
+                    );
+                    desired.queries.push(definition.with_assigned_id(id));
                 }
                 NewComponentDefinition::Native(definition) => {
                     let factory = self
@@ -794,7 +795,7 @@ impl Driver {
                 if scoped { ids.require_owned(id)?; }
                 else { ids.allocate_requested(Some(id.clone()))?; }
             }
-            self.runtime.bind_batch_source_dependencies(batch).await?;
+            self.runtime.bind_query_input_subscriptions(batch)?;
             let current = control.registry_snapshot();
             let existing = current.desired.resources.keys().filter_map(|id| {
                 current.resource(id).ok().map(|handle| (id.clone(), handle))

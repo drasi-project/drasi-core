@@ -809,7 +809,7 @@ async fn pending_reconstruction_binds_names_once_without_replaying_completed_con
         .is_empty());
 
     let query = || {
-        OrdinaryComponentDefinition::query(
+        drasi_lib::management::QueryDefinition::new(
             drasi_lib::Query::cypher(
                 drasi_core_types::ComponentName::try_new("later").expect("fixture component name"),
             )
@@ -820,7 +820,7 @@ async fn pending_reconstruction_binds_names_once_without_replaying_completed_con
         )
     };
     let added = core
-        .create_managed_ordinary_component(
+        .create_managed_query(
             core.desired_configuration()?.revision,
             "dependency",
             query()?,
@@ -843,14 +843,14 @@ async fn pending_reconstruction_binds_names_once_without_replaying_completed_con
     let saved = core.desired_configuration()?;
     let mut desired = saved.desired;
     desired
-        .ordinary
+        .queries
         .iter_mut()
         .find(|record| record.id == query_id)
-        .expect("managed ordinary update fixture")
+        .expect("managed query update fixture")
         .name = name("renamed");
     core.apply_desired_state(saved.revision, "rename-dependency", desired)
         .await?;
-    core.create_managed_ordinary_component(
+    core.create_managed_query(
         core.desired_configuration()?.revision,
         "reused-name",
         query()?,

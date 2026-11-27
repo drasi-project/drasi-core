@@ -17,11 +17,13 @@ pub use transitions::{
 mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
 mod ordinary;
+mod queries;
 mod updates;
 pub use ordinary::{
     OrdinaryComponent, OrdinaryComponentDefinition, OrdinaryComponentRecord,
     OrdinaryComponentResolver, OrdinaryComponentUpdateContext, ProcessLocalComponentKind,
 };
+pub use queries::{QueryDefinition, QueryRecord};
 pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -64,6 +66,10 @@ pub struct DesiredInstance {
     /// authoritative settings, not snapshots of constructed plugin objects.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ordinary: Vec<OrdinaryComponentRecord>,
+    /// Query recipes, including pending and failed declarations. The registered
+    /// query factory compiles them; they are not snapshots of constructed queries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queries: Vec<QueryRecord>,
     /// A revision-bound, persisted authorization to abandon a removed domain's
     /// pending obligations. This neither deletes nor resets its stored data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,6 +82,7 @@ impl Default for DesiredInstance {
             version: 2,
             retirement: None,
             ordinary: Vec::new(),
+            queries: Vec::new(),
             topology: crate::computation::v1::ComputationGraph::empty(
                 crate::computation::components::INSTANCE_GRAPH_ID,
             )
@@ -97,6 +104,7 @@ impl From<DesiredTopology> for DesiredInstance {
             topology,
             retirement: None,
             ordinary: Vec::new(),
+            queries: Vec::new(),
         }
     }
 }
@@ -332,6 +340,20 @@ impl crate::DrasiLib {
             .await
             .map_err(Into::into)
     }
+    /// Assign and accept a query recipe before construction. Retry the same
+    /// request ID and original input to recover its original UUID/receipt.
+    pub async fn create_managed_query(
+        &self,
+        expected_revision: u64,
+        request_id: impl Into<String>,
+        definition: QueryDefinition,
+    ) -> crate::Result<AcceptanceReceipt> {
+        self.management()?
+            .create_query(expected_revision, request_id.into(), definition)
+            .await
+            .map_err(Into::into)
+    }
+
     /// Allocate and durably accept one reconstructible component. Reusing the
     /// request ID and identical input returns the same assigned UUID even after
     /// deletion; it never readmits the removed object.

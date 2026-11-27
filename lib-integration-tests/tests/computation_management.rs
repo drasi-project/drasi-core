@@ -152,10 +152,10 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         .with_storage_backend(drasi_lib::StorageBackendRef::Named("rocks".into()))
         .build()?;
     let receipt = core
-        .create_managed_ordinary_component(
+        .create_managed_query(
             receipt.revision,
             "query",
-            OrdinaryComponentDefinition::query(query.clone())?,
+            drasi_lib::management::QueryDefinition::new(query.clone())?,
         )
         .await?;
     assert!(receipt.durable);

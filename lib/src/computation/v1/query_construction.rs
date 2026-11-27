@@ -12,7 +12,7 @@ use drasi_query_common::QueryExecutionSettingsExt;
 #[error("Query creation requires an explicitly registered query factory; use with_query_factory on DrasiLibBuilder or query_factory on ComputationPipelineBuilder")]
 pub struct QueryFactoryNotRegistered;
 
-/// Ordinary query authoring is separate from the selected execution implementation.
+/// Query authoring is separate from the selected execution implementation.
 pub trait QueryAuthoring: Send + Sync {
     fn query_descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor>;
 
@@ -49,7 +49,6 @@ pub struct QueryConstruction {
     pub transport_sequence: Option<Arc<std::sync::atomic::AtomicU64>>,
     pub scheduling: Option<Arc<QuerySchedulingResource>>,
     pub configuration: Option<QueryConfig>,
-    pub source_hosts: Vec<Arc<SourcePluginHost>>,
     pub default_dispatch_capacity: usize,
     pub reset_configuration: bool,
     pub defer_build: bool,
@@ -58,7 +57,8 @@ pub struct QueryConstruction {
     pub edge_bootstrap: bool,
     /// The factory's declaration for this instance; the constructed query must report it.
     pub description: drasi_computation_contracts::ComponentDescription,
-    pub(super) declaration: Option<Arc<super::query_configuration::OrdinaryQueryDeclaration>>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) declaration: Option<Arc<super::query_configuration::QueryDeclaration>>,
 }
 
 /// Execution construction behind the existing query authoring and validation path.
@@ -93,24 +93,6 @@ pub trait QueryConstructor: Send + Sync {
         &self,
         construction: QueryConstruction,
     ) -> Result<ConstructedComponent, ComponentCreationError>;
-}
-
-pub fn validate_query_sources(
-    persistent: bool,
-    query: &ComponentId,
-    sources: &[Arc<SourcePluginHost>],
-) -> anyhow::Result<()> {
-    if persistent {
-        for source in sources {
-            anyhow::ensure!(
-                source.source()?.supports_replay(),
-                "IncompatibleSource: sources that do not support replay cannot feed persistent query '{}' (source '{}', supports_replay=false)",
-                query,
-                source.id()
-            );
-        }
-    }
-    Ok(())
 }
 
 fn optional<T: Any + Send + Sync>(
@@ -175,26 +157,8 @@ impl QueryConstruction {
             .unwrap_or_default();
         let middleware = optional::<QueryMiddlewareResource>(&context, "middleware")?
             .map(|resource| resource.0.clone());
-        let mut declaration = optional::<super::query_configuration::OrdinaryQueryDeclaration>(
-            &context,
-            "declaration",
-        )?
-        .map(|declaration| (*declaration).clone());
-        if let Some(declaration) = &mut declaration {
-            if context
-                .specification
-                .dependencies
-                .contains_key("source_hosts")
-            {
-                declaration.sources = context
-                    .resources::<SourcePluginHost>("source_hosts")
-                    .map_err(ComponentCreationError::terminal)?;
-            }
-        }
-        let source_hosts = declaration
-            .as_ref()
-            .map(|declaration| declaration.sources.clone())
-            .unwrap_or_default();
+        let declaration =
+            optional::<super::query_configuration::QueryDeclaration>(&context, "declaration")?;
         let default_dispatch_capacity = declaration
             .as_ref()
             .map_or(1000, |declaration| declaration.default_dispatch_capacity);
@@ -229,7 +193,6 @@ impl QueryConstruction {
                 .map(|config| serde_json::from_value(config.clone()))
                 .transpose()
                 .map_err(ComponentCreationError::terminal)?,
-            source_hosts,
             default_dispatch_capacity,
             reset_configuration: config
                 .get("reset_configuration")
@@ -239,7 +202,7 @@ impl QueryConstruction {
                 .get("defer_build")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
-            declaration: declaration.map(Arc::new),
+            declaration,
         })
     }
 }

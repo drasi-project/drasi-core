@@ -2030,14 +2030,6 @@ impl ComputationComponent for NativeComponentProxy {
             .transpose()?
             .flatten();
         let result = async {
-            if let Some(binding) = &self.query_construction {
-                let construction = &binding.construction;
-                validate_query_sources(
-                    !construction.provider.is_volatile(),
-                    &construction.definition.id,
-                    &construction.source_hosts,
-                )?;
-            }
             if let Some(processing) = &mut self.processing {
                 processing.open().await?;
             }

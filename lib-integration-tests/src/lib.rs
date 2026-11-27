@@ -20,7 +20,7 @@ pub fn query_factory() -> Arc<dyn ComponentFactory> {
                     factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
                 })
                 .expect("native indexed query factory")
-                .for_ordinary_queries()
+                .query_authoring_factory()
                 .expect("native query authoring")
         })
         .clone()

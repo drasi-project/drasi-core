@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::computation::v1::OrdinaryQueryDeclaration;
+use crate::computation::v1::QueryDeclaration;
 
 pub(super) fn bind_inputs(
     config: &mut QueryConfig,
@@ -52,7 +52,7 @@ impl Runtime {
         loop {
             let publication = control.registry_snapshot();
             let mut candidate = None;
-            for (query, declaration) in self.ordinary_queries_at(&publication)? {
+            for (query, declaration) in self.query_declarations_at(&publication)? {
                 if attempted.contains(&query)
                     || declaration.managed.is_some()
                     || declaration.failure.is_some()
@@ -117,7 +117,7 @@ impl Runtime {
                 for (query, specification) in &publication.desired.specifications {
                     if attempted.contains(query)
                         || self
-                            .ordinary_queries_at(&publication)?
+                            .query_declarations_at(&publication)?
                             .get(query)
                             .is_some_and(|declaration| declaration.managed.is_some())
                         || !publication.has_query_authoring(specification)
@@ -191,7 +191,7 @@ impl Runtime {
             attempted.insert(query.clone());
             let resolved = control.registry_snapshot();
             let failed_declaration = self
-                .ordinary_queries_at(&resolved)?
+                .query_declarations_at(&resolved)?
                 .get(&query)
                 .is_some_and(|declaration| declaration.failure.is_some());
             if !failed_declaration {
@@ -222,7 +222,7 @@ impl Runtime {
         let control = self.control()?;
         let publication = control.registry_snapshot();
         let handle = control.component_handle_by_id(id)?;
-        if self.ordinary_queries_at(&publication)?.contains_key(id) {
+        if self.query_declarations_at(&publication)?.contains_key(id) {
             return Ok(handle
                 .with_lifecycle_members(super::native_query::query_members(&publication, id))?);
         }
@@ -246,7 +246,7 @@ impl Runtime {
         );
         let mut selected = handle.clone();
         if self
-            .ordinary_queries_at(&publication)?
+            .query_declarations_at(&publication)?
             .get(handle.id())
             .is_some_and(|declaration| declaration.failure.is_some())
         {
@@ -261,7 +261,7 @@ impl Runtime {
                 status.error
             );
             if let Some(cause) = self
-                .ordinary_queries_at(&control.registry_snapshot())?
+                .query_declarations_at(&control.registry_snapshot())?
                 .get(handle.id())
                 .and_then(|declaration| declaration.failure.clone())
             {
@@ -331,7 +331,7 @@ impl Runtime {
         })
     }
 
-    pub(super) async fn ordinary_query_update_plan(
+    pub(super) async fn query_update_plan(
         &self,
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
@@ -442,15 +442,21 @@ impl Runtime {
                 .iter()
                 .filter(|edge| edge.definition.to.component == query)
                 .all(|edge| selected.contains(&edge.definition.from.component)
-                    || seed.as_ref().is_some_and(|seed| seed.definition == edge.definition && seed.pipe == edge.pipe && seed.policy == edge.policy)
-                    || native_inputs.get(&edge.definition.from).is_some_and(|(rank, policy)| edge.policy == *policy
-                        && matches!(&edge.pipe, DesiredPipe::Ranked(pipe)
+                    || seed
+                        .as_ref()
+                        .is_some_and(|seed| seed.definition == edge.definition
+                            && seed.pipe == edge.pipe
+                            && seed.policy == edge.policy)
+                    || native_inputs
+                        .get(&edge.definition.from)
+                        .is_some_and(|(rank, policy)| edge.policy == *policy
+                            && matches!(&edge.pipe, DesiredPipe::Ranked(pipe)
                             if Some(&pipe.queue) == input_queue
                                 && pipe.source_rank == *rank
-                                && !pipe.drop_when_full && pipe.source_id.is_none() && pipe.source_dispatch.is_none()))),
+                                && !pipe.drop_when_full && pipe.source_id.is_none()))),
             "query '{id}' has custom input connections; use computation topology operations"
         );
-        let mut batch = self.ordinary_query_batch(&config, catalog).await?;
+        let mut batch = self.query_batch(&config, catalog).await?;
         if !outlets.is_empty() {
             let generated_outlets: BTreeSet<_> = batch.definition.components.iter()
                 .filter(|node| matches!(&node.construction, ComponentConstruction::Factory(spec) if spec.implementation == outlet_implementation))
@@ -601,10 +607,10 @@ impl Runtime {
         })
     }
 
-    pub(crate) fn ordinary_queries_at(
+    pub(crate) fn query_declarations_at(
         &self,
         publication: &GraphRegistrySnapshot,
-    ) -> anyhow::Result<BTreeMap<ComponentId, Arc<OrdinaryQueryDeclaration>>> {
+    ) -> anyhow::Result<BTreeMap<ComponentId, Arc<QueryDeclaration>>> {
         let mut result = BTreeMap::new();
         for (id, specification) in &publication.desired.specifications {
             if !publication.has_query_authoring(specification) {
@@ -619,13 +625,13 @@ impl Runtime {
             );
             let declaration = publication
                 .resource(&resources[0])?
-                .get::<OrdinaryQueryDeclaration>()?;
+                .get::<QueryDeclaration>()?;
             anyhow::ensure!(&declaration.id == id, "query declaration identity mismatch");
             if declaration.managed.is_some() {
                 let config = self.native_query_configuration_at(publication, id)?;
                 let mut declaration = (*declaration).clone();
                 declaration.managed = Some(
-                    crate::management::OrdinaryComponentDefinition::query(config.into_authoring())?
+                    crate::management::QueryDefinition::new(config.into_authoring())?
                         .with_assigned_id(id.clone()),
                 );
                 result.insert(id.clone(), Arc::new(declaration));
@@ -636,16 +642,15 @@ impl Runtime {
         Ok(result)
     }
 
-    pub(super) async fn ordinary_query_batch(
+    pub(super) async fn query_batch(
         &self,
         config: &QueryConfig,
         catalog: Option<QueryResultsCatalog>,
     ) -> anyhow::Result<ComponentBatch> {
-        self.ordinary_query_batch_with_context(config, catalog, None)
-            .await
+        self.query_batch_with_context(config, catalog, None).await
     }
 
-    pub(super) async fn ordinary_query_batch_with_context(
+    pub(super) async fn query_batch_with_context(
         &self,
         config: &QueryConfig,
         catalog: Option<QueryResultsCatalog>,
@@ -672,7 +677,7 @@ impl Runtime {
         let id = config.id.clone();
         #[cfg(feature = "test-support")]
         let test_control = self
-            .ordinary_queries_at(&publication)?
+            .query_declarations_at(&publication)?
             .get(&id)
             .and_then(|declaration| declaration.test_control.clone())
             .or_else(|| {
@@ -722,27 +727,6 @@ impl Runtime {
             }
             for source in &config.inputs {
                 if let Some(context) = managed {
-                    if let Some(host) = context.sources.get(source.id()?) {
-                        anyhow::ensure!(
-                            source
-                                .port
-                                .as_ref()
-                                .is_none_or(|port| port.as_str() == "out"),
-                            "source '{}' has no output port '{}'",
-                            source.component,
-                            source.port.as_ref().map(PortId::as_str).unwrap_or_default()
-                        );
-                        builder = builder.source_binding(
-                            source.id()?,
-                            Some(host.clone()),
-                            SourceSubscriptionOptions {
-                                borrowed_recovery: true,
-                                allow_broadcast_loss: true,
-                                ..Default::default()
-                            },
-                        )?;
-                        continue;
-                    }
                     if let Some(component) =
                         context.components.get(source.id()?).filter(|component| {
                             component
@@ -796,41 +780,11 @@ impl Runtime {
                     continue;
                 }
                 anyhow::ensure!(
-                    source
-                        .port
-                        .as_ref()
-                        .is_none_or(|port| port.as_str() == "out"),
-                    "source '{}' has no output port '{}'",
-                    source.component,
-                    source.port.as_ref().map(PortId::as_str).unwrap_or_default()
+                    declared.is_none(),
+                    "query input '{}' has no graph output port",
+                    source.component
                 );
-                let host = match self.source_host(source.id()?).await {
-                    Ok(host) => Some(host),
-                    Err(error)
-                        if error
-                            .downcast_ref::<crate::error::ComponentNotFoundError>()
-                            .is_some()
-                            && !publication.desired.nodes.iter().any(|node| {
-                                source.component.as_id() == Some(node.descriptor.id())
-                            }) =>
-                    {
-                        None
-                    }
-                    Err(error) => {
-                        return Err(
-                            error.context(format!("Source '{}' is unavailable", source.component))
-                        )
-                    }
-                };
-                builder = builder.source_binding(
-                    source.id()?,
-                    host,
-                    SourceSubscriptionOptions {
-                        borrowed_recovery: true,
-                        allow_broadcast_loss: true,
-                        ..Default::default()
-                    },
-                )?;
+                builder = builder.pending_native_source(source.id()?)?;
             }
             let batch = builder.query(config.clone()).build()?;
             Ok::<_, anyhow::Error>(batch)
@@ -906,13 +860,6 @@ impl Runtime {
             .config
             .index_factory
             .configured_provider(config.storage_backend.as_ref());
-        let sources = batch
-            .bindings
-            .resources
-            .values()
-            .filter(|resource| resource.role() == ResourceRole::LegacySource)
-            .map(|resource| resource.get::<SourcePluginHost>())
-            .collect::<std::result::Result<Vec<_>, _>>()?;
         batch.definition.resources.push(ResourceSpecification {
             id: declaration.clone(),
             role: ResourceRole::Component,
@@ -923,7 +870,7 @@ impl Runtime {
             declaration.clone(),
             ResourceHandle::new(
                 ResourceRole::Component,
-                Arc::new(OrdinaryQueryDeclaration {
+                Arc::new(QueryDeclaration {
                     id: id.clone(),
                     failure,
                     waiting,
@@ -932,20 +879,12 @@ impl Runtime {
                         .config
                         .global_dispatch_buffer_capacity
                         .unwrap_or(1_000),
-                    sources,
                     managed: managed.map(|context| context.record.clone()),
                     #[cfg(feature = "test-support")]
                     test_control,
                 }),
             ),
         );
-        let source_hosts: Vec<_> = batch
-            .definition
-            .resources
-            .iter()
-            .filter(|resource| resource.role == ResourceRole::LegacySource)
-            .map(|resource| resource.id.clone())
-            .collect();
         for component in &mut batch.definition.components {
             component.lifecycle.auto_start = config.auto_start;
             if component.descriptor.id() != &id {
@@ -957,11 +896,6 @@ impl Runtime {
             specification
                 .dependencies
                 .insert("declaration".into(), vec![declaration.clone()]);
-            if valid {
-                specification
-                    .dependencies
-                    .insert("source_hosts".into(), source_hosts.clone());
-            }
             if let Some((name, _)) = &backend {
                 specification
                     .dependencies
@@ -969,24 +903,8 @@ impl Runtime {
             }
         }
         if valid {
-            if managed.is_some() {
-                for input in &config.inputs {
-                    let producer = input.id()?.clone();
-                    let reader = ComputationPipelineBuilder::source_component_id(&id, &producer)?;
-                    if batch
-                        .definition
-                        .components
-                        .iter()
-                        .any(|node| node.descriptor.id() == &reader)
-                    {
-                        batch
-                            .definition
-                            .subscriptions
-                            .extend([(producer.clone(), id.clone()), (producer, reader)]);
-                    }
-                }
-            } else {
-                self.bind_batch_source_dependencies(&mut batch).await?;
+            if managed.is_none() {
+                self.bind_query_input_subscriptions(&mut batch)?;
             }
         }
         batch.bindings.deferred_management_validation = true;

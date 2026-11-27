@@ -248,14 +248,6 @@ async fn native_query_executes_synthetic_joins_and_the_configured_source_middlew
     registry.register(Arc::new(PrefixFactory(calls.clone())));
     let settings =
         QueryExecutionSettings::from_configuration(&config).expect("fixture execution settings");
-    let subscriptions =
-        QueryExecutionSettings::subscriptions(&config).expect("same subscription planning");
-    assert!(
-        subscriptions
-            .iter()
-            .all(|source| !source.relations.contains("PLACED_BY")),
-        "synthetic relationships are not requested from plugins"
-    );
     let mut query = ContinuousQueryTransformer::new_configured(
         definition(&config),
         Arc::new(InMemoryComputationProvider),

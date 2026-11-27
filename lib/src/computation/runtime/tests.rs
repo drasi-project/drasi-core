@@ -392,7 +392,7 @@ async fn graph_registry_is_authoritative_for_owned_components() {
         .into_iter()
         .all(|id| records.contains_key(id)));
     assert!(runtime
-        .ordinary_queries_at(&runtime.control().unwrap().registry_snapshot())
+        .query_declarations_at(&runtime.control().unwrap().registry_snapshot())
         .unwrap()
         .contains_key(&query_id));
     assert!(core
@@ -2986,7 +2986,7 @@ async fn runtime_services_are_declared_once_and_bound_to_public_component_ids() 
         if kind == "query" {
             let publication = runtime.control().unwrap().registry_snapshot();
             assert!(runtime
-                .ordinary_queries_at(&publication)
+                .query_declarations_at(&publication)
                 .unwrap()
                 .contains_key(handle.id()));
             assert_eq!(
@@ -3435,16 +3435,6 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
     assert!(inventory
         .dependencies(&nested_provider)
         .any(|link| link.to == provider));
-    let nested_source = root.entity(GraphEntityId::Resource(
-        ComputationPipelineBuilder::source_resource_id(&component_id_by_name(&core, "source"))
-            .unwrap(),
-    ));
-    let source = root.entity(GraphEntityId::Component(component_id_by_name(
-        &core, "source",
-    )));
-    assert!(inventory
-        .dependencies(&nested_source)
-        .any(|link| link.to == source));
     let state = ResourceId::try_new("instance.state").unwrap();
     assert!(inventory.scopes[&root]
         .topology
@@ -4469,19 +4459,8 @@ async fn data_subscriptions_track_actual_nodes_and_changed_dependencies() {
         .set_control_connections(control_only.clone())
         .await
         .unwrap();
-    let mut expected = vec![
-        (a.clone(), q1.clone()),
-        (
-            a.clone(),
-            ComputationPipelineBuilder::source_component_id(&q1, &a).unwrap(),
-        ),
-        (b.clone(), q2.clone()),
-        (
-            b.clone(),
-            ComputationPipelineBuilder::source_component_id(&q2, &b).unwrap(),
-        ),
-        (q1.clone(), reaction.clone()),
-    ];
+    let mut expected =
+        vec![(a.clone(), q1.clone()), (b.clone(), q2.clone()), (q1.clone(), reaction.clone())];
     expected.sort();
     assert_eq!(
         runtime
@@ -4532,19 +4511,8 @@ async fn data_subscriptions_track_actual_nodes_and_changed_dependencies() {
     new_reaction.wait_created().await.unwrap();
     assert_ne!(new_reaction.id(), &reaction);
     let reaction = new_reaction.id().clone();
-    let mut expected = vec![
-        (b.clone(), q1.clone()),
-        (
-            b.clone(),
-            ComputationPipelineBuilder::source_component_id(&q1, &b).unwrap(),
-        ),
-        (b.clone(), q2.clone()),
-        (
-            b.clone(),
-            ComputationPipelineBuilder::source_component_id(&q2, &b).unwrap(),
-        ),
-        (q2.clone(), reaction.clone()),
-    ];
+    let mut expected =
+        vec![(b.clone(), q1.clone()), (b.clone(), q2.clone()), (q2.clone(), reaction.clone())];
     expected.sort();
     assert_eq!(
         runtime
@@ -4579,13 +4547,7 @@ async fn data_subscriptions_track_actual_nodes_and_changed_dependencies() {
     )
     .await
     .unwrap();
-    let expected = BTreeSet::from([
-        (b.clone(), q2.clone()),
-        (
-            b.clone(),
-            ComputationPipelineBuilder::source_component_id(&q2, &b).unwrap(),
-        ),
-    ]);
+    let expected = BTreeSet::from([(b.clone(), q2.clone())]);
     assert_eq!(
         runtime
             .parent()

@@ -398,8 +398,8 @@ fn source(label: &str) -> OrdinaryComponentDefinition {
         },
     }
 }
-fn query() -> anyhow::Result<OrdinaryComponentDefinition> {
-    OrdinaryComponentDefinition::query(
+fn query() -> anyhow::Result<QueryDefinition> {
+    QueryDefinition::new(
         Query::cypher(
             drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
         )
@@ -461,9 +461,7 @@ async fn pending_records_and_bindings_commit_before_construction_and_restore_fro
     let store = Arc::new(FileStore::new(file.0.clone()));
     let resolver = Arc::new(Resolver::new(file.0.clone()));
     let core = core(store.clone(), resolver.clone()).await?;
-    let q = core
-        .create_managed_ordinary_component(0, "query", query()?)
-        .await?;
+    let q = core.create_managed_query(0, "query", query()?).await?;
     let query_id = q
         .creation
         .as_ref()
@@ -713,9 +711,9 @@ async fn actual_loaded_records_bind_names_durably_before_open_constructs_them() 
     let reaction_id = ComponentId::generate();
     document.current.desired.ordinary = vec![
         source("orders").with_assigned_id(source_id.clone()),
-        query()?.with_assigned_id(query_id.clone()),
         reaction()?.with_assigned_id(reaction_id.clone()),
     ];
+    document.current.desired.queries = vec![query()?.with_assigned_id(query_id.clone())];
     save(&file.0, &document)?;
     let core = core_from_file(&file.0).await?;
     settle(&core).await?;
@@ -746,7 +744,10 @@ async fn actual_loaded_records_bind_names_durably_before_open_constructs_them() 
 async fn binding_write_with_lost_reply_uses_confirmed_current_records() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
-    document.current.desired.ordinary = running_records()?;
+    (
+        document.current.desired.ordinary,
+        document.current.desired.queries,
+    ) = running_records()?;
     save(&file.0, &document)?;
     let store = Arc::new(FileStore::new(file.0.clone()));
     store.lose_reply.store(true, Ordering::SeqCst);
@@ -766,7 +767,10 @@ async fn rejected_binding_write_constructs_nothing_and_releases_the_file_owner(
 ) -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
-    document.current.desired.ordinary = running_records()?;
+    (
+        document.current.desired.ordinary,
+        document.current.desired.queries,
+    ) = running_records()?;
     save(&file.0, &document)?;
     let store = Arc::new(FileStore::new(file.0.clone()));
     store.reject_commit.store(true, Ordering::SeqCst);
@@ -842,14 +846,20 @@ async fn deliver(core: &DrasiLib, resolver: &Resolver, row: &str) -> anyhow::Res
     Ok(())
 }
 
-fn running_records() -> anyhow::Result<Vec<OrdinaryComponentRecord>> {
-    [source("orders"), query()?, reaction()?]
+fn running_records() -> anyhow::Result<(Vec<OrdinaryComponentRecord>, Vec<QueryRecord>)> {
+    let ordinary = [source("orders"), reaction()?]
         .into_iter()
         .map(|mut definition| {
             definition.auto_start = true;
-            Ok(definition.with_assigned_id(ComponentId::generate()))
+            definition.with_assigned_id(ComponentId::generate())
         })
-        .collect()
+        .collect();
+    let mut query = query()?;
+    query.auto_start = true;
+    Ok((
+        ordinary,
+        vec![query.with_assigned_id(ComponentId::generate())],
+    ))
 }
 
 #[tokio::test]
@@ -857,7 +867,10 @@ async fn configured_file_restart_in_an_independent_process_delivers_with_recorde
 ) -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
-    document.current.desired.ordinary = running_records()?;
+    (
+        document.current.desired.ordinary,
+        document.current.desired.queries,
+    ) = running_records()?;
     save(&file.0, &document)?;
     let resolver = Arc::new(Resolver::new(file.0.clone()));
     let core = core(Arc::new(FileStore::new(file.0.clone())), resolver.clone()).await?;
@@ -915,7 +928,10 @@ async fn file_restart_child() -> anyhow::Result<()> {
 async fn ordinary_record_replacement_rebinds_resources_and_preserves_uuid() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
-    document.current.desired.ordinary = running_records()?;
+    (
+        document.current.desired.ordinary,
+        document.current.desired.queries,
+    ) = running_records()?;
     save(&file.0, &document)?;
     let resolver = Arc::new(Resolver::new(file.0.clone()));
     let core = core(Arc::new(FileStore::new(file.0.clone())), resolver.clone()).await?;
@@ -948,7 +964,6 @@ async fn ordinary_record_replacement_rebinds_resources_and_preserves_uuid() -> a
             | OrdinaryComponent::Reaction { configuration, .. } => {
                 configuration["revision"] = 2.into()
             }
-            OrdinaryComponent::Query { .. } => {}
             OrdinaryComponent::ProcessLocal { .. } => {
                 anyhow::bail!("durable fixture contains a process-local record")
             }
@@ -1019,7 +1034,7 @@ async fn pending_and_failed_recipes_remain_real_records_and_retry_under_their_id
     );
     assert!(core.snapshot_configuration().await.is_err());
     let q = core
-        .create_managed_ordinary_component(waiting.revision, "query", query()?)
+        .create_managed_query(waiting.revision, "query", query()?)
         .await?;
     let s = core
         .create_managed_ordinary_component(q.revision, "source", source("orders"))
@@ -1067,7 +1082,10 @@ async fn replacement_does_not_silently_reset_existing_strict_recovery_checkpoint
 ) -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
-    document.current.desired.ordinary = running_records()?;
+    (
+        document.current.desired.ordinary,
+        document.current.desired.queries,
+    ) = running_records()?;
     save(&file.0, &document)?;
     let resolver = Arc::new(Resolver::new(file.0.clone()));
     let core = core(Arc::new(FileStore::new(file.0.clone())), resolver.clone()).await?;
@@ -1333,7 +1351,10 @@ async fn native_resource_only_failures_remain_visible_with_ordinary_management_e
 async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
     let mut document = load(&file.0)?;
-    document.current.desired.ordinary = running_records()?;
+    (
+        document.current.desired.ordinary,
+        document.current.desired.queries,
+    ) = running_records()?;
     save(&file.0, &document)?;
     let resolver = Arc::new(Resolver::new(file.0.clone()));
     let core = core(Arc::new(FileStore::new(file.0.clone())), resolver).await?;

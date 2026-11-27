@@ -221,7 +221,7 @@ pub struct ContinuousQueryTransformer {
     publication_identity: Arc<RwLock<Option<uuid::Uuid>>>,
     recovery_scope: Arc<str>,
     default_dispatch_capacity: usize,
-    declaration: Option<Arc<super::query_configuration::OrdinaryQueryDeclaration>>,
+    declaration: Option<Arc<super::query_configuration::QueryDeclaration>>,
     scheduling: Option<Arc<super::QuerySchedulingResource>>,
     draining_futures: bool,
     processing_context: crate::observability::ExecutionContext,
@@ -1549,13 +1549,6 @@ impl ComputationComponent for ContinuousQueryTransformer {
             complete: false,
             progress: self.source_progress.clone(),
         };
-        if let Some(declaration) = &self.declaration {
-            super::validate_query_sources(
-                !self.provider.is_volatile(),
-                &self.definition.id,
-                &declaration.sources,
-            )?;
-        }
         self.select_graph_bootstrap()?;
         if let Some(provider) = &self.bootstrap {
             provider.validate_query_scope(
@@ -2125,21 +2118,11 @@ impl Default for ContinuousQueryFactory {
                 },
                 dependencies: BTreeMap::from([
                     (
-                        Arc::from("source_hosts"),
-                        ResourceRequirement {
-                            minimum: 0,
-                            maximum: None,
-                            ..ResourceRequirement::exactly_one::<super::SourcePluginHost>(
-                                ResourceRole::LegacySource,
-                            )
-                        },
-                    ),
-                    (
                         Arc::from("declaration"),
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<
-                                super::query_configuration::OrdinaryQueryDeclaration,
+                                super::query_configuration::QueryDeclaration,
                             >(ResourceRole::Component)
                         },
                     ),
@@ -2431,7 +2414,7 @@ impl ComponentFactory for ContinuousQueryFactory {
         for id in spec.dependencies.get("declaration").into_iter().flatten() {
             if let Some(resource) = resources.get(id) {
                 let declaration =
-                    resource.get::<super::query_configuration::OrdinaryQueryDeclaration>()?;
+                    resource.get::<super::query_configuration::QueryDeclaration>()?;
                 anyhow::ensure!(
                     &declaration.id == spec.descriptor.id(),
                     "query declaration belongs to another component"
@@ -2599,8 +2582,6 @@ impl ComponentFactory for ContinuousQueryFactory {
         query.declaration = construction.declaration;
         query.scheduling = construction.scheduling;
         if let Some(bootstrap) = construction.bootstrap {
-            // A compiled resource can supply only the legacy source inputs of
-            // a mixed query. Its native data edges retain their own policy.
             query = query.with_input_bootstrap_resource(bootstrap);
         }
         if let Some(progress) = construction.source_progress {

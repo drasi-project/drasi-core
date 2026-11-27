@@ -25,7 +25,6 @@ pub mod label_extractor;
 pub mod manager;
 pub use crate::query_results as output_state;
 pub mod priority_queue;
-pub mod subscription_builder;
 pub mod traits;
 
 #[cfg(test)]
@@ -47,5 +46,4 @@ pub use output_state::{
     QueryResultSubscription, SnapshotResponse, SnapshotStream,
 };
 pub use priority_queue::*;
-pub use subscription_builder::*;
 pub use traits::Query;

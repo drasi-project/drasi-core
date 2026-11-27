@@ -30,7 +30,7 @@ pub(crate) fn select_query_factory<'a>(
 ) -> anyhow::Result<Option<Arc<dyn ComponentFactory>>> {
     let mut candidates = factories
         .into_iter()
-        .filter(|factory| factory.supports_ordinary_queries());
+        .filter(|factory| factory.supports_query_authoring());
     let Some(factory) = candidates.next() else {
         return Ok(None);
     };
@@ -40,15 +40,15 @@ pub(crate) fn select_query_factory<'a>(
             factory.metadata().implementation.name, other.metadata().implementation.name,
         );
     }
-    factory.for_ordinary_queries().map(Some)
+    factory.query_authoring_factory().map(Some)
 }
 
 impl NativePlugin {
-    /// Select this plugin's unique ordinary-query implementation for explicit
+    /// Select this plugin's unique query authoring implementation for explicit
     /// registration. Absence and ambiguity are errors, never a linked fallback.
     pub fn query_factory(&self) -> anyhow::Result<Arc<dyn ComponentFactory>> {
         select_query_factory(self.factories())?
-            .ok_or_else(|| anyhow::anyhow!("native plugin has no ordinary query factory"))
+            .ok_or_else(|| anyhow::anyhow!("native plugin has no query authoring factory"))
     }
 }
 
@@ -167,7 +167,7 @@ pub(super) struct QueryBinding {
 }
 
 impl NativeFactory {
-    pub fn supports_ordinary_queries(&self) -> bool {
+    pub fn supports_query_authoring(&self) -> bool {
         self.metadata().role == ComponentRole::Transformer
             && self.metadata().capabilities.semantic_kind == Some(ComponentSemanticKind::Query)
             && self.metadata().capabilities.indexed_processing
@@ -179,13 +179,13 @@ impl NativeFactory {
             && self.metadata().capabilities.durable_output
     }
 
-    /// Use this plugin for ordinary query declarations and their actual graph
+    /// Use this plugin for `QueryConfig` declarations and their actual graph
     /// resources. Middleware implementations belong to the selected plugin;
     /// host-process Rust factories are not transferred through the native ABI.
-    pub fn for_ordinary_queries(self: &Arc<Self>) -> anyhow::Result<Arc<dyn ComponentFactory>> {
+    pub fn query_authoring_factory(self: &Arc<Self>) -> anyhow::Result<Arc<dyn ComponentFactory>> {
         anyhow::ensure!(
-            self.supports_ordinary_queries(),
-            "ordinary indexed queries require the native query processing and output capabilities"
+            self.supports_query_authoring(),
+            "query authoring requires indexed query processing and output capabilities"
         );
         let mut cached = self
             .query_authoring
@@ -210,7 +210,7 @@ impl NativeFactory {
 #[async_trait]
 impl QueryConstructor for NativeQueryConstructor {
     fn supports_state_reconstruction(&self) -> bool {
-        self.factory.supports_ordinary_queries()
+        self.factory.supports_query_authoring()
     }
     fn plan_update(
         &self,
@@ -228,7 +228,7 @@ impl QueryConstructor for NativeQueryConstructor {
                 && proposed.role == ComponentRole::Transformer
                 && current.completion.is_none()
                 && proposed.completion.is_none(),
-            "ordinary native query update cannot change its factory, identity or ports"
+            "query update cannot change its factory, identity or ports"
         );
         let request = |specification: &ComponentSpecification| -> anyhow::Result<CreateRequest> {
             Ok(CreateRequest {
@@ -343,8 +343,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ordinary_query_update_planning_uses_the_native_factory_and_keeps_host_settings(
-    ) -> anyhow::Result<()> {
+    fn query_update_planning_uses_the_plugin_factory_and_keeps_host_settings() -> anyhow::Result<()>
+    {
         let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let current = factory.specification_from_config(
@@ -372,8 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_semantic_query_updates_distinguish_streaming_reset_and_bootstrap(
-    ) -> anyhow::Result<()> {
+    fn semantic_query_updates_distinguish_streaming_reset_and_bootstrap() -> anyhow::Result<()> {
         let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let mut current = factory.specification_from_config(
@@ -410,13 +409,12 @@ mod tests {
     }
 
     #[test]
-    fn raw_native_query_factory_directs_catalog_bindings_to_the_ordinary_factory(
-    ) -> anyhow::Result<()> {
+    fn raw_query_factory_directs_catalog_bindings_to_the_authoring_factory() -> anyhow::Result<()> {
         let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
         let raw = plugin
             .factories()
             .iter()
-            .find(|factory| factory.supports_ordinary_queries())
+            .find(|factory| factory.supports_query_authoring())
             .ok_or_else(|| anyhow::anyhow!("indexed query factory"))?;
         let mut specification = raw.specification(
             ComponentId::try_new("6b0e3c2d-5f0a-4a8e-9a43-0b3f53d9f1a2")?,
@@ -501,7 +499,7 @@ mod tests {
         let indexed = plugin
             .factories()
             .iter()
-            .find(|factory| factory.supports_ordinary_queries())
+            .find(|factory| factory.supports_query_authoring())
             .expect("indexed factory");
         assert!(select_query_factory([indexed, indexed]).is_err());
         Ok(())

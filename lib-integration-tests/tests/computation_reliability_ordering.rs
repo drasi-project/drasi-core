@@ -26,7 +26,6 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
             drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
         ),
-        source_dispatch: None,
         drop_when_full: false,
     }
     .create_with_resources(&BTreeMap::from([(queue_id, queue.resource())]))?;

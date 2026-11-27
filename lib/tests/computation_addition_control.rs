@@ -1432,7 +1432,8 @@ async fn ordinary_component_subscriptions_are_pipe_nodes_and_control_neighbors()
         (source.id().clone(), query.id().clone()),
         (
             source.id().clone(),
-            ComputationPipelineBuilder::source_component_id(query.id(), source.id()).unwrap(),
+            drasi_computation_contracts::query_source_component_id(query.id(), source.id())
+                .unwrap(),
         ),
         (query.id().clone(), reaction.id().clone()),
     ];

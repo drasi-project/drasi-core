@@ -4,9 +4,9 @@
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use drasi_lib::application::ApplicationReaction;
+use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder};
 use drasi_lib::computation::v1::*;
 use drasi_lib::{DrasiLib, Query};
-use shared_tests::{mock_source::MockSource, recovery_test_helpers::insert_person};
 use tokio::sync::{Mutex, Notify};
 
 const REACTION_ID: &str = "32606929-f479-52cb-a21c-afcd2651a9bd";
@@ -18,70 +18,56 @@ fn query_output() -> Endpoint {
     )
 }
 
-async fn instance(
-    reaction: ApplicationReaction,
-) -> (DrasiLib, shared_tests::mock_source::MockSourceHandle) {
+async fn instance(reaction: ApplicationReaction) -> (DrasiLib, ApplicationSourceHandle) {
     tokio::time::timeout(Duration::from_secs(10), build_instance(reaction))
         .await
         .expect("native reaction registration and startup must complete")
 }
 
-async fn build_instance(
-    reaction: ApplicationReaction,
-) -> (DrasiLib, shared_tests::mock_source::MockSourceHandle) {
+async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, ApplicationSourceHandle) {
     let source_id =
         ComponentId::try_new("6bdd092c-a72d-57ed-b567-7023f22e60ad").expect("source ID");
-    let (source, source_handle) = MockSource::new(source_id.clone()).expect("mock source");
-    let input = reaction.input();
-    let core = DrasiLib::builder()
-        .with_allow_external_component_ids(true)
-        .with_query_factory(
-            drasi_lib::computation::v1::FactoryRegistry::standard()
-                .get(
-                    &drasi_lib::computation::v1::ImplementationIdentity::try_new(
-                        "drasi/continuous-query",
-                        "1",
-                    )
-                    .expect("reference query identity"),
-                )
-                .expect("reference query factory")
-                .clone(),
-        )
+    let core = lib_integration_tests::query_builder()
         .with_id("native-application-query")
-        .with_source(
-            drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
-            source,
-        )
         .build()
         .await
         .expect("library");
-    core.component_by_id(&source_id)
-        .expect("source handle")
-        .wait_created()
-        .await
-        .expect("source creation");
+    let (source, source_handle) = ApplicationSource::channel(
+        "native-application-query",
+        ComponentBatch::GRAPH_ID,
+        source_id.clone(),
+        StreamId::try_new(format!("{source_id}/out")).expect("source stream"),
+        NonZeroUsize::new(16).expect("capacity"),
+    )
+    .expect("application source");
+    let output = source.output();
+    let input = reaction.input();
+    core.add_components(
+        ComponentBatch::builder()
+            .source(
+                drasi_lib::computation::v1::ComponentName::try_new("source")
+                    .expect("fixture component name"),
+                Box::new(source),
+            )
+            .build()
+            .expect("source batch"),
+    )
+    .await
+    .expect("source addition");
     let pipeline = core
         .computation_pipeline()
         .expect("pipeline builder")
-        .source(
-            core.borrow_computation_source_by_id(&source_id)
-                .await
-                .expect("source host"),
-            SourceSubscriptionOptions::default(),
-        )
+        .native_source(output)
         .expect("source binding")
         .query({
-            let mut config = Query::cypher(
+            let config = Query::cypher(
                 drasi_lib::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (p:Person) RETURN p.name AS name")
-            .from_input_by_name(
-                drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
-            )
+            .from_input_by_id(source_id)
             .enable_bootstrap(false)
             .build()
             .expect("query configuration");
-            config.inputs[0].component = drasi_lib::config::ComponentReference::by_id(source_id);
             config.with_assigned_id(query_output().component)
         })
         .build()
@@ -115,6 +101,21 @@ async fn build_instance(
     core.start().await.expect("start instance");
     component.wait_started().await.expect("sink readiness");
     (core, source_handle)
+}
+
+async fn insert_person(
+    source: &ApplicationSourceHandle,
+    id: &str,
+    name: &str,
+    age: i64,
+) -> anyhow::Result<()> {
+    let properties = PropertyMapBuilder::new()
+        .with_string("name", name)
+        .with_integer("age", age)
+        .build();
+    source
+        .send_node_insert(id, vec!["Person"], properties)
+        .await
 }
 
 fn assert_result(envelope: &ChangeEnvelope, name: &str) {

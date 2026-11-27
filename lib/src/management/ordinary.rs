@@ -10,7 +10,7 @@ use crate::{
     computation::v1::{
         ComponentConflict, ComponentId, ComponentName, ComponentSemanticKind, GraphError,
     },
-    config::{AssignedQueryConfig, ComponentReference, QueryConfig, QuerySettings},
+    config::ComponentReference,
     Reaction, Source,
 };
 
@@ -26,6 +26,7 @@ pub(super) fn identities(desired: &super::DesiredInstance) -> Vec<ComponentConfl
                 .iter()
                 .map(OrdinaryComponentRecord::conflict),
         )
+        .chain(desired.queries.iter().map(super::QueryRecord::conflict))
         .collect()
 }
 
@@ -73,6 +74,13 @@ pub(super) fn validate_transition(
             }
         }
     }
+    for consumer in &desired.queries {
+        for reference in consumer.references() {
+            if let Some(id) = reference.as_id().filter(|id| removed.contains(*id)) {
+                anyhow::bail!("component {id} is depended on by {}; remove its reference before removing the component", consumer.id);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -114,14 +122,22 @@ pub(super) fn normalize(desired: &mut super::DesiredInstance) -> anyhow::Result<
             }
         }
     }
+    for record in &mut desired.queries {
+        record.validate()?;
+        record.bind_names(&bindings);
+        record.validate()?;
+    }
     desired
         .ordinary
+        .sort_by(|left, right| left.id.cmp(&right.id));
+    desired
+        .queries
         .sort_by(|left, right| left.id.cmp(&right.id));
     Ok(())
 }
 
 /// Host-neutral, reconstructible ordinary component settings. Source/reaction
-/// configuration belongs to the Host resolver; Core owns query interpretation.
+/// configuration belongs to the Host resolver. Queries are [`super::QueryRecord`]s.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum OrdinaryComponent {
@@ -129,9 +145,6 @@ pub enum OrdinaryComponent {
         kind: String,
         configuration: serde_json::Value,
     },
-    /// Query settings without `id`, `name` or `auto_start`; those belong to the
-    /// enclosing record. Use `OrdinaryComponentDefinition::query` for Rust authoring.
-    Query { configuration: QuerySettings },
     Reaction {
         kind: String,
         configuration: serde_json::Value,
@@ -176,20 +189,6 @@ pub struct OrdinaryComponentRecord {
 }
 
 impl OrdinaryComponentDefinition {
-    pub fn query(configuration: QueryConfig) -> anyhow::Result<Self> {
-        configuration.validate_declarations()?;
-        let id = configuration.id.clone();
-        let name = configuration.name.clone();
-        let auto_start = configuration.auto_start;
-        let configuration = configuration.into_settings();
-        Ok(Self {
-            id,
-            name,
-            auto_start,
-            component: OrdinaryComponent::Query { configuration },
-        })
-    }
-
     /// Construct assigned data. Admission authority is still checked separately.
     pub fn with_assigned_id(self, id: ComponentId) -> OrdinaryComponentRecord {
         OrdinaryComponentRecord {
@@ -205,7 +204,6 @@ impl OrdinaryComponentRecord {
     pub(crate) fn kind(&self) -> ComponentSemanticKind {
         match self.component {
             OrdinaryComponent::Source { .. } => ComponentSemanticKind::Source,
-            OrdinaryComponent::Query { .. } => ComponentSemanticKind::Query,
             OrdinaryComponent::Reaction { .. } => ComponentSemanticKind::Reaction,
             OrdinaryComponent::ProcessLocal {
                 kind: ProcessLocalComponentKind::Source,
@@ -230,24 +228,10 @@ impl OrdinaryComponentRecord {
         }
     }
 
-    /// Decode assigned query settings for a Host adapter. This is data conversion,
-    /// not permission to adopt the recorded UUID through an ordinary creation API.
-    pub fn query_configuration(&self) -> anyhow::Result<AssignedQueryConfig> {
-        let OrdinaryComponent::Query { configuration } = &self.component else {
-            anyhow::bail!("component {} is not a query", self.id);
-        };
-        Ok(configuration
-            .clone()
-            .with_identity(self.id.clone(), self.name.clone(), self.auto_start))
-    }
-
     pub(crate) fn validate(&self) -> anyhow::Result<()> {
         match &self.component {
             OrdinaryComponent::Source { kind, .. } | OrdinaryComponent::Reaction { kind, .. } => {
                 drasi_computation_contracts::validate_identifier("ordinary component kind", kind)?
-            }
-            OrdinaryComponent::Query { .. } => {
-                self.query_configuration()?.validate_declarations()?
             }
             OrdinaryComponent::ProcessLocal { kind, inputs, .. } => {
                 anyhow::ensure!(
@@ -277,15 +261,6 @@ impl OrdinaryComponentRecord {
             OrdinaryComponent::Source { .. } => Vec::new(),
             OrdinaryComponent::Reaction { inputs, .. } => inputs.clone(),
             OrdinaryComponent::ProcessLocal { inputs, .. } => inputs.clone(),
-            OrdinaryComponent::Query { .. } => {
-                let configuration = self.query_configuration()?;
-                configuration
-                    .inputs
-                    .into_iter()
-                    .map(|input| input.component)
-                    .chain(configuration.bootstrap_provider)
-                    .collect()
-            }
         })
     }
 
@@ -302,14 +277,6 @@ impl OrdinaryComponentRecord {
             OrdinaryComponent::Source { .. } => {}
             OrdinaryComponent::Reaction { inputs, .. } => inputs.iter_mut().for_each(bind),
             OrdinaryComponent::ProcessLocal { inputs, .. } => inputs.iter_mut().for_each(bind),
-            OrdinaryComponent::Query { configuration } => {
-                for input in &mut configuration.inputs {
-                    bind(&mut input.component);
-                }
-                if let Some(provider) = &mut configuration.bootstrap_provider {
-                    bind(provider);
-                }
-            }
         }
         Ok(())
     }

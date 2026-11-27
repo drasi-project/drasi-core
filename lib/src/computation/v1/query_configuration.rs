@@ -3,30 +3,27 @@
 
 use std::sync::Arc;
 
-use crate::config::{AssignedQueryConfig as QueryConfig, SourceSubscriptionSettings};
+use crate::config::AssignedQueryConfig as QueryConfig;
 use drasi_computation_contracts::QueryConfigurationSource;
 pub use drasi_computation_contracts::QueryExecutionSettings;
 use drasi_core::middleware::MiddlewareTypeRegistry;
 
 pub struct QueryMiddlewareResource(pub Arc<MiddlewareTypeRegistry>);
 
-/// Ordinary API declaration metadata, not an execution or lifecycle owner.
+/// Query authoring declaration metadata, not an execution or lifecycle owner.
 #[derive(Clone)]
-pub(crate) struct OrdinaryQueryDeclaration {
+pub(crate) struct QueryDeclaration {
     pub(crate) id: super::ComponentId,
     pub(crate) failure: Option<Arc<super::GraphError>>,
     pub(crate) waiting: Vec<super::DependencyWait>,
     pub(crate) backend: Option<Arc<dyn drasi_core::interface::IndexBackendPlugin>>,
     pub(crate) default_dispatch_capacity: usize,
-    pub(crate) sources: Vec<Arc<super::SourcePluginHost>>,
-    pub(crate) managed: Option<crate::management::OrdinaryComponentRecord>,
+    pub(crate) managed: Option<crate::management::QueryRecord>,
     #[cfg(feature = "test-support")]
     pub(crate) test_control: Option<crate::test_support::QueryTestControl>,
 }
 
 impl QueryConfigurationSource for QueryConfig {
-    type Subscription = SourceSubscriptionSettings;
-
     fn execution_settings(&self) -> anyhow::Result<QueryExecutionSettings> {
         Ok(QueryExecutionSettings {
             joins: self.joins.clone().unwrap_or_default(),
@@ -39,12 +36,6 @@ impl QueryConfigurationSource for QueryConfig {
             result: self.result.clone(),
             source_transactions: None,
         })
-    }
-
-    fn subscription_settings(&self) -> anyhow::Result<Vec<SourceSubscriptionSettings>> {
-        let labels =
-            crate::queries::LabelExtractor::extract_labels(&self.query, &self.query_language)?;
-        crate::queries::SubscriptionSettingsBuilder::build_subscription_settings(self, &labels)
     }
 }
 
@@ -223,7 +214,6 @@ mod tests {
         .build()?
         .with_assigned_id(super::super::ComponentId::generate());
         let expected = serde_json::to_value(QueryExecutionSettings::from_configuration(&config)?)?;
-        let subscriptions = serde_json::to_value(QueryExecutionSettings::subscriptions(&config)?)?;
         let borrowed = &config;
         let shared = Arc::new(config.clone());
         let boxed = Box::new(config.clone());
@@ -233,13 +223,6 @@ mod tests {
             QueryExecutionSettings::from_configuration(&boxed)?,
         ] {
             assert_eq!(serde_json::to_value(settings)?, expected);
-        }
-        for settings in [
-            QueryExecutionSettings::subscriptions(&borrowed)?,
-            QueryExecutionSettings::subscriptions(&shared)?,
-            QueryExecutionSettings::subscriptions(&boxed)?,
-        ] {
-            assert_eq!(serde_json::to_value(settings)?, subscriptions);
         }
         Ok(())
     }

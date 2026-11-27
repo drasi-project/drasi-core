@@ -1752,11 +1752,7 @@ fn creation_dependencies(
         .into_iter()
         .flatten()
         .filter_map(|resource| graph.resource_handles.get(resource))
-        .filter_map(|resource| {
-            resource
-                .get::<super::super::OrdinaryQueryDeclaration>()
-                .ok()
-        })
+        .filter_map(|resource| resource.get::<super::super::QueryDeclaration>().ok())
         .flat_map(|declaration| declaration.waiting.clone());
     let runtime_waits = graph
         .snapshot
@@ -3329,7 +3325,7 @@ fn install_pipe(
         && (matches!(
             edge.pipe,
             super::DesiredPipe::Bounded { .. } | super::DesiredPipe::ByteBounded(_)
-        ) || matches!(&edge.pipe, super::DesiredPipe::Ranked(pipe) if !pipe.drop_when_full && pipe.source_dispatch.is_none()))
+        ) || matches!(&edge.pipe, super::DesiredPipe::Ranked(pipe) if !pipe.drop_when_full))
     {
         let window = to
             .bootstrap

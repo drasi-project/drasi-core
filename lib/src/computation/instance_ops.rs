@@ -146,7 +146,11 @@ impl DrasiLib {
                 Err(error) => return Err(DrasiError::from(error)),
             };
             let mut query_members = BTreeSet::new();
-            for id in self.computation_runtime.ordinary_queries_at(&root)?.keys() {
+            for id in self
+                .computation_runtime
+                .query_declarations_at(&root)?
+                .keys()
+            {
                 query_members
                     .extend(super::runtime::native_query::query_members(&root, id).into_keys());
             }

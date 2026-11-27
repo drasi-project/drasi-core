@@ -157,7 +157,7 @@ impl DrasiLib {
         let mut dependents = publication.desired.data_dependents(id);
         if self
             .computation_runtime
-            .ordinary_queries_at(&publication)?
+            .query_declarations_at(&publication)?
             .contains_key(id)
         {
             let owned = crate::computation::runtime::native_query::query_members(&publication, id);

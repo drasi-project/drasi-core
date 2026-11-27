@@ -590,6 +590,20 @@ impl Management {
         .await
     }
 
+    pub(crate) async fn create_query(
+        &self,
+        expected: u64,
+        request: String,
+        definition: super::QueryDefinition,
+    ) -> Result<AcceptanceReceipt> {
+        self.apply_configuration(
+            expected,
+            request,
+            ConfigurationRequest::adding([NewComponentDefinition::Query(definition)]),
+        )
+        .await
+    }
+
     pub(crate) fn configuration(&self) -> Result<CommittedConfiguration> {
         anyhow::ensure!(
             self.confirmed.load(Ordering::Acquire),
@@ -1073,6 +1087,7 @@ impl Driver {
             .chain(&desired.topology.components)
             .map(|node| node.descriptor.id().clone())
             .chain(desired.ordinary.iter().map(|record| record.id.clone()))
+            .chain(desired.queries.iter().map(|record| record.id.clone()))
             .collect();
         let resources = self
             .applied
@@ -1187,6 +1202,7 @@ impl Driver {
                 .runtime
                 .managed_components(
                     &configuration.ordinary,
+                    &configuration.queries,
                     &configuration.topology,
                     &self.applied,
                     &factories,
@@ -1706,13 +1722,11 @@ fn observed_definition(
     {
         return Ok(None);
     }
-    for record in &desired.ordinary {
-        if matches!(record.component, OrdinaryComponent::Query { .. }) {
-            ids.extend(
-                crate::computation::runtime::native_query::query_members(&publication, &record.id)
-                    .into_keys(),
-            );
-        }
+    for record in &desired.queries {
+        ids.extend(
+            crate::computation::runtime::native_query::query_members(&publication, &record.id)
+                .into_keys(),
+        );
     }
     let mut definition = publication
         .desired

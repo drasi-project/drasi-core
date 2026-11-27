@@ -228,24 +228,6 @@ pub(crate) async fn build(
                     owner.wait_declared(&component.id).await?;
                 }
             }
-            for record in &owner.configuration()?.desired.ordinary {
-                if matches!(
-                    record.component,
-                    crate::management::OrdinaryComponent::Query { .. }
-                ) {
-                    for input in record.references()? {
-                        if let Some(id) = input.as_id() {
-                            if let Ok(source) = core.computation_runtime.source_host(id).await {
-                                if let Err(error) = source.wait_prepared().await {
-                                    log::warn!(
-                                        "Initial source {id} construction failed: {error:#}"
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
         core.state_guard.mark_initialized();
         Ok::<_, anyhow::Error>(())
@@ -614,7 +596,7 @@ impl Runtime {
         anyhow::ensure!(
             factory.descriptor().role == ComponentRole::Transformer
                 && factory.query_authoring().is_some(),
-            "selected factory does not support ordinary query authoring"
+            "selected factory does not support query authoring"
         );
         if let Err(requested) = self.query_factory.set(factory) {
             anyhow::ensure!(self.query_factory.get().is_some_and(|current| Arc::ptr_eq(current, &requested)),
@@ -623,12 +605,11 @@ impl Runtime {
         Ok(())
     }
 
-    pub(crate) async fn bind_batch_source_dependencies(
+    pub(crate) fn bind_query_input_subscriptions(
         &self,
         batch: &mut ComponentBatch,
     ) -> anyhow::Result<()> {
         let mut subscriptions = BTreeSet::new();
-        let mut records = None;
         let publication = self.control()?.registry_snapshot();
         for node in &batch.definition.components {
             let ComponentConstruction::Factory(spec) = &node.construction else {
@@ -675,48 +656,9 @@ impl Runtime {
                     continue;
                 }
                 if !spec.dependencies.contains_key("declaration") {
-                    let resource = ComputationPipelineBuilder::source_resource_id(producer)?;
-                    let Some(binding) = batch.bindings.resources.get(&resource) else {
-                        continue;
-                    };
-                    let host = binding.get::<SourcePluginHost>()?;
-                    if host.is_owned() {
-                        continue;
-                    }
-                    if records.is_none() {
-                        records = Some(self.current_records().await?);
-                    }
-                    let Some(record) = records
-                        .as_ref()
-                        .expect("source records were loaded")
-                        .get(producer)
-                    else {
-                        continue;
-                    };
-                    let Value::Source(owner) = &record.value else {
-                        continue;
-                    };
-                    // A resource-owned or external host has no independent source node.
-                    if !Arc::ptr_eq(&host, &owner.borrowed)
-                        && !Arc::ptr_eq(&host.source()?, &owner.borrowed.source()?)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
-                let producer = producer.clone();
                 subscriptions.insert((producer.clone(), node.descriptor.id().clone()));
-                let reader = ComputationPipelineBuilder::source_component_id(
-                    node.descriptor.id(),
-                    &producer,
-                )?;
-                if batch
-                    .definition
-                    .components
-                    .iter()
-                    .any(|node| node.descriptor.id() == &reader)
-                {
-                    subscriptions.insert((producer, reader));
-                }
             }
         }
         for subscription in subscriptions {
@@ -1007,11 +949,11 @@ impl Runtime {
         let owner = owner
             .get()
             .ok_or_else(|| anyhow::anyhow!("configuration owner is not initialized"))?;
-        let definition = crate::management::OrdinaryComponentDefinition::query(config)?;
+        let definition = crate::management::QueryDefinition::new(config)?;
         let receipt = owner
             .accept_auto(crate::management::AuthoringOperation::Definitions(
                 crate::management::ConfigurationRequest::adding([
-                    crate::management::NewComponentDefinition::Ordinary(definition),
+                    crate::management::NewComponentDefinition::Query(definition),
                 ]),
             ))
             .await?;
@@ -1268,7 +1210,10 @@ impl Runtime {
             let observed = self.component_observation_at(&publication, id, kind)?;
             if kind == "query" {
                 let query = id.clone();
-                if self.ordinary_queries_at(&publication)?.contains_key(&query) {
+                if self
+                    .query_declarations_at(&publication)?
+                    .contains_key(&query)
+                {
                     let handle = control.component_handle_by_id(&query)?;
                     return self.start_query_handle(&handle).await;
                 }
@@ -1494,7 +1439,7 @@ impl Runtime {
         let publication = self.control()?.registry_snapshot();
         let mut failures = Vec::new();
         if kind == "query" {
-            for id in self.ordinary_queries_at(&publication)?.keys() {
+            for id in self.query_declarations_at(&publication)?.keys() {
                 let observed = &publication.observed.components[id];
                 if publication.desired.lifecycle_policies[id].auto_start && !is_active(observed) {
                     if let Err(error) =
@@ -1584,7 +1529,7 @@ impl Runtime {
             .into_values()
             .map(|record| record.node)
             .collect();
-        for id in self.ordinary_queries_at(publication)?.keys() {
+        for id in self.query_declarations_at(publication)?.keys() {
             ordinary.extend(native_query::query_members(publication, id).into_keys());
         }
         Ok(publication
@@ -1701,23 +1646,8 @@ impl Runtime {
         Ok(())
     }
     pub(crate) async fn subscriptions_complete(self: &Arc<Self>) -> anyhow::Result<()> {
-        let publication = self.control()?.registry_snapshot();
-        let ordinary = self.ordinary_queries_at(&publication)?;
-        let mut queries = ordinary
-            .keys()
-            .map(|id| self.native_query_configuration_at(&publication, id))
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        for node in publication.desired.nodes.iter() {
-            let id = node.descriptor.id();
-            if !ordinary.contains_key(id) {
-                if let Some(api) = publication.query_api(id) {
-                    queries.push(api.config.clone().into_assigned(
-                        node.name.clone(),
-                        publication.desired.lifecycle_policies[id].auto_start,
-                    ));
-                }
-            }
-        }
+        // Queries read only graph inputs, so a registered Source has no query
+        // subscriptions to await.
         let sources: Vec<_> = self
             .current_records()
             .await?
@@ -1728,38 +1658,7 @@ impl Runtime {
             })
             .collect();
         for source in sources {
-            let mut complete = true;
-            for query in queries.iter().filter(|query| {
-                query.inputs.iter().any(|input| {
-                    input
-                        .component
-                        .as_id()
-                        .is_some_and(|id| id == source.source.id())
-                })
-            }) {
-                let id = query.id.clone();
-                let requested = query.auto_start
-                    || publication
-                        .observed
-                        .components
-                        .get(&id)
-                        .is_some_and(|state| state.started || state.lifecycle_requested);
-                if requested {
-                    let expected = query
-                        .inputs
-                        .iter()
-                        .filter_map(|input| input.component.as_id())
-                        .collect::<BTreeSet<_>>()
-                        .len();
-                    if self.query(&query.id).await?.subscription_count().await != expected {
-                        complete = false;
-                        break;
-                    }
-                }
-            }
-            if complete {
-                source.notify_subscriptions_complete().await;
-            }
+            source.notify_subscriptions_complete().await;
         }
         Ok(())
     }
@@ -1793,7 +1692,7 @@ impl Runtime {
         for kind in ["reaction", "query", "source"] {
             if kind == "query" {
                 let current = control.registry_snapshot();
-                for id in self.ordinary_queries_at(&current)?.keys() {
+                for id in self.query_declarations_at(&current)?.keys() {
                     if native_query::query_needs_stop(&current, id) {
                         if let Err(error) = native_query::stop_query(&control, id, None).await {
                             failures.push(error);
@@ -1832,7 +1731,7 @@ impl Runtime {
         if kind == "query" {
             let control = self.control()?;
             let publication = control.registry_snapshot();
-            for id in self.ordinary_queries_at(&publication)?.keys() {
+            for id in self.query_declarations_at(&publication)?.keys() {
                 if native_query::query_needs_stop(&publication, id) {
                     if let Err(error) = native_query::stop_query(&control, id, None).await {
                         failures.push(error);

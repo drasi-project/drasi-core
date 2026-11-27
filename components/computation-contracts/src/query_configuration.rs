@@ -120,11 +120,9 @@ pub struct QueryExecutionSettings {
     pub source_transactions: Option<SourceTransactionLimits>,
 }
 
-/// Host-side authoring adapters retain their own source-subscription types.
+/// Host-side query authoring records that resolve to execution settings.
 pub trait QueryConfigurationSource {
-    type Subscription;
     fn execution_settings(&self) -> Result<QueryExecutionSettings>;
-    fn subscription_settings(&self) -> Result<Vec<Self::Subscription>>;
 }
 
 /// Identify the query-owned reader for an actual source UUID.
@@ -141,14 +139,8 @@ where
     T: std::ops::Deref,
     T::Target: QueryConfigurationSource,
 {
-    type Subscription = <T::Target as QueryConfigurationSource>::Subscription;
-
     fn execution_settings(&self) -> Result<QueryExecutionSettings> {
         QueryConfigurationSource::execution_settings(self.deref())
-    }
-
-    fn subscription_settings(&self) -> Result<Vec<Self::Subscription>> {
-        QueryConfigurationSource::subscription_settings(self.deref())
     }
 }
 
@@ -171,10 +163,6 @@ impl QueryExecutionSettings {
 
     pub fn from_configuration(config: &impl QueryConfigurationSource) -> Result<Self> {
         config.execution_settings()
-    }
-
-    pub fn subscriptions<C: QueryConfigurationSource>(config: &C) -> Result<Vec<C::Subscription>> {
-        config.subscription_settings()
     }
 
     pub fn is_empty(&self) -> bool {

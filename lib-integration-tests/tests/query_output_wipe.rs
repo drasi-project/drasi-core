@@ -356,14 +356,6 @@ struct CoreOpts {
 }
 
 async fn build_core(paths: &Paths, opts: CoreOpts) -> Result<(DrasiLib, ApplicationSourceHandle)> {
-    build_core_with_admission(paths, opts, false).await
-}
-
-async fn build_core_with_admission(
-    paths: &Paths,
-    opts: CoreOpts,
-    native: bool,
-) -> Result<(DrasiLib, ApplicationSourceHandle)> {
     let source_config = ApplicationSourceConfig {
         properties: HashMap::new(),
         durability: Some(DurabilityConfig {
@@ -392,9 +384,7 @@ async fn build_core_with_admission(
                 drasi_core::ComponentId::try_new(QUERY_UUID)?,
             )),
         );
-    if !native {
-        builder = builder.with_query(query_config(opts.query_text));
-    }
+    builder = builder.with_query(query_config(opts.query_text));
 
     if let Some(store) = opts.state {
         builder = builder.with_state_store_provider(store);
@@ -407,27 +397,6 @@ async fn build_core_with_admission(
     }
 
     let core = builder.build().await?;
-    if native {
-        use drasi_lib::computation::v1::SourceSubscriptionOptions;
-        let pipeline = core
-            .computation_pipeline()?
-            .source(
-                core.borrow_computation_source_by_id(&drasi_core::ComponentId::try_new(
-                    SOURCE_UUID,
-                )?)
-                .await?,
-                SourceSubscriptionOptions {
-                    borrowed_recovery: true,
-                    allow_broadcast_loss: true,
-                    ..Default::default()
-                },
-            )?
-            .query(
-                query_config(opts.query_text)
-                    .with_assigned_id(drasi_lib::config::ComponentId::try_new(QUERY_UUID)?),
-            );
-        core.add_components(pipeline.build()?).await?;
-    }
     Ok((core, handle))
 }
 
@@ -649,21 +618,8 @@ async fn stop_reaction_and_wait(core: &DrasiLib) -> Result<()> {
 /// Semantic updates discard incompatible output and process the next event under the new query.
 #[tokio::test]
 async fn query_text_update_resets_output_in_process() -> Result<()> {
-    query_text_update_in_process(false).await
-}
-
-#[tokio::test]
-async fn native_query_text_update_resets_output_in_process() -> Result<()> {
-    query_text_update_in_process(true).await
-}
-
-async fn query_text_update_in_process(native: bool) -> Result<()> {
-    let paths = Paths::new(if native {
-        "update-native-query"
-    } else {
-        "update-in-process"
-    })?;
-    let (core, source) = build_core_with_admission(
+    let paths = Paths::new("update-in-process")?;
+    let (core, source) = build_core(
         &paths,
         CoreOpts {
             query_text: QUERY_TEXT_V1,
@@ -671,7 +627,6 @@ async fn query_text_update_in_process(native: bool) -> Result<()> {
             state: None,
             reaction: None,
         },
-        native,
     )
     .await?;
     start_running(&core).await?;

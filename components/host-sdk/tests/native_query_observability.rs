@@ -682,7 +682,7 @@ async fn ordinary_query_processes_sequential_inputs(instance: &str) -> Result<()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .cloned()
         .context("indexed query factory")?
-        .for_ordinary_queries()?;
+        .query_authoring_factory()?;
     let (sender, receiver) = tokio::sync::mpsc::channel(8);
     let source_factory = Arc::new(ChannelSourceFactory {
         descriptor: FactoryDescriptor {

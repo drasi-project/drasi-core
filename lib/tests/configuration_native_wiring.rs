@@ -311,11 +311,11 @@ async fn managed_native_wiring() -> anyhow::Result<()> {
     );
     let stored_query = saved
         .desired
-        .ordinary
+        .queries
         .iter()
         .find(|record| &record.id == query.id())
         .context("accepted query record is missing")?
-        .query_configuration()?;
+        .query_configuration();
     assert_eq!(stored_query.inputs[0].component.as_id(), Some(source.id()));
     assert_eq!(
         core.get_query_config_by_id(query.id()).await?.inputs[0]

@@ -302,7 +302,6 @@ impl Runtime {
 
     pub(crate) async fn inventory(&self) -> anyhow::Result<ComputationInventory> {
         let publication = self.control()?.registry_snapshot();
-        let records = self.records_at(&publication).await?;
         let root = ComputationScope::root(publication.desired.id.clone());
         let mut inventory = ComputationInventory::new(self.config.id.as_str());
         inventory.insert(
@@ -310,42 +309,7 @@ impl Runtime {
             None,
             ComputationTopology::new(&publication.desired, &publication.observed),
         )?;
-        for (id, declaration) in self.ordinary_queries_at(&publication)? {
-            let hosts = if let Some(resources) = publication.desired.specifications[&id]
-                .dependencies
-                .get("source_hosts")
-            {
-                resources
-                    .iter()
-                    .filter(|resource| {
-                        publication
-                            .observed
-                            .resources
-                            .get(*resource)
-                            .is_some_and(|state| state.realization == ResourceRealization::Created)
-                    })
-                    .map(|resource| publication.resource(resource)?.get::<SourcePluginHost>())
-                    .collect::<GraphResult<Vec<_>>>()?
-            } else {
-                declaration.sources.clone()
-            };
-            for host in &hosts {
-                let source = host.source()?;
-                let Some(current) = records.get(source.id()) else {
-                    continue;
-                };
-                if !matches!(&current.value, Value::Source(current) if Arc::ptr_eq(&current.source, &source))
-                {
-                    continue;
-                }
-                inventory.links.insert(ScopedGraphEntityLink {
-                    from: root.entity(GraphEntityId::Resource(
-                        ComputationPipelineBuilder::source_resource_id(source.id())?,
-                    )),
-                    to: root.entity(GraphEntityId::Component(current.node.clone())),
-                    kind: GraphEntityLinkKind::UsesComponent,
-                });
-            }
+        for id in self.query_declarations_at(&publication)?.into_keys() {
             if let Some(providers) = publication.desired.specifications[&id]
                 .dependencies
                 .get("backend")
@@ -1060,7 +1024,7 @@ impl Runtime {
                 &GraphEntityId::Component(id.clone()),
             ));
         }
-        let ordinary_queries = self.ordinary_queries_at(publication)?;
+        let ordinary_queries = self.query_declarations_at(publication)?;
         for id in ordinary_queries.keys() {
             let mut config = self.native_query_configuration_at(publication, id)?;
             config.auto_start = publication.desired.lifecycle_policies[id].auto_start;

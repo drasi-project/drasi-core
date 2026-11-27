@@ -79,83 +79,9 @@ impl ComputationIndexProvider for MemoryQueryProvider {
     }
 }
 
-struct SubscriptionRecipe {
-    source: ResourceId,
-    progress: ResourceId,
-    options: SourceSubscriptionOptions,
-    stream: StreamId,
-    query_id: ComponentId,
-}
-
-#[async_trait]
-impl ResourceConstructor for SubscriptionRecipe {
-    async fn construct(&self) -> anyhow::Result<ResourceHandle> {
-        anyhow::bail!("source subscription construction requires its declared dependencies")
-    }
-
-    async fn construct_with_dependencies(
-        &self,
-        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
-    ) -> anyhow::Result<ResourceHandle> {
-        let source = dependencies
-            .get(&self.source)
-            .ok_or_else(|| anyhow::anyhow!("source binding '{}' is unavailable", self.source))?
-            .get::<SourcePluginHost>()?;
-        let progress = dependencies
-            .get(&self.progress)
-            .ok_or_else(|| anyhow::anyhow!("query progress '{}' is unavailable", self.progress))?
-            .get::<QuerySourceProgressResource>()?;
-        let subscription = LegacySourceSubscription::new(
-            source,
-            self.options.clone(),
-            self.stream.clone(),
-            Some(progress.0.clone()),
-            &self.query_id,
-        )?;
-        Ok(
-            ResourceHandle::new(ResourceRole::SourceSubscription, subscription.clone())
-                .with_cleanup(subscription),
-        )
-    }
-}
-
 /// Bootstrap sessions are finite and acknowledged per edge; a small bound keeps
 /// provider memory proportional to one batch of records.
 const BOOTSTRAP_EDGE_CAPACITY: usize = 64;
-
-struct BootstrapRecipe {
-    subscriptions: Vec<ResourceId>,
-}
-
-#[async_trait]
-impl ResourceConstructor for BootstrapRecipe {
-    async fn construct(&self) -> anyhow::Result<ResourceHandle> {
-        anyhow::bail!("query bootstrap construction requires its declared subscriptions")
-    }
-
-    async fn construct_with_dependencies(
-        &self,
-        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
-    ) -> anyhow::Result<ResourceHandle> {
-        let subscriptions = self
-            .subscriptions
-            .iter()
-            .map(|id| {
-                dependencies
-                    .get(id)
-                    .ok_or_else(|| anyhow::anyhow!("query subscription '{id}' is unavailable"))?
-                    .get::<LegacySourceSubscription>()
-                    .map_err(anyhow::Error::from)
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(ResourceHandle::new(
-            ResourceRole::Bootstrap,
-            Arc::new(QueryBootstrapResource(LegacySourceBootstrap::new(
-                subscriptions,
-            ))),
-        ))
-    }
-}
 
 #[async_trait]
 impl IndexBackendPlugin for FactoryProvider {
@@ -189,7 +115,7 @@ impl IndexBackendPlugin for FactoryProvider {
     }
 }
 
-/// Assemble source subscriptions, queries and reactions for a DrasiLib instance.
+/// Assemble queries over graph inputs, and reactions, for a DrasiLib instance.
 pub struct ComputationPipelineBuilder {
     graph_id: String,
     services: LegacyPluginServices,
@@ -200,7 +126,6 @@ pub struct ComputationPipelineBuilder {
     default_recovery: RecoveryPolicy,
     input_capacity: usize,
     output_capacity: usize,
-    sources: BTreeMap<ComponentId, (Option<Arc<SourcePluginHost>>, SourceSubscriptionOptions)>,
     native_sources: BTreeMap<ComponentId, Option<Endpoint>>,
     bootstraps: BTreeMap<ComponentId, Arc<dyn ComputationBootstrapProvider>>,
     queries: Vec<QueryConfig>,
@@ -287,7 +212,6 @@ impl ComputationPipelineBuilder {
             default_recovery,
             input_capacity,
             output_capacity,
-            sources: BTreeMap::new(),
             native_sources: BTreeMap::new(),
             bootstraps: BTreeMap::new(),
             queries: Vec::new(),
@@ -315,24 +239,9 @@ impl ComputationPipelineBuilder {
     pub fn services(&self) -> LegacyPluginServices {
         self.services.clone()
     }
-    pub fn source_component_id(query: &ComponentId, source: &ComponentId) -> Result<ComponentId> {
-        drasi_computation_contracts::query_source_component_id(query, source).map_err(Into::into)
-    }
-    pub(crate) fn source_resource_id(source: &ComponentId) -> GraphResult<ResourceId> {
-        resource("source-host", source)
-    }
     pub(crate) fn index_resource_id(query: &ComponentId) -> GraphResult<ResourceId> {
         resource("query-indexes", query)
     }
-    pub fn source(
-        self,
-        host: Arc<SourcePluginHost>,
-        options: SourceSubscriptionOptions,
-    ) -> GraphResult<Self> {
-        let id = host.id().to_owned();
-        self.source_binding(&id, Some(host), options)
-    }
-
     /// Connect a native graph-change output using bounded, ranked query input.
     ///
     /// The source remains owned by the surrounding graph, not by this query.
@@ -353,7 +262,7 @@ impl ComputationPipelineBuilder {
         id: ComponentId,
         output: Option<Endpoint>,
     ) -> GraphResult<Self> {
-        if self.sources.contains_key(&id) || self.native_sources.contains_key(&id) {
+        if self.native_sources.contains_key(&id) {
             return Err(GraphError::Topology {
                 reason: "duplicate source".into(),
             });
@@ -390,33 +299,6 @@ impl ComputationPipelineBuilder {
         Ok(self)
     }
 
-    pub(crate) fn source_binding(
-        mut self,
-        id: &ComponentId,
-        host: Option<Arc<SourcePluginHost>>,
-        options: SourceSubscriptionOptions,
-    ) -> GraphResult<Self> {
-        if self.native_sources.contains_key(id) {
-            return Err(GraphError::Topology {
-                reason: "duplicate source".into(),
-            });
-        }
-        if host.as_ref().is_some_and(|host| host.id() != id) {
-            return Err(GraphError::Topology {
-                reason: "source binding has a different identity".into(),
-            });
-        }
-        if self
-            .sources
-            .insert(id.to_owned(), (host, options))
-            .is_some()
-        {
-            return Err(GraphError::Topology {
-                reason: "duplicate source".into(),
-            });
-        }
-        Ok(self)
-    }
     pub fn query(mut self, config: QueryConfig) -> Self {
         self.queries.push(config);
         self
@@ -435,7 +317,7 @@ impl ComputationPipelineBuilder {
         self
     }
 
-    /// Select query execution without changing ordinary query authoring or source assembly.
+    /// Select query execution without changing query authoring or input assembly.
     pub fn query_factory(mut self, factory: Arc<dyn ComponentFactory>) -> Self {
         self.query_factory = Some(factory);
         self
@@ -481,7 +363,7 @@ impl ComputationPipelineBuilder {
             .as_ref()
             .map(|factory| {
                 factory.query_authoring().ok_or_else(|| {
-                    invalid("selected factory does not support ordinary query authoring".into())
+                    invalid("selected factory does not support query authoring".into())
                 })
             })
             .transpose()?;
@@ -491,15 +373,6 @@ impl ComputationPipelineBuilder {
         let mut native_inputs = Vec::new();
         let mut query_ids = BTreeSet::new();
         let mut prepared = Vec::new();
-        let mut declared_sources = BTreeSet::new();
-        let mut subscribers: BTreeMap<ComponentId, usize> = BTreeMap::new();
-        for host in self.sources.values().filter_map(|(host, _)| host.as_ref()) {
-            if host.is_owned() && !host.services().same_services(&self.services) {
-                return Err(invalid(
-                    "owned source must use this pipeline's scoped services".into(),
-                ));
-            }
-        }
         for query in &self.queries {
             for input in &query.inputs {
                 input.id().map_err(|error| invalid(error.to_string()))?;
@@ -514,34 +387,25 @@ impl ComputationPipelineBuilder {
                 .expect("query authoring was required")
                 .validate_execution(&execution, Some(&self.middleware))
                 .map_err(|error| invalid(format!("{error:#}")))?;
-            let settings = if query.inputs.is_empty() {
-                Vec::new()
-            } else {
-                QueryExecutionSettings::subscriptions(query)
-                    .map_err(|error| invalid(format!("{error:#}")))?
-            };
-            for setting in &settings {
-                if self.native_sources.contains_key(&setting.source_id) {
-                    let configured = query
-                        .inputs
-                        .iter()
-                        .find(|input| {
-                            input
-                                .component
-                                .as_id()
-                                .is_some_and(|id| id == &setting.source_id)
-                        })
-                        .expect("subscription belongs to this query");
-                    if !configured.nodes.is_empty() || !configured.relations.is_empty() {
-                        return Err(invalid(
-                            "native input label selection belongs in the graph, not Source-plugin subscription settings".into(),
-                        ));
-                    }
+            let mut settings = Vec::with_capacity(query.inputs.len());
+            for input in &query.inputs {
+                let source = input.id().map_err(|error| invalid(error.to_string()))?;
+                if !self.native_sources.contains_key(source) {
+                    return Err(invalid(format!(
+                        "query {} input {source} is not a graph component output",
+                        query.id
+                    )));
                 }
-                declared_sources.insert(setting.source_id.clone());
-                if query.auto_start {
-                    *subscribers.entry(setting.source_id.clone()).or_default() += 1;
+                if !input.nodes.is_empty() || !input.relations.is_empty() {
+                    return Err(invalid(
+                        "query input label selection belongs in the graph, not in query inputs"
+                            .into(),
+                    ));
                 }
+                settings.push((
+                    source.clone(),
+                    input.loads_initial_state(query.enable_bootstrap),
+                ));
             }
             if !self.overrides.contains_key(&query.id) {
                 self.indexes
@@ -658,46 +522,6 @@ impl ComputationPipelineBuilder {
                     Arc::new(QueryMiddlewareResource(self.middleware.clone())),
                 ),
             )?;
-        for (name, (host, _)) in &self.sources {
-            let id = Self::source_resource_id(name)?;
-            builder = builder.declare_resource(ResourceSpecification {
-                id: id.clone(),
-                role: ResourceRole::LegacySource,
-                ownership: if host.as_ref().is_some_and(|host| host.is_owned()) {
-                    ResourceOwnership::Graph
-                } else {
-                    ResourceOwnership::Borrowed
-                },
-                binding: Arc::from(name.as_str()),
-            })?;
-            let Some(host) = host else { continue };
-            builder = builder.provide_resource(id, host.resource())?;
-            if let Some(bootstrap) = host
-                .bootstrap_resource()
-                .map_err(|error| invalid(format!("{error:#}")))?
-            {
-                let id = resource("source-bootstrap", name)?;
-                builder = builder
-                    .declare_resource(ResourceSpecification {
-                        id: id.clone(),
-                        role: ResourceRole::Bootstrap,
-                        ownership: ResourceOwnership::Borrowed,
-                        binding: Arc::from(format!("source-bootstrap:{name}")),
-                    })?
-                    .provide_resource(id, bootstrap)?;
-            }
-        }
-        for name in declared_sources.iter().filter(|name| {
-            !self.sources.contains_key(*name) && !self.native_sources.contains_key(*name)
-        }) {
-            builder = builder.declare_resource(ResourceSpecification {
-                id: Self::source_resource_id(name)?,
-                role: ResourceRole::LegacySource,
-                ownership: ResourceOwnership::Borrowed,
-                binding: Arc::from(name.as_str()),
-            })?;
-        }
-        let source_factory = builtin_factory::<SourcePluginAdapterFactory>();
         let query_factory = self.query_factory.clone();
         let outlet_owner = self
             .queries
@@ -777,179 +601,26 @@ impl ComputationPipelineBuilder {
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from(format!("query-progress:{}", config.id)),
             })?;
-            let mut subscription_ids = Vec::new();
-            for (source_rank, setting) in settings.into_iter().enumerate() {
-                if let Some(output) = self.native_sources.get(&setting.source_id) {
-                    let output = match output {
-                        Some(output) => output.clone(),
-                        None => Self::pending_native_endpoint(&config.id, &setting.source_id)?,
-                    };
-                    native_inputs.push(DesiredRelationship {
-                        definition: EdgeDefinition::new(output, endpoint(query_id.clone(), "in")),
-                        policy: RelationshipPolicy::query_input(
-                            setting.enable_bootstrap
-                                && config.bootstrap_provider.is_none()
-                                && !self.bootstraps.contains_key(&config.id),
-                        ),
-                        pipe: DesiredPipe::Ranked(RankedInputPipeConfig {
-                            queue: input_queue_id.clone(),
-                            capacity: input_capacity,
-                            source_rank,
-                            source_id: None,
-                            source_dispatch: None,
-                            drop_when_full: false,
-                        }),
-                    });
-                    continue;
-                }
-                let declaration = self.sources.get(&setting.source_id);
-                let supplied = declaration.and_then(|(host, _)| host.as_ref());
-                let options = declaration
-                    .map(|(_, options)| options.clone())
-                    .unwrap_or_default();
-                let source_id = authorize_helper(
-                    &mut ids,
-                    &query_id,
-                    Self::source_component_id(&config.id, &setting.source_id)?,
-                )?;
-                let stream = StreamId::try_new(format!("{source_id}/out"))?;
-                let options = SourceSubscriptionOptions {
-                    // A local provider is exclusive: inputs are never asked for bootstrap data.
-                    enable_bootstrap: setting.enable_bootstrap
-                        && config.bootstrap_provider.is_none(),
-                    nodes: setting.nodes,
-                    relations: setting.relations,
-                    bootstrap_timeout_secs: config.bootstrap_timeout_secs,
-                    ..options
+            for (source_rank, (source, enable_bootstrap)) in settings.into_iter().enumerate() {
+                let output = match &self.native_sources[&source] {
+                    Some(output) => output.clone(),
+                    None => Self::pending_native_endpoint(&config.id, &source)?,
                 };
-                let subscription_id = ResourceId::try_new(format!(
-                    "subscription/{}/{}",
-                    encoded(config.id.as_str()),
-                    encoded(setting.source_id.as_str())
-                ))?;
-                builder = builder
-                    .declare_resource(ResourceSpecification {
-                        id: subscription_id.clone(),
-                        role: ResourceRole::SourceSubscription,
-                        ownership: ResourceOwnership::Graph,
-                        binding: Arc::from(format!("subscription:{source_id}")),
-                    })?
-                    .resource_dependency(
-                        subscription_id.clone(),
-                        Self::source_resource_id(&setting.source_id)?,
-                        ResourceRole::LegacySource,
-                    )?
-                    .resource_dependency(
-                        subscription_id.clone(),
-                        progress_id.clone(),
-                        ResourceRole::Checkpoint,
-                    )?;
-                builder = builder.construct_resource(
-                    subscription_id.clone(),
-                    Arc::new(SubscriptionRecipe {
-                        source: Self::source_resource_id(&setting.source_id)?,
-                        progress: progress_id.clone(),
-                        options,
-                        stream: stream.clone(),
-                        query_id: config.id.clone(),
-                    }),
-                )?;
-                subscription_ids.push(subscription_id.clone());
-                let descriptor = ComponentDescriptor::try_new(
-                    source_id.clone(),
-                    vec![PortDescriptor::new(
-                        PortId::try_new("out")?,
-                        PortDirection::Output,
-                        GraphChangeCodec::schema().descriptor().clone(),
-                        PipeRequirements::default(),
-                    )],
-                )?;
-                let mut dependencies: BTreeMap<_, _> = [
-                    (
-                        Arc::from("source"),
-                        vec![Self::source_resource_id(&setting.source_id)?],
+                native_inputs.push(DesiredRelationship {
+                    definition: EdgeDefinition::new(output, endpoint(query_id.clone(), "in")),
+                    policy: RelationshipPolicy::query_input(
+                        enable_bootstrap
+                            && config.bootstrap_provider.is_none()
+                            && !self.bootstraps.contains_key(&config.id),
                     ),
-                    (Arc::from("subscription"), vec![subscription_id]),
-                    (Arc::from("progress"), vec![progress_id.clone()]),
-                    (Arc::from("catalog"), vec![catalog_id.clone()]),
-                ]
-                .into_iter()
-                .chain(
-                    supplied
-                        .into_iter()
-                        .flat_map(|host| host.services().dependencies()),
-                )
-                .collect();
-                if supplied
-                    .map(|host| host.bootstrap_resource())
-                    .transpose()
-                    .map_err(|error| invalid(format!("{error:#}")))?
-                    .flatten()
-                    .is_some()
-                {
-                    dependencies.insert(
-                        Arc::from("bootstrap"),
-                        vec![resource("source-bootstrap", &setting.source_id)?],
-                    );
-                }
-                builder = builder
-                    .component(
-                        ComponentName::try_new(format!(
-                            "__internal/{query_id}/input/{source_rank}"
-                        ))?,
-                        ComponentSpecification {
-                            descriptor,
-                            role: ComponentRole::Source,
-                            completion: None,
-                            implementation: source_factory.descriptor().implementation.clone(),
-                            configuration_version: 1,
-                            configuration: BTreeMap::from([
-                                (
-                                    Arc::from("stream"),
-                                    ConfigurationValue::Literal(stream.as_str().into()),
-                                ),
-                                (
-                                    Arc::from("buffer_before_ready"),
-                                    ConfigurationValue::Literal(true.into()),
-                                ),
-                            ]),
-                            dependencies,
-                        },
-                        source_factory.clone(),
-                    )
-                    .lifecycle_policy(
-                        source_id.clone(),
-                        LifecyclePolicy {
-                            auto_start: config.auto_start,
-                        },
-                    )
-                    .bind_stream(endpoint(source_id.clone(), "out"), stream);
-                let edge = EdgeDefinition::new(
-                    endpoint(source_id, "out"),
-                    endpoint(query_id.clone(), "in"),
-                );
-                builder = builder
-                    .connect(
-                        edge.clone(),
-                        Box::new(RankedInputPipeConfig {
-                            queue: input_queue_id.clone(),
-                            capacity: input_capacity,
-                            source_rank,
-                            source_id: Some(setting.source_id.clone()),
-                            source_dispatch: Some(Self::source_resource_id(&setting.source_id)?),
-                            drop_when_full: false,
-                        }),
-                    )
-                    .relationship_policy(
-                        edge,
-                        RelationshipPolicy {
-                            activation: ActivationCoupling::RequiresRunning,
-                            rebind_on_consumer_replace: true,
-                            propagate_failure: true,
-                            fence_producer_on_failure: true,
-                            ..Default::default()
-                        },
-                    );
+                    pipe: DesiredPipe::Ranked(RankedInputPipeConfig {
+                        queue: input_queue_id.clone(),
+                        capacity: input_capacity,
+                        source_rank,
+                        source_id: None,
+                        drop_when_full: false,
+                    }),
+                });
             }
             let scheduled = authorize_helper(
                 &mut ids,
@@ -1004,7 +675,6 @@ impl ComputationPipelineBuilder {
                         capacity: input_capacity,
                         source_rank: scheduled_rank,
                         source_id: None,
-                        source_dispatch: None,
                         drop_when_full: false,
                     }),
                 )
@@ -1047,46 +717,26 @@ impl ComputationPipelineBuilder {
                 native_inputs.push(Self::seed_relationship(&query_id, provider));
             }
             let bootstrap = self.bootstraps.get(&config.id).filter(|_| local.is_none());
-            let subscription_ids = if local.is_some() {
-                Vec::new()
-            } else {
-                subscription_ids
-            };
-            let bootstrap_id = if bootstrap.is_some() || !subscription_ids.is_empty() {
+            let bootstrap_id = if let Some(bootstrap) = bootstrap {
                 let id = resource("query-bootstrap", &config.id)?;
-                builder = builder.declare_resource(ResourceSpecification {
-                    id: id.clone(),
-                    role: ResourceRole::Bootstrap,
-                    ownership: ResourceOwnership::Graph,
-                    binding: Arc::from(format!("query-bootstrap:{}", config.id)),
-                })?;
+                builder = builder
+                    .declare_resource(ResourceSpecification {
+                        id: id.clone(),
+                        role: ResourceRole::Bootstrap,
+                        ownership: ResourceOwnership::Graph,
+                        binding: Arc::from(format!("query-bootstrap:{}", config.id)),
+                    })?
+                    .provide_resource(
+                        id.clone(),
+                        ResourceHandle::new(
+                            ResourceRole::Bootstrap,
+                            Arc::new(QueryBootstrapResource(bootstrap.clone())),
+                        ),
+                    )?;
                 Some(id)
             } else {
                 None
             };
-            for subscription in &subscription_ids {
-                builder = builder.resource_dependency(
-                    bootstrap_id
-                        .clone()
-                        .expect("subscription bootstrap resource"),
-                    subscription.clone(),
-                    ResourceRole::SourceSubscription,
-                )?;
-            }
-            if let Some(bootstrap) = bootstrap {
-                builder = builder.provide_resource(
-                    bootstrap_id.clone().expect("explicit bootstrap resource"),
-                    ResourceHandle::new(
-                        ResourceRole::Bootstrap,
-                        Arc::new(QueryBootstrapResource(bootstrap.clone())),
-                    ),
-                )?;
-            } else if let Some(bootstrap_id) = &bootstrap_id {
-                let recipe = BootstrapRecipe {
-                    subscriptions: subscription_ids,
-                };
-                builder = builder.construct_resource(bootstrap_id.clone(), Arc::new(recipe))?;
-            }
             let indexes_id = Self::index_resource_id(&config.id)?;
             let (handle, publication, ownership) =
                 if let Some((provider, publication)) = self.overrides.get(&config.id) {
@@ -1376,11 +1026,6 @@ impl ComputationPipelineBuilder {
             }
         }
         let graph = builder.build()?;
-        for (name, count) in subscribers {
-            if let Some((Some(host), _)) = self.sources.get(&name) {
-                host.expected_subscriptions(count.max(1));
-            }
-        }
         let mut batch = graph.into_component_batch()?;
         batch
             .definition

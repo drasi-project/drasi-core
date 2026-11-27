@@ -9,7 +9,7 @@ use crate::computation::v1::{
     ComponentId, ComponentSpecification, ComponentUpdateDirective, ComponentUpdatePlan,
 };
 
-use super::OrdinaryComponentRecord;
+use super::{OrdinaryComponentRecord, QueryRecord};
 
 /// Authoring description retained to resolve an interrupted accepted update.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -24,6 +24,8 @@ pub enum ComponentUpdateDefinition {
     Native(ComponentSpecification),
     /// An ordinary registered recipe, without generated runtime resources.
     Ordinary(OrdinaryComponentRecord),
+    /// A query recipe, without its generated graph members and resources.
+    Query(QueryRecord),
 }
 
 /// The configuration owner's assessment accepted atomically with the target definition.
@@ -105,6 +107,25 @@ impl AcceptedComponentUpdate {
                     anyhow::ensure!(
                         proposed.matches_bound_definition(target)?,
                         "accepted ordinary update does not match the stored target"
+                    );
+                }
+            }
+            (
+                ComponentUpdateDefinition::Query(current),
+                ComponentUpdateDefinition::Query(proposed),
+            ) => {
+                anyhow::ensure!(
+                    current.id == self.component_id && proposed.id == self.component_id,
+                    "accepted query update changed its immutable identity"
+                );
+                if let Some(target) = desired
+                    .queries
+                    .iter()
+                    .find(|target| target.id == self.component_id)
+                {
+                    anyhow::ensure!(
+                        proposed.matches_bound_definition(target),
+                        "accepted query update does not match the stored target"
                     );
                 }
             }

@@ -1750,7 +1750,7 @@ async fn committed_input_has_no_recoverable_output_when_persistence_fails() {
         result_rx.try_recv().is_err(),
         "failed output must not be dispatched"
     );
-    let source_component = crate::computation::v1::ComputationPipelineBuilder::source_component_id(
+    let source_component = drasi_computation_contracts::query_source_component_id(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000036c")
             .expect("fixture UUID"),
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000036a")

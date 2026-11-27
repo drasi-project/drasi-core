@@ -95,27 +95,41 @@ impl Driver {
         pending: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<BTreeMap<ComponentId, crate::computation::v1::ComponentUpdateExecution>> {
         let mut old_records = desired.ordinary.clone();
-        let ordinary = self
-            .current
-            .pending_updates
-            .iter()
-            .any(|update| matches!(update.current, ComponentUpdateDefinition::Ordinary(_)));
+        let mut old_queries = desired.queries.clone();
+        let recipes = self.current.pending_updates.iter().any(|update| {
+            matches!(
+                update.current,
+                ComponentUpdateDefinition::Ordinary(_) | ComponentUpdateDefinition::Query(_)
+            )
+        });
         for update in &self.current.pending_updates {
-            if let ComponentUpdateDefinition::Ordinary(current) = &update.current {
-                if let Some(record) = old_records
-                    .iter_mut()
-                    .find(|record| record.id == current.id)
-                {
-                    *record = current.clone();
+            match &update.current {
+                ComponentUpdateDefinition::Ordinary(current) => {
+                    if let Some(record) = old_records
+                        .iter_mut()
+                        .find(|record| record.id == current.id)
+                    {
+                        *record = current.clone();
+                    }
                 }
+                ComponentUpdateDefinition::Query(current) => {
+                    if let Some(record) = old_queries
+                        .iter_mut()
+                        .find(|record| record.id == current.id)
+                    {
+                        *record = current.clone();
+                    }
+                }
+                ComponentUpdateDefinition::Native(_) => {}
             }
         }
-        let old_batch = if ordinary {
+        let old_batch = if recipes {
             let factories = self.effective_factories().await?;
             Some(
                 self.runtime
                     .managed_components(
                         &old_records,
+                        &old_queries,
                         &desired.topology,
                         &self.applied,
                         &factories,
@@ -143,7 +157,7 @@ impl Driver {
             };
             let mut current = match &update.current {
                 ComponentUpdateDefinition::Native(current) => current.clone(),
-                ComponentUpdateDefinition::Ordinary(_) => {
+                ComponentUpdateDefinition::Ordinary(_) | ComponentUpdateDefinition::Query(_) => {
                     let node = old_batch
                         .as_ref()
                         .and_then(|batch| {
@@ -154,15 +168,15 @@ impl Driver {
                                 .find(|node| node.descriptor.id() == &update.component_id)
                         })
                         .ok_or_else(|| {
-                            anyhow::anyhow!("accepted ordinary update has no current recipe")
+                            anyhow::anyhow!("accepted recipe update has no current recipe")
                         })?;
                     let ComponentConstruction::Factory(current) = &node.construction else {
-                        anyhow::bail!("accepted ordinary update has an opaque current recipe");
+                        anyhow::bail!("accepted recipe update has an opaque current recipe");
                     };
                     current.clone()
                 }
             };
-            if matches!(update.current, ComponentUpdateDefinition::Ordinary(_)) {
+            if !matches!(update.current, ComponentUpdateDefinition::Native(_)) {
                 current.dependencies = proposed.dependencies.clone();
             }
             let factory = self
@@ -439,15 +453,6 @@ impl Driver {
                     control.assess_component_update(&proposed.id, ||
                         self.ordinary_resolver.plan_update(&self.instance_id, current, proposed))?
                 }
-                (OrdinaryComponent::Query { .. }, OrdinaryComponent::Query { .. }) => {
-                    if publication.observed.components.get(&proposed.id).is_some_and(|node|
-                        matches!(node.realization, RealizationState::Pending | RealizationState::Blocked))
-                    {
-                        continue;
-                    }
-                    query_changes.push((current, proposed));
-                    continue;
-                }
                 _ => anyhow::bail!(
                     "unregistered/process-local components do not support managed updates; disconnect, remove and add a new component"
                 ),
@@ -472,6 +477,48 @@ impl Driver {
                 proposed: ComponentUpdateDefinition::Ordinary(proposed.clone()),
             });
         }
+        for proposed in &desired.queries {
+            if drained.is_some_and(|drained| drained.components().contains(&proposed.id)) {
+                continue;
+            }
+            let Some(current) = self
+                .current
+                .desired
+                .queries
+                .iter()
+                .find(|current| current.id == proposed.id)
+            else {
+                continue;
+            };
+            let mut bound = current.clone();
+            bound.bind_names(&names);
+            if bound.same_construction(proposed) {
+                continue;
+            }
+            anyhow::ensure!(
+                !self
+                    .current
+                    .pending_updates
+                    .iter()
+                    .any(|pending| pending.component_id == proposed.id),
+                "component {} already has an incomplete accepted update",
+                proposed.id
+            );
+            if publication
+                .observed
+                .components
+                .get(&proposed.id)
+                .is_some_and(|node| {
+                    matches!(
+                        node.realization,
+                        RealizationState::Pending | RealizationState::Blocked
+                    )
+                })
+            {
+                continue;
+            }
+            query_changes.push((current, proposed));
+        }
         if !query_changes.is_empty() {
             let factories = self.effective_factories().await?;
             let factory = self
@@ -482,6 +529,7 @@ impl Driver {
                 .runtime
                 .managed_components(
                     &desired.ordinary,
+                    &desired.queries,
                     &desired.topology,
                     &self.applied,
                     &factories,
@@ -494,6 +542,7 @@ impl Driver {
                 .runtime
                 .managed_components(
                     &self.current.desired.ordinary,
+                    &self.current.desired.queries,
                     &self.current.desired.topology,
                     &self.applied,
                     &factories,
@@ -530,7 +579,7 @@ impl Driver {
                         .definition
                         .validate_state_reset_consumers(&proposed.id)?;
                     anyhow::ensure!(
-                        current.references()? == proposed.references()?,
+                        current.references() == proposed.references(),
                         "initialized state reconstruction cannot change live inputs"
                     );
                 }
@@ -540,8 +589,8 @@ impl Driver {
                     component_id: proposed.id.clone(),
                     operation_id: operation_id(request, &proposed.id),
                     plan,
-                    current: ComponentUpdateDefinition::Ordinary(current.clone()),
-                    proposed: ComponentUpdateDefinition::Ordinary(proposed.clone()),
+                    current: ComponentUpdateDefinition::Query(current.clone()),
+                    proposed: ComponentUpdateDefinition::Query(proposed.clone()),
                 });
             }
         }

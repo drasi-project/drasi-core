@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ComponentDefinition, DesiredInstance, OrdinaryComponentDefinition};
+use super::{ComponentDefinition, DesiredInstance, OrdinaryComponentDefinition, QueryDefinition};
 
 /// A new definition, not an update or a saved restoration record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -16,8 +16,10 @@ use super::{ComponentDefinition, DesiredInstance, OrdinaryComponentDefinition};
 pub enum NewComponentDefinition {
     /// A native component implemented by a registered factory.
     Native(ComponentDefinition),
-    /// An ordinary source, query or reaction definition.
+    /// An ordinary source or reaction definition.
     Ordinary(OrdinaryComponentDefinition),
+    /// A query compiled by the registered query factory.
+    Query(QueryDefinition),
 }
 
 /// Authoring changes accepted atomically by the instance configuration owner.
