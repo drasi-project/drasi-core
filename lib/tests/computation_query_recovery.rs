@@ -422,6 +422,86 @@ async fn invalid_bootstrap_watermarks_fail_before_reading_or_publishing_snapshot
     }
 }
 
+/// A persistent plugin query over the RocksDB index provider plugin recovers
+/// its rows and checkpoints on reopen: the replayed input is deduplicated by
+/// its committed source checkpoint and only the later input is evaluated.
+#[cfg(feature = "computation-rocksdb-tests")]
+#[tokio::test]
+async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
+    use drasi_host_sdk::computation::{
+        IndexProviderRequest, NativePlugin, ProviderCreateRequest, ProviderScope,
+    };
+    let directory = tempfile::tempdir().expect("temp");
+    let plugin = NativePlugin::from_definition(
+        drasi_index_rocksdb::computation::plugin().expect("RocksDB plugin definition"),
+    )
+    .expect("RocksDB plugin");
+    let entry = plugin
+        .index_providers()
+        .first()
+        .expect("RocksDB index provider factory")
+        .clone();
+    let provider = entry
+        .create(&IndexProviderRequest {
+            request: ProviderCreateRequest {
+                implementation: entry.metadata().implementation.clone(),
+                configuration_version: entry.metadata().configuration_version,
+                configuration: serde_json::json!({"path": "indexes"}),
+                scope: ProviderScope {
+                    instance: "recovery".into(),
+                    graph: None,
+                    resource: "indexes".into(),
+                },
+            },
+            storage_root: Some(directory.path().into()),
+        })
+        .await
+        .expect("RocksDB index provider");
+    let resources = provider
+        .create_indexes("recovery", &fixture_support::component_id(46))
+        .await
+        .expect("indexes");
+    assert!(
+        resources.atomic_result_transaction().is_ok(),
+        "the provider guarantees one transaction for the query's output"
+    );
+    resources
+        .cleanup()
+        .expect("I/O owner")
+        .shutdown()
+        .await
+        .expect("cleanup");
+    let text = "MATCH (n:Person) RETURN n.name AS name";
+    let first = run(
+        text,
+        plugin_query::Bindings::default().provider(provider.clone()),
+        vec![envelope(1, "Alice", false)],
+        Some(1),
+    )
+    .await;
+    assert_eq!(first.failure, None);
+    assert_eq!(
+        QueryChangeCodec::query_sequence(&first.outputs[0]).unwrap(),
+        1
+    );
+    let reopened = run(
+        text,
+        plugin_query::Bindings::default().provider(provider),
+        vec![envelope(1, "Alice", false), envelope(2, "Alicia", true)],
+        Some(1),
+    )
+    .await;
+    assert_eq!(reopened.failure, None);
+    assert_eq!(reopened.outputs.len(), 1);
+    assert_eq!(
+        QueryChangeCodec::query_sequence(&reopened.outputs[0]).unwrap(),
+        2
+    );
+    let snapshot = reopened.snapshot.expect("snapshot");
+    assert_eq!(snapshot.rows.len(), 1);
+    assert_eq!(snapshot.as_of_sequence, 2);
+}
+
 #[tokio::test]
 async fn bootstrap_is_separate_from_creation_and_filters_covered_live_input() {
     let calls = Arc::new(AtomicUsize::new(0));

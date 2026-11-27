@@ -56,7 +56,9 @@ pub use drasi_computation_plugin_sdk::metadata::{
     Capabilities, ConfigField, ConfigSchema, ConfigType, FactoryMetadata, PluginMetadata,
     ProviderCategory, ProviderFactoryMetadata,
 };
-pub use drasi_computation_plugin_sdk::providers::{ProviderCreateRequest, ProviderScope};
+pub use drasi_computation_plugin_sdk::providers::{
+    IndexProviderRequest, ProviderCreateRequest, ProviderScope,
+};
 pub use drasi_computation_plugin_sdk::transport::Failure as NativeFailure;
 pub use factory::runtime_configuration_schema;
 pub use factory::{NativeFactory, NativeServices};
