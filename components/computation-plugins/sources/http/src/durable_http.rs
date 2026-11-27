@@ -37,9 +37,21 @@ fn status(error: &AdmissionError) -> StatusCode {
     }
 }
 
+/// Adds `Retry-After: 1` to a refusal (429) that the client may retry
+/// unchanged: a busy source or a journal without capacity.
+fn with_retry_after(mut response: Response) -> Response {
+    if response.status() == StatusCode::TOO_MANY_REQUESTS {
+        response.headers_mut().insert(
+            axum::http::header::RETRY_AFTER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+    }
+    response
+}
+
 fn error_response(error: AdmissionError) -> Response {
     diag!(Debug, "durable HTTP request failed: {error}");
-    (status(&error), Json(serde_json::json!({ "error": error }))).into_response()
+    with_retry_after((status(&error), Json(serde_json::json!({ "error": error }))).into_response())
 }
 
 fn response<T: serde::Serialize>(result: Result<T, AdmissionError>) -> Response {
@@ -268,18 +280,20 @@ pub(crate) fn admission_response(result: Result<BatchOutcome, AdmissionError>) -
                 );
                 status(error)
             });
-            (code, Json(outcome)).into_response()
+            with_retry_after((code, Json(outcome)).into_response())
         }
         Err(error) => {
             diag!(Debug, "durable HTTP admission rejected: {error}");
-            (
-                status(&error),
-                Json(BatchOutcome {
-                    receipts: Vec::new(),
-                    error: Some(error),
-                }),
+            with_retry_after(
+                (
+                    status(&error),
+                    Json(BatchOutcome {
+                        receipts: Vec::new(),
+                        error: Some(error),
+                    }),
+                )
+                    .into_response(),
             )
-                .into_response()
         }
     }
 }

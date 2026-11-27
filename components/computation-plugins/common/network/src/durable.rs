@@ -39,7 +39,9 @@ use crate::ingress::{AdmitFailure, Ingress, IngressError, IngressErrorKind};
 use drasi_computation_contracts::{
     AdmissionReceipt, ChangeEnvelope, GraphChangeCodec, ProducerSession,
 };
-use drasi_computation_plugin_sdk::{AdmissionError, AdmissionErrorKind, NativeAdmission};
+use drasi_computation_plugin_sdk::{
+    component_state::StateMutation, AdmissionError, AdmissionErrorKind, NativeAdmission,
+};
 use drasi_core_types::models::SourceChange;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -58,6 +60,12 @@ pub fn invalid(error: impl std::fmt::Display) -> AdmissionError {
     }
 }
 
+/// One server-sequenced event: its changes and the state committed with them.
+struct ImplicitEvent {
+    changes: Vec<SourceChange>,
+    state: Vec<StateMutation>,
+}
+
 /// The source's own producer session and its next sequence.
 pub(crate) struct ImplicitSession {
     session: ProducerSession,
@@ -68,6 +76,17 @@ fn paused_admission() -> AdmissionError {
     AdmissionError {
         kind: AdmissionErrorKind::Busy,
         message: "source paused; retry after resume".into(),
+    }
+}
+
+/// The request deadline elapsed while the event waited for journal capacity
+/// (or mailbox space); it was not admitted and may be retried unchanged.
+fn capacity_deadline() -> AdmissionError {
+    AdmissionError {
+        kind: AdmissionErrorKind::CapacityExhausted,
+        message: "the journal had no capacity before the request deadline; retry the same \
+                  session, sequence and event later"
+            .into(),
     }
 }
 
@@ -204,25 +223,94 @@ impl Ingress {
             .collect::<Result<Vec<_>, _>>()?;
         let _admission = self.enter_admission().await.map_err(admission_error)?;
         let mut receipts = Vec::with_capacity(envelopes.len());
-        let result = self
-            .admission_call(AdmissionErrorKind::AcceptanceUnknown, async {
-                for (offset, envelope) in envelopes.iter().enumerate() {
-                    if self.is_paused() {
-                        return Err(paused_admission());
-                    }
-                    receipts.push(
-                        service
-                            .admit_wait(session, first_sequence + offset as u64, envelope)
-                            .await?,
-                    );
+        let deadline = tokio::time::Instant::now() + self.live().timeout;
+        let work = async {
+            for (offset, envelope) in envelopes.iter().enumerate() {
+                if self.is_paused() {
+                    return Err(paused_admission());
                 }
-                Ok(())
-            })
+                let sequence = first_sequence + offset as u64;
+                match tokio::time::timeout_at(
+                    deadline,
+                    service.admit_wait(session, sequence, envelope),
+                )
+                .await
+                {
+                    Ok(receipt) => receipts.push(receipt?),
+                    Err(_) => {
+                        if let Some(receipt) =
+                            self.resolve_deadline(service, session, sequence).await?
+                        {
+                            receipts.push(receipt);
+                        }
+                        return Err(capacity_deadline());
+                    }
+                }
+            }
+            Ok(())
+        };
+        let result = self
+            .admission_attempt(AdmissionErrorKind::AcceptanceUnknown, work)
             .await;
         Ok(BatchOutcome {
             receipts,
             error: result.err(),
         })
+    }
+
+    /// Like [`Self::admission_call`], but the operation applies its own
+    /// deadline so it can tell a refusal from an uncertain commit.
+    async fn admission_attempt<T>(
+        &self,
+        uncertainty: AdmissionErrorKind,
+        operation: impl Future<Output = Result<T, AdmissionError>>,
+    ) -> Result<T, AdmissionError> {
+        if self.shutdown.is_cancelled() {
+            return Err(AdmissionError {
+                kind: AdmissionErrorKind::Closed,
+                message: "source stopped".into(),
+            });
+        }
+        tokio::select! {
+            biased;
+            _ = self.abort.cancelled() => Err(AdmissionError { kind: uncertainty,
+                message: "source aborted during request; resolve the same session and sequence before advancing".into() }),
+            result = operation => result,
+        }
+    }
+
+    /// After the request deadline elapsed for `sequence`, decides whether the
+    /// event was committed. The lookup is ordered behind any write the graph
+    /// is already executing, and a write still waiting for journal capacity
+    /// or mailbox space is cancelled without consuming its sequence; `None`
+    /// therefore means it was definitely not admitted.
+    async fn resolve_deadline(
+        &self,
+        service: &NativeAdmission,
+        session: &ProducerSession,
+        sequence: u64,
+    ) -> Result<Option<AdmissionReceipt>, AdmissionError> {
+        match tokio::time::timeout(
+            self.live().timeout,
+            service.admission_receipt(session, sequence),
+        )
+        .await
+        {
+            Ok(Ok(receipt)) => Ok(receipt),
+            Ok(Err(error)) => Err(AdmissionError {
+                kind: AdmissionErrorKind::AcceptanceUnknown,
+                message: format!(
+                    "admission deadline elapsed and its outcome could not be read ({error}); \
+                     resolve the same session and sequence before advancing"
+                ),
+            }),
+            Err(_) => Err(AdmissionError {
+                kind: AdmissionErrorKind::AcceptanceUnknown,
+                message: "admission deadline elapsed; resolve the same session and sequence \
+                          before advancing"
+                    .into(),
+            }),
+        }
     }
 
     /// Server-sequenced durable admission for the standard routes. Returns
@@ -232,6 +320,69 @@ impl Ingress {
         service: &NativeAdmission,
         changes: Vec<SourceChange>,
     ) -> Result<usize, AdmitFailure> {
+        self.admit_implicit_events(
+            service,
+            changes
+                .into_iter()
+                .map(|change| ImplicitEvent {
+                    changes: vec![change],
+                    state: Vec::new(),
+                })
+                .collect(),
+        )
+        .await
+    }
+
+    /// Server-sequenced durable admission of one event holding every change
+    /// of `changes`, committed together with the source's component state
+    /// mutations `state`: all of it is admitted or none.
+    pub async fn admit_group_durable(
+        &self,
+        changes: Vec<SourceChange>,
+        state: Vec<StateMutation>,
+    ) -> Result<(), IngressError> {
+        let service = self.durable().ok_or_else(|| {
+            IngressError::new(
+                IngressErrorKind::Failed,
+                "durable group admission requires an admission binding",
+            )
+        })?;
+        if changes.is_empty() && state.is_empty() {
+            return Ok(());
+        }
+        self.admit_implicit_events(service, vec![ImplicitEvent { changes, state }])
+            .await
+            .map(|_| ())
+            .map_err(|failure| failure.error)
+    }
+
+    /// One server-sequenced envelope with its changes and state mutations.
+    fn implicit_envelope(
+        &self,
+        mut changes: Vec<SourceChange>,
+        sequence: u64,
+    ) -> Result<ChangeEnvelope, AdmissionError> {
+        if changes.len() == 1 {
+            return self.durable_envelope(changes.remove(0), sequence);
+        }
+        let timestamp = changes
+            .first()
+            .map(|first| {
+                chrono::DateTime::from_timestamp_millis(
+                    i64::try_from(first.get_transaction_time()).map_err(invalid)?,
+                )
+                .ok_or_else(|| invalid("event timestamp is out of range"))
+            })
+            .transpose()?;
+        GraphChangeCodec::encode_changes(&changes, self.config.stream.clone(), sequence, timestamp)
+            .map_err(invalid)
+    }
+
+    async fn admit_implicit_events(
+        &self,
+        service: &NativeAdmission,
+        events: Vec<ImplicitEvent>,
+    ) -> Result<usize, AdmitFailure> {
         let _admission = self.enter_admission().await.map_err(AdmitFailure::before)?;
         // One server-sequenced writer at a time keeps sequences consecutive.
         let mut slot = self.implicit.lock().await;
@@ -239,16 +390,27 @@ impl Ingress {
         // session stays absent, forcing a resync on the next request.
         let mut current = slot.take();
         let mut accepted = 0;
+        let deadline = tokio::time::Instant::now() + self.live().timeout;
         // Each failure states whether the producer head must be re-read.
         let work = async {
             if current.is_none() {
-                let session = service
-                    .register_producer(&self.source_id)
+                let elapsed = |_| {
+                    (
+                        IngressError::new(
+                            IngressErrorKind::Uncertain,
+                            "admission deadline elapsed while resynchronising the producer",
+                        ),
+                        true,
+                    )
+                };
+                let session =
+                    tokio::time::timeout_at(deadline, service.register_producer(&self.source_id))
+                        .await
+                        .map_err(elapsed)?
+                        .map_err(|error| (implicit_error(error), true))?;
+                let status = tokio::time::timeout_at(deadline, service.producer_status(&session))
                     .await
-                    .map_err(|error| (implicit_error(error), true))?;
-                let status = service
-                    .producer_status(&session)
-                    .await
+                    .map_err(elapsed)?
                     .map_err(|error| (implicit_error(error), true))?;
                 let next = status.next_sequence.ok_or_else(|| {
                     (
@@ -264,17 +426,46 @@ impl Ingress {
                     true,
                 ));
             };
-            for change in changes {
+            for event in events {
                 if self.is_paused() {
                     return Err((IngressError::paused(), false));
                 }
                 let envelope = self
-                    .durable_envelope(change, state.next)
+                    .implicit_envelope(event.changes, state.next)
                     .map_err(|error| (IngressError::invalid(error.message), false))?;
-                match service
-                    .admit_wait(&state.session, state.next, &envelope)
-                    .await
+                let admitted = match tokio::time::timeout_at(
+                    deadline,
+                    service.admit_wait_with_state(
+                        &state.session,
+                        state.next,
+                        &envelope,
+                        event.state,
+                    ),
+                )
+                .await
                 {
+                    Ok(admitted) => admitted,
+                    Err(_) => {
+                        let committed = self
+                            .resolve_deadline(service, &state.session, state.next)
+                            .await
+                            .map_err(|error| (implicit_error(error), true))?;
+                        if committed.is_some() {
+                            state.next = state.next.checked_add(1).ok_or_else(|| {
+                                (
+                                    IngressError::new(
+                                        IngressErrorKind::Failed,
+                                        "producer sequence exhausted",
+                                    ),
+                                    true,
+                                )
+                            })?;
+                            accepted += 1;
+                        }
+                        return Err((implicit_error(capacity_deadline()), false));
+                    }
+                };
+                match admitted {
                     Ok(_) => {
                         state.next = state.next.checked_add(1).ok_or_else(|| {
                             (
@@ -295,17 +486,13 @@ impl Ingress {
             }
             Ok(())
         };
-        let timeout = self.live().timeout;
         let result = tokio::select! {
             biased;
             _ = self.abort.cancelled() => Err((IngressError::new(
                 IngressErrorKind::Uncertain,
                 "source aborted during admission; the in-flight event may have been committed",
             ), true)),
-            result = tokio::time::timeout(timeout, work) => result.unwrap_or_else(|_| Err((IngressError::new(
-                IngressErrorKind::Uncertain,
-                "admission deadline elapsed; the in-flight event may have been committed",
-            ), true))),
+            result = work => result,
         };
         let result = match result {
             Ok(()) => Ok(()),

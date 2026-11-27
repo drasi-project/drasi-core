@@ -594,6 +594,81 @@ async fn full_journal_back_pressure_commits_whole_batches() -> Result<()> {
     Ok(())
 }
 
+/// A standard-route batch that meets a full journal at its deadline is refused
+/// definitely (503 with `Retry-After`) after exactly the committed prefix; a
+/// session-protocol request gets 429 with `Retry-After` instead (see
+/// `http_durable_receipts_partial_batch_reconstruction_and_retirement`).
+#[tokio::test(flavor = "current_thread")]
+async fn full_journal_deadline_refuses_standard_batches_with_retry_after() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let port = free_port()?;
+    let gate = Arc::new(CommitGate {
+        armed: std::sync::atomic::AtomicBool::new(false),
+        before: true,
+        entered: Notify::new(),
+        resume: Notify::new(),
+    });
+    let mut harness = Harness::with_gate(
+        directory.path(),
+        port,
+        false,
+        Some((gate, 200)),
+        "facilities-db",
+    )
+    .await?;
+    let channel = harness.channel.clone();
+    let seen = harness.seen.clone();
+    harness
+        .drive(false, |control| async move {
+            let base = format!("http://127.0.0.1:{port}");
+            while !reqwest::get(format!("{base}/health"))
+                .await?
+                .status()
+                .is_success()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+            let batch = |events: Vec<Value>| {
+                client
+                    .post(format!("{base}/sources/{SOURCE_ID}/events/batch"))
+                    .json(&json!({ "events": events }))
+                    .send()
+            };
+            let response = loop {
+                let response = batch(vec![http_event(1), http_event(2), http_event(3)]).await?;
+                // Admission activation can trail listener startup.
+                if response.status() != StatusCode::SERVICE_UNAVAILABLE
+                    || channel.progress().await?.accepted > 0
+                {
+                    break response;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            };
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.headers()[reqwest::header::RETRY_AFTER], "1");
+            let body: Value = response.json().await?;
+            assert_eq!(body["events_processed"], 2, "{body}");
+            assert_eq!(channel.progress().await?.accepted, 2);
+            let report = control
+                .start_components(GraphRevision(1), only(CONSUMER_ID)?)
+                .await?;
+            assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
+            while channel.progress().await?.processed["consumer"] != 2 {
+                tokio::task::yield_now().await;
+            }
+            let response = batch(vec![http_event(3)]).await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            while channel.progress().await?.processed["consumer"] != 3 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(*seen.lock().expect("capture lock"), [1, 2, 3]);
+            Ok(())
+        })
+        .await?;
+    harness.shutdown().await
+}
+
 /// While the graph has the source parked, producer metadata (status and
 /// receipts) is answered, data admission is refused cleanly (no commit, a
 /// retryable `Busy` or 503) and Resume continues the same sequence.
@@ -1382,13 +1457,16 @@ async fn http_durable_receipts_partial_batch_reconstruction_and_retirement() -> 
                     json!({"session":session,"first_sequence":1,"events":[http_event(1),{"operation":"delete","timestamp":1,"id":""}]})).await?;
                 assert_eq!(code, StatusCode::BAD_REQUEST);
                 assert_eq!(channel.progress().await?.accepted, 0);
-                let (code, outcome) = post(&client, &base, "events/batch",
-                    json!({"session":session,"first_sequence":1,"events":[http_event(1),http_event(2),http_event(3)]})).await?;
+                let response = client.post(format!("{base}/events/batch"))
+                    .json(&json!({"session":session,"first_sequence":1,"events":[http_event(1),http_event(2),http_event(3)]}))
+                    .send().await?;
                 // The full journal applies back-pressure until the request
-                // deadline, so the third outcome is unknown; the receipt query
-                // below resolves it as not accepted.
-                assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE, "{outcome}");
-                assert_eq!(outcome["error"]["kind"], "AcceptanceUnknown");
+                // deadline; the third event is then definitely refused with
+                // 429 and Retry-After, and the receipt query agrees.
+                assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+                assert_eq!(response.headers()[reqwest::header::RETRY_AFTER], "1");
+                let outcome: Value = response.json().await?;
+                assert_eq!(outcome["error"]["kind"], "CapacityExhausted", "{outcome}");
                 assert_eq!(outcome["receipts"].as_array().unwrap().len(), 2);
                 assert_eq!(channel.progress().await?.accepted, 2);
                 assert!(seen.lock().unwrap().is_empty());
@@ -1520,9 +1598,9 @@ async fn grpc_durable_stream_reconstruction_receipts_and_retirement() -> Result<
                     assert_eq!(receipt.session.as_ref(), Some(&session));
                 }
                 // The full journal applies back-pressure until the admission
-                // deadline; the third outcome is then unknown, not committed.
+                // deadline; the third event is then definitely not committed.
                 let result = output.message().await?.context("full-channel response")?.result.context("result")?;
-                assert!(matches!(&result, proto::admit_response::Result::Error(error) if error.kind == proto::ErrorKind::AcceptanceUnknown as i32), "{result:?}");
+                assert!(matches!(&result, proto::admit_response::Result::Error(error) if error.kind == proto::ErrorKind::CapacityExhausted as i32), "{result:?}");
                 assert!(output.message().await?.is_none(), "error terminates stream without admitting later input");
                 assert!(seen.lock().unwrap().is_empty());
                 assert_eq!(channel.progress().await?.accepted, 2);

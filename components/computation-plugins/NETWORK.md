@@ -286,10 +286,18 @@ nanosecond conversion, and the envelope timestamp uses that client event time.
 Retry the same normalized event, session and sequence. A changed retained event
 conflicts; an expired receipt cannot be resubmitted as new input.
 
-Application errors have `kind` and `message`. Busy/full is HTTP 429,
-closed/unknown acceptance is 503, conflicts are 409, expired sessions/receipts
-are 410, and invalid input is 400. Normal HTTP router/body/JSON errors can precede
-these application responses. `AcceptanceUnknown`, `MetadataUnknown`, a timeout,
+Application errors have `kind` and `message`. Busy/full is HTTP 429 with
+`Retry-After: 1`, closed/unknown acceptance is 503, conflicts are 409, expired
+sessions/receipts are 410, and invalid input is 400. A full journal does not
+fail at once: the request waits for capacity up to `timeoutMs`. If the
+journal is still full at the deadline, the source looks up the waiting event's
+receipt (ordered behind any write in progress): an event that is still waiting
+is cancelled without consuming its sequence and refused with `CapacityExhausted`
+(HTTP 429 with `Retry-After: 1`, gRPC `CAPACITY_EXHAUSTED`); retry it unchanged.
+Standard and webhook routes refuse it with 503 and `Retry-After: 1` after the
+committed prefix. Only a failed lookup reports `AcceptanceUnknown`. (The WAL of
+the earlier HTTP source answered a full journal with 503.) Normal HTTP
+router/body/JSON errors can precede these application responses. `AcceptanceUnknown`, `MetadataUnknown`, a timeout,
 disconnect or unread response requires lookup or retry of the original identity.
 Never change producer identity merely to retry an uncertain request.
 Registration is idempotent while that producer name is active. Retirement

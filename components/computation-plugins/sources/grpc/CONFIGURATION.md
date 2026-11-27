@@ -105,7 +105,10 @@ admission enabled, on the same stream.
 - `AdmissionService` gives idempotent client sequencing.
 - A momentarily full graph mailbox or journal makes a call wait, up to
   `timeoutMs`, instead of failing; streams are not ended by it. Each event
-  commits on its own, and responses always report the committed prefix.
+  commits on its own, and responses always report the committed prefix. An
+  event still waiting for journal capacity at the deadline is refused with
+  `CAPACITY_EXHAUSTED` (`SourceService`: `UNAVAILABLE`) without consuming its
+  sequence; retry it unchanged.
 - While paused, the producer metadata RPCs keep answering so that clients can
   resolve uncertain outcomes; only event admission is refused.
 

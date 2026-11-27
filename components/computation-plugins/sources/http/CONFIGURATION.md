@@ -182,7 +182,7 @@ Session-protocol errors carry `{kind, message}`:
 
 | Status | Kinds |
 |---|---|
-| 429 | `Busy` (returned while paused), `CapacityExhausted` |
+| 429 | `Busy` (returned while paused), `CapacityExhausted` (journal still full at the deadline); both with `Retry-After: 1` |
 | 503 | `Closed`, `AcceptanceUnknown`, `MetadataUnknown` |
 | 409 | `NotEnabled`, `Sequence`, `PayloadConflict`, `PendingObligations` |
 | 410 | `SessionExpired`, `ReceiptExpired` |
@@ -196,10 +196,14 @@ Every mapping must then set `effectiveFrom`. A volatile source refuses requests
 carrying these headers with 409 `NotEnabled`.
 
 A momentarily full graph mailbox or journal makes a durable request wait, up
-to `timeoutMs`, rather than fail. Batches are not atomic: each event commits on
-its own, and a failed batch reports exactly the committed prefix
-(`events_processed` on standard and webhook routes, one receipt per committed
-event on session routes). Only the event after that prefix can be uncertain.
+to `timeoutMs`, rather than fail. If it is still full at the deadline, the
+waiting event is definitely refused without consuming its sequence: 429
+`CapacityExhausted` with `Retry-After: 1` on session routes, 503 with
+`Retry-After: 1` and the committed prefix on standard and webhook routes.
+Batches are not atomic: each event commits on its own, and a failed batch
+reports exactly the committed prefix (`events_processed` on standard and
+webhook routes, one receipt per committed event on session routes). Only the
+event after that prefix can be uncertain.
 
 While paused, the producer metadata routes (register, status, receipt,
 retire) keep answering, so a client can resolve an uncertain outcome; only
