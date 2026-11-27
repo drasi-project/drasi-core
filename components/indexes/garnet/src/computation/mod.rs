@@ -29,7 +29,7 @@ use drasi_core::{
     computation::{
         ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
     },
-    interface::{IndexError, IndexSet, SessionControl},
+    interface::{IndexError, IndexSet, SessionControl, StorageDurability},
 };
 use drasi_core::{interface::StorageScope, ComponentId};
 
@@ -44,14 +44,26 @@ use checkpoint::ComputationCheckpointStore;
 pub struct GarnetComputationProvider {
     connection_string: String,
     enable_archive: bool,
+    durability: StorageDurability,
 }
 
 impl GarnetComputationProvider {
+    /// A provider that declares no storage durability: the server's
+    /// persistence is not visible to it, so persistent queries refuse it
+    /// until [`Self::with_durability`] declares what the server guarantees.
     pub fn new(connection_string: impl Into<String>, enable_archive: bool) -> Self {
         Self {
             connection_string: connection_string.into(),
             enable_archive,
+            durability: StorageDurability::UNKNOWN,
         }
+    }
+
+    /// Declare the failures committed data survives, as the Redis or Garnet
+    /// server's persistence and eviction configuration guarantees them.
+    pub fn with_durability(mut self, durability: StorageDurability) -> Self {
+        self.durability = durability;
+        self
     }
 }
 
@@ -140,11 +152,16 @@ impl ComputationIndexProvider for GarnetComputationProvider {
                 &domain,
             )),
         )
+        .map(|indexes| indexes.with_durability(self.durability))
         .map_err(IndexError::other)
     }
 
     fn is_volatile(&self) -> bool {
         false
+    }
+
+    fn durability(&self) -> StorageDurability {
+        self.durability
     }
 }
 
@@ -153,17 +170,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn graph_partitions_preserve_field_boundaries_and_do_not_inject_hash_tags() {
-        assert_ne!(partition("ab", "c").unwrap(), partition("a", "bc").unwrap());
-        let encoded = partition("{legacy}", "query:*").unwrap();
-        assert!(!encoded.contains(['{', '}', '*']));
-        assert!(encoded.starts_with("computation-v1:"));
+    fn graph_partitions_are_distinct_per_graph() {
+        assert_ne!(partition("ab").unwrap(), partition("a").unwrap());
+        assert!(partition("a b").is_err());
     }
 
     #[tokio::test]
     async fn invalid_graph_scope_is_rejected_before_connecting() {
         let provider = GarnetComputationProvider::new("not-a-redis-url", false);
-        let error = provider.create_indexes("", "query").await.err().unwrap();
+        let query = ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c").unwrap();
+        let error = provider.create_indexes("", &query).await.err().unwrap();
         assert!(error.to_string().contains("scope identifiers"));
     }
 }

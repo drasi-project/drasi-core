@@ -29,7 +29,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use drasi_core::interface::{IndexError, OutboxWriter};
+use drasi_core::interface::{IndexError, OutboxPageLimits, OutboxWriter};
 use drasi_core::{
     interface::{OutputPartition, StorageScope},
     ComponentId,
@@ -269,6 +269,76 @@ impl OutboxWriter for GarnetOutboxWriter {
             }
         }
 
+        Ok(entries)
+    }
+
+    async fn read_page(
+        &self,
+        query_id: &OutputPartition,
+        after_sequence: u64,
+        limits: OutboxPageLimits,
+    ) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
+        query_id.validate()?;
+        if after_sequence == u64::MAX {
+            return Ok(Vec::new());
+        }
+        let mut con = self.connection.clone();
+        let outbox_key = self.outbox_key(query_id);
+        let data_key = self.data_key(query_id);
+        // Adjacent u64 values above 2^53 can round to one f64 score and sort
+        // as strings within it: take every member scored like the cursor, the
+        // first `max_records` scored above it, and every member tied with the
+        // last of those, then order the exact sequences.
+        let connection = con.clone();
+        let tied = |score: f64| {
+            let mut con = connection.clone();
+            let outbox_key = outbox_key.clone();
+            async move {
+                cmd("ZRANGEBYSCORE")
+                    .arg(&outbox_key)
+                    .arg(score)
+                    .arg(score)
+                    .query_async::<_, Vec<String>>(&mut con)
+                    .await
+                    .map_err(IndexError::other)
+            }
+        };
+        let mut members: BTreeSet<String> =
+            tied(after_sequence as f64).await?.into_iter().collect();
+        let candidates: Vec<(String, f64)> = cmd("ZRANGEBYSCORE")
+            .arg(&outbox_key)
+            .arg(format!("({}", after_sequence as f64))
+            .arg("+inf")
+            .arg("WITHSCORES")
+            .arg("LIMIT")
+            .arg(0)
+            .arg(limits.max_records.get())
+            .query_async(&mut con)
+            .await
+            .map_err(IndexError::other)?;
+        if let Some((_, last)) = candidates.last() {
+            members.extend(tied(*last).await?);
+        }
+        members.extend(candidates.into_iter().map(|(member, _)| member));
+        let mut sequences = Self::parse_sequences(members.into_iter().collect())?;
+        sequences.retain(|seq| *seq > after_sequence);
+        sequences.sort_unstable();
+        let mut entries = Vec::new();
+        let mut bytes = 0;
+        for seq in sequences {
+            let data: Option<Vec<u8>> = con
+                .hget::<&str, &str, Option<Vec<u8>>>(&data_key, &seq.to_string())
+                .await
+                .map_err(IndexError::other)?;
+            let Some(data) = data else {
+                continue;
+            };
+            if !limits.admits(entries.len(), bytes, data.len()) {
+                break;
+            }
+            bytes += data.len();
+            entries.push((seq, data));
+        }
         Ok(entries)
     }
 

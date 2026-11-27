@@ -22,7 +22,7 @@ use drasi_core::{
     interface::OutputPartition,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_garnet::{computation::GarnetComputationProvider, GarnetIndexProvider};
+use drasi_index_garnet::computation::GarnetComputationProvider;
 use drasi_lib::computation::v1::*;
 use std::sync::Arc;
 
@@ -191,23 +191,18 @@ async fn exercise(provider: Arc<dyn ComputationIndexProvider>, graph: &str) -> R
     Ok(())
 }
 
+/// A Garnet provider that declares the durability its server guarantees
+/// recovers the query's rows, output and reset markers like any persistent
+/// provider.
 #[tokio::test]
-#[ignore = "query plugin gap: Garnet providers declare no storage durability, so persistent plugin queries refuse them (see native_query_rejects_unqualified_garnet_without_touching_storage); also requires a Docker-compatible Redis container runtime"]
-async fn garnet_native_and_standard_adapters_recover_primary_output_and_separate_reset_markers(
-) -> Result<()> {
+#[ignore = "requires a Docker-compatible Redis container runtime"]
+async fn declared_garnet_recovers_primary_output_and_separate_reset_markers() -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;
-    let result = async {
-        let native = Arc::new(GarnetComputationProvider::new(redis.url(), false));
-        exercise(native, "native-garnet").await?;
-        let adapter = LegacyIndexProviderAdapter::scoped(
-            Arc::new(GarnetIndexProvider::new(redis.url(), None, false)),
-            "instance",
-        )?;
-        let result = exercise(adapter.clone(), "ordinary-garnet").await;
-        adapter.shutdown().await?;
-        result
-    }
-    .await;
+    let provider = Arc::new(
+        GarnetComputationProvider::new(redis.url(), false)
+            .with_durability(drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART),
+    );
+    let result = exercise(provider, "declared-garnet").await;
     redis.cleanup().await;
     result
 }

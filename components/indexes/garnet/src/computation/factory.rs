@@ -22,7 +22,7 @@ use drasi_computation_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, IndexProviderFactory, IndexProviderRequest,
     PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
 };
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::{computation::ComputationIndexProvider, interface::StorageDurability};
 use serde_json::Value;
 
 use super::GarnetComputationProvider;
@@ -56,13 +56,24 @@ fn configuration() -> anyhow::Result<ConfigDefinition> {
             "Keep the archive index for point-in-time queries.",
         )
         .default(Value::from(false)),
+        ConfigOption::new(
+            "durability",
+            ConfigType::String,
+            false,
+            "The failures committed data survives, as the server's persistence and eviction \
+             configuration guarantees: processRestart (a Drasi restart; the server keeps the \
+             data without evicting it) or powerLoss (the server also syncs each write, such as \
+             appendfsync always). Without it the provider declares no durability and persistent \
+             queries refuse it.",
+        )
+        .allowed([Value::from("processRestart"), Value::from("powerLoss")]),
     ])
 }
 
 /// Creates [`GarnetComputationProvider`]s.
 pub struct GarnetIndexFactory;
 
-fn settings(configuration: &Value) -> anyhow::Result<(String, bool)> {
+fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurability)> {
     let connection = configuration
         .get("connectionString")
         .and_then(Value::as_str)
@@ -76,7 +87,13 @@ fn settings(configuration: &Value) -> anyhow::Result<(String, bool)> {
         .get("enableArchive")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    Ok((connection.to_owned(), archive))
+    let durability = match configuration.get("durability").and_then(Value::as_str) {
+        None => StorageDurability::UNKNOWN,
+        Some("processRestart") => StorageDurability::LOCAL_PROCESS_RESTART,
+        Some("powerLoss") => StorageDurability::LOCAL_POWER_LOSS,
+        Some(other) => anyhow::bail!("unknown Garnet durability '{other}'"),
+    };
+    Ok((connection.to_owned(), archive, durability))
 }
 
 #[async_trait]
@@ -99,9 +116,59 @@ impl IndexProviderFactory for GarnetIndexFactory {
         &self,
         request: &IndexProviderRequest,
     ) -> anyhow::Result<Arc<dyn ComputationIndexProvider>> {
-        let (connection, archive) = settings(&request.request.configuration)?;
-        Ok(Arc::new(GarnetComputationProvider::new(
-            connection, archive,
-        )))
+        let (connection, archive, durability) = settings(&request.request.configuration)?;
+        Ok(Arc::new(
+            GarnetComputationProvider::new(connection, archive).with_durability(durability),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_computation_plugin_sdk::{ProviderCreateRequest, ProviderScope};
+    use serde_json::json;
+
+    fn request(configuration: Value) -> IndexProviderRequest {
+        IndexProviderRequest {
+            request: ProviderCreateRequest {
+                implementation: ImplementationIdentity::try_new(GARNET_INDEXES, "1").unwrap(),
+                configuration_version: CONFIGURATION_VERSION,
+                configuration,
+                scope: ProviderScope {
+                    instance: "instance".into(),
+                    graph: None,
+                    resource: "indexes".into(),
+                },
+            },
+            storage_root: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn durability_is_declared_only_by_configuration() -> anyhow::Result<()> {
+        let factory = GarnetIndexFactory;
+        for (durability, expected) in [
+            (None, StorageDurability::UNKNOWN),
+            (
+                Some("processRestart"),
+                StorageDurability::LOCAL_PROCESS_RESTART,
+            ),
+            (Some("powerLoss"), StorageDurability::LOCAL_POWER_LOSS),
+        ] {
+            let mut configuration = json!({"connectionString": "redis://localhost:6379"});
+            if let Some(durability) = durability {
+                configuration["durability"] = json!(durability);
+            }
+            let provider = factory.create(&request(configuration)).await?;
+            assert_eq!(provider.durability(), expected);
+        }
+        assert!(factory
+            .validate(&request(json!({
+                "connectionString": "redis://localhost:6379",
+                "durability": "storageLoss",
+            })))
+            .is_err());
+        Ok(())
     }
 }

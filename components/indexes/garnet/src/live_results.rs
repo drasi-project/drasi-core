@@ -25,7 +25,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use drasi_core::interface::{IndexError, LiveResultsWriter, RowMutation};
+use drasi_core::interface::{IndexError, LiveResultsWriter, OutboxPageLimits, RowMutation};
 use drasi_core::{interface::StorageScope, ComponentId};
 use redis::aio::MultiplexedConnection;
 use redis::{cmd, AsyncCommands};
@@ -139,6 +139,52 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
             entries.push((sig, value));
         }
 
+        Ok(entries)
+    }
+
+    /// The hash has no ordered index, so each page reads the row signatures
+    /// (not their data), orders them and fetches only the page's rows.
+    async fn read_page(
+        &self,
+        query_id: &ComponentId,
+        after_signature: Option<u64>,
+        limits: OutboxPageLimits,
+    ) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
+        let mut con = self.connection.clone();
+        let live_key = self.live_key(query_id);
+        let fields: Vec<String> = cmd("HKEYS")
+            .arg(&live_key)
+            .query_async(&mut con)
+            .await
+            .map_err(IndexError::other)?;
+        let mut signatures = fields
+            .into_iter()
+            .map(|field| {
+                field.parse::<u64>().map_err(|e| {
+                    IndexError::other(std::io::Error::other(format!(
+                        "Invalid row_signature in live results: {e}"
+                    )))
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        signatures.retain(|signature| after_signature.is_none_or(|after| *signature > after));
+        signatures.sort_unstable();
+        let mut entries = Vec::new();
+        let mut bytes = 0;
+        for signature in signatures {
+            let data: Option<Vec<u8>> = con
+                .hget::<&str, &str, Option<Vec<u8>>>(&live_key, &signature.to_string())
+                .await
+                .map_err(IndexError::other)?;
+            let Some(data) = data else {
+                continue;
+            };
+            if !limits.admits(entries.len(), bytes, data.len()) {
+                break;
+            }
+            bytes += data.len();
+            entries.push((signature, data));
+        }
         Ok(entries)
     }
 

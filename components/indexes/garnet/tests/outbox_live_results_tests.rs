@@ -131,6 +131,81 @@ async fn test_garnet_outbox_append_and_read() {
 
 #[tokio::test]
 #[ignore = "requires Docker: Redis container"]
+async fn test_garnet_outbox_and_live_rows_read_bounded_ordered_pages() {
+    use drasi_core::interface::OutboxPageLimits;
+    use std::num::NonZeroUsize;
+
+    let con = get_connection().await;
+    let qid = unique_query_id();
+    let scope = drasi_core::interface::StorageScope::default();
+    let partition = drasi_core::interface::OutputPartition::Component(qid.clone());
+    let outbox = GarnetOutboxWriter::new(&scope, &qid, con.clone());
+    for sequence in [3_u64, 1, 2, 10] {
+        outbox
+            .append(&partition, sequence, format!("entry-{sequence}").as_bytes())
+            .await
+            .unwrap();
+    }
+    let limits = |records, bytes| OutboxPageLimits {
+        max_records: NonZeroUsize::new(records).unwrap(),
+        max_bytes: NonZeroUsize::new(bytes).unwrap(),
+    };
+    let sequences =
+        |page: Vec<(u64, Vec<u8>)>| page.into_iter().map(|(s, _)| s).collect::<Vec<_>>();
+    assert_eq!(
+        sequences(
+            outbox
+                .read_page(&partition, 0, limits(2, 1024))
+                .await
+                .unwrap()
+        ),
+        [1, 2]
+    );
+    assert_eq!(
+        sequences(
+            outbox
+                .read_page(&partition, 2, limits(2, 1024))
+                .await
+                .unwrap()
+        ),
+        [3, 10]
+    );
+    // One oversized first record is admitted; later records respect the byte bound.
+    assert_eq!(
+        sequences(outbox.read_page(&partition, 0, limits(4, 1)).await.unwrap()),
+        [1]
+    );
+    assert!(outbox
+        .read_page(&partition, 10, limits(2, 1024))
+        .await
+        .unwrap()
+        .is_empty());
+
+    let live = GarnetLiveResultsWriter::new(&scope, &qid, con);
+    let rows: Vec<_> = [30_u64, 10, 20]
+        .into_iter()
+        .map(|signature| (signature, format!("row-{signature}").into_bytes()))
+        .collect();
+    let mutations: Vec<_> = rows
+        .iter()
+        .map(|(signature, data)| RowMutation {
+            row_signature: *signature,
+            data: Some(data.as_slice()),
+        })
+        .collect();
+    live.apply_mutations(&qid, &mutations).await.unwrap();
+    let first = live.read_page(&qid, None, limits(2, 1024)).await.unwrap();
+    assert_eq!(first, [(10, b"row-10".to_vec()), (20, b"row-20".to_vec())]);
+    assert_eq!(
+        live.read_page(&qid, Some(20), limits(2, 1024))
+            .await
+            .unwrap(),
+        [(30, b"row-30".to_vec())]
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Docker: Redis container"]
 async fn test_garnet_outbox_read_latest_sequence() {
     let con = get_connection().await;
     let qid = unique_query_id();
