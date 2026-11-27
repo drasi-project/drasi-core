@@ -168,11 +168,19 @@ least 8 so a group always fits.
 Expiry deletes are admitted in queue-sized chunks; a refused chunk stays
 scheduled for the next sweep.
 
-**Durability.** An acknowledged export means admission into the bounded
-in-memory queue, not persistence or downstream completion. The source does
-not offer durable admission: its projection state cannot be persisted
-together with a host journal, so journaled output would be inconsistent with
-the state of a reconstructed object.
+**Durability.** Without an `admission` binding, an acknowledged export means
+admission into the bounded in-memory queue, not persistence or downstream
+completion. With an `admission` binding to a persistent QoS journal (as for
+the HTTP and gRPC sources), each group is one admitted event, and the
+projection state shards it changed (seen elements, categories and TTL
+expiries, in 256 component-state keys) commit in the same transaction
+(`admit_wait_with_state`). Expiry deletes commit with the shards they forget.
+At Start the state is restored from the committed shards, so a reconstructed
+or restarted source decides inserts, updates and expiries exactly as before,
+and elements admitted before a restart still expire on their TTL. An
+acknowledged export is then durable for the journal's failure scope; it is not
+downstream completion. Persisted state is bounded by the component state
+limits (16 MiB, 1 MiB per shard).
 
 ## Lifecycle
 
@@ -244,7 +252,8 @@ counters at Stop. Per-request rejections are reported to the exporter through
 
 ## Known limitations
 
-- Ingress is volatile; there is no durable admission, replay or bootstrap.
+- Ingress is volatile unless an admission journal is bound; there is no
+  bootstrap.
 - Metric types other than gauge and sum are rejected.
 - OTLP/JSON, profiles and other compression encodings are not supported.
 - Changing `metricIdentityAttributes` requires reconstruction.
@@ -264,8 +273,9 @@ its projection, graph schema and identities, with these differences:
   refused instead of ignored.
 - Authentication uses secret bearer tokens with rotation and rate limiting;
   identity-provider Basic credentials are not supported.
-- `durability` (a WAL of projected changes) and persisted lifecycle state are
-  removed; see *Durability* above.
+- `durability` (a WAL of projected changes) and the state-store lifecycle
+  state are replaced by an `admission` journal binding and Host component
+  state committed with each admitted group; see *Durability* above.
 - Admission is all-or-nothing per group with undo on refusal; the legacy
   source could leave state ahead of a failed dispatch.
 - OTLP/HTTP now checks the media type, accepts gzip, answers protobuf

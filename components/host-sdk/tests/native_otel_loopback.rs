@@ -309,3 +309,284 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
     source.dispose(&hooks::erase_ctx()).await?;
     Ok(())
 }
+
+mod durable {
+    //! Durable admission and persisted projection state of the loaded OTel
+    //! library: what the legacy OTel source's WAL and state store provided.
+
+    use super::*;
+    use async_trait::async_trait;
+    use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
+    use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+    use std::{collections::BTreeMap, num::NonZeroUsize, sync::Mutex};
+
+    const SINK_ID: &str = "8f0d0c1e-5a43-5b7e-9e0a-0c6b9e4a1d27";
+
+    struct Capture {
+        descriptor: ComponentDescriptor,
+        seen: Arc<Mutex<Vec<SourceChange>>>,
+    }
+    #[async_trait]
+    impl ComputationComponent for Capture {
+        fn description(&self) -> ComponentDescription {
+            ComponentDescription::undeclared()
+        }
+        fn descriptor(&self) -> &ComponentDescriptor {
+            &self.descriptor
+        }
+        drasi_lib::passive_component_lifecycle!();
+    }
+    #[async_trait]
+    impl EnvelopeSink for Capture {
+        fn completion(&self) -> SinkCompletion {
+            SinkCompletion::Handled
+        }
+        async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
+            let progress = GraphProducerProgress::from_envelope(&input.envelope)?
+                .context("admitted producer identity")?;
+            assert!(
+                progress.identity().persistent(),
+                "admitted input is durable"
+            );
+            self.seen
+                .lock()
+                .expect("capture")
+                .extend(GraphChangeCodec::decode_changes(&input.envelope)?);
+            Ok(())
+        }
+    }
+
+    fn definition() -> Result<QosChannelDefinition> {
+        Ok(QosChannelDefinition {
+            stream: StreamId::try_new("otel/out")?,
+            capacity: NonZeroUsize::new(64).expect("capacity"),
+            durable: true,
+            retention: RetentionPolicy::Backpressure,
+            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
+        })
+    }
+
+    async fn channel(path: &Path) -> Result<Arc<QosChannel>> {
+        let provider = RocksDbComputationProvider::new(
+            path,
+            RocksIndexOptions::new(false, false, Default::default()),
+        );
+        let channel = QosChannel::persistent(
+            definition()?,
+            provider
+                .create_indexes(
+                    "otel-durable",
+                    &ComponentId::try_new("00000000-0000-0000-0000-000000000751")?,
+                )
+                .await?,
+            FactoryRegistry::standard()
+                .envelope_codec(NonZeroUsize::new(1024 * 1024).expect("codec limit"))?,
+            "journal",
+        )
+        .await?;
+        channel
+            .enable_admission(AdmissionOptions {
+                construction_scope: "otel-durable".into(),
+                graph_id: "otel-durable".into(),
+                component_id: ComponentId::try_new(SOURCE_ID)?,
+                failure_scope: FailureMode::ProcessRestart,
+                max_producers: NonZeroUsize::new(2).expect("producers"),
+                receipts_per_producer: NonZeroUsize::new(8).expect("receipts"),
+            })
+            .await?;
+        Ok(channel)
+    }
+
+    fn graph(
+        channel: &Arc<QosChannel>,
+        port: u16,
+        seen: Arc<Mutex<Vec<SourceChange>>>,
+    ) -> Result<ComputationGraph> {
+        let plugin = plugin()?;
+        let factory = plugin.factories()[0].clone();
+        let mut specification = factory.specification(
+            ComponentId::try_new(SOURCE_ID)?,
+            json!({
+                "stream": "otel/out", "protocols": ["grpc"], "grpcPort": port,
+                "metricAllowlist": ["latency_*"],
+                "dependencyTtlSecs": 2
+            }),
+        )?;
+        let resource = ResourceId::try_new("journal")?;
+        specification
+            .dependencies
+            .insert("admission".into(), vec![resource.clone()]);
+        let source = Endpoint::new(ComponentId::try_new(SOURCE_ID)?, PortId::try_new("out")?);
+        let target = Endpoint::new(ComponentId::try_new(SINK_ID)?, PortId::try_new("in")?);
+        Ok(ComputationGraph::builder("otel-durable")
+            .declare_resource(ResourceSpecification {
+                id: resource.clone(),
+                role: ResourceRole::StateStore,
+                ownership: ResourceOwnership::Borrowed,
+                binding: "journal".into(),
+            })?
+            .provide_resource(resource.clone(), channel.resource())?
+            .component(ComponentName::try_new("otel")?, specification, factory)
+            .sink(
+                ComponentName::try_new("capture")?,
+                Box::new(Capture {
+                    descriptor: ComponentDescriptor::try_new(
+                        ComponentId::try_new(SINK_ID)?,
+                        vec![PortDescriptor::new(
+                            PortId::try_new("in")?,
+                            PortDirection::Input,
+                            GraphChangeCodec::schema().descriptor().clone(),
+                            PipeRequirements::default(),
+                        )],
+                    )?,
+                    seen,
+                }),
+            )
+            .bind_stream(source.clone(), definition()?.stream)
+            .connect(
+                EdgeDefinition::new(source, target),
+                Box::new(definition()?.pipe(resource, "consumer")),
+            )
+            .build()?)
+    }
+
+    async fn export_until_accepted(
+        channel: &QosChannel,
+        port: u16,
+        export: impl Fn(String) -> futures_util::future::BoxFuture<'static, Result<()>>,
+        accepted: u64,
+    ) -> Result<()> {
+        tokio::time::timeout(DEADLINE, async {
+            // Admission activation can trail listener startup.
+            while channel.progress().await?.accepted < accepted {
+                if export(format!("http://127.0.0.1:{port}")).await.is_err() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+            anyhow::Ok(())
+        })
+        .await?
+    }
+
+    fn metrics(endpoint: String) -> futures_util::future::BoxFuture<'static, Result<()>> {
+        Box::pin(async move {
+            MetricsServiceClient::connect(endpoint)
+                .await?
+                .export(latency(920.0))
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn traces(endpoint: String) -> futures_util::future::BoxFuture<'static, Result<()>> {
+        Box::pin(async move {
+            TraceServiceClient::connect(endpoint)
+                .await?
+                .export(dependency())
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// Exports are admitted to the journal while the consumer is down, are
+    /// replayed to it after a restart, and the restarted source keeps its
+    /// projection state: a re-observed service is an update, and an element
+    /// admitted before the restart still expires on its TTL.
+    #[tokio::test(flavor = "current_thread")]
+    async fn durable_exports_replay_and_projection_state_survive_reconstruction() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        {
+            let port = free_port()?;
+            let channel = channel(directory.path()).await?;
+            let mut graph = graph(&channel, port, seen.clone())?;
+            let run = graph.run()?;
+            let control = run.control();
+            let work = async {
+                let result = async {
+                    control.deployment_report().await?;
+                    let report = control
+                        .start_components(
+                            GraphRevision(1),
+                            GraphSelection::Exact(vec![ComponentId::try_new(SOURCE_ID)?]),
+                        )
+                        .await?;
+                    assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
+                    export_until_accepted(&channel, port, metrics, 1).await?;
+                    traces(format!("http://127.0.0.1:{port}")).await?;
+                    assert!(channel.progress().await?.accepted >= 2);
+                    assert_eq!(channel.progress().await?.processed["consumer"], 0);
+                    anyhow::Ok(())
+                }
+                .await;
+                control.cancel();
+                result
+            };
+            let (run, work) = tokio::join!(run, work);
+            work?;
+            assert!(matches!(run, Err(GraphError::Cancelled)), "{run:?}");
+            graph.shutdown().await?;
+            drop(graph);
+            channel.shutdown().await?;
+        }
+        assert!(
+            seen.lock().expect("capture").is_empty(),
+            "the consumer was down"
+        );
+
+        let port = free_port()?;
+        let channel = channel(directory.path()).await?;
+        let mut graph = graph(&channel, port, seen.clone())?;
+        let run = graph.run()?;
+        let control = run.control();
+        let work = async {
+            let result = async {
+                control.deployment_report().await?;
+                let report = control
+                    .start_components(GraphRevision(1), GraphSelection::All)
+                    .await?;
+                assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
+                let accepted = channel.progress().await?.accepted;
+                export_until_accepted(&channel, port, metrics, accepted + 1).await?;
+                tokio::time::timeout(Duration::from_secs(15), async {
+                    loop {
+                        let deleted = summary(&seen.lock().expect("capture"))
+                            .contains(&("delete", "dep:svc:checkout:svc:payments".into()));
+                        if deleted {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                })
+                .await?;
+                anyhow::Ok(())
+            }
+            .await;
+            control.cancel();
+            result
+        };
+        let (run, work) = tokio::join!(run, work);
+        work?;
+        assert!(matches!(run, Err(GraphError::Cancelled)), "{run:?}");
+        graph.shutdown().await?;
+        drop(graph);
+        channel.shutdown().await?;
+
+        let observed = summary(&seen.lock().expect("capture"));
+        let replayed = observed
+            .iter()
+            .position(|change| *change == ("insert", "svc:checkout".into()))
+            .context("the input accepted while the consumer was down is replayed")?;
+        assert!(observed.contains(&("insert", "dep:svc:checkout:svc:payments".into())));
+        let after_restart = &observed[replayed + 1..];
+        assert!(
+            after_restart.contains(&("update", "svc:checkout".into())),
+            "the restored state decides the re-observed service is an update: {observed:?}"
+        );
+        assert!(
+            !after_restart.contains(&("insert", "svc:checkout".into())),
+            "no duplicate insert after the restart: {observed:?}"
+        );
+        Ok(())
+    }
+}

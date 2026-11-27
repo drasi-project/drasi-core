@@ -11,12 +11,20 @@
 //! refusal so the exporter retries it. Groups admitted before the refusal
 //! stay admitted: a retry updates them again rather than duplicating them,
 //! because element identities are derived from the data.
+//!
+//! With durable admission, each group is one admitted event whose projection
+//! state shards commit in the same transaction ([`Ingress::admit_group_durable`]),
+//! and expiry deletes commit with the shards they forget. The state is restored
+//! from those shards at each Start, so a restarted source keeps deciding
+//! inserts, updates and expiries exactly as before the restart.
 
 use crate::config::Projection;
 use crate::projection::MapOutcome;
 use crate::state::{delete_change, groups, GroupOutcome, GroupUndo, ProjectionState};
 use drasi_computation_network_common::diag;
+use drasi_computation_network_common::ingress::IngressErrorKind;
 use drasi_computation_network_common::ingress::{Ingress, IngressError, Live};
+use drasi_computation_plugin_sdk::ComponentStateService;
 use drasi_core_types::models::SourceChange;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::Mutex;
@@ -68,6 +76,8 @@ pub struct Engine {
     settings: Live<Projection>,
     state: Mutex<ProjectionState>,
     counters: Counters,
+    /// The Host's state service, bound with durable admission.
+    persistence: Option<ComponentStateService>,
 }
 
 /// The current wall-clock time in Unix milliseconds.
@@ -83,7 +93,39 @@ impl Engine {
             settings: Live::new(settings),
             state: Mutex::new(ProjectionState::default()),
             counters: Counters::default(),
+            persistence: None,
         }
+    }
+
+    /// Persists the projection state through `persistence`; requires durable
+    /// admission.
+    pub fn with_persistence(mut self, persistence: Option<ComponentStateService>) -> Self {
+        self.persistence = persistence;
+        self
+    }
+
+    /// Whether the projection state is persisted.
+    pub fn is_persistent(&self) -> bool {
+        self.persistence.is_some()
+    }
+
+    /// Replaces the in-memory state with the committed one. A no-op without
+    /// persistence.
+    pub async fn restore(&self) -> anyhow::Result<()> {
+        let Some(persistence) = &self.persistence else {
+            return Ok(());
+        };
+        let mut shards = Vec::new();
+        for key in persistence.keys().await? {
+            if ProjectionState::is_shard_key(&key) {
+                if let Some(bytes) = persistence.get(&key).await? {
+                    shards.push(bytes);
+                }
+            }
+        }
+        let restored = ProjectionState::restore(shards)?;
+        *self.state.lock().await = restored;
+        Ok(())
     }
 
     /// Replaces the projection settings; the next request uses them.
@@ -139,11 +181,29 @@ impl Engine {
                     // the request is cancelled (an exporter deadline or a
                     // dropped connection), so the guard undoes the state
                     // unless the changes were queued.
+                    let mutations = if self.persistence.is_some() {
+                        match state.shard_mutations(undo.ids()) {
+                            Ok(mutations) => Some(mutations),
+                            Err(error) => {
+                                state.undo(undo);
+                                return Err(IngressError::new(
+                                    IngressErrorKind::Failed,
+                                    format!("projection state could not be encoded: {error}"),
+                                ));
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     let pending = PendingUndo {
                         state: &mut state,
                         undo: Some(undo),
                     };
-                    if let Err(error) = ingress.admit_all(changes).await {
+                    let admitted = match mutations {
+                        Some(mutations) => ingress.admit_group_durable(changes, mutations).await,
+                        None => ingress.admit_all(changes).await,
+                    };
+                    if let Err(error) = admitted {
                         drop(pending);
                         self.counters.dropped.fetch_add(dropped, Ordering::Relaxed);
                         return Err(error);
@@ -200,8 +260,23 @@ impl Engine {
                 .iter()
                 .map(|record| delete_change(&self.namespace, record, now_millis))
                 .collect();
-            ingress.admit_all(deletes).await?;
-            state.expire(records);
+            if self.persistence.is_some() {
+                let undo = state.expire_with_undo(records);
+                let admitted = match state.shard_mutations(undo.ids()) {
+                    Ok(mutations) => ingress.admit_group_durable(deletes, mutations).await,
+                    Err(error) => Err(IngressError::new(
+                        IngressErrorKind::Failed,
+                        format!("projection state could not be encoded: {error}"),
+                    )),
+                };
+                if let Err(error) = admitted {
+                    state.restore_expired(undo);
+                    return Err(error);
+                }
+            } else {
+                ingress.admit_all(deletes).await?;
+                state.expire(records);
+            }
             expired += records.len();
             self.counters
                 .expired

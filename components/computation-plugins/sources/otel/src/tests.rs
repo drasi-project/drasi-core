@@ -215,13 +215,8 @@ fn metadata_is_valid() -> Result<()> {
     let metadata = OtelSourceFactory.metadata();
     assert_eq!(&*metadata.implementation.name, OTEL_SOURCE);
     assert!(metadata.capabilities.management);
-    assert!(
-        !OtelSourceFactory
-            .metadata()
-            .capabilities
-            .services
-            .source_admission
-    );
+    let services = &metadata.capabilities.services;
+    assert!(services.source_admission && services.component_state);
     metadata.descriptor(ComponentId::try_new(ID)?)?;
     plugin()?;
     Ok(())

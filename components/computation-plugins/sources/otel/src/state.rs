@@ -6,8 +6,10 @@
 //!
 //! The state decides whether a projected element is an insert or an update,
 //! enforces the cardinality caps per group, and produces the deletes for
-//! expired elements. It is volatile: it lives in the component object, so it
-//! survives Stop and Start of that object but not reconstruction.
+//! expired elements. It lives in the component object, so it survives Stop and
+//! Start of that object. With durable admission it is also persisted, in
+//! [`STATE_SHARDS`] component-state shards committed with each admitted group,
+//! so it survives reconstruction and process restarts.
 
 use crate::config::Projection;
 use drasi_core_types::models::{
@@ -17,7 +19,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// The category of a projected element, used for cardinality caps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ElementCategory {
     Service,
     Metric,
@@ -80,6 +82,67 @@ pub struct GroupUndo {
     ttl_previous: Vec<(String, Option<TtlRecord>)>,
 }
 
+impl GroupUndo {
+    /// The element IDs whose state the group changed.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.inserted
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .chain(self.ttl_previous.iter().map(|(id, _)| id.as_str()))
+    }
+}
+
+/// Expired elements forgotten by [`ProjectionState::expire_with_undo`], so a
+/// refused delete can restore them.
+#[derive(Debug, Default)]
+pub struct ExpireUndo {
+    expired: Vec<(TtlRecord, Option<ElementCategory>)>,
+}
+
+impl ExpireUndo {
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.expired.iter().map(|(record, _)| record.id.as_str())
+    }
+}
+
+/// Persisted projection state is split into this many component-state keys,
+/// so one admitted group rewrites only the shards of the elements it touched.
+pub const STATE_SHARDS: u64 = 256;
+const SHARD_PREFIX: &str = "projection/";
+
+/// One element's persisted state.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedElement {
+    /// Absent for an expiry scheduled for an element that is no longer live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    category: Option<ElementCategory>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    labels: Vec<String>,
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedShard {
+    version: u32,
+    elements: BTreeMap<String, PersistedElement>,
+}
+
+/// The shard holding `id`: FNV-1a, stable across processes and builds.
+pub fn shard_of(id: &str) -> u64 {
+    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    hash % STATE_SHARDS
+}
+
+/// The component-state key of a shard.
+pub fn shard_key(shard: u64) -> String {
+    format!("{SHARD_PREFIX}{shard}")
+}
+
 /// The result of applying one group.
 #[derive(Debug)]
 pub enum GroupOutcome {
@@ -118,6 +181,95 @@ pub fn groups(elements: Vec<ProjectedElement>) -> Vec<Vec<ProjectedElement>> {
 }
 
 impl ProjectionState {
+    /// Rebuilds the state from its persisted shards.
+    pub fn restore(shards: impl IntoIterator<Item = Vec<u8>>) -> anyhow::Result<Self> {
+        let mut state = Self::default();
+        for bytes in shards {
+            let shard: PersistedShard = serde_json::from_slice(&bytes)?;
+            anyhow::ensure!(shard.version == 1, "unsupported OTLP projection state");
+            for (id, element) in shard.elements {
+                if let Some(category) = element.category {
+                    state.seen.insert(id.clone(), category);
+                    *state.counts.entry(category).or_insert(0) += 1;
+                }
+                if let Some(expires_at) = element.expires_at {
+                    state.ttl_by_id.insert(id.clone(), expires_at);
+                    state.ttls.entry(expires_at).or_default().push(TtlRecord {
+                        id,
+                        labels: element.labels,
+                        expires_at,
+                    });
+                }
+            }
+        }
+        Ok(state)
+    }
+
+    /// Whether `key` names a persisted shard.
+    pub fn is_shard_key(key: &str) -> bool {
+        key.strip_prefix(SHARD_PREFIX)
+            .and_then(|shard| shard.parse::<u64>().ok())
+            .is_some_and(|shard| shard < STATE_SHARDS)
+    }
+
+    /// The component-state mutations that persist the current state of every
+    /// shard holding one of `ids`.
+    pub fn shard_mutations<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> anyhow::Result<Vec<drasi_computation_plugin_sdk::component_state::StateMutation>> {
+        use drasi_computation_plugin_sdk::component_state::StateMutation;
+        let shards: std::collections::BTreeSet<u64> = ids.into_iter().map(shard_of).collect();
+        let mut contents: BTreeMap<u64, PersistedShard> = shards
+            .iter()
+            .map(|shard| {
+                (
+                    *shard,
+                    PersistedShard {
+                        version: 1,
+                        elements: BTreeMap::new(),
+                    },
+                )
+            })
+            .collect();
+        let mut add = |id: &str, update: &dyn Fn(&mut PersistedElement)| {
+            if let Some(shard) = contents.get_mut(&shard_of(id)) {
+                let element = shard
+                    .elements
+                    .entry(id.to_string())
+                    .or_insert(PersistedElement {
+                        category: None,
+                        expires_at: None,
+                        labels: Vec::new(),
+                    });
+                update(element);
+            }
+        };
+        for (id, category) in &self.seen {
+            add(id, &|element| element.category = Some(*category));
+        }
+        for records in self.ttls.values() {
+            for record in records {
+                if self.ttl_by_id.get(&record.id) == Some(&record.expires_at) {
+                    add(&record.id, &|element| {
+                        element.expires_at = Some(record.expires_at);
+                        element.labels = record.labels.clone();
+                    });
+                }
+            }
+        }
+        contents
+            .into_iter()
+            .map(|(shard, content)| {
+                Ok(if content.elements.is_empty() {
+                    StateMutation::remove(shard_key(shard))
+                } else {
+                    StateMutation::put(shard_key(shard), serde_json::to_vec(&content)?)
+                })
+            })
+            .collect()
+    }
+
     /// Number of live elements.
     pub fn len(&self) -> usize {
         self.seen.len()
@@ -289,14 +441,37 @@ impl ProjectionState {
     /// Forgets expired elements whose deletes were admitted. A record that was
     /// refreshed in the meantime is kept.
     pub fn expire(&mut self, records: &[TtlRecord]) {
+        self.expire_with_undo(records);
+    }
+
+    /// [`Self::expire`], returning how to restore the forgotten elements.
+    pub fn expire_with_undo(&mut self, records: &[TtlRecord]) -> ExpireUndo {
+        let mut undo = ExpireUndo::default();
         for record in records {
             if self.ttl_by_id.get(&record.id) != Some(&record.expires_at) {
                 continue;
             }
-            self.take_ttl(&record.id);
-            if let Some(category) = self.seen.remove(&record.id) {
+            let Some(taken) = self.take_ttl(&record.id) else {
+                continue;
+            };
+            let category = self.seen.remove(&record.id);
+            if let Some(category) = category {
                 decrement(&mut self.counts, category);
             }
+            undo.expired.push((taken, category));
+        }
+        undo
+    }
+
+    /// Restores elements forgotten by [`Self::expire_with_undo`].
+    pub fn restore_expired(&mut self, undo: ExpireUndo) {
+        for (record, category) in undo.expired.into_iter().rev() {
+            if let Some(category) = category {
+                self.seen.insert(record.id.clone(), category);
+                *self.counts.entry(category).or_insert(0) += 1;
+            }
+            self.ttl_by_id.insert(record.id.clone(), record.expires_at);
+            self.ttls.entry(record.expires_at).or_default().push(record);
         }
     }
 

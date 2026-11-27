@@ -19,7 +19,8 @@ use drasi_computation_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_computation_plugin_sdk::{
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeSource, Scope, UpdateRequest,
+    ApplyUpdateRequest, ComponentStateService, NativeAdmission, NativeComponent, NativeManagement,
+    NativeSource, Scope, UpdateRequest,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::net::TcpListener;
@@ -34,15 +35,26 @@ pub(crate) struct OtelSource {
 }
 
 impl OtelSource {
+    /// With `admission`, admitted exports are durable and the projection
+    /// state persists through `state`; both are bound together or neither.
     pub fn new(
         descriptor: ComponentDescriptor,
         config: OtelSourceConfig,
         scope: Option<&Scope>,
+        admission: Option<NativeAdmission>,
+        state: Option<ComponentStateService>,
     ) -> Result<Self> {
         config.validate_exposure()?;
-        let engine = Arc::new(Engine::new(descriptor.id().as_str(), config.projection()));
+        anyhow::ensure!(
+            admission.is_some() == state.is_some(),
+            "durable OTLP admission requires the component state service, and state requires \
+             durable admission"
+        );
+        let engine = Arc::new(
+            Engine::new(descriptor.id().as_str(), config.projection()).with_persistence(state),
+        );
         Ok(Self {
-            runtime: SourceRuntime::new(descriptor, config.ingress()?, scope, None)?,
+            runtime: SourceRuntime::new(descriptor, config.ingress()?, scope, admission)?,
             config,
             engine,
         })
@@ -186,6 +198,8 @@ impl NativeComponent for OtelSource {
     /// Binds every configured listener before returning, then serves them
     /// with the TTL sweeper as one owned worker.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
+        // Durable state is the committed truth: restore it before serving.
+        self.engine.restore().await?;
         let ingress = self.config.ingress()?;
         let header_read_timeout = Duration::from_millis(self.config.header_read_timeout_ms);
         let grpc_tls = ingress
@@ -259,8 +273,9 @@ impl NativeComponent for OtelSource {
         }
         result
     }
-    /// The source owns no persistent state: its projection state lives in
-    /// this object only. Erasing disposal is therefore an idempotent no-op.
+    /// Volatile projection state lives in this object only. Durable state and
+    /// the admission journal belong to the Host, which erases them on an
+    /// erasing disposal; there is nothing else to remove.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         if self.runtime.is_running() {
             return Err(anyhow::anyhow!("dispose requires a stopped source").into());

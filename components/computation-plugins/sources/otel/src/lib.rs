@@ -64,8 +64,9 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_computation_plugin_sdk::export_computation_plugin!(plugin());
 
 impl Factory for OtelSourceFactory {
-    /// Outputs carry a volatile producer identity that is new on every
-    /// construction; there is no durable admission or replay.
+    /// Without an `admission` binding, outputs carry a volatile producer
+    /// identity that is new on every construction. With one, the graph
+    /// derives durable acceptance and replay from the bound journal.
     fn describe(
         &self,
         request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
@@ -102,6 +103,11 @@ impl Factory for OtelSourceFactory {
                     ComponentUpdateMode::Recreate,
                 ],
                 erases_owned_state: true,
+                services: drasi_computation_plugin_sdk::HostServices {
+                    source_admission: true,
+                    component_state: true,
+                    ..Default::default()
+                },
                 ..Capabilities::default()
             },
         }
@@ -111,12 +117,14 @@ impl Factory for OtelSourceFactory {
         &self,
         request: &CreateRequest,
         _control: ControlSender,
-        _services: drasi_computation_plugin_sdk::ServiceBindings,
+        services: drasi_computation_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
         Ok(Component::Source(Box::new(component::OtelSource::new(
             self.metadata().descriptor(request.id.clone())?,
             OtelSourceConfig::from_value(request.configuration.clone())?,
             request.scope.as_ref(),
+            services.admission,
+            services.state,
         )?))
         .into())
     }

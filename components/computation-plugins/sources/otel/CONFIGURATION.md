@@ -148,9 +148,20 @@ next Start. Changing `stream` or `metricIdentityAttributes` requires
 reconstruction, which starts with empty projection state under a new volatile
 producer identity.
 
+## Durable admission
+
+Bind the `admission` dependency to a persistent QoS journal with producer
+admission (or apply the host-sdk `SourceDurability` shortcut), as for the HTTP
+and gRPC sources. Exports are then acknowledged after the journal commit and
+replayed to consumers after a restart, and the projection state (live
+elements and TTL expiries) commits with each admitted group and is restored at
+Start. Without the binding, ingress and state are volatile.
+
 ## Removal and erase
 
-The source owns no persistent state. Removal with erase succeeds and is
+Without durable admission the source owns no persistent state. With it, the
+admission journal and the projection state belong to the Host, which deletes
+them when it erases a graph-owned journal. Removal with erase succeeds and is
 idempotent; nothing outside the process is touched.
 
 ## Operations runbook
