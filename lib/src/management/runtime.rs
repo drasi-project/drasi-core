@@ -2053,10 +2053,12 @@ pub(crate) fn compose_definition(
                     .values()
                     .flatten()
                     .cloned()
-                    .chain(spec.configuration.values().filter_map(|value| match value {
-                        ConfigurationValue::Reference { resource, .. } => Some(resource.clone()),
-                        _ => None,
-                    }))
+                    .chain(
+                        spec.configuration
+                            .values()
+                            .flat_map(ConfigurationValue::resources)
+                            .cloned(),
+                    )
                     .collect::<Vec<_>>(),
                 ComponentConstruction::External { .. } => Vec::new(),
             }

@@ -45,8 +45,9 @@ Reserved metadata names, set by the sink on every request:
 `x-drasi-component`, `x-drasi-port` (the real producing output) and
 `x-drasi-delivery-id` (see [DESIGN.md](DESIGN.md#idempotency-key)).
 
-Secret fields accept only host secret references; a whole `secretMetadata`
-object is one reference that resolves to an object of strings.
+Secret fields accept only host secret references. Each `secretMetadata` value
+is a secret reference, or the whole object is one reference that resolves to an
+object of strings.
 `configuration()` returns resolved values because it is the persistence hook;
 `Debug` output redacts them. With an `adaptive` object, `configuration()` omits
 the fixed batch fields and fills the object's nested defaults.

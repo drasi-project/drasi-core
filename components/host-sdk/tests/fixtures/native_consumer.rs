@@ -73,6 +73,8 @@ impl sdk::Factory for Factory {
                         name.into(),
                         sdk::ConfigField {
                             constraint: None,
+                            properties: None,
+                            items: None,
                             value_type: sdk::ConfigType::String,
                             required: false,
                             secret: false,
@@ -81,6 +83,7 @@ impl sdk::Factory for Factory {
                 })
                 .collect(),
                 allow_additional: false,
+                conditions: Vec::new(),
             },
             ports: vec![PortDescriptor::new(
                 PortId::try_new("in").expect("constant input port"),

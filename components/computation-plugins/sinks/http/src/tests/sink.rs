@@ -72,9 +72,11 @@ fn metadata_is_valid() -> Result<()> {
     let sink = HttpSinkFactory.metadata();
     assert!(sink.capabilities.management && sink.capabilities.erases_owned_state);
     assert!(sink.capabilities.binds_inputs);
-    for secret in ["token", "secretHeaders", "tlsClientPrivateKeyPem"] {
+    for secret in ["token", "tlsClientPrivateKeyPem"] {
         assert!(sink.configuration.fields[secret].secret, "{secret}");
     }
+    let headers = &sink.configuration.fields["secretHeaders"];
+    assert!(!headers.secret && headers.items.as_ref().is_some_and(|value| value.secret));
     let consumer = HttpDeliveryFactory.metadata();
     assert_eq!(
         HttpDeliveryFactory

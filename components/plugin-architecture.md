@@ -531,11 +531,12 @@ SDK instead; merely renaming a reaction does not supply the new contracts.
 
 ## OpenAPI Schema Flow
 
-Native factory metadata supplies a typed field schema. The optional
-`configuration-v1` extension adds descriptions, defaults, limits and allowed
-values. The shared Host schema is used by Server's kind-schema, plugin metadata
-and OpenAPI surfaces. Constructors still validate relationships between fields
-and actual resources.
+Native factory metadata supplies a typed field schema, including the members of
+object fields, the items of arrays and maps, and conditional requirements. The
+optional `configuration-v1` extension adds descriptions, defaults, limits,
+allowed values and `x-ui:*` form hints at every level. The shared Host schema is
+used by Server's kind-schema, plugin metadata and OpenAPI surfaces. Constructors
+still validate relationships between fields and actual resources.
 
 Ordinary descriptors provide their configuration schema through the existing
 JSON schema callbacks. Server merges these into its API schema separately from

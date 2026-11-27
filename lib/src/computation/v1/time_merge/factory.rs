@@ -104,11 +104,9 @@ fn recipe(specification: &ComponentSpecification) -> anyhow::Result<Recipe> {
     let values = specification
         .configuration
         .iter()
-        .map(|(name, value)| match value {
-            ConfigurationValue::Literal(value) => Ok((name.to_string(), value.clone())),
-            ConfigurationValue::Reference { .. } => {
-                anyhow::bail!("time merge port and storage settings must be literal")
-            }
+        .map(|(name, value)| match value.literal() {
+            Some(value) => Ok((name.to_string(), value)),
+            None => anyhow::bail!("time merge port and storage settings must be literal"),
         })
         .collect::<anyhow::Result<serde_json::Map<_, _>>>()?;
     Ok(serde_json::from_value(serde_json::Value::Object(values))?)

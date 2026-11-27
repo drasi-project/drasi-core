@@ -55,7 +55,7 @@ pub use drasi_computation_plugin_sdk::metadata::{
 };
 pub use drasi_computation_plugin_sdk::providers::{ProviderCreateRequest, ProviderScope};
 pub use drasi_computation_plugin_sdk::transport::Failure as NativeFailure;
-pub(crate) use factory::runtime_configuration_schema;
+pub use factory::runtime_configuration_schema;
 pub use factory::{NativeFactory, NativeServices};
 pub use identity::{IdentityResource, MAX_CREDENTIAL_REQUESTS};
 pub use loader::{load, try_load, EntryPoints, NativePlugin};

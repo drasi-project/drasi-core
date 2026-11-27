@@ -61,15 +61,124 @@ pub struct ConfigField {
     pub secret: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraint: Option<drasi_computation_contracts::ConfigurationConstraint>,
+    /// The members of an object field. Secret members, at any depth, also
+    /// require secret references.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<Box<ConfigSchema>>,
+    /// The schema of every item of an array field, or of every member of an
+    /// object field that declares no `properties` (a map with arbitrary keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Box<ConfigField>>,
 }
 
 impl ConfigField {
+    /// A non-secret field without constraints or nested members.
+    pub fn new(value_type: ConfigType, required: bool) -> Self {
+        Self {
+            value_type,
+            required,
+            secret: false,
+            constraint: None,
+            properties: None,
+            items: None,
+        }
+    }
+
     pub(crate) fn accepts(&self, value: &Value) -> bool {
-        self.value_type.accepts(value)
-            && self
-                .constraint
+        self.check("", value).is_ok()
+    }
+
+    /// Check a literal value against the type, constraint and nested schemas.
+    fn check(&self, path: &str, value: &Value) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.value_type.accepts(value)
+                && self
+                    .constraint
+                    .as_ref()
+                    .is_none_or(|constraint| constraint.accepts(value)),
+            "native configuration field {path} has an incompatible type"
+        );
+        if let (Some(properties), Some(object)) = (&self.properties, value.as_object()) {
+            properties.check_object(path, object)?;
+        }
+        if let Some(items) = &self.items {
+            if let Some(array) = value.as_array() {
+                for (index, item) in array.iter().enumerate() {
+                    items.check(&format!("{path}[{index}]"), item)?;
+                }
+            }
+            if let Some(object) = value.as_object() {
+                for (name, member) in object {
+                    items.check(&format!("{path}.{name}"), member)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether this field or any nested member is secret.
+    pub fn contains_secret(&self) -> bool {
+        self.secret
+            || self
+                .properties
                 .as_ref()
-                .is_none_or(|constraint| constraint.accepts(value))
+                .is_some_and(|properties| properties.contains_secret())
+            || self
+                .items
+                .as_ref()
+                .is_some_and(|items| items.contains_secret())
+    }
+
+    fn validate_definition(&self, path: &str) -> anyhow::Result<()> {
+        if let Some(properties) = &self.properties {
+            anyhow::ensure!(
+                self.value_type == ConfigType::Object,
+                "configuration field {path} declares members but is not an object"
+            );
+            properties.validate_definition_at(path)?;
+        }
+        if let Some(items) = &self.items {
+            anyhow::ensure!(
+                self.value_type == ConfigType::Array
+                    || (self.value_type == ConfigType::Object && self.properties.is_none()),
+                "configuration field {path} declares items but is neither an array nor a map"
+            );
+            items.validate_definition(&format!("{path}[]"))?;
+        }
+        if self.properties.is_some() || self.items.is_some() {
+            drasi_computation_contracts::ConfigurationConstraint::try_new(self.structure_schema())
+                .map_err(|error| {
+                    anyhow::anyhow!("configuration field {path} has an invalid structure: {error}")
+                })?;
+        }
+        Ok(())
+    }
+
+    /// The JSON Schema of this field's structure, without descriptions:
+    /// types, nested members, items, conditions and constraints. Secret
+    /// positions are `writeOnly`.
+    pub fn structure_schema(&self) -> Value {
+        crate::configuration::field_json_schema(self, None)
+    }
+}
+
+/// A conditional requirement: while `field` is present (and, when `values`
+/// is not empty, equal to one of them), every field in `require` must be
+/// present too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigCondition {
+    pub field: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<Value>,
+    pub require: Vec<String>,
+}
+
+impl ConfigCondition {
+    fn holds(&self, object: &serde_json::Map<String, Value>) -> bool {
+        object
+            .get(&self.field)
+            .is_some_and(|value| self.values.is_empty() || self.values.contains(value))
     }
 }
 
@@ -78,6 +187,8 @@ impl ConfigField {
 pub struct ConfigSchema {
     pub fields: BTreeMap<String, ConfigField>,
     pub allow_additional: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<ConfigCondition>,
 }
 
 impl ConfigSchema {
@@ -87,18 +198,11 @@ impl ConfigSchema {
             fields: fields
                 .into_iter()
                 .map(|(name, value_type, required)| {
-                    (
-                        name.to_owned(),
-                        ConfigField {
-                            value_type,
-                            required,
-                            secret: false,
-                            constraint: None,
-                        },
-                    )
+                    (name.to_owned(), ConfigField::new(value_type, required))
                 })
                 .collect(),
             allow_additional: false,
+            conditions: Vec::new(),
         }
     }
 
@@ -114,26 +218,107 @@ impl ConfigSchema {
         Ok(())
     }
 
+    /// Whether any field, at any depth, is secret.
+    pub fn contains_secret(&self) -> bool {
+        self.fields.values().any(ConfigField::contains_secret)
+    }
+
+    /// Check the declaration itself: nested members only on objects, items
+    /// only on arrays, and conditions naming declared fields.
+    pub fn validate_definition(&self) -> anyhow::Result<()> {
+        self.validate_definition_at("")
+    }
+
+    fn validate_definition_at(&self, path: &str) -> anyhow::Result<()> {
+        let member = |name: &str| {
+            if path.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{path}.{name}")
+            }
+        };
+        for (name, field) in &self.fields {
+            drasi_computation_contracts::validate_identifier("configuration field", name)?;
+            field.validate_definition(&member(name))?;
+        }
+        for condition in &self.conditions {
+            for name in std::iter::once(&condition.field).chain(&condition.require) {
+                anyhow::ensure!(
+                    self.fields.contains_key(name),
+                    "configuration condition names unknown field {}",
+                    member(name)
+                );
+            }
+            anyhow::ensure!(
+                !condition.require.is_empty(),
+                "configuration condition on {} requires nothing",
+                member(&condition.field)
+            );
+            let field = &self.fields[&condition.field];
+            for value in &condition.values {
+                anyhow::ensure!(
+                    field.accepts(value),
+                    "configuration condition value has the wrong type for {}",
+                    member(&condition.field)
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate(&self, configuration: &Value) -> anyhow::Result<()> {
         let object = configuration
             .as_object()
             .ok_or_else(|| anyhow::anyhow!("native component configuration must be an object"))?;
+        for name in object.keys() {
+            drasi_computation_contracts::validate_identifier("configuration field", name)?;
+        }
+        self.check_object("", object)
+    }
+
+    fn check_object(
+        &self,
+        path: &str,
+        object: &serde_json::Map<String, Value>,
+    ) -> anyhow::Result<()> {
+        let member = |name: &str| {
+            if path.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{path}.{name}")
+            }
+        };
         for (name, field) in &self.fields {
             anyhow::ensure!(
                 !field.required || object.contains_key(name),
-                "missing native configuration field {name}"
+                "missing native configuration field {}",
+                member(name)
             );
         }
+        for condition in &self.conditions {
+            if condition.holds(object) {
+                for name in &condition.require {
+                    anyhow::ensure!(
+                        object.contains_key(name),
+                        "configuration field {} is required when {} is set{}",
+                        member(name),
+                        member(&condition.field),
+                        if condition.values.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" to {}", object[&condition.field])
+                        }
+                    );
+                }
+            }
+        }
         for (name, value) in object {
-            drasi_computation_contracts::validate_identifier("configuration field", name)?;
             match self.fields.get(name) {
-                Some(field) => anyhow::ensure!(
-                    field.accepts(value),
-                    "native configuration field {name} has an incompatible type"
-                ),
+                Some(field) => field.check(&member(name), value)?,
                 None => anyhow::ensure!(
                     self.allow_additional,
-                    "unknown native configuration field {name}"
+                    "unknown native configuration field {}",
+                    member(name)
                 ),
             }
         }
@@ -550,14 +735,10 @@ impl ProviderFactoryMetadata {
             !self.volatile || self.category == ProviderCategory::Indexes,
             "only index providers declare volatile storage"
         );
+        self.configuration.validate_definition()?;
         crate::configuration::ensure_camel_case_configuration(&self.configuration)?;
         self.details.validate_schema(&self.configuration)?;
-        if let Some(field) = self
-            .configuration
-            .fields
-            .keys()
-            .find(|field| !self.details.fields.contains_key(*field))
-        {
+        if let Some(field) = self.details.undescribed_field(&self.configuration) {
             anyhow::bail!(
                 "provider factory {} does not describe configuration field {field}",
                 self.implementation.name
@@ -689,9 +870,7 @@ impl FactoryMetadata {
             self.configuration_version > 0,
             "invalid native configuration version"
         );
-        for name in self.configuration.fields.keys() {
-            drasi_computation_contracts::validate_identifier("configuration field", name)?;
-        }
+        self.configuration.validate_definition()?;
         self.descriptor(ComponentId::try_new(
             "00000000-0000-0000-0000-000000000000",
         )?)?;

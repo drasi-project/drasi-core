@@ -538,10 +538,12 @@ fn expand_domain(
         );
         if let ComponentConstruction::Factory(spec) = &node.construction {
             resources.extend(spec.dependencies.values().flatten().cloned());
-            resources.extend(spec.configuration.values().filter_map(|value| match value {
-                ConfigurationValue::Reference { resource, .. } => Some(resource.clone()),
-                ConfigurationValue::Literal(_) => None,
-            }));
+            resources.extend(
+                spec.configuration
+                    .values()
+                    .flat_map(ConfigurationValue::resources)
+                    .cloned(),
+            );
         }
     }
 }

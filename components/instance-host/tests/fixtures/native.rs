@@ -50,6 +50,7 @@ impl sdk::Factory for Factory {
                     ("stop_delay_ms".into(), field(sdk::ConfigType::Integer)),
                 ]),
                 allow_additional: false,
+                conditions: Vec::new(),
             },
             ports: Vec::new(),
             completion: None,
@@ -83,6 +84,8 @@ impl sdk::Factory for Factory {
 fn field(value_type: sdk::ConfigType) -> sdk::ConfigField {
     sdk::ConfigField {
         constraint: None,
+        properties: None,
+        items: None,
         value_type,
         required: false,
         secret: false,

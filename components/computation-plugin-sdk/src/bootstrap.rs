@@ -85,9 +85,7 @@ impl BootstrapFactoryMetadata {
             self.configuration_version > 0,
             "invalid bootstrap configuration version"
         );
-        for name in self.configuration.fields.keys() {
-            drasi_computation_contracts::validate_identifier("configuration field", name)?;
-        }
+        self.configuration.validate_definition()?;
         anyhow::ensure!(
             self.pairing.is_none() || self.source_progress,
             "a paired bootstrap factory requires the query's actual source progress"

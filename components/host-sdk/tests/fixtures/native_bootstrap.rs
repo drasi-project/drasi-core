@@ -48,6 +48,8 @@ impl sdk::BootstrapFactory for Factory {
                         "testSecret".into(),
                         sdk::ConfigField {
                             constraint: None,
+                            properties: None,
+                            items: None,
                             value_type: sdk::ConfigType::String,
                             required: false,
                             secret: true,
@@ -57,6 +59,8 @@ impl sdk::BootstrapFactory for Factory {
                         "durability".into(),
                         sdk::ConfigField {
                             constraint: None,
+                            properties: None,
+                            items: None,
                             value_type: sdk::ConfigType::Object,
                             required: false,
                             secret: false,
@@ -66,6 +70,8 @@ impl sdk::BootstrapFactory for Factory {
                         "mode".into(),
                         sdk::ConfigField {
                             constraint: None,
+                            properties: None,
+                            items: None,
                             value_type: sdk::ConfigType::String,
                             required: false,
                             secret: false,
@@ -75,6 +81,8 @@ impl sdk::BootstrapFactory for Factory {
                         "count".into(),
                         sdk::ConfigField {
                             constraint: None,
+                            properties: None,
+                            items: None,
                             value_type: sdk::ConfigType::Integer,
                             required: false,
                             secret: false,
@@ -84,6 +92,8 @@ impl sdk::BootstrapFactory for Factory {
                         "cleanupDelayMs".into(),
                         sdk::ConfigField {
                             constraint: None,
+                            properties: None,
+                            items: None,
                             value_type: sdk::ConfigType::Integer,
                             required: false,
                             secret: false,
@@ -91,6 +101,7 @@ impl sdk::BootstrapFactory for Factory {
                     ),
                 ]),
                 allow_additional: false,
+                conditions: Vec::new(),
             },
             source_progress: self.progress,
             independent_state: false,

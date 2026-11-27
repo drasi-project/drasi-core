@@ -23,7 +23,7 @@ is the persistence hook, and `Debug` output redacts them.
 | `baseUrl` | string | origin of `url` | Absolute `http`/`https` URL, no credentials, query or fragment. Required when `url` is absent; the default destination is then `{baseUrl}/changes/{alias}`. | Stop |
 | `token` | string, **secret** | none | Sent as `Authorization: Bearer <token>`. Cannot be combined with a configured `authorization` header. | Pause |
 | `headers` | object | `{}` | Static headers. Names are case-insensitive and normalized to lower case; duplicates and reserved names reject. `content-type` defaults to `application/json`. Values are not templates. | Pause |
-| `secretHeaders` | object, **secret** | none | Secret static headers (API keys), merged into `headers` with the same rules. A name may not appear in both. | Pause |
+| `secretHeaders` | object of **secret** strings | none | Secret static headers (API keys), merged into `headers` with the same rules. A name may not appear in both. | Pause |
 | `outputTemplates` | object | none | See [Templates](#templates). | Pause |
 | `adaptive` | object | none | The shared native adaptive object: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Identical in the gRPC sink and HTTP source (`drasi_computation_network_common::batching`). Requires `batchEndpoint`. | Pause (bounds); enabling or disabling it also changes `batchEndpoint` |
 | `batchEndpoint` | string | none | Path beginning with one `/`, no template. Requires `adaptive`. | Stop |

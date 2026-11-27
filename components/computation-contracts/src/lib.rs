@@ -73,7 +73,7 @@ pub use codec::*;
 pub use component_data::*;
 pub use component_reference::*;
 pub use component_update::*;
-pub use configuration_constraint::ConfigurationConstraint;
+pub use configuration_constraint::{ConfigurationConstraint, ConfigurationPosition};
 pub use consumer_progress::*;
 pub use data::*;
 pub use delivery_failure::{

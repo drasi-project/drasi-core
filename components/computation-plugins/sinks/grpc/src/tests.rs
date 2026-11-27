@@ -315,7 +315,11 @@ fn metadata_is_valid() -> Result<()> {
     assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
     assert!(GrpcSinkFactory.update_planner().is_some());
     let fields = &metadata.configuration.fields;
-    assert!(fields["secretMetadata"].secret && fields["tlsClientPrivateKeyPem"].secret);
+    assert!(fields["tlsClientPrivateKeyPem"].secret);
+    assert!(fields["secretMetadata"]
+        .items
+        .as_ref()
+        .is_some_and(|value| value.secret));
     assert!(!fields["metadata"].secret);
     Ok(())
 }

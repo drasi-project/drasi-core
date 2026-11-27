@@ -418,16 +418,11 @@ impl ComputationTopology {
                 });
             }
             let resources = specification.into_iter().flat_map(|spec| {
-                spec.dependencies
-                    .values()
-                    .flatten()
-                    .chain(spec.configuration.values().filter_map(|value| {
-                        if let ConfigurationValue::Reference { resource, .. } = value {
-                            Some(resource)
-                        } else {
-                            None
-                        }
-                    }))
+                spec.dependencies.values().flatten().chain(
+                    spec.configuration
+                        .values()
+                        .flat_map(ConfigurationValue::resources),
+                )
             });
             for resource in
                 resources.chain(desired.component_resources.get(id).into_iter().flatten())

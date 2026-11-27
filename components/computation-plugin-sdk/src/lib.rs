@@ -95,8 +95,8 @@ pub use identity::{
     IdentityProvider, IdentityProviderFactory,
 };
 pub use metadata::{
-    Capabilities, ConfigField, ConfigSchema, ConfigType, FactoryMetadata, HostServices,
-    PluginMetadata, ProviderCategory, ProviderFactoryMetadata,
+    Capabilities, ConfigCondition, ConfigField, ConfigSchema, ConfigType, FactoryMetadata,
+    HostServices, PluginMetadata, ProviderCategory, ProviderFactoryMetadata,
 };
 pub use output_snapshots::{
     NativeOutputSnapshot, NativeOutputSnapshots, OutputSnapshotHeader, SnapshotOpen,

@@ -195,6 +195,116 @@ impl ConfigurationConstraint {
     }
 }
 
+/// The schemas that apply at one position of a configuration value, for
+/// following nested members and array items through a constraint. Only
+/// `properties`, `additionalProperties`, `items` and `allOf` are followed;
+/// other keywords never select a member schema.
+#[derive(Clone, Debug, Default)]
+pub struct ConfigurationPosition<'a> {
+    schemas: Vec<&'a Map<String, Value>>,
+}
+
+impl<'a> ConfigurationPosition<'a> {
+    fn new(schemas: impl IntoIterator<Item = &'a Map<String, Value>>) -> Self {
+        let mut flattened = Vec::new();
+        let mut pending: Vec<_> = schemas.into_iter().collect();
+        while let Some(schema) = pending.pop() {
+            if let Some(entries) = schema.get("allOf").and_then(Value::as_array) {
+                pending.extend(entries.iter().filter_map(Value::as_object));
+            }
+            flattened.push(schema);
+        }
+        Self { schemas: flattened }
+    }
+
+    /// The position of an object member.
+    pub fn member(&self, name: &str) -> Self {
+        Self::new(self.schemas.iter().filter_map(|schema| {
+            schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .and_then(|properties| properties.get(name))
+                .or_else(|| schema.get("additionalProperties"))
+                .and_then(Value::as_object)
+        }))
+    }
+
+    /// The position of every item of an array.
+    pub fn item(&self) -> Self {
+        Self::new(
+            self.schemas
+                .iter()
+                .filter_map(|schema| schema.get("items").and_then(Value::as_object)),
+        )
+    }
+
+    /// The position holds a secret (`writeOnly`).
+    pub fn is_secret(&self) -> bool {
+        self.schemas
+            .iter()
+            .any(|schema| schema.get("writeOnly") == Some(&Value::Bool(true)))
+    }
+
+    /// The position or any member or item below it holds a secret.
+    pub fn contains_secret(&self) -> bool {
+        let mut pending = self.schemas.clone();
+        while let Some(schema) = pending.pop() {
+            if schema.get("writeOnly") == Some(&Value::Bool(true)) {
+                return true;
+            }
+            if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+                pending.extend(properties.values().filter_map(Value::as_object));
+            }
+            for keyword in ["additionalProperties", "items"] {
+                if let Some(schema) = schema.get(keyword).and_then(Value::as_object) {
+                    pending.push(schema);
+                }
+            }
+            if let Some(entries) = schema.get("allOf").and_then(Value::as_array) {
+                pending.extend(entries.iter().filter_map(Value::as_object));
+            }
+        }
+        false
+    }
+
+    /// The single JSON type the position declares, if any.
+    pub fn json_type(&self) -> Option<&'a str> {
+        self.schemas
+            .iter()
+            .find_map(|schema| schema.get("type").and_then(Value::as_str))
+    }
+
+    /// The path (`/member/0/...`) of the first part of `value` the schemas
+    /// mark secret, so that a literal can be refused there.
+    pub fn secret_literal(&self, value: &Value) -> Option<String> {
+        if self.is_secret() {
+            return Some(String::new());
+        }
+        match value {
+            Value::Object(object) => object.iter().find_map(|(name, value)| {
+                self.member(name)
+                    .secret_literal(value)
+                    .map(|path| format!("/{name}{path}"))
+            }),
+            Value::Array(items) => {
+                let item = self.item();
+                items.iter().enumerate().find_map(|(index, value)| {
+                    item.secret_literal(value)
+                        .map(|path| format!("/{index}{path}"))
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+impl ConfigurationConstraint {
+    /// The root position of a value this constraint applies to.
+    pub fn position(&self) -> ConfigurationPosition<'_> {
+        ConfigurationPosition::new([&self.schema])
+    }
+}
+
 impl fmt::Debug for ConfigurationConstraint {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.schema.fmt(formatter)

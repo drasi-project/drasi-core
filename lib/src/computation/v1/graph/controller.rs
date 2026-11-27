@@ -1666,10 +1666,7 @@ fn creation_dependencies(
                 specification
                     .configuration
                     .values()
-                    .filter_map(|value| match value {
-                        super::ConfigurationValue::Reference { resource, .. } => Some(resource),
-                        _ => None,
-                    }),
+                    .flat_map(super::ConfigurationValue::resources),
             )
         })
         .filter(|resource| !graph.resource_handles.contains_key(*resource))
@@ -3751,10 +3748,17 @@ impl ReconciliationReservation {
                         })
                 };
                 let dependencies_clear = match &addition.definition.construction {
-                    super::ComponentConstruction::Factory(specification) =>
-                        specification.dependencies.values().flatten().all(|id| !reserved(id))
-                            && specification.configuration.values().all(|value|
-                                !matches!(value, super::ConfigurationValue::Reference { resource, .. } if reserved(resource))),
+                    super::ComponentConstruction::Factory(specification) => {
+                        specification
+                            .dependencies
+                            .values()
+                            .flatten()
+                            .all(|id| !reserved(id))
+                            && specification
+                                .configuration
+                                .values()
+                                .all(|value| !value.resources().into_iter().any(reserved))
+                    }
                     super::ComponentConstruction::External { .. } => true,
                 };
                 self.committed

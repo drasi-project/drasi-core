@@ -57,6 +57,8 @@ impl sdk::Factory for Factory {
                     "mode".into(),
                     sdk::ConfigField {
                         constraint: None,
+                        properties: None,
+                        items: None,
                         value_type: sdk::ConfigType::String,
                         required: true,
                         secret: false,
@@ -64,6 +66,7 @@ impl sdk::Factory for Factory {
                 )]
                 .into(),
                 allow_additional: false,
+                conditions: Vec::new(),
             },
             ports: directions
                 .into_iter()

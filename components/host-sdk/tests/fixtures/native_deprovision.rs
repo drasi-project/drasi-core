@@ -47,6 +47,8 @@ impl sdk::Factory for Factory {
                     "state_file".into(),
                     sdk::ConfigField {
                         constraint: None,
+                        properties: None,
+                        items: None,
                         value_type: sdk::ConfigType::String,
                         required: true,
                         secret: false,
@@ -55,6 +57,7 @@ impl sdk::Factory for Factory {
                 .into_iter()
                 .collect(),
                 allow_additional: false,
+                conditions: Vec::new(),
             },
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
                 .into_iter()

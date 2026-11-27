@@ -977,13 +977,11 @@ fn bridge_config(
 ) -> Result<BridgeConfig> {
     let mut object = serde_json::Map::new();
     for (name, value) in &spec.configuration {
-        match value {
-            drasi_lib::computation::v1::ConfigurationValue::Literal(value) => {
-                object.insert(name.to_string(), value.clone());
+        match value.literal() {
+            Some(value) => {
+                object.insert(name.to_string(), value);
             }
-            drasi_lib::computation::v1::ConfigurationValue::Reference { .. } => {
-                anyhow::bail!("composition stop requires a literal bridge configuration")
-            }
+            None => anyhow::bail!("composition stop requires a literal bridge configuration"),
         }
     }
     Ok(serde_json::from_value(serde_json::Value::Object(object))?)

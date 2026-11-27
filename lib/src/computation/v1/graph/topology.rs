@@ -539,14 +539,31 @@ impl DesiredTopology {
     pub(crate) fn component_resource_users(&self, resource: &ResourceId) -> BTreeSet<ComponentId> {
         let mut affected = BTreeSet::from([resource.clone()]);
         self.include_resource_dependents(&mut affected);
-        self.components.iter().filter_map(|node| {
-            let ComponentConstruction::Factory(spec) = &node.construction else { return None; };
-            (spec.dependencies.values().flatten().any(|id| affected.contains(id))
-                || spec.configuration.values().any(|value| matches!(value, ConfigurationValue::Reference { resource: id, .. } if affected.contains(id))))
+        self.components
+            .iter()
+            .filter_map(|node| {
+                let ComponentConstruction::Factory(spec) = &node.construction else {
+                    return None;
+                };
+                (spec
+                    .dependencies
+                    .values()
+                    .flatten()
+                    .any(|id| affected.contains(id))
+                    || spec
+                        .configuration
+                        .values()
+                        .flat_map(ConfigurationValue::resources)
+                        .any(|id| affected.contains(id)))
                 .then(|| node.descriptor.id().clone())
-        }).chain(self.component_resources.iter()
-            .filter(|(_, resources)| !resources.is_disjoint(&affected))
-            .map(|(id, _)| id.clone())).collect()
+            })
+            .chain(
+                self.component_resources
+                    .iter()
+                    .filter(|(_, resources)| !resources.is_disjoint(&affected))
+                    .map(|(id, _)| id.clone()),
+            )
+            .collect()
     }
 
     pub(crate) fn include_resource_dependents(&self, selected: &mut BTreeSet<ResourceId>) {
@@ -836,13 +853,12 @@ impl GraphSnapshot {
                 let construction = match self.specifications.get(node.descriptor.id()) {
                     Some(spec) => {
                         resources.extend(spec.dependencies.values().flatten().cloned());
-                        resources.extend(spec.configuration.values().filter_map(|value| {
-                            if let ConfigurationValue::Reference { resource, .. } = value {
-                                Some(resource.clone())
-                            } else {
-                                None
-                            }
-                        }));
+                        resources.extend(
+                            spec.configuration
+                                .values()
+                                .flat_map(ConfigurationValue::resources)
+                                .cloned(),
+                        );
                         ComponentConstruction::Factory(spec.clone())
                     }
                     None => ComponentConstruction::External {

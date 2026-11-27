@@ -186,9 +186,9 @@ impl Runtime {
             .component_configuration(&component)
             .ok_or_else(|| anyhow::anyhow!("{kind} '{id}' has no published configuration"))?;
         let declared = |values: &BTreeMap<Arc<str>, ConfigurationValue>| {
-            values.iter().map(|(name, value)| match value {
-                ConfigurationValue::Literal(value) => Ok((name.to_string(), value.clone())),
-                ConfigurationValue::Reference { .. } => anyhow::bail!("{kind} '{id}' configuration references have not been resolved; use the computation configuration export"),
+            values.iter().map(|(name, value)| match value.literal() {
+                Some(value) => Ok((name.to_string(), value)),
+                None => anyhow::bail!("{kind} '{id}' configuration references have not been resolved; use the computation configuration export"),
             }).collect::<anyhow::Result<HashMap<_, _>>>()
         };
         let properties = match configuration {

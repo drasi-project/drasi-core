@@ -32,6 +32,8 @@ pub use drasi_computation_contracts::{
     PortFormatCatalogue, PortPrimaries, PORT_FORMATS_KEY,
 };
 
+/// One configuration value. Composite values hold references at any depth;
+/// a composite without references is always written as a `Literal`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ConfigurationValue {
     Literal(serde_json::Value),
@@ -40,6 +42,105 @@ pub enum ConfigurationValue {
         key: Arc<str>,
         secret: bool,
     },
+    /// A non-secret reference whose `default` is used when the resolver
+    /// reports the key unset (`${NAME:-default}` for environment values).
+    Fallback {
+        resource: ResourceId,
+        key: Arc<str>,
+        default: serde_json::Value,
+    },
+    /// An object whose members may be references.
+    Object(BTreeMap<Arc<str>, ConfigurationValue>),
+    /// An array whose items may be references.
+    Array(Vec<ConfigurationValue>),
+}
+
+impl ConfigurationValue {
+    /// Every resource this value references, at any depth.
+    pub fn resources(&self) -> Vec<&ResourceId> {
+        let mut resources = Vec::new();
+        let mut pending = vec![self];
+        while let Some(value) = pending.pop() {
+            match value {
+                Self::Literal(_) => {}
+                Self::Reference { resource, .. } | Self::Fallback { resource, .. } => {
+                    resources.push(resource)
+                }
+                Self::Object(members) => pending.extend(members.values()),
+                Self::Array(items) => pending.extend(items),
+            }
+        }
+        resources
+    }
+
+    /// Whether the value references `resource` at any depth.
+    pub fn references(&self, resource: &ResourceId) -> bool {
+        self.resources().contains(&resource)
+    }
+
+    /// The value as JSON when it contains no references.
+    pub fn literal(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Literal(value) => Some(value.clone()),
+            Self::Reference { .. } | Self::Fallback { .. } => None,
+            Self::Object(members) => members
+                .iter()
+                .map(|(name, value)| Some((name.to_string(), value.literal()?)))
+                .collect::<Option<serde_json::Map<_, _>>>()
+                .map(serde_json::Value::Object),
+            Self::Array(items) => items
+                .iter()
+                .map(Self::literal)
+                .collect::<Option<Vec<_>>>()
+                .map(serde_json::Value::Array),
+        }
+    }
+
+    /// Every reference key with its resource, at any depth.
+    pub fn reference_keys(&self) -> Vec<(&ResourceId, &str)> {
+        let mut keys = Vec::new();
+        let mut pending = vec![self];
+        while let Some(value) = pending.pop() {
+            match value {
+                Self::Literal(_) => {}
+                Self::Reference { resource, key, .. } | Self::Fallback { resource, key, .. } => {
+                    keys.push((resource, key.as_ref()))
+                }
+                Self::Object(members) => pending.extend(members.values()),
+                Self::Array(items) => pending.extend(items),
+            }
+        }
+        keys
+    }
+}
+
+/// A string resolved from a reference becomes the integer or boolean its
+/// position declares, as `${PORT:-5432}` does for an integer field.
+fn coerce_reference(value: serde_json::Value, expected: Option<&str>) -> serde_json::Value {
+    let serde_json::Value::String(text) = &value else {
+        return value;
+    };
+    let parsed = match expected {
+        Some("integer") => text
+            .trim()
+            .parse::<i64>()
+            .map(serde_json::Value::from)
+            .or_else(|_| text.trim().parse::<u64>().map(serde_json::Value::from))
+            .ok(),
+        Some("number") => text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(serde_json::Value::Number),
+        Some("boolean") => text
+            .trim()
+            .parse::<bool>()
+            .ok()
+            .map(serde_json::Value::from),
+        _ => None,
+    };
+    parsed.unwrap_or(value)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +156,17 @@ pub enum ConfigurationType {
 }
 
 impl ConfigurationType {
+    fn json_type(self) -> Option<&'static str> {
+        match self {
+            Self::Boolean => Some("boolean"),
+            Self::Integer => Some("integer"),
+            Self::String | Self::ComponentId | Self::ComponentName => Some("string"),
+            Self::Object => Some("object"),
+            Self::Array => Some("array"),
+            Self::Json => None,
+        }
+    }
+
     fn accepts(self, value: &serde_json::Value) -> bool {
         match self {
             Self::Boolean => value.is_boolean(),
@@ -137,43 +249,35 @@ impl ConfigurationSchema {
                     "unknown configuration field {key}"
                 )));
             }
-            match value {
-                ConfigurationValue::Literal(value) => {
-                    if field.is_some_and(|field| field.secret || !field.accepts(value)) {
-                        return Err(super::topology(format!("configuration field {key} requires a compatible value or unresolved secret reference")));
-                    }
-                }
-                ConfigurationValue::Reference {
-                    resource,
-                    key: reference,
-                    secret,
-                } => {
-                    validate_identifier("configuration reference", reference)?;
-                    if *secret
-                        && declarations
-                            .get(resource)
-                            .is_some_and(|role| *role != ResourceRole::SecretStore)
-                    {
-                        return Err(super::topology(
-                            "secret references require a secret-store resource",
-                        ));
-                    }
-                    if field.is_some_and(|field| field.secret) && !secret {
-                        return Err(super::topology("secret fields require secret references"));
-                    }
-                    if let Some(handle) = resources.get(resource) {
-                        handle
-                            .get::<ConfigurationResolverResource>()?
-                            .0
-                            .validate_reference(reference)
-                            .map_err(|error| {
-                                super::topology(format!(
-                                    "invalid configuration reference: {error:#}"
-                                ))
-                            })?;
-                    }
+            let position = field
+                .and_then(|field| field.constraint.as_ref())
+                .map(|constraint| constraint.position())
+                .unwrap_or_default();
+            if let Some(field) = field {
+                let shape_accepted = match value {
+                    ConfigurationValue::Object(_) => matches!(
+                        field.value_type,
+                        ConfigurationType::Object | ConfigurationType::Json
+                    ),
+                    ConfigurationValue::Array(_) => matches!(
+                        field.value_type,
+                        ConfigurationType::Array | ConfigurationType::Json
+                    ),
+                    ConfigurationValue::Literal(value) => field.accepts(value),
+                    _ => true,
+                };
+                if !shape_accepted {
+                    return Err(super::topology(format!("configuration field {key} requires a compatible value or unresolved secret reference")));
                 }
             }
+            validate_value(
+                key,
+                value,
+                field.is_some_and(|field| field.secret),
+                &position,
+                declarations,
+                resources,
+            )?;
         }
         Ok(())
     }
@@ -186,38 +290,16 @@ impl ConfigurationSchema {
     ) -> Result<BTreeMap<Arc<str>, serde_json::Value>, ComponentCreationError> {
         let mut configuration = BTreeMap::new();
         for (key, value) in values {
-            let value = match value {
-                ConfigurationValue::Literal(value) => value.clone(),
-                ConfigurationValue::Reference { resource, key, .. } => {
-                    let resolver = resources
-                        .get(resource)
-                        .ok_or_else(|| {
-                            ComponentCreationError::retryable(anyhow::anyhow!(
-                                "resource {resource} is not realized"
-                            ))
-                        })?
-                        .get::<ConfigurationResolverResource>()
-                        .map_err(ComponentCreationError::terminal)?;
-                    resolver.0.resolve(key).await.map_err(|error| {
-                        // A resolver that classifies its failure (for example
-                        // a secret that does not exist) keeps that class.
-                        use drasi_computation_contracts::lifecycle::{
-                            lifecycle_error_kind, LifecycleErrorKind,
-                        };
-                        match lifecycle_error_kind(&error) {
-                            Some(
-                                LifecycleErrorKind::Terminal | LifecycleErrorKind::Unsupported,
-                            ) => ComponentCreationError::terminal(error),
-                            _ => ComponentCreationError::retryable(error),
-                        }
-                    })?
-                }
-            };
-            if self
-                .fields
-                .get(key)
-                .is_some_and(|field| !field.accepts(&value))
-            {
+            let field = self.fields.get(key);
+            let position = field
+                .and_then(|field| field.constraint.as_ref())
+                .map(|constraint| constraint.position())
+                .unwrap_or_default();
+            let expected = field
+                .and_then(|field| field.value_type.json_type())
+                .or_else(|| position.json_type());
+            let value = resolve_value(value, expected, &position, resources).await?;
+            if field.is_some_and(|field| !field.accepts(&value)) {
                 return Err(ComponentCreationError::terminal(anyhow::anyhow!(
                     "resolved configuration field {key} has an incompatible type"
                 )));
@@ -226,6 +308,196 @@ impl ConfigurationSchema {
         }
         Ok(configuration)
     }
+}
+
+/// Validate one value at `path`. `secret` positions accept only secret
+/// references; nested positions are secret when the field's constraint marks
+/// them `writeOnly`.
+fn validate_value(
+    path: &str,
+    value: &ConfigurationValue,
+    secret: bool,
+    position: &drasi_computation_contracts::ConfigurationPosition<'_>,
+    declarations: &BTreeMap<ResourceId, ResourceRole>,
+    resources: &BTreeMap<ResourceId, ResourceHandle>,
+) -> GraphResult<()> {
+    let secret = secret || position.is_secret();
+    let check_reference = |resource: &ResourceId, reference: &str| -> GraphResult<()> {
+        validate_identifier("configuration reference", reference)?;
+        if let Some(handle) = resources.get(resource) {
+            handle
+                .get::<ConfigurationResolverResource>()?
+                .0
+                .validate_reference(reference)
+                .map_err(|error| {
+                    super::topology(format!("invalid configuration reference: {error:#}"))
+                })?;
+        }
+        Ok(())
+    };
+    match value {
+        ConfigurationValue::Literal(value) => {
+            if secret {
+                return Err(super::topology(format!("configuration field {path} requires a compatible value or unresolved secret reference")));
+            }
+            if let Some(nested) = position.secret_literal(value) {
+                return Err(super::topology(format!(
+                    "configuration field {path}{nested} is secret and requires a secret reference"
+                )));
+            }
+        }
+        ConfigurationValue::Reference {
+            resource,
+            key: reference,
+            secret: secret_reference,
+        } => {
+            if *secret_reference
+                && declarations
+                    .get(resource)
+                    .is_some_and(|role| *role != ResourceRole::SecretStore)
+            {
+                return Err(super::topology(
+                    "secret references require a secret-store resource",
+                ));
+            }
+            if !secret_reference && (secret || position.contains_secret()) {
+                return Err(super::topology(format!(
+                    "secret fields require secret references ({path})"
+                )));
+            }
+            check_reference(resource, reference)?;
+        }
+        ConfigurationValue::Fallback {
+            resource,
+            key: reference,
+            ..
+        } => {
+            if secret || position.contains_secret() {
+                return Err(super::topology(format!(
+                    "secret fields require secret references without defaults ({path})"
+                )));
+            }
+            check_reference(resource, reference)?;
+        }
+        ConfigurationValue::Object(members) => {
+            if secret {
+                return Err(super::topology(format!(
+                    "secret fields require secret references ({path})"
+                )));
+            }
+            for (name, value) in members {
+                validate_value(
+                    &format!("{path}.{name}"),
+                    value,
+                    false,
+                    &position.member(name),
+                    declarations,
+                    resources,
+                )?;
+            }
+        }
+        ConfigurationValue::Array(items) => {
+            if secret {
+                return Err(super::topology(format!(
+                    "secret fields require secret references ({path})"
+                )));
+            }
+            let item = position.item();
+            for (index, value) in items.iter().enumerate() {
+                validate_value(
+                    &format!("{path}[{index}]"),
+                    value,
+                    false,
+                    &item,
+                    declarations,
+                    resources,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Resolve one value, building composites from their resolved members.
+fn resolve_value<'a>(
+    value: &'a ConfigurationValue,
+    expected: Option<&'a str>,
+    position: &'a drasi_computation_contracts::ConfigurationPosition<'a>,
+    resources: &'a BTreeMap<ResourceId, ResourceHandle>,
+) -> std::pin::Pin<
+    Box<
+        dyn std::future::Future<Output = Result<serde_json::Value, ComponentCreationError>>
+            + Send
+            + 'a,
+    >,
+> {
+    Box::pin(async move {
+        let resolver = |resource: &ResourceId| {
+            Ok::<_, ComponentCreationError>(
+                resources
+                    .get(resource)
+                    .ok_or_else(|| {
+                        ComponentCreationError::retryable(anyhow::anyhow!(
+                            "resource {resource} is not realized"
+                        ))
+                    })?
+                    .get::<ConfigurationResolverResource>()
+                    .map_err(ComponentCreationError::terminal)?
+                    .0
+                    .clone(),
+            )
+        };
+        // A resolver that classifies its failure (for example a secret that
+        // does not exist) keeps that class.
+        let classify = |error: anyhow::Error| {
+            use drasi_computation_contracts::lifecycle::{
+                lifecycle_error_kind, LifecycleErrorKind,
+            };
+            match lifecycle_error_kind(&error) {
+                Some(LifecycleErrorKind::Terminal | LifecycleErrorKind::Unsupported) => {
+                    ComponentCreationError::terminal(error)
+                }
+                _ => ComponentCreationError::retryable(error),
+            }
+        };
+        Ok(match value {
+            ConfigurationValue::Literal(value) => value.clone(),
+            ConfigurationValue::Reference { resource, key, .. } => coerce_reference(
+                resolver(resource)?.resolve(key).await.map_err(classify)?,
+                expected,
+            ),
+            ConfigurationValue::Fallback {
+                resource,
+                key,
+                default,
+            } => coerce_reference(
+                resolver(resource)?
+                    .resolve_optional(key)
+                    .await
+                    .map_err(classify)?
+                    .unwrap_or_else(|| default.clone()),
+                expected,
+            ),
+            ConfigurationValue::Object(members) => {
+                let mut object = serde_json::Map::new();
+                for (name, value) in members {
+                    let member = position.member(name);
+                    let resolved =
+                        resolve_value(value, member.json_type(), &member, resources).await?;
+                    object.insert(name.to_string(), resolved);
+                }
+                serde_json::Value::Object(object)
+            }
+            ConfigurationValue::Array(items) => {
+                let item = position.item();
+                let mut resolved = Vec::with_capacity(items.len());
+                for value in items {
+                    resolved.push(resolve_value(value, item.json_type(), &item, resources).await?);
+                }
+                serde_json::Value::Array(resolved)
+            }
+        })
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -743,6 +1015,12 @@ pub trait ConfigurationResolver: Send + Sync {
     /// Pure reference validation; do not fetch external values here.
     fn validate_reference(&self, key: &str) -> anyhow::Result<()>;
     async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value>;
+    /// Resolve a key that may be unset: `None` selects a
+    /// [`ConfigurationValue::Fallback`] default. Resolvers whose keys are
+    /// never optional keep the default, which treats every key as required.
+    async fn resolve_optional(&self, key: &str) -> anyhow::Result<Option<serde_json::Value>> {
+        self.resolve(key).await.map(Some)
+    }
 }
 
 pub struct ConfigurationResolverResource(pub Arc<dyn ConfigurationResolver>);
@@ -1048,7 +1326,7 @@ pub(super) fn validate_specification(
         let overrides = match spec.configuration.get(PORT_FORMATS_KEY) {
             None => None,
             Some(ConfigurationValue::Literal(value)) => Some(value),
-            Some(ConfigurationValue::Reference { .. }) => {
+            Some(_) => {
                 return Err(super::topology(
                     "port format overrides must be literal configuration",
                 ));

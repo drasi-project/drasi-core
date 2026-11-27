@@ -391,18 +391,36 @@ pub(super) fn observe(
     let mut released = Vec::new();
     for id in previous {
         if graph.observation_resources.contains(&id)
-            && graph.snapshot.resources.get(&id).is_some_and(|resource| {
-                resource.ownership == ResourceOwnership::Borrowed
-            })
-            && !graph.snapshot.component_resources.values().any(|resources| resources.contains(&id))
+            && graph
+                .snapshot
+                .resources
+                .get(&id)
+                .is_some_and(|resource| resource.ownership == ResourceOwnership::Borrowed)
+            && !graph
+                .snapshot
+                .component_resources
+                .values()
+                .any(|resources| resources.contains(&id))
             && !graph.snapshot.specifications.values().any(|spec| {
-                spec.dependencies.values().flatten().any(|resource| resource == &id)
-                    || spec.configuration.values().any(|value| matches!(
-                        value, super::ConfigurationValue::Reference { resource, .. } if resource == &id
-                    ))
+                spec.dependencies
+                    .values()
+                    .flatten()
+                    .any(|resource| resource == &id)
+                    || spec
+                        .configuration
+                        .values()
+                        .any(|value| value.references(&id))
             })
-            && !graph.snapshot.edges.iter().any(|edge| edge.resources.contains_key(&id))
-            && !graph.snapshot.resource_dependencies.values().any(|dependencies| dependencies.contains_key(&id))
+            && !graph
+                .snapshot
+                .edges
+                .iter()
+                .any(|edge| edge.resources.contains_key(&id))
+            && !graph
+                .snapshot
+                .resource_dependencies
+                .values()
+                .any(|dependencies| dependencies.contains_key(&id))
         {
             graph.snapshot.resources.remove(&id);
             graph.observation_resources.remove(&id);

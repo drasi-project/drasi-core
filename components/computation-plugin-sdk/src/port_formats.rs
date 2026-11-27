@@ -39,6 +39,8 @@ impl ConfigSchema {
             PORT_FORMATS_KEY.to_owned(),
             ConfigField {
                 constraint: None,
+                properties: None,
+                items: None,
                 value_type: ConfigType::Object,
                 required: false,
                 secret: false,
@@ -280,12 +282,16 @@ mod tests {
             None,
             Some(ConfigField {
                 constraint: None,
+                properties: None,
+                items: None,
                 value_type: ConfigType::Array,
                 required: false,
                 secret: false,
             }),
             Some(ConfigField {
                 constraint: None,
+                properties: None,
+                items: None,
                 value_type: ConfigType::Object,
                 required: true,
                 secret: false,

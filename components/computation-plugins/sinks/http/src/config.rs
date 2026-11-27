@@ -151,7 +151,7 @@ impl HttpSinkConfig {
             Field::new("baseUrl", String, false, "Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint. Defaults to the origin of url.").default_description("The origin of url."),
             Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret(),
             Field::new("headers", Object, false, "Static request headers. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied by the sink and may not be set. content-type defaults to application/json.").default(json!({})),
-            Field::new("secretHeaders", Object, false, "Secret static request headers (for example API keys), merged into headers. The same naming rules apply and a name may not also appear in headers.").secret(),
+            Field::map("secretHeaders", false, "Secret static request headers (for example API keys), merged into headers. The same naming rules apply and a name may not also appear in headers.", Field::item(String, "One header value; a secret reference.").secret()),
             Field::new("outputTemplates", Object, false, "Per-output-alias (routes) and default (defaultTemplate) Handlebars templates for each operation (added, updated, deleted): body template, url, method and headers. Template headers may not name the sink's reserved headers."),
             Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; requires batchEndpoint. The host retains inputs until delivery completes.", "65536")),
             Field::new("batchEndpoint", String, false, "Path relative to the base URL for POST {\"batch\":[...]} delivery; requires adaptive."),

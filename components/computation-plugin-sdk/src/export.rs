@@ -395,12 +395,7 @@ impl PluginDefinition {
                 .zip(&metadata.factories)
                 .map(|(factory, metadata)| -> anyhow::Result<_> {
                     let details = factory.configuration_details();
-                    if let Some(field) = metadata
-                        .configuration
-                        .fields
-                        .keys()
-                        .find(|field| !details.fields.contains_key(*field))
-                    {
+                    if let Some(field) = details.undescribed_field(&metadata.configuration) {
                         anyhow::bail!(
                             "native factory {} does not describe configuration field {field}",
                             metadata.implementation.name

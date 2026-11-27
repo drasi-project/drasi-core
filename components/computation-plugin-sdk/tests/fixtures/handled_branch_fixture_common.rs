@@ -42,6 +42,7 @@ impl sdk::Factory for Factory {
             configuration: sdk::ConfigSchema {
                 fields: Default::default(),
                 allow_additional: false,
+                conditions: Vec::new(),
             },
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
                 .into_iter()

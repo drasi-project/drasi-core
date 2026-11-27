@@ -797,6 +797,51 @@ a component. Constructors still apply defaults and check relationships between
 fields, paths and resources. The descriptions do not replace those checks or imply
 that arbitrary JSON Schema validation is implemented.
 
+### Nested settings, conditional requirements and form hints
+
+Object and array fields may declare their structure, at any depth:
+`ConfigOption::object(name, required, description, ConfigDefinition)` (or
+`.members(definition)`) declares an object's members, and
+`ConfigOption::array(name, required, description, ConfigOption::item(type, description))`
+(or `.items(item)`) its items. The structure is part of the base metadata
+(`ConfigField::properties` and `ConfigField::items`), so the host checks nested
+types, required members and unknown members even without the description
+extension; nested descriptions, defaults, limits and allowed values are in
+`ConfigFieldDetails::fields` and `items`. Every nested member must be described,
+and every key at every level is lowerCamelCase.
+
+`ConfigDefinition::try_with_conditions(options, conditions)` adds conditional
+requirements (`ConfigCondition`): while a field is set (to one of `values`, when
+listed), the fields in `require` must be set too. They are checked by the SDK and
+the host and published as `if`/`then` entries in the JSON Schema `allOf`.
+
+Form hints (`ConfigUi`: `group`, `order`, `widget`, `placeholder`, `help`,
+`collapsed`, `visible_when`, set with `.group(..)`, `.order(..)`, `.widget(..)`
+and so on) are published as the `x-ui:*` extensions Drasi configuration forms
+read. They never change which values are accepted.
+
+### References, secrets and environment defaults
+
+The host resolves references in configuration before the plugin sees it; the
+plugin always receives literal JSON. A `ConfigurationValue` is a literal, a
+reference (`{"Reference": {"resource", "key", "secret"}}`), a reference with a
+default for an unset key (`{"Fallback": {"resource", "key", "default"}}`), or an
+object or array whose members are any of these (`{"Object": {...}}`,
+`{"Array": [...]}`), so references may appear at any depth. A string resolved for
+an integer, number or boolean position is converted to that type.
+
+A field declared `.secret()`, at any depth, accepts only a secret reference
+(`secret: true`, resolved by a secret-store resource): a literal, an environment
+reference or a reference with a default is refused when the definition is
+validated, before anything is resolved. Secret fields never publish defaults.
+`ConfigurationReferences` in the Host SDK converts plain JSON with the familiar
+shorthand into these values: `"${NAME}"`, `"${NAME:-default}"`,
+`{"kind": "EnvironmentVariable", "name", "default"?}` and
+`{"kind": "Secret", "name"}`. Resolved secrets are passed to the plugin at
+construction only; `NativeComponent::configuration` must still return every
+field, including secret ones, because it is what reconstruction uses, and secret
+values must never be logged.
+
 `NativeFactory::configuration_schema()` produces the shared JSON Schema used by
 Server's kind-schema API, version-qualified `configurationSchemas` metadata and
 OpenAPI definitions. A factory without the extension retains its original

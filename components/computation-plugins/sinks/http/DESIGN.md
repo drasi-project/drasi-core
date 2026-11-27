@@ -313,7 +313,8 @@ ID or sequence and the sanitized error.
   does not refuse a call made during pause.
 - Batch delivery IDs name runs whose boundaries can differ after a replay;
   per-item deduplication needs the item's `sequence` and position.
-- `secretHeaders` is one secret object field; a host resolves it as a whole.
+- `secretHeaders` is a map whose values are secret: each value is a secret
+  reference, or the whole map is one reference to a JSON secret.
 - Response bodies are read only up to 4 KiB; a larger success body is
   discarded with its connection.
 - The consumer has no headers option and uses the default pool settings.

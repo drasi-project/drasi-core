@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 
 mod native;
 mod providers;
+mod references;
 mod time_merge;
 pub use native::{ConsumerProgressConfig, NativeOutputSelector, NativeOutputSnapshotsConfig};
 use providers::{InstanceResource, ProviderInstance};
 pub use providers::{ProviderReference, ProviderSelector, ENVIRONMENT_RESOLVER};
+pub use references::ConfigurationReferences;
 pub use time_merge::SourceTimeMergeStorageConfig;
 
 fn managed_resource_component_id(
@@ -584,20 +586,31 @@ impl ConfigurationResolver for HostConfigurationResolver {
     }
     async fn resolve(&self, key: &str) -> Result<serde_json::Value> {
         let (kind, name) = reference(key)?;
-        let value = if kind.starts_with("secret") {
-            self.local.get(name).cloned().with_context(|| {
-                format!(
-                    "secret {name} is not in the configuration recipe; resolve stored secrets \
-                     through a secretStore resource"
-                )
-            })?
-        } else {
-            std::env::var(name).context("environment reference unavailable")?
-        };
+        if kind.starts_with("env") {
+            return self
+                .resolve_optional(key)
+                .await?
+                .context("environment reference unavailable");
+        }
+        let value = self.local.get(name).cloned().with_context(|| {
+            format!(
+                "secret {name} is not in the configuration recipe; resolve stored secrets \
+                 through a secretStore resource"
+            )
+        })?;
         if kind.ends_with("-json") {
             serde_json::from_str(&value).context("configuration reference is not valid JSON")
         } else {
             Ok(value.into())
+        }
+    }
+    /// Only environment values may be unset; secrets are always required.
+    async fn resolve_optional(&self, key: &str) -> Result<Option<serde_json::Value>> {
+        let (kind, name) = reference(key)?;
+        if kind.starts_with("env") {
+            providers::environment_value(name, kind.ends_with("-json"))
+        } else {
+            self.resolve(key).await.map(Some)
         }
     }
 }

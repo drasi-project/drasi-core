@@ -551,6 +551,8 @@ impl Factory for ProbeFactory {
                     "mode".into(),
                     sdk::ConfigField {
                         constraint: None,
+                        properties: None,
+                        items: None,
                         value_type: sdk::ConfigType::String,
                         required: true,
                         secret: false,
@@ -558,6 +560,7 @@ impl Factory for ProbeFactory {
                 )]
                 .into(),
                 allow_additional: false,
+                conditions: Vec::new(),
             },
             ports: vec![PortDescriptor::new(
                 PortId::try_new("out").unwrap(),

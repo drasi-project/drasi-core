@@ -236,10 +236,7 @@ fn literal_configuration(
 ) -> Option<serde_json::Value> {
     configuration
         .iter()
-        .map(|(key, value)| match value {
-            ConfigurationValue::Literal(value) => Some((key.to_string(), value.clone())),
-            ConfigurationValue::Reference { .. } => None,
-        })
+        .map(|(key, value)| Some((key.to_string(), value.literal()?)))
         .collect::<Option<serde_json::Map<_, _>>>()
         .map(serde_json::Value::Object)
 }
@@ -247,7 +244,7 @@ fn literal_configuration(
 /// A secret store's own configuration may reference only the environment.
 fn environment_only(configuration: &BTreeMap<Arc<str>, ConfigurationValue>) -> Result<()> {
     for (field, value) in configuration {
-        if let ConfigurationValue::Reference { key, .. } = value {
+        for (_, key) in value.reference_keys() {
             anyhow::ensure!(
                 key.starts_with("env:") || key.starts_with("env-json:"),
                 "secret-store configuration field {field} may reference only the environment \
@@ -377,13 +374,29 @@ impl ConfigurationResolver for EnvironmentResolver {
         environment_reference(key).map(|_| ())
     }
     async fn resolve(&self, key: &str) -> Result<serde_json::Value> {
+        self.resolve_optional(key)
+            .await?
+            .context("environment reference unavailable")
+    }
+    async fn resolve_optional(&self, key: &str) -> Result<Option<serde_json::Value>> {
         let (json, name) = environment_reference(key)?;
-        let value = std::env::var(name).context("environment reference unavailable")?;
-        if json {
-            serde_json::from_str(&value).context("configuration reference is not valid JSON")
-        } else {
-            Ok(value.into())
-        }
+        environment_value(name, json)
+    }
+}
+
+/// An environment variable's value, `None` when it is unset.
+pub(super) fn environment_value(name: &str, json: bool) -> Result<Option<serde_json::Value>> {
+    let value = match std::env::var(name) {
+        Ok(value) => value,
+        Err(std::env::VarError::NotPresent) => return Ok(None),
+        Err(error) => return Err(error).context("environment reference unavailable"),
+    };
+    if json {
+        serde_json::from_str(&value)
+            .map(Some)
+            .context("configuration reference is not valid JSON")
+    } else {
+        Ok(Some(value.into()))
     }
 }
 

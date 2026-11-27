@@ -15,7 +15,11 @@ use drasi_computation_plugin_sdk::{
 use drasi_lib::computation::v1::*;
 use std::{collections::BTreeMap, sync::Arc};
 
-pub(crate) fn runtime_configuration_schema(
+/// The graph's view of a published plugin schema. A field with nested members or
+/// items carries its whole structure as its constraint, so the graph checks
+/// nested values and refuses literals at nested secret (`writeOnly`)
+/// positions.
+pub fn runtime_configuration_schema(
     schema: &drasi_computation_plugin_sdk::ConfigSchema,
 ) -> ConfigurationSchema {
     use drasi_computation_plugin_sdk::ConfigType;
@@ -24,6 +28,16 @@ pub(crate) fn runtime_configuration_schema(
             .fields
             .iter()
             .map(|(name, field)| {
+                let constraint = if field.properties.is_some() || field.items.is_some() {
+                    Some(
+                        drasi_computation_contracts::ConfigurationConstraint::try_new(
+                            field.structure_schema(),
+                        )
+                        .expect("a validated configuration schema compiles"),
+                    )
+                } else {
+                    field.constraint.clone()
+                };
                 (
                     Arc::from(name.as_str()),
                     ConfigurationField {
@@ -39,7 +53,7 @@ pub(crate) fn runtime_configuration_schema(
                         },
                         required: field.required,
                         secret: field.secret,
-                        constraint: field.constraint.clone(),
+                        constraint,
                     },
                 )
             })
@@ -1505,23 +1519,7 @@ impl ComponentFactory for NativeFactory {
                     .descriptor(specification.descriptor.id().clone())?,
             "native specification descriptor mismatch"
         );
-        if specification
-            .configuration
-            .values()
-            .all(|value| matches!(value, ConfigurationValue::Literal(_)))
-        {
-            let configuration = serde_json::Value::Object(
-                specification
-                    .configuration
-                    .iter()
-                    .map(|(name, value)| {
-                        let ConfigurationValue::Literal(value) = value else {
-                            unreachable!()
-                        };
-                        (name.to_string(), value.clone())
-                    })
-                    .collect(),
-            );
+        if let Ok(configuration) = literal_configuration(specification) {
             self.validate_configuration(&configuration)?;
         }
         Ok(())
@@ -1822,12 +1820,12 @@ pub(super) fn literal_configuration(
         .configuration
         .iter()
         .map(|(name, value)| {
-            let ConfigurationValue::Literal(value) = value else {
+            let Some(value) = value.literal() else {
                 anyhow::bail!(
                     "native update assessment requires literal configuration; unresolved references cannot be assessed"
                 );
             };
-            Ok((name.to_string(), value.clone()))
+            Ok((name.to_string(), value))
         })
         .collect::<anyhow::Result<serde_json::Map<_, _>>>()
         .map(serde_json::Value::Object)

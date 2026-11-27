@@ -471,6 +471,7 @@ impl sdk::Factory for Factory {
             configuration: ConfigSchema {
                 fields: BTreeMap::new(),
                 allow_additional: true,
+                conditions: Vec::new(),
             },
             ports,
             completion: None,
