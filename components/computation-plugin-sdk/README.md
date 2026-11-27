@@ -1,7 +1,7 @@
 # Native ComputationGraph plugin SDK
 
 This is a separate plugin family, not a replacement or layout change to the
-Source/Reaction/Bootstrap SDK. It uses `drasi-computation-plugin-abi` **0.2.0**
+Source/Reaction/Bootstrap SDK. It uses `drasi-computation-plugin-abi` **0.1.0**
 with native **wire version 1**, independent of workspace package versions.
 Ordinary Source/Reaction/Bootstrap ABI **0.19.0** is independently versioned.
 While the native ABI major is 0, every minor version is breaking, so a host
@@ -211,7 +211,7 @@ test/application tracing layer. No host globals are replaced in static builds.
 `export_computation_plugin!` advertises both the unchanged context-only
 `drasi_computation_plugin_telemetry_v1` and unified
 `drasi_computation_plugin_telemetry_v2` extensions. The host negotiates them
-independently of native ABI 0.2.0/base wire version 1. Contextual creation and
+independently of native ABI 0.1.0/base wire version 1. Contextual creation and
 operation capsules contain unchanged base payload bytes and separate bounded
 context records. Batch operation context is distinct from every input context.
 Admission and handled-consumer callbacks use the same negotiated context family.
@@ -249,7 +249,7 @@ Old hosts retain supported base/V1 behavior with scoped metrics disabled.
 Required native metrics fail before construction when their capability is absent.
 
 Native query instrumentation negotiates telemetry V4, alongside the unchanged
-V1/V2/V3 and native ABI 0.2.0/wire 1 contracts. Its separate query table delegates
+V1/V2/V3 and native ABI 0.1.0/wire 1 contracts. Its separate query table delegates
 allowlisted query boundaries to the host's existing query span and metric
 machinery; it cannot register framework metrics. `query_telemetry::QueryTelemetry`
 captures the current binding and exposes `enabled`, `begin`, and `event`.
@@ -315,7 +315,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-family = "computation"
-abi-version = "0.2.0"
+abi-version = "0.1.0"
 kind = "example-native"
 ```
 
@@ -456,7 +456,8 @@ Host services its components are constructed with:
 | `consumer` | Host-owned deliveries (handled sink) | the SDK's consumer wrapper | required |
 | `sink_batching` | Host-collected input batches (sink) | `NativeSink::batching` | — |
 | `bootstrap_coordination` | source/bootstrap coordinator (source) | `Factory::bootstrap_coordination` | — |
-| `activation_credentials` | identity-resource credentials | `Factory::activation_credentials` | optional |
+| `activation_credentials` | identity-resource credentials pushed at START | `Factory::activation_credentials` | optional |
+| `credentials` | on-demand identity-resource credentials | `ServiceBindings::credentials` | optional |
 
 The Host binds any subset of the declared services to one construction and
 passes them all through the single ABI create entry (`FactoryVTable::create`
@@ -743,17 +744,21 @@ the metadata schema and enforce their conditional requirements in construction.
 annotation. The separately negotiated versioned creation envelope sets it for
 existing factory callbacks, including progress and coordinated-source creation.
 Ordinary Rust request literals set it to `false`; the base request encoding,
-base ABI 0.2.0 layouts, and wire version 1 remain unchanged.
+base ABI 0.1.0 layouts, and wire version 1 remain unchanged.
 
 A bound instance receives the resolved credentials in `NativeComponent::start`,
 through `StartContext::credentials()` or `take_credentials()`. Credentialed
 startup is therefore part of the normal START operation, with the same
 ownership, busy/role gates, panic containment, progress activation, schema
-generation and retained STOP cleanup as any other start. The
-DTO distinguishes `UsernamePassword` from `Token`; certificate credentials are
-explicitly rejected by the Host before startup. Credential fields are bounded to
-64 KiB and Debug redacts both usernames and secrets. Bound startup failures are
-sanitized at the ABI boundary.
+generation and retained STOP cleanup as any other start.
+`ActivationCredentials` is the identity category's `Credentials`:
+`UsernamePassword`, `Token` (with an optional `expires_at_ms`) or `Certificate`
+(`cert_pem`, `key_pem`, optional `username`). `try_into_auth_pair` returns a
+username and secret and fails with `UnsupportedCredentials` for a certificate,
+so a component without certificate support refuses it at START. Credential
+fields are bounded to 64 KiB and Debug redacts every field. Bound startup
+failures are sanitized at the ABI boundary; only an `UnsupportedCredentials`
+reason, which carries no credential material, survives.
 
 An erasing Dispose of a bound instance receives credentials too
 (`DisposeContext::credentials`/`take_credentials`), resolved anew by the Host
@@ -773,7 +778,7 @@ operation-ownership contract.
 ## Configuration descriptions
 
 The optional `configuration-v1` entry point publishes field descriptions, defaults,
-integer limits and allowed values without changing the frozen ABI 0.2 metadata or
+integer limits and allowed values without changing the frozen ABI 0.1 metadata or
 wire version 1. A matching-wire plugin may omit the extension; the host does not
 invent missing descriptions. A present but malformed extension is an error,
 including during metadata-only discovery.
@@ -810,7 +815,7 @@ source processing lock. Reads must remain possible while `next()` is pending.
 This is data-schema discovery, not the factory's configuration schema.
 
 The optional `source_schema_v1` extension carries a bounded MessagePack
-`Option<SourceSchema>` without changing ABI 0.2.0 or envelope wire version 1.
+`Option<SourceSchema>` without changing ABI 0.1.0 or envelope wire version 1.
 The SDK permits one schema read per source at a time, limits replies to 1 MiB
 and reads to 30 seconds, and rejects results from stopped or replaced
 activations. Cancellation releases the read slot. Actual failures remain errors;
@@ -1230,7 +1235,7 @@ The same participant also works when the host container uses `SharedStorageGroup
 and shared QoS outputs. Its state, the container's input progress/retained output
 and the selected journal appends then commit together. The host reserves pipe
 capacity before invoking the participant. No new ABI interface or storage handle
-crosses the boundary: ABI 0.2 transaction participants use their existing
+crosses the boundary: ABI 0.1 transaction participants use their existing
 revocable mailbox. This does not give standalone native transformers output
 tracking, make separate stores atomic, or deduplicate external effects.
 
@@ -1494,7 +1499,7 @@ service. It has its own exact header, version, reserved fields and read-only
 observation callback. The SDK rejects a base table for a scheduling factory,
 an unexpected scheduling table for an ordinary factory, and malformed or
 unsupported extension versions. Transaction requests still use the same
-revocable mailbox, with no plugin commit method. Base ABI 0.2.0 layouts,
+revocable mailbox, with no plugin commit method. Base ABI 0.1.0 layouts,
 envelope wire version 1 and the independent legacy plugin ABI are unchanged.
 
 The stateful delayed-emission transformer in
@@ -1736,6 +1741,63 @@ library now provides ordinary read-only file snapshots and is exercised through
 real native C entry points, including errors, stream replacement and two hosted
 queries on both runtime flavors. It deliberately has no durable handover or
 source-progress binding.
+
+### On-demand credentials
+
+A factory that also declares `HostServices::credentials` receives
+`ServiceBindings::credentials: Option<CredentialService>` when the graph binds
+an identity resource. Call
+`credentials.request(CredentialRequest::new().with("scope", scope)).await` at
+any time from START until STOP completes, or during an erasing DISPOSE; this is
+how a long-running component refreshes expiring tokens. Outside that window a
+request fails `CredentialErrorKind::Closed`. A request has at most 32
+properties (keys `[A-Za-z0-9._-]`, up to 128 bytes; values up to 4096 bytes);
+documented keys are `hostname`, `port`, `scope`, `audience`, `resource` and
+`username`. The identity resource's fixed context overrides the component's
+properties. The Host allows four requests in flight per component (`Busy`
+beyond that) and caches nothing.
+
+## Provider factories
+
+A plugin can publish provider factories in addition to, or instead of,
+component and bootstrap factories:
+`PluginDefinition::new_with_providers(id, version, providers)` or
+`definition.with_providers(providers)`. Each factory returns a
+`ProviderFactoryMetadata` (`ProviderFactoryMetadata::new(identity, category,
+configuration_version, &ConfigDefinition)`): its kind and implementation
+version, category, category protocol version, configuration version, schema
+and details (every field described, lowerCamelCase keys), `max_concurrency`
+(1..=64, default 16) and, for index providers only, `volatile`. Kinds follow
+`drasi.<family>/<name>`. `validate` is pure and `create` is
+configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
+`close`. The SDK exports them through `drasi_computation_plugin_providers_v1`
+(the `export_computation_plugin!` macro adds the symbol).
+
+| Category | Factory trait | Provider trait | Host resource |
+|---|---|---|---|
+| `secretStore` | `SecretStoreFactory` | `SecretStore::get_secret(name) -> SecretValue` | `SecretStore` role, resolves `secret:`/`secret-json:` references |
+| `identity` | `IdentityProviderFactory` | `IdentityProvider::get_credentials(&CredentialRequest) -> Credentials` | `Identity` role |
+| `indexes` | `IndexProviderFactory` (feature `indexes`) | `ComputationIndexProvider` | `IndexBackend` role |
+
+- Provider errors are `ProviderError { reason, message }` with reason
+  `notFound`, `denied`, `invalid` or `unavailable`; only `unavailable` is
+  retryable. Messages must never contain secret material.
+- `SecretValue` (at most 64 KiB) has no `Display` and a redacting `Debug`.
+  Secret names are 1..=1024 bytes without control characters. There is no
+  listing call. A secret store's own configuration may use only environment
+  references.
+- Requests run concurrently up to `max_concurrency`; a panic damages the
+  provider and every later request fails PANICKED.
+- Index providers are static-only: they need the `indexes` feature (which links
+  `drasi-core`) and `ExportedPlugin::new` refuses them. Hosts link them with
+  `NativePlugin::from_definition`, which takes them out with
+  `PluginDefinition::split_index_providers`. Because the Host constructs the
+  factory, it may hold Host objects such as a shared memory budget.
+
+With the `test-support` feature, `testing::secret_store_conformance` and
+`testing::identity_conformance` drive a definition through the exported
+providers extension (present and missing secrets, bounds, redaction, declared
+concurrency, CLOSE) and `testing::ProviderUnderTest` drives single operations.
 
 ## Remaining native limitations
 

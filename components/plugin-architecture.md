@@ -181,11 +181,19 @@ providers instead use `NativeBootstrapProvider` from the native SDK. See the
 
 ### Identity, secret and storage providers
 
-The ordinary descriptor family also loads identity-provider and secret-store
-plugins; it is not limited to three plugin types.
-Indexes, state stores and WAL implementations are supplied by the host and
-statically linked in this workspace. Calling them providers or plugins does not
-mean they are independently loaded native component libraries.
+Native plugins publish **provider factories** next to component factories:
+secret stores and identity providers (loaded statically or dynamically through
+the `drasi_computation_plugin_providers_v1` extension: factory list, pure
+`validate`, configuration-only `create`, and a provider handle with polled
+OPEN, concurrent REQUEST and CLOSE operations) and index providers (static
+only, linked in process through the same plugin definition). The Host turns a
+provider into a resource of role `SecretStore`, `Identity` or `IndexBackend`,
+named by kind in `secretStore`, `identity` and `indexes` recipes. Request and
+reply payloads are bounded named MessagePack defined per category
+(`computation-plugin-abi/src/{secret_store,identity}.rs`). The ordinary
+descriptor family still loads its own identity-provider and secret-store
+plugins until it is removed. State stores and WAL implementations are supplied
+by the host and statically linked.
 
 ## How Dynamic Plugin Loading Works
 
@@ -236,13 +244,13 @@ serve different purposes. Do not substitute one for another.
 
 | Host interface | Accepted plugin interface |
 |---|---|
-| Native computation ABI 0.2.0 | Same major and minor (0.2) while pre-1.0, matching target and wire version 1; any other version is rejected before any callback; advertised capabilities/extensions are validated separately |
+| Native computation ABI 0.1.0 | Same major and minor (0.1) while pre-1.0, matching target and wire version 1; any other version is rejected before any callback; advertised capabilities/extensions are validated separately |
 | Ordinary ABI 0.19.x | Ordinary 0.19.x on the same target; mandatory binding and fallible lifecycle tables |
 | Ordinary 0.16.x to 0.18.x component layouts | Reject before plugin initialization; rebuild with the current ordinary SDK |
 | Missing metadata, wrong target, incompatible or unknown interface | Reject; never guess a compatible layout |
 
 Native base tables and strict metadata are checked independently of the wire version 1
-MessagePack payload definition. ABI 0.2 carries the native lifecycle contract
+MessagePack payload definition. ABI 0.1 carries the native lifecycle contract
 (INITIALIZE, START, PAUSE, RESUME, STOP, DISPOSE) and the optional management
 extension for assess/apply; an advertised capability must match the implemented
 tables rather than follow from SDK presence.
@@ -329,6 +337,7 @@ or arbitrary storage owners. Current native extension contracts include:
 | Handled consumers | Existing delivery runner, retries and completion state; borrowed transactional state when selected | An independent plugin commit or atomic remote effects |
 | Telemetry context V1 | Bounded portable operation/input/output context, receiver scope restoration and context-bearing admission/consumer calls | Completed-span/log collection, exporters or native metric callbacks |
 | Shared telemetry V2 | Scoped constructor/worker bindings, completed spans/logs, direct metric registration/updates and host root sampling | Plugin-owned exporters, sampled metrics, Rust layouts across FFI, or changes to V1/base tables |
+| On-demand credentials (`ServiceBindingsV1::credentials`, `HostCredentialsV1`) | Bounded credential requests to the bound identity resource during an activation or erasing dispose, with the resource's fixed context applied | Provider objects, cached credentials, or requests outside the activation window |
 
 The current transactional participant has no commit operation. The actual
 transaction owner controls commit/rollback. Managed consumer/bootstrap retirement
@@ -494,7 +503,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-family = "computation"
-abi-version = "0.2.0"
+abi-version = "0.1.0"
 kind = "example-native"
 ```
 

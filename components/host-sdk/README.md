@@ -2,7 +2,7 @@
 
 ## Shared native telemetry
 
-The loader negotiates telemetry V2 separately from native base ABI 0.2.0 and ordinary
+The loader negotiates telemetry V2 separately from native base ABI 0.1.0 and ordinary
 plugin interfaces. Native factories bind the actual graph-owned telemetry before
 calling constructors, including service-aware construction. Opaque metric tokens
 are scoped to the binding and generation; updates call the host recorder directly
@@ -55,7 +55,7 @@ reset acknowledgement still need a graph-owned protocol; see
 Externally supplied objects without an update-capable recipe use explicit graph
 changes and remove/add instead. Their normal stop/disposal hooks still run.
 The ordinary Source/Reaction ABI **0.19.0** exposes lifecycle hooks but does not
-advertise factory-managed updates. Native ABI **0.2.0** carries factory plans and
+advertise factory-managed updates. Native ABI **0.1.0** carries factory plans and
 retained-object updates; earlier native ABI layouts are rejected. The generic
 native adapter rejects update assessment requiring unresolved configuration
 references or construction-time input bindings rather than inventing values.
@@ -65,54 +65,105 @@ hot-swapping its library.
 See the [native SDK guide](../computation-plugin-sdk/README.md) for plugin hooks,
 capability declarations, and update request types.
 
-## Native activation identity
+## Provider plugins: secret stores, identity providers and index providers
 
-Factories negotiating `activation_credentials_v1` accept an optional `identity`
-dependency with `ResourceRole::Identity` and concrete type
-`computation::NativeIdentityResource`. Static callers supply the actual existing
-`Arc<dyn drasi_lib::identity::IdentityProvider>` with
-`NativeIdentityResource::new(provider)` and `Arc::new(resource).resource()`, or use
-`NativeFactory::create_component_with_identity(id, configuration, resource)`.
-No provider object, trait, Arc or Rust string layout crosses the native ABI.
+Next to component and bootstrap factories, a native plugin can publish
+**provider factories** (`PluginDefinition::with_providers`). Each has an
+`ImplementationIdentity` (its kind, such as `drasi.file/secret-store`), a
+category (`secretStore`, `identity` or `indexes`), a configuration version and
+a described configuration schema. The loader reads secret-store and identity
+factories from the `drasi_computation_plugin_providers_v1` extension, for a
+loaded library and for `NativePlugin::from_definition` alike. Index providers
+are in-process only: `from_definition` links them directly and a loaded
+library cannot publish them.
 
-Host and Server share this reconstructible resource recipe:
+`PluginRegistry::register_computation_plugin` registers providers atomically
+and refuses a provider identity another plugin already publishes; it lists
+them as `PluginKindEntry`s of category `SecretStore`, `IdentityProvider` or
+`IndexProvider`. `provider_registry()` returns the `computation::ProviderRegistry`
+(lookup by category, kind and optional version; several versions of one kind
+require a version), `provider_metadata()` their declarations and
+`provider_configuration_schema` the JSON Schema for discovery.
 
-```yaml
-kind: nativeIdentity
-provider:
-  kind: your-loaded-identity-provider
-  config_version: "1"
-  config:
-    password:
-      kind: Secret
-      name: database-password
+`computation::ProviderFactoryProxy::create` constructs and opens a provider;
+`ProviderProxy` bounds every request by its category, limits concurrency to
+the factory's declaration (BUSY beyond it), applies a 30-second deadline and
+closes once (`ResourceCleanup`). Provider messages are logged only at debug
+level on target `drasi::providers`; Host errors name the resource, the secret
+or provider and a reason (`notFound`, `denied`, `invalid`, `unavailable`),
+never a value. Only `unavailable` is retryable.
+
+### Recipes
+
+`management::HostManagementResources` resolves three provider recipes. Each
+names its provider as a host instance or as a factory the graph constructs:
+
+```json
+{"kind":"secretStore","provider":"secrets"}
+{"kind":"secretStore","provider":{"kind":"drasi.file/secret-store","configurationVersion":1,
+  "configuration":{"path":{"Reference":{"resource":"env","key":"env:SECRETS_FILE","secret":false}}}}}
+{"kind":"identity","provider":"database-identity","context":{"scope":"https://database.windows.net/.default"}}
+{"kind":"indexes","provider":{"kind":"drasi.rocksdb/indexes","configurationVersion":1,
+  "configuration":{"path":{"Literal":"query"}}}}
 ```
 
-Declare it as an `Identity` resource without resource dependencies, and bind its
-ID to the component's `identity` slot. The recipe uses the already loaded ordinary
-identity-provider catalogue, its `PluginConfiguration`/descriptor schema checks,
-and existing instance-scoped secret resolution. Provider configuration references
-remain references in persistence. Provider construction and credential I/O occur
-on **each START**, never in a native component or resource constructor.
-An injected provider (`with_injected_provider`) takes precedence over a configured
-provider. Without an identity binding, literal-only startup is unchanged.
-Ordinary native `ConfigurationValue` references remain construction-scoped;
-credential rotation requires the explicit identity resource path above, not a
-password reference resolved once by the component constructor.
+- The factory form needs a graph-owned declaration; the provider is created
+  for the resource and closed with it. A host instance is shared and stays
+  open. Provider configuration uses `ConfigurationValue`'s serialized form and
+  may reference the graph's resources; references are resolved once, when the
+  provider is constructed.
+- `secretStore` resources are `ConfigurationResolverResource`s resolving
+  `secret:NAME` and `secret-json:NAME`; the Host caches nothing. An instance can
+  have any number of named stores. A store's own configuration may reference
+  only the environment (`env:`/`env-json:`), so stores never depend on stores.
+- `identity` resources are `computation::IdentityResource`s. The recipe's
+  fixed `context` overrides properties components supply. A provider lives as
+  long as its resource; rotating its own secrets takes a recipe change
+  (recreate) or a provider that re-reads its source.
+- `indexes` resources take a factory form or a host instance; only the instance
+  form accepts the `implementation`/`configurationVersion` pins. Factory-form
+  indexes are protected recovery domains unless the factory declares
+  `volatile`. `with_storage_root(root)` gives file-backed providers
+  `root/<instance name>` for host instances and
+  `root/<instance>/<graph>/<resource>` for graph-owned ones.
+- Changing a `secretStore` or `identity` recipe recreates the resource and
+  keeps its users' state (`plan_update`).
 
-Each activation supplies exactly the configured hostname/port in the ordinary
-`CredentialContext`. Failed providers, oversized credentials and certificates
-fail before native START, without literal or stale-credential fallback. Provider
-errors are sanitized. Cancellation drops the caller-owned resolution future;
-there is no cached credential or unrestricted fetch callback that can later
-apply old credentials to a replacement.
+`HostManagementResources::with_provider_instance(name, ProviderSelector)`
+constructs a named host instance eagerly. Instance configuration may
+reference the reserved `environment` resolver and, except for secret stores,
+secret stores registered earlier by name. `with_index_provider` and
+`with_versioned_index_provider` remain in-process helpers for tests.
+
+The `configuration` recipe resolves environment values and its own local
+`secrets` only; it no longer falls back to a host secret store. Reference a
+`secretStore` resource instead.
+
+## Identity and credentials
+
+Factories declaring `HostServices::activation_credentials` or
+`HostServices::credentials` accept an optional `identity` dependency of
+concrete type `computation::IdentityResource`, for sources, transformers,
+sinks and consumers alike. Static callers can also use
+`NativeFactory::create_component_with_identity(id, configuration, resource)`.
+No provider object crosses the native boundary; in-process providers are
+statically linked plugins.
+
+- **Pushed at activation**: a START (and an erasing DISPOSE) carries
+  credentials for the component's configured hostname and port, plus the
+  resource's fixed context. Username/password, token (optional expiry) and
+  certificate credentials are delivered; a component without certificate
+  support fails START with a clear, value-free error.
+- **On demand**: a factory declaring `credentials` receives a
+  `CredentialService` and requests credentials with a bounded context (at most
+  32 properties) from START until STOP completes, and during an erasing
+  DISPOSE; otherwise requests fail CLOSED. At most four requests are in flight
+  per component (BUSY beyond that), each with the provider deadline. The Host
+  caches nothing, so every request refreshes; providers own token caches.
 
 A coordinated source passes its own Identity dependency to the coordinator it
-creates. The Host passes only the construction marker to the coordinator; the
-live source still receives credentials through its normal START. This does
-not independently add authentication to a connector's bootstrap implementation.
-Consumer-wrapper factories currently reject identity dependencies rather than
-silently ignoring them.
+creates; the live source still receives credentials through its normal START.
+Unpaired bootstrap providers receive no identity.
 
 ## Native consumer completion
 
@@ -440,15 +491,13 @@ awaits cleanup before releasing them. It requires an independent persistent
 atomic provider, not a volatile provider or another producer's shared
 transaction. See [source-time recipes](../../lib/docs/computation-graph-time-merge.md#factory-owned-construction).
 
-Hosts can register a provider with
-`with_versioned_index_provider(name, implementation, configuration_version, provider)`.
-An `indexes` recipe then pins the same `implementation` and
-`configurationVersion` alongside `provider`. The identity comes from the
-embedding application's actual registration; it is never inferred from a Rust
-type, database path or provider name. Both identity fields are required together,
-and mismatches remain resource-construction failures. The older
-`with_index_provider` and unversioned recipes remain supported, but cannot satisfy
-a version-pinned recipe.
+Index providers are provider plugins (see above). A host instance created by
+`with_provider_instance` records its actual implementation and configuration
+version, so an `indexes` recipe can pin `implementation` and
+`configurationVersion` alongside `provider`. Both pins are required together,
+and mismatches remain resource-construction failures. The test helpers
+`with_index_provider` (unversioned) and `with_versioned_index_provider` register
+an in-process provider directly.
 
 Use `GraphConfigurationSnapshot::reconstructible_topology()` to extract a
 factory-only definition with explicit resource recipes. Captured object
@@ -470,10 +519,9 @@ not a global cache keyed by component names. Sources across the native boundary
 must explicitly negotiate recovery-v1; native ABI compatibility is not
 recovery support. `{"kind":"queryCatalog"}` creates a catalog shared by queries
 and a result outlet through their `catalog` dependencies.
-Its `configuration` recipe can include local `secrets`, or use an externally
-supplied `SecretStoreProvider`. These values are privileged configuration; use
-an encrypted `ConfigurationStore` when persisting them. `HostConfigurationResolver`
-is shared with Server rather than duplicating its secret/environment resolution.
+Its `configuration` recipe can include local `secrets`; stored secrets come
+from `secretStore` resources. These values are privileged configuration; use
+an encrypted `ConfigurationStore` when persisting them.
 
 Persistence is a separate opt-in provider, such as
 `RedbConfigurationStore` from the `drasi-config-store-redb` crate. Share one provider
@@ -621,7 +669,7 @@ The result is that the rest of the server code works with normal Rust trait obje
 Plugin-side `NativeComponent` interfaces and shared messages no longer depend on
 the runtime. This host package is where those operations become graph-owned
 components, runtime configuration schemas and actual storage/progress bindings.
-The native ABI is **0.2.0**, with wire version **1**. Rebuild native
+The native ABI is **0.1.0**, with wire version **1**. Rebuild native
 libraries against the matching SDK; binaries built for another ABI major or
 minor are rejected before any plugin callback.
 
@@ -671,7 +719,7 @@ that selection with `register_query_factory`. Missing or ambiguous selection is
 an error, never a linked-reference fallback. See the
 [query plugin guide](../computation-plugins/transformers/query/README.md).
 
-Native ABI 0.2 uses wire version 1: bounded MessagePack and bulk binary envelope
+Native ABI 0.1 uses wire version 1: bounded MessagePack and bulk binary envelope
 buffers. Build native libraries and the host from matching sources; unknown
 wire versions are rejected before plugin entry. Native response buffers remain
 producer-owned while being decoded, then are released through their callback;
@@ -822,8 +870,9 @@ were checked. `download_plugin` then requires the manifest annotation, metadata
 layer and the binary's own marker (`drasi-plugin-ffi-abi=` or
 `drasi-computation-plugin-abi=`) to agree exactly, rejects a binary carrying the
 other family's marker, and re-checks host compatibility before writing anything.
-`HostVersionInfo::abi_version()` and `computation_abi_version()` report the
-loaders' ABIs. Artifacts without these declarations must be rebuilt and
+`HostVersionInfo.families` lists the ABI families the host loads
+(`abi_families::host_families()`: the computation family and the descriptor
+loader's family); `abi_version()` and `computation_abi_version()` report them. Artifacts without these declarations must be rebuilt and
 republished with `cargo xtask build-plugins` / `publish-plugins`, which read the
 marker from each binary (including cross-compiled targets) and refuse, before
 using credentials or uploading, any metadata that disagrees with it.

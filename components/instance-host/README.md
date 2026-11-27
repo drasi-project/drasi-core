@@ -16,7 +16,7 @@ A minimal manifest is:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "instance_id": "orders",
   "state_dir": "/absolute/private/orders",
   "plugins": []
@@ -35,6 +35,10 @@ a Unix socket (`state_dir/c.sock`, at most 100 bytes). A process-exclusive file
 lock prevents overlapping instance owners. `identity.json` permanently binds
 the directory to `instance_id`; a new generation never deletes or resets it.
 
+The manifest version is `2`. A version 1 manifest, or one with the removed
+`indexes` map, is refused with an error naming its `providers` replacement;
+there is no migration.
+
 Additional fields:
 
 | Field | Meaning |
@@ -42,7 +46,7 @@ Additional fields:
 | `desired` | Normal `drasi_lib::management::DesiredInstance`: native topology, resource recipes, lifecycle policies and recovery assertions. |
 | `plugins` | Exact native-library allowlist: `{"path":"/absolute/plugin.so","sha256":null}`. An optional SHA-256 pin is checked before loading. No directory discovery. |
 | `configuration_store` | Optional `{"key_file":"/absolute/private/key"}`. Uses existing encrypted redb management, at `state_dir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
-| `indexes` | Named providers, e.g. `{"local":{"kind":"rocksdb"}}`. Existing RocksDB computation providers use distinct `state_dir/indexes/<name>` namespaces. |
+| `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `state_dir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Recipes name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
 | `runtime` | Host executor, child count, control framing, diagnostics, deadline and shared RocksDB budgets described below. |
 | `stop_stages` | Explicit ordered composition cuts, described below. |
 

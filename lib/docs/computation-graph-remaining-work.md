@@ -32,14 +32,14 @@ link to their testing obligations there rather than repeating them. The
 [testing guide](../../docs/contributing/contributing-code/contributing-code-tests/)
 describes ordinary Cargo and CI execution.
 
-The ABI 0.2 design is an unreleased breaking change. Converting every plugin to
+The ABI 0.1 design is an unreleased breaking change. Converting every plugin to
 the native SDK and retiring old adapters are not merge prerequisites, and no
 compatibility shims or automatic migration of old state are planned.
 
 | Work area | Entries |
 |---|---|
 | Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [late progress binding startup hold](#cw-104), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
-| Connectors and runtime boundaries | [Data connections](#cw-44), [old plugin support](#cw-63), [ordinary sources without replay](#cw-117), [ordinary PostgreSQL source](#cw-112), [query names in reaction results](#cw-113), [linked query entry points](#cw-80), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
+| Connectors and runtime boundaries | [Data connections](#cw-44), [old plugin support](#cw-63), [provider plugins](#cw-118), [ordinary sources without replay](#cw-117), [ordinary PostgreSQL source](#cw-112), [query names in reaction results](#cw-113), [linked query entry points](#cw-80), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Native plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [conformance kit](#source-x-02), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Native sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
 | Native sinks | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [legacy reactions](#plugin-legacy-reactions) |
@@ -1046,6 +1046,67 @@ libraries and malformed current data fail with a clear error; native interfaces
 cover the behavior the removed code provided; behavior assertions are kept,
 not deleted.
 
+<a id="cw-118"></a>
+
+### Port the remaining provider plugins (CW-118)
+
+**Kind:** Improvement. **Area:** Core plugins. **Priority:** Medium.
+**Effort:** Small to medium per provider.
+
+Secret stores, identity providers and index providers are native provider
+plugins: one provider role (`ProviderFactoryMetadata` with a category,
+protocol and configuration version), the `drasi_computation_plugin_providers_v1`
+extension for secret stores and identity providers (static and dynamic), and
+in-process `IndexProviderFactory`s for indexes (static only, as before). Recipes
+name providers by kind (`secretStore`, `identity`, `indexes`); an instance can
+have several named secret stores; identity providers deliver username/password,
+token and certificate credentials at START and on demand
+(`HostServices::credentials`, `HostCredentialsV1`). Ported: the file secret
+store (`drasi-computation-secret-store-file`), the test identity provider
+(`drasi-computation-identity-test-fixture`) and the RocksDB and Garnet index
+factories (`drasi_index_{rocksdb,garnet}::computation::plugin`).
+
+Decisions taken while implementing it:
+
+- The native plugin ABI version is **0.1.0** and stays there until versioning
+  needs managing; there are no existing users, so the new `ServiceBindingsV1`
+  `credentials` field and the providers extension did not bump it. The
+  credential service is bound at construction like every other Host service.
+- An identity provider lives as long as its resource; rotating its own secret
+  takes a recipe change (recreate) or a provider that re-reads its source.
+- The `configuration` recipe no longer falls back to a host secret store;
+  secret references name a `secretStore` resource.
+- On-demand requests are allowed from START until STOP completes and during
+  an erasing DISPOSE, never in INITIALIZE.
+- Unpaired bootstrap providers receive no identity; paired ones use their
+  source's.
+- The typed index factory lives in the SDK behind the optional `indexes`
+  feature, which links `drasi-core`; native plugin builds keep it off.
+- Index providers cannot be loaded dynamically.
+
+**What remains:**
+
+- Port the keyring and Azure Key Vault secret stores and the AWS and Azure
+  identity providers (`components/secret_stores/{keyring,azure-keyvault}`,
+  `components/identity/{aws,azure}`) to provider plugins.
+- Move the remaining users of `LegacyIndexProviderAdapter` and the
+  descriptor-based `lib-integration-tests/tests/static_rocksdb_index_e2e.rs`
+  to the RocksDB index factory, then delete `IndexBackendPluginDescriptor` and
+  the index crates' `plugin-descriptor` feature with the descriptor loader.
+- Add identity to unpaired bootstrap creation (`BootstrapCreateRequest`) when
+  a ported provider needs it, and a `recreateOnActivation` identity flag if a
+  port needs per-activation provider construction.
+- Run a container-backed consumer (for example the MySQL stored-procedure
+  sink) end to end with a bound identity; current coverage binds identity to
+  the activation fixture sink through a graph and the consumer creation path.
+- Optional: zeroize credential and secret buffers after use.
+- Drasi Server still uses the removed `nativeIdentity` recipe,
+  `HostManagementResources::new(.., secrets)` and `HostVersionInfo` literals;
+  it moves in phase 2.
+
+**Done when:** every legacy identity provider and secret store has a native
+provider and the descriptor-based index path has no users.
+
 <a id="cw-117"></a>
 
 ### Make ordinary sources declare whether they can replay (CW-117)
@@ -1979,9 +2040,11 @@ object secret by hand.
 - Nested secret references (for example HTTP webhook secrets, HT-04 in
   [CW-100](#cw-100)) and proof that object-valued secrets resolve (NI-01 in
   [CW-101](#cw-101)).
-- Consumer-wrapper factories reject the `identity` resource, so a durable
-  consumer sink cannot use activation credentials (rotation on each start).
-  Allow it, or document the alternative.
+- Resolved (Sink X-09): sources, transformers, sinks and consumers bind an
+  `identity` resource when their factory declares activation or on-demand
+  credentials; consumers receive pushed credentials at each START and can
+  request fresh ones during the activation (`HostServices::credentials`). See
+  [provider plugins](#cw-118).
 - Document default, persistence, redaction and rotation semantics, and warn
   against removing credentials from `configuration()`, which breaks
   reconstruction.
@@ -1998,7 +2061,7 @@ require references. (The MySQL source used to do this; it now declares only
 
 **Done when:** nested settings appear in published schemas; no factory sets
 `.secret = true` by hand; consumer sinks can use activation credentials or the
-limit is documented; and the semantics are documented in the SDK guide.
+limit is documented (done); and the semantics are documented in the SDK guide.
 
 <a id="source-x-04"></a>
 <a id="sink-x-10"></a>
@@ -2207,7 +2270,7 @@ plugin and cause, and the rule is enforced.
 
 **Kind:** Issue. **Priority:** Medium (P1). **Effort:** Small.
 
-The shared documents now state the current versions: native ABI 0.2.0, which
+The shared documents now state the current versions: native ABI 0.1.0, which
 before 1.0 loads only a library with the same major and minor; wire version 1;
 and ordinary ABI 0.19. They also say that native libraries stay loaded for the
 life of the process. `computation-plugin-sdk/tests/documented_abi_version.rs`
