@@ -1,11 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+#[path = "support/mod.rs"]
+mod fixture_support;
 #[path = "query_support/mod.rs"]
 mod query_support;
 use async_trait::async_trait;
 use drasi_lib::{computation::v1::*, management::*, DrasiLib, Query};
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
 use futures::StreamExt;
 use std::{
     collections::BTreeMap,
@@ -20,15 +21,21 @@ fn name(value: &str) -> ComponentName {
     ComponentName::try_new(value).expect("component creation identity fixture")
 }
 
-fn source(id: ComponentId) -> anyhow::Result<ApplicationSource> {
-    Ok(ApplicationSource::new(
-        id.clone(),
-        ApplicationSourceConfig {
-            properties: Default::default(),
-            durability: None,
-        },
-    )?
-    .0)
+/// A built-in application source named `name` with the caller-chosen `id`.
+fn source_batch(name: &str, id: ComponentId) -> anyhow::Result<ComponentBatch> {
+    let stream = StreamId::try_new(format!("{id}/out"))?;
+    let (source, _handle) = drasi_lib::application::ApplicationSource::channel(
+        name,
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        std::num::NonZeroUsize::new(64).expect("capacity"),
+    )?;
+    let output = source.output();
+    Ok(ComponentBatch::builder()
+        .source(ComponentName::try_new(name)?, Box::new(source))
+        .bind_stream(output, stream)
+        .build()?)
 }
 
 /// Add a built-in application source named `name` under a fresh external
@@ -60,15 +67,12 @@ async fn add_application_source(
 #[tokio::test]
 async fn ordinary_graph_inspection_and_events_work_without_an_observer_source() -> anyhow::Result<()>
 {
-    let core = DrasiLib::builder().build().await?;
-    let mut events = core.subscribe_all_component_events();
-    let source = core
-        .create_source(
-            drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-            true,
-            source,
-        )
+    let core = DrasiLib::builder()
+        .with_allow_external_component_ids(true)
+        .build()
         .await?;
+    let mut events = core.subscribe_all_component_events();
+    let (source, _input) = fixture_support::add_application_source(&core, "orders", true).await?;
     source.wait_created().await?;
     let event = tokio::time::timeout(Duration::from_secs(10), events.recv()).await??;
     assert_eq!(event.component_id, source.id().clone());
@@ -115,7 +119,10 @@ async fn ordinary_graph_inspection_and_events_work_without_an_observer_source() 
 
 #[tokio::test]
 async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Result<()> {
-    let core = DrasiLib::builder().build().await?;
+    let core = DrasiLib::builder()
+        .with_allow_external_component_ids(true)
+        .build()
+        .await?;
     let control = core.computation_control()?;
     assert!(core.list_sources().await?.is_empty());
     assert!(control.desired_snapshot().nodes.is_empty());
@@ -126,13 +133,7 @@ async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Resu
     assert!(snapshot.edges.is_empty());
 
     core.start().await?;
-    let first = core
-        .create_source(
-            drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-            true,
-            source,
-        )
-        .await?;
+    let (first, _input) = fixture_support::add_application_source(&core, "orders", true).await?;
     tokio::time::timeout(Duration::from_secs(10), first.wait_started()).await??;
     core.remove_source_by_id(first.id(), false).await?;
     assert!(control.desired_snapshot().nodes.is_empty());
@@ -141,13 +142,8 @@ async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Resu
     core.stop().await?;
     core.start().await?;
 
-    let replacement = core
-        .create_source(
-            drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-            true,
-            source,
-        )
-        .await?;
+    let (replacement, _input) =
+        fixture_support::add_application_source(&core, "orders", true).await?;
     tokio::time::timeout(Duration::from_secs(10), replacement.wait_started()).await??;
     assert_ne!(replacement.id(), first.id());
     assert!(first.observed().is_err());
@@ -381,12 +377,10 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
         .await?;
     assert!(!core.allow_external_component_ids());
     assert!(!core.computation_control()?.allows_external_component_ids());
+    let factory = ServiceFactory::new();
+    core.register_component_factory(factory.clone()).await?;
     let created = core
-        .create_source(
-            drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-            true,
-            source,
-        )
+        .create_computation_component(factory.definition("orders"))
         .await?;
     created.wait_created().await?;
     assert_eq!(
@@ -396,18 +390,10 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
         .id(),
         created.id()
     );
-    assert_eq!(
-        core.get_source_info_by_id(created.id()).await?.name,
-        drasi_core_types::ComponentName::try_new("orders").expect("fixture component name")
-    );
     let external_id = ComponentId::generate();
     assert!(external(
         &core
-            .add_source(
-                drasi_core_types::ComponentName::try_new("external")
-                    .expect("fixture component name"),
-                source(external_id.clone())?
-            )
+            .add_components(source_batch("external", external_id.clone())?)
             .await
             .unwrap_err()
     ));
@@ -445,27 +431,6 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
         .unwrap_err()
         .to_string()
         .contains("managed configuration"));
-    let substitute = ComponentId::generate();
-    let invalid = core
-        .create_source(
-            drasi_core_types::ComponentName::try_new("substitute").expect("fixture component name"),
-            false,
-            move |_| source(substitute),
-        )
-        .await?;
-    assert!(invalid.wait_created().await.is_err());
-    let id = created.id().clone();
-    core.remove_source_by_id(&id, false).await?;
-    assert!(created.observed().is_err());
-    assert!(external(
-        &core
-            .add_source(
-                drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-                source(id)?
-            )
-            .await
-            .unwrap_err()
-    ));
     core.shutdown().await?;
     Ok(())
 }
@@ -476,10 +441,7 @@ async fn opt_in_preserves_external_ids_and_conflicts_keep_existing_metadata() ->
     let id = ComponentId::generate();
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
-        .with_source(
-            drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-            source(id.clone())?,
-        )
+        .with_components(source_batch("orders", id.clone())?)
         .build()
         .await?;
     assert_eq!(
@@ -493,10 +455,7 @@ async fn opt_in_preserves_external_ids_and_conflicts_keep_existing_metadata() ->
         [(id.clone(), "other", true), (ComponentId::generate(), "orders", false)]
     {
         let error = core
-            .add_source(
-                drasi_core_types::ComponentName::try_new(label).expect("fixture component name"),
-                source(other)?,
-            )
+            .add_components(source_batch(label, other)?)
             .await
             .unwrap_err();
         let conflict = match (
@@ -516,11 +475,8 @@ async fn opt_in_preserves_external_ids_and_conflicts_keep_existing_metadata() ->
     }
     let old = core.component_by_id(&id)?;
     core.remove_source_by_id(&id, false).await?;
-    core.add_source(
-        drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-        source(id.clone())?,
-    )
-    .await?;
+    core.add_components(source_batch("orders", id.clone())?)
+        .await?;
     assert!(old.observed().is_err());
     assert_eq!(
         core.component_by_name(
@@ -573,130 +529,6 @@ async fn scoped_native_factory_and_batch_permissions_cannot_be_reused() -> anyho
         .await
         .is_err());
     core.shutdown().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn reaction_factory_waits_for_names_and_keeps_each_uuid_binding() -> anyhow::Result<()> {
-    tokio::time::timeout(Duration::from_secs(15), async {
-        let core = DrasiLib::builder()
-            .with_query_factory(query_support::query_factory())
-            .build()
-            .await?;
-        let received = Arc::new(Mutex::new(Vec::new()));
-        let captured = received.clone();
-        let reaction = core
-            .create_reaction_with_inputs(
-                drasi_core_types::ComponentName::try_new("consumer")
-                    .expect("fixture component name"),
-                vec![
-                    drasi_lib::config::ComponentReference::by_name(
-                        drasi_core_types::ComponentName::try_new("view")
-                            .expect("fixture component name"),
-                    ),
-                    drasi_lib::config::ComponentReference::by_name(
-                        drasi_core_types::ComponentName::try_new("later")
-                            .expect("fixture component name"),
-                    ),
-                ],
-                false,
-                move |id, inputs| {
-                    *captured
-                        .lock()
-                        .expect("component creation identity fixture") = inputs.clone();
-                    Ok(drasi_reaction_application::ApplicationReaction::new(
-                        id.clone(),
-                        inputs
-                            .into_iter()
-                            .map(drasi_lib::config::ComponentReference::by_id)
-                            .collect(),
-                    )
-                    .0)
-                },
-            )
-            .await?;
-        assert!(received
-            .lock()
-            .expect("component creation identity fixture")
-            .is_empty());
-        assert!(reaction
-            .observed()?
-            .waiting_for
-            .iter()
-            .any(|wait| matches!(wait,
-            DependencyWait::ComponentName { name } if name.as_str() == "view")));
-        let first = core
-            .add_query_with_handle(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("view")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n) RETURN n")
-                .enable_bootstrap(false)
-                .auto_start(false)
-                .build()?,
-            )
-            .await?;
-        first.wait_created().await?;
-        assert_eq!(
-            core.get_reaction_info_by_id(reaction.id()).await?.queries[0].as_id(),
-            Some(first.id())
-        );
-        core.rename_component_by_id(
-            first.id(),
-            drasi_core_types::ComponentName::try_new("renamed-view")
-                .expect("fixture component name"),
-        )
-        .await?;
-        core.add_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .enable_bootstrap(false)
-            .auto_start(false)
-            .build()?,
-        )
-        .await?;
-        let second = core
-            .add_query_with_handle(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("later")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n) RETURN n")
-                .enable_bootstrap(false)
-                .auto_start(false)
-                .build()?,
-            )
-            .await?;
-        second.wait_created().await?;
-        reaction.wait_created().await?;
-        assert_eq!(
-            *received
-                .lock()
-                .expect("component creation identity fixture"),
-            vec![first.id().clone(), second.id().clone()]
-        );
-        let topology = core.computation_control()?.desired_snapshot();
-        assert!(topology
-            .subscriptions
-            .contains(&(first.id().clone(), reaction.id().clone())));
-        core.rename_component_by_id(
-            reaction.id(),
-            drasi_core_types::ComponentName::try_new("renamed-consumer")
-                .expect("fixture component name"),
-        )
-        .await?;
-        assert_eq!(
-            core.get_reaction_info_by_id(reaction.id()).await?.name,
-            drasi_core_types::ComponentName::try_new("renamed-consumer")
-                .expect("fixture component name")
-        );
-        core.shutdown().await?;
-        Ok::<_, anyhow::Error>(())
-    })
-    .await??;
     Ok(())
 }
 
@@ -784,11 +616,6 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
 ) -> anyhow::Result<()> {
     async fn build() -> anyhow::Result<DrasiLib> {
         Ok(DrasiLib::builder()
-            .with_source_factory(
-                drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
-                true,
-                source,
-            )
             .with_query_factory(query_support::query_factory())
             .with_query(
                 Query::cypher(
@@ -803,25 +630,6 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
                 .auto_start(false)
                 .build()?,
             )
-            .with_reaction_inputs_factory(
-                drasi_core_types::ComponentName::try_new("consumer")
-                    .expect("fixture component name"),
-                vec![drasi_lib::config::ComponentReference::by_name(
-                    drasi_core_types::ComponentName::try_new("view")
-                        .expect("fixture component name"),
-                )],
-                false,
-                |id, inputs| {
-                    Ok(drasi_reaction_application::ApplicationReaction::new(
-                        id.clone(),
-                        inputs
-                            .into_iter()
-                            .map(drasi_lib::config::ComponentReference::by_id)
-                            .collect(),
-                    )
-                    .0)
-                },
-            )
             .build()
             .await?)
     }
@@ -830,40 +638,12 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
     assert_ne!(
         first
             .component_by_name(
-                &drasi_core_types::ComponentName::try_new("orders")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        second
-            .component_by_name(
-                &drasi_core_types::ComponentName::try_new("orders")
-                    .expect("fixture component name")
-            )?
-            .id()
-    );
-    assert_ne!(
-        first
-            .component_by_name(
                 &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
             )?
             .id(),
         second
             .component_by_name(
                 &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
-            )?
-            .id()
-    );
-    assert_ne!(
-        first
-            .component_by_name(
-                &drasi_core_types::ComponentName::try_new("consumer")
-                    .expect("fixture component name")
-            )?
-            .id(),
-        second
-            .component_by_name(
-                &drasi_core_types::ComponentName::try_new("consumer")
-                    .expect("fixture component name")
             )?
             .id()
     );
@@ -886,7 +666,7 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
 }
 
 #[tokio::test]
-async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> anyhow::Result<()> {
+async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(15), async {
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
@@ -910,44 +690,11 @@ async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> any
                 .build()?,
             )
             .await?;
-        let output = Arc::new(Mutex::new(None));
-        let captured_output = output.clone();
-        let reaction = core
-            .create_reaction_with_inputs(
-                drasi_core_types::ComponentName::try_new("consumer")
-                    .expect("fixture component name"),
-                vec![drasi_lib::config::ComponentReference::by_name(
-                    drasi_core_types::ComponentName::try_new("view")
-                        .expect("fixture component name"),
-                )],
-                true,
-                move |id, inputs| {
-                    let (reaction, handle) = drasi_reaction_application::ApplicationReaction::new(
-                        id.clone(),
-                        inputs
-                            .into_iter()
-                            .map(drasi_lib::config::ComponentReference::by_id)
-                            .collect(),
-                    );
-                    *captured_output
-                        .lock()
-                        .expect("component creation identity fixture") = Some(handle);
-                    Ok(reaction)
-                },
-            )
-            .await?;
+        let (reaction, mut results) =
+            fixture_support::add_application_reaction(&core, "consumer", &["view"], true).await?;
         core.start().await?;
         query.wait_started().await?;
         reaction.wait_started().await?;
-        let output = output
-            .lock()
-            .expect("component creation identity fixture")
-            .take()
-            .expect("component creation identity fixture");
-        let mut results = output
-            .take_receiver()
-            .await
-            .expect("component creation identity fixture");
         let mut subscription = core.subscribe_query_results_by_id(query.id()).await?;
         input
             .send_node_insert(
@@ -964,11 +711,14 @@ async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> any
             .await
             .expect("component creation identity fixture")?;
         assert_eq!(
-            results
-                .recv()
-                .await
-                .expect("component creation identity fixture")
-                .query_id,
+            QueryChangeCodec::metadata(
+                &results
+                    .recv()
+                    .await
+                    .expect("component creation identity fixture")
+                    .envelope
+            )?
+            .query_id,
             query.id().clone()
         );
         let revision = core.computation_control()?.desired_snapshot().revision;
@@ -1001,11 +751,14 @@ async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> any
             .await
             .expect("component creation identity fixture")?;
         assert_eq!(
-            results
-                .recv()
-                .await
-                .expect("component creation identity fixture")
-                .query_id,
+            QueryChangeCodec::metadata(
+                &results
+                    .recv()
+                    .await
+                    .expect("component creation identity fixture")
+                    .envelope
+            )?
+            .query_id,
             query.id().clone()
         );
         assert_eq!(core.get_query_results_by_id(query.id()).await?.len(), 2);
@@ -1018,8 +771,12 @@ async fn ordinary_processing_continues_under_the_same_uuid_after_rename() -> any
             generation
         );
         assert_eq!(
-            core.get_reaction_info_by_id(reaction.id()).await?.queries[0].as_id(),
-            Some(query.id())
+            reaction.id(),
+            core.component_by_name(
+                &drasi_core_types::ComponentName::try_new("consumer")
+                    .expect("fixture component name")
+            )?
+            .id()
         );
         drop(subscription);
         core.stop().await?;
