@@ -1388,3 +1388,72 @@ async fn render_failures_are_permanent_and_never_publish_a_fallback_or_raw_path(
     }
     Ok(())
 }
+
+/// Two outputs routed to their own literal paths: each stream receives only
+/// its own output's rendered events, never the other route's.
+#[tokio::test(flavor = "current_thread")]
+async fn routes_of_two_outputs_publish_only_on_their_own_paths() -> Result<()> {
+    const OTHER: &str = "9d0b3c59-1a3e-5b2f-8c47-2f6c1e0d7a11";
+    let port = free_port();
+    let configuration = json!({
+        "port": port,
+        "outputs": {"q": {"component": OUTPUT_COMPONENT_ID, "port": "out"},
+                    "r": {"component": OTHER, "port": "out"}},
+        "routes": {
+            "q": {"added": {"template": "{\"type\":\"person\",\"id\":\"{{identity.id}}\"}", "path": "persons"}},
+            "r": {"added": {"template": "{\"type\":\"company\",\"id\":\"{{identity.id}}\"}", "path": "companies"}},
+        },
+    });
+    let mut bindings = inputs();
+    bindings.push(InputBinding {
+        input_port: PortId::try_new("in")?,
+        output: OutputEndpoint::new(ComponentId::try_new(OTHER)?, PortId::try_new("out")?),
+        stream: StreamId::try_new("r/out")?,
+    });
+    let mut sink = create_sink(&SseFactory, &component_id(), configuration, &bindings)?;
+    sink.initialize(&contexts::initialize()).await?;
+    sink.start(&mut contexts::start()).await?;
+    let client = client();
+    let mut persons = open(client.get(url(port, "/events/persons"))).await?;
+    let mut companies = open(client.get(url(port, "/events/companies"))).await?;
+    let company = |sequence: u64| -> Result<InputEnvelope> {
+        let mut input = input(sequence)?;
+        input.envelope = drasi_computation_contracts::GraphChangeCodec::encode_change(
+            SourceChange::Insert {
+                element: Element::Node {
+                    metadata: ElementMetadata {
+                        reference: ElementReference::new(OTHER, &format!("c{sequence}")),
+                        labels: Arc::from([Arc::from("Company")]),
+                        effective_from: 1,
+                    },
+                    properties: ElementPropertyMap::new(),
+                },
+            },
+            StreamId::try_new("r/out")?,
+            sequence,
+            None,
+        )?;
+        Ok(input)
+    };
+    sink.handle(input(1)?).await?;
+    sink.handle(company(1)?).await?;
+    sink.handle(input(2)?).await?;
+    let person_ids = [
+        persons.data().await?.json().context("person")?,
+        persons.data().await?.json().context("person")?,
+    ];
+    let company_id = companies.data().await?.json().context("company")?;
+    assert!(
+        person_ids.iter().all(|event| event["type"] == "person"),
+        "{person_ids:?}"
+    );
+    assert_eq!(company_id["type"], "company");
+    // Cross-route leakage would arrive before this second company event.
+    sink.handle(company(2)?).await?;
+    assert_eq!(
+        companies.data().await?.json().context("company")?["type"],
+        "company"
+    );
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    Ok(())
+}

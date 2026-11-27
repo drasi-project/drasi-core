@@ -56,6 +56,8 @@ mod durable_tests;
 mod grpc_family;
 #[path = "native_network/http_family.rs"]
 mod http_family;
+#[path = "native_network/sink_crash.rs"]
+mod sink_crash;
 #[path = "fixtures/native_sink_inputs.rs"]
 mod sink_inputs;
 #[path = "native_network/sse.rs"]
@@ -88,6 +90,7 @@ fn plugin(kind: &str) -> Result<Arc<NativePlugin>> {
         HTTP_SINK => "drasi-computation-sink-http",
         GRPC_SINK => "drasi-computation-sink-grpc",
         drasi_computation_sink_sse::SSE_SINK => "drasi-computation-sink-sse",
+        "drasi.standard/log" => "drasi-computation-sink-log",
         _ => anyhow::bail!("unknown native component {kind}"),
     };
     static PLUGINS: OnceLock<Mutex<HashMap<String, Arc<NativePlugin>>>> = OnceLock::new();

@@ -555,6 +555,47 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
             json!([]),
         );
         drop(events);
+        // A large snapshot is served whole, and the sink serves the same
+        // snapshot after it is stopped and started again.
+        for value in 10..110 {
+            client
+                .post(&ingress)
+                .json(&http_event(value))
+                .send()
+                .await?
+                .error_for_status()?;
+        }
+        let values = |rows: &Value| -> Result<Vec<i64>> {
+            let mut values = rows
+                .as_array()
+                .context("snapshot array")?
+                .iter()
+                .map(|row| row["after"]["value"].as_i64().context("value"))
+                .collect::<Result<Vec<_>>>()?;
+            values.sort_unstable();
+            Ok(values)
+        };
+        let expected: Vec<i64> = (10..110).collect();
+        tokio::time::timeout(DEADLINE, async {
+            loop {
+                let response = client.get(&snapshots).send().await?.error_for_status()?;
+                assert_eq!(response.headers()["content-type"], "application/json");
+                if values(&response.json::<Value>().await?)? == expected {
+                    return anyhow::Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await??;
+        let ui = core.component_by_name(&ComponentName::try_new("ui")?)?;
+        tokio::time::timeout(DEADLINE, ui.stop()).await??;
+        assert!(
+            client.get(&snapshots).send().await.is_err(),
+            "stopped sink serves nothing"
+        );
+        tokio::time::timeout(DEADLINE, ui.start()).await??;
+        let restarted = client.get(&snapshots).send().await?.error_for_status()?;
+        assert_eq!(values(&restarted.json::<Value>().await?)?, expected);
         Ok::<_, anyhow::Error>(())
     }
     .await;
