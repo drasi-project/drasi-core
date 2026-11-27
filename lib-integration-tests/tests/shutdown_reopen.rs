@@ -443,13 +443,11 @@ async fn retained_subscription_does_not_block_shutdown_multi_thread() -> Result<
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "graph gap: shutdown after stop_query times out draining the graph source's queued input for the stopped query"]
 async fn retained_subscription_does_not_block_query_stop_or_shutdown() -> Result<()> {
     retained_subscription_case(false).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "graph gap: shutdown after stop_query times out draining the graph source's queued input for the stopped query"]
 async fn retained_subscription_does_not_block_query_stop_or_shutdown_multi_thread() -> Result<()> {
     retained_subscription_case(false).await
 }

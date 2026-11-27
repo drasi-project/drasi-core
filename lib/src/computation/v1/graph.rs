@@ -2716,6 +2716,20 @@ async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     let _ = cancel.wait_for(|value| *value).await;
 }
 
+/// Resolves once a terminal stop releases the sends of this quiescing node.
+async fn sends_released(
+    quiesce: &mut watch::Receiver<bool>,
+    released: &std::sync::atomic::AtomicBool,
+) {
+    if quiesce
+        .wait_for(|value| *value && released.load(Ordering::Acquire))
+        .await
+        .is_err()
+    {
+        std::future::pending::<()>().await;
+    }
+}
+
 struct Incoming {
     edge: usize,
     queue_id: Arc<str>,
@@ -3296,6 +3310,7 @@ async fn run_node(
     input_progress: &mut Option<Box<input_progress::InputProgress>>,
     delivery: &sink_delivery::SinkDeliveryStatus,
     mut startup_work: Option<super::feedback::Work>,
+    released_sends: &std::sync::atomic::AtomicBool,
 ) -> GraphResult<()> {
     let execution_scope =
         crate::observability::ExecutionScope::capture().with_context(ExecutionContext::default());
@@ -3637,20 +3652,28 @@ async fn run_node(
                     },
                 )?;
                 let context = publication.context().clone();
-                publication
-                    .run(forward_emissions(
+                // A terminal stop abandons a send that a stopped consumer
+                // cannot accept; nothing restarts behind this stop.
+                tokio::select! {
+                    biased;
+                    result = publication.run(forward_emissions(
                         node,
                         sequences,
                         &emissions,
                         outputs,
                         budget,
                         Some(&context),
-                    ))
-                    .await?;
+                    )) => result?,
+                    _ = sends_released(quiesce, released_sends) => return Ok(()),
+                }
                 crate::observability::ComponentObservations::current_or_disabled()
                     .dispatched(false);
             } else {
-                forward_emissions(node, sequences, &emissions, outputs, budget, None).await?;
+                tokio::select! {
+                    biased;
+                    result = forward_emissions(node, sequences, &emissions, outputs, budget, None) => result?,
+                    _ = sends_released(quiesce, released_sends) => return Ok(()),
+                }
             }
             if let Component::Transformer(transformer) = component {
                 observe(

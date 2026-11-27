@@ -2243,6 +2243,8 @@ struct Active {
     abort: AbortHandle,
     quiesce: watch::Sender<bool>,
     pause_component: Arc<std::sync::atomic::AtomicBool>,
+    /// Set by a terminal stop to abandon sends that a stopped consumer cannot accept.
+    released_sends: Arc<std::sync::atomic::AtomicBool>,
     outputs: Vec<(usize, Arc<super::FlowProgress>)>,
     reply: Option<oneshot::Sender<GraphResult<()>>>,
 }
@@ -3666,6 +3668,8 @@ struct Operations {
     reconciliation: Option<ReconciliationReservation>,
     retirements: FuturesUnordered<BoxFuture<'static, RetirementCompletion>>,
     retiring: BTreeSet<usize>,
+    /// The graph is stopping for shutdown and is never restarted.
+    terminal_stop: bool,
 }
 
 struct ReconciliationReservation {
@@ -4008,6 +4012,29 @@ impl Operations {
         }
     }
 
+    /// A quiescing producer can stay blocked on a consumer that no longer
+    /// processes, such as a query stopped before shutdown. Nothing restarts
+    /// behind a terminal stop, so such a producer abandons its blocked send.
+    fn release_blocked_sends(&self, graph: &ComputationGraph, index: usize) {
+        let Some(active) = self.active.get(&index) else {
+            return;
+        };
+        let stalled = graph.edges.values().any(|edge| {
+            graph.ids[&edge.definition.from.component] == index
+                && !self
+                    .active
+                    .get(&graph.ids[&edge.definition.to.component])
+                    .is_some_and(|consumer| consumer.operation == Operation::Process)
+        });
+        if stalled
+            && !active
+                .released_sends
+                .swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            active.quiesce.send_replace(true);
+        }
+    }
+
     fn resume_quiescing(&mut self, graph: &ComputationGraph, selected: &BTreeSet<usize>) {
         for index in selected {
             if self.quiescing.contains(index) {
@@ -4244,6 +4271,9 @@ impl Operations {
                     if self.quiescing.contains(&index)
                         && !self.resume_after_quiesce.contains(&index)
                     {
+                        if self.terminal_stop && matches!(group.reply, DrainReply::Stop(_)) {
+                            self.release_blocked_sends(graph, index);
+                        }
                         continue;
                     }
                     let incoming: Vec<_> = graph
@@ -4296,6 +4326,9 @@ impl Operations {
                             index,
                             matches!(group.reply, DrainReply::Quiesce(_)),
                         );
+                        if self.terminal_stop && matches!(group.reply, DrainReply::Stop(_)) {
+                            self.release_blocked_sends(graph, index);
+                        }
                         continue;
                     }
                     let id = group.id;
@@ -5029,6 +5062,8 @@ impl Operations {
         };
         let pause_component = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let perform_pause = pause_component.clone();
+        let released_sends = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let node_released_sends = released_sends.clone();
         let identity = super::execution::Identity {
             slot: slot.clone(),
             epoch,
@@ -5711,6 +5746,7 @@ impl Operations {
                             input_progress,
                             &delivery,
                             startup_work,
+                            &node_released_sends,
                         ));
                     let processing = async {
                         if let Some(feedback) = &feedback {
@@ -5899,6 +5935,7 @@ impl Operations {
                 abort,
                 quiesce,
                 pause_component,
+                released_sends,
                 outputs,
                 reply: None,
             },
@@ -8428,6 +8465,7 @@ fn handle_command<'a>(
                     if let Err(error) = check_revision(graph, revision) {
                         let _ = reply.send(Err(error));
                     } else {
+                        operations.terminal_stop = true;
                         let members = graph.observed().components.iter()
                             .map(|(id, node)| (id.clone(), node.generation)).collect();
                         submit_handle_request(graph, operations, controls, cancel,
