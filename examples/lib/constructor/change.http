@@ -4,11 +4,15 @@
 ### Use with VS Code REST Client extension or similar tools.
 ###
 ### The HTTP source listens on port 9000 and accepts events at:
-###   POST /sources/stock-prices/events       (single event)
-###   POST /sources/stock-prices/events/batch (multiple events)
+###   POST /sources/{sourceId}/events       (single event)
+###   POST /sources/{sourceId}/events/batch (multiple events)
+###
+### {sourceId} is the HTTP source's component ID, set in main.rs.
 ###
 ### Each event can be: insert, update, or delete
 ### ============================================================================
+
+@sourceId = 5704c000-0000-4000-8000-000000000001
 
 ### Health check - verify the HTTP source is running
 GET http://localhost:9000/health
@@ -20,7 +24,7 @@ GET http://localhost:9000/health
 ### ============================================================================
 
 ### Insert a new stock (NVDA)
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -45,7 +49,7 @@ Content-Type: application/json
 ### ============================================================================
 
 ### Update AAPL price
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -66,7 +70,7 @@ Content-Type: application/json
 ###
 
 ### Update MSFT price
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -91,7 +95,7 @@ Content-Type: application/json
 ### ============================================================================
 
 ### Delete GOOGL from the system
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -107,7 +111,7 @@ Content-Type: application/json
 ### ============================================================================
 
 ### Batch update - update multiple stocks in a single request
-POST http://localhost:9000/sources/stock-prices/events/batch
+POST http://localhost:9000/sources/{{sourceId}}/events/batch
 Content-Type: application/json
 
 {

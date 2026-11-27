@@ -4,11 +4,15 @@
 ### Use with VS Code REST Client extension or similar tools.
 ###
 ### The HTTP source listens on port 9000 and accepts events at:
-###   POST /sources/stock-prices/events       (single event)
-###   POST /sources/stock-prices/events/batch (multiple events)
+###   POST /sources/{sourceId}/events       (single event)
+###   POST /sources/{sourceId}/events/batch (multiple events)
+###
+### {sourceId} is the HTTP source's component ID, set in main.rs.
 ###
 ### Each event can be: insert, update, or delete
 ### ============================================================================
+
+@sourceId = 5704c000-0000-4000-8000-000000000001
 
 ### Health check - verify the HTTP source is running
 GET http://localhost:9000/health
@@ -21,7 +25,7 @@ GET http://localhost:9000/health
 
 ### Insert a new stock (AMZN)
 ### This will appear in all-prices query, and potentially gainers/high-volume
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -47,7 +51,7 @@ Content-Type: application/json
 
 ### Update AAPL price (price increase)
 ### This will trigger the gainers query since price > previous_close
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -69,7 +73,7 @@ Content-Type: application/json
 
 ### Update MSFT price (price decrease)
 ### This will remove MSFT from gainers query (if it was there)
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -91,7 +95,7 @@ Content-Type: application/json
 
 ### Update NVDA with high volume
 ### This will appear in high-volume query (volume > 1M)
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -112,7 +116,7 @@ Content-Type: application/json
 ###
 
 ### Update TSLA - make it a gainer
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -138,7 +142,7 @@ Content-Type: application/json
 
 ### Delete TSLA from the system
 ### This will remove it from all queries
-POST http://localhost:9000/sources/stock-prices/events
+POST http://localhost:9000/sources/{{sourceId}}/events
 Content-Type: application/json
 
 {
@@ -155,7 +159,7 @@ Content-Type: application/json
 
 ### Batch update - update multiple stocks in a single request
 ### More efficient for high-throughput scenarios
-POST http://localhost:9000/sources/stock-prices/events/batch
+POST http://localhost:9000/sources/{{sourceId}}/events/batch
 Content-Type: application/json
 
 {
@@ -212,7 +216,7 @@ Content-Type: application/json
 ### ============================================================================
 
 ### Scenario: Market Rally - All stocks go up
-POST http://localhost:9000/sources/stock-prices/events/batch
+POST http://localhost:9000/sources/{{sourceId}}/events/batch
 Content-Type: application/json
 
 {
@@ -280,7 +284,7 @@ Content-Type: application/json
 
 ### Scenario: Low volume day - All stocks below 1M volume
 ### This will clear the high-volume query
-POST http://localhost:9000/sources/stock-prices/events/batch
+POST http://localhost:9000/sources/{{sourceId}}/events/batch
 Content-Type: application/json
 
 {

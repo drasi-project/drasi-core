@@ -9,21 +9,19 @@ description = "DrasiLib example demonstrating RocksDB index plugin usage"
 [workspace]
 
 [dependencies]
+drasi-core = { path = "../../../core" }
 drasi-host-sdk = { path = "../../../components/host-sdk" }
 drasi-computation-transformer-query = { path = "../../../components/computation-plugins/transformers/query" }
+drasi-computation-source-http = { path = "../../../components/computation-plugins/sources/http" }
+drasi-computation-sink-log = { path = "../../../components/computation-plugins/sinks/log" }
 drasi-lib = { path = "../../../lib" }
-drasi-source-http = { path = "../../../components/sources/http" }
-drasi-reaction-log = { path = "../../../components/reactions/log" }
-drasi-bootstrap-scriptfile = { path = "../../../components/bootstrappers/scriptfile" }
 
-# RocksDB index plugin - this is now an optional external dependency
-drasi-index-rocksdb = { path = "../../../components/indexes/rocksdb" }
+# The RocksDB index provider plugin
+drasi-index-rocksdb = { path = "../../../components/indexes/rocksdb", features = ["computation"] }
 
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"
 axum = "0.7"
-env_logger = "0.10.0"
-log = "0.4"
 serde_json = "1.0"
 tempfile = "3.8"
 

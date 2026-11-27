@@ -17,16 +17,16 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use drasi_source_otel::otlp::proto::collector::metrics::v1::metrics_service_client::MetricsServiceClient;
-use drasi_source_otel::otlp::proto::collector::metrics::v1::ExportMetricsServiceRequest;
-use drasi_source_otel::otlp::proto::collector::trace::v1::trace_service_client::TraceServiceClient;
-use drasi_source_otel::otlp::proto::collector::trace::v1::ExportTraceServiceRequest;
-use drasi_source_otel::otlp::proto::common::v1::{any_value, AnyValue, KeyValue};
-use drasi_source_otel::otlp::proto::metrics::v1::{
+use drasi_computation_source_otel::proto::collector::metrics::v1::metrics_service_client::MetricsServiceClient;
+use drasi_computation_source_otel::proto::collector::metrics::v1::ExportMetricsServiceRequest;
+use drasi_computation_source_otel::proto::collector::trace::v1::trace_service_client::TraceServiceClient;
+use drasi_computation_source_otel::proto::collector::trace::v1::ExportTraceServiceRequest;
+use drasi_computation_source_otel::proto::common::v1::{any_value, AnyValue, KeyValue};
+use drasi_computation_source_otel::proto::metrics::v1::{
     metric, number_data_point, Gauge, Metric, NumberDataPoint, ResourceMetrics, ScopeMetrics,
 };
-use drasi_source_otel::otlp::proto::resource::v1::Resource;
-use drasi_source_otel::otlp::proto::trace::v1::{span, ResourceSpans, ScopeSpans, Span};
+use drasi_computation_source_otel::proto::resource::v1::Resource;
+use drasi_computation_source_otel::proto::trace::v1::{span, ResourceSpans, ScopeSpans, Span};
 
 fn kv(key: &str, value: &str) -> KeyValue {
     KeyValue {
@@ -82,8 +82,8 @@ fn gauge(value: f64) -> ExportMetricsServiceRequest {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let endpoint = std::env::var("OTEL_ENDPOINT")
-        .unwrap_or_else(|_| "http://127.0.0.1:4317".to_string());
+    let endpoint =
+        std::env::var("OTEL_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:4317".to_string());
     let value: f64 = std::env::args()
         .nth(1)
         .and_then(|s| s.parse().ok())

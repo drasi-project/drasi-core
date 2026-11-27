@@ -6,11 +6,14 @@ This is a standalone example crate demonstrating programmatic use of drasi-lib t
 
 The example shows how to:
 
-- Create an HTTP source to receive price updates
-- Use ScriptFile bootstrap provider for initial data
+- Use the HTTP source plugin to receive price updates
+- Load initial data with the built-in application bootstrap provider
 - Define multiple Cypher queries for continuous monitoring
-- Attach a LogReaction to print query results directly to the console
+- Attach the log sink plugin to print query results directly to the console
 - Expose a simple Results API to query current state
+
+The plugins are linked statically and registered with
+`DrasiLib::builder().with_component_factories(...)`.
 
 ## Architecture
 
@@ -35,7 +38,7 @@ The example shows how to:
                                                 │
                                                 ▼
                         ┌──────────────────────────────────────┐
-                        │          Log Reaction                │
+                        │            Log Sink                  │
                         │    (prints to console)               │
                         └──────────────────────────────────────┘
 ```
@@ -55,11 +58,12 @@ cargo run
 RUST_LOG=debug cargo run
 ```
 
-The first build may take a few minutes as it compiles dependencies (including RocksDB).
+The first build may take a few minutes as it compiles dependencies.
 
 ## Initial Data
 
-The example bootstraps with 5 stocks from `bootstrap_data.jsonl`:
+The example bootstraps with 5 stocks from `bootstrap_data.jsonl` (one JSON
+record per line; `Node` records are loaded, other kinds are skipped):
 
 | Symbol | Price   | Previous Close | Volume    |
 |--------|---------|----------------|-----------|
@@ -107,11 +111,14 @@ RETURN sp.symbol AS symbol,
 
 ## Testing
 
+Events are addressed to the HTTP source's component ID,
+`5704c000-0000-4000-8000-000000000001` (`SOURCE_ID` in `main.rs`).
+
 ### Using curl
 
 ```bash
 # Update AAPL price (triggers gainers query)
-curl -X POST http://localhost:9000/sources/stock-prices/events \
+curl -X POST http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events \
   -H "Content-Type: application/json" \
   -d '{
     "operation": "update",
@@ -129,7 +136,7 @@ curl -X POST http://localhost:9000/sources/stock-prices/events \
   }'
 
 # Insert new stock
-curl -X POST http://localhost:9000/sources/stock-prices/events \
+curl -X POST http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events \
   -H "Content-Type: application/json" \
   -d '{
     "operation": "insert",
@@ -147,7 +154,7 @@ curl -X POST http://localhost:9000/sources/stock-prices/events \
   }'
 
 # Delete a stock
-curl -X POST http://localhost:9000/sources/stock-prices/events \
+curl -X POST http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events \
   -H "Content-Type: application/json" \
   -d '{
     "operation": "delete",
@@ -175,7 +182,7 @@ curl http://localhost:8080/queries/gainers/results
 curl http://localhost:8080/queries/high-volume/results
 ```
 
-Results are also printed to the console by the Log reaction when changes occur.
+Changes are also printed to the console by the log sink as they occur.
 
 See `results.http` for pre-built REST client requests.
 
@@ -186,8 +193,8 @@ See `results.http` for pre-built REST client requests.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | /health | Health check |
-| POST | /sources/stock-prices/events | Single event |
-| POST | /sources/stock-prices/events/batch | Multiple events |
+| POST | /sources/{sourceId}/events | Single event |
+| POST | /sources/{sourceId}/events/batch | Multiple events |
 
 ### Results API (port 8080)
 
@@ -241,9 +248,10 @@ See `results.http` for pre-built REST client requests.
 
 ## Dependencies
 
-This crate depends on drasi-lib components via relative paths:
+This crate depends on drasi-lib and the plugins via relative paths:
 
-- `drasi-lib` - Core library
-- `drasi-source-http` - HTTP source component
-- `drasi-reaction-log` - Log reaction component
-- `drasi-bootstrap-scriptfile` - Script file bootstrap provider
+- `drasi-lib` - Core library, including the application bootstrap provider
+- `drasi-host-sdk` - Registers statically linked plugins
+- `drasi-computation-source-http` - HTTP source plugin
+- `drasi-computation-sink-log` - Log sink plugin
+- `drasi-computation-transformer-query` - Continuous query plugin
