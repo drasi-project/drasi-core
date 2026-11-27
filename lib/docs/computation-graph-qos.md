@@ -796,7 +796,15 @@ policy. The resource and pipe definitions must agree.
 ```
 
 Register `processing-storage` with `HostManagementResources::with_index_provider`.
-For volatile channels omit `provider`. Host-created channels require graph
+For volatile channels omit `provider`.
+
+`management::SourceDurability` is a shortcut for a source with durable
+admission: `{"enabled": true, "capacity": 10000, "provider": "processing-storage"}`
+(optionally `failureScope`, `retention`, `maxProducers`, `receiptsPerProducer`)
+applied to a desired topology adds a graph-owned `qos` journal recipe with
+admission for that source, owned by the source, binds the source's `admission`
+dependency to it and turns every outgoing edge into a strict QoS pipe with one
+subscriber per consumer. Host-created channels require graph
 cleanup ownership. Drasi Server supports the same `qos` resource kind with a
 `path` for a RocksDB-backed channel instead of a registered provider name;
 volatile channels omit `path`.

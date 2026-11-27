@@ -11,10 +11,12 @@ use async_trait::async_trait;
 use drasi_lib::{computation::v1::*, management::ManagementResourceResolver};
 use serde::{Deserialize, Serialize};
 
+mod durability;
 mod native;
 mod providers;
 mod references;
 mod time_merge;
+pub use durability::SourceDurability;
 pub use native::{ConsumerProgressConfig, NativeOutputSelector, NativeOutputSnapshotsConfig};
 use providers::{InstanceResource, ProviderInstance};
 pub use providers::{ProviderReference, ProviderSelector, ENVIRONMENT_RESOLVER};

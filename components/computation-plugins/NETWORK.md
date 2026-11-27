@@ -258,6 +258,10 @@ Fast-mode support alone does not provide durable admission. No volatile
 event queue, local producer sequence or second journal is allocated in durable
 mode. HTTP and gRPC acknowledge only after host graph validation and the outgoing
 QoS commit. That is not completion or exactly-once execution of downstream effects.
+The OTel source binds admission the same way; it then admits each projected
+group as one event and commits its projection state with it (see the OTel
+[design](sources/otel/DESIGN.md)). The host-sdk `SourceDurability` shortcut
+(`{"enabled": true, "capacity": ..., "provider": ...}`) produces this wiring.
 
 HTTP durable routes are all `POST` under
 `/sources/{componentId}/admission/v1`, where `componentId` is the source UUID:
