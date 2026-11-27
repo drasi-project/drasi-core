@@ -95,17 +95,29 @@ struct SessionInner {
 pub struct RocksDbSessionState {
     db: Arc<IndexDb>,
     inner: Mutex<SessionInner>,
+    sync: bool,
 }
 
 impl RocksDbSessionState {
     pub fn new(db: Arc<IndexDb>) -> Self {
+        Self::with_sync(db, false)
+    }
+
+    /// Session state whose commits and standalone writes sync the write-ahead log.
+    pub(crate) fn with_sync(db: Arc<IndexDb>, sync: bool) -> Self {
         Self {
             db,
             inner: Mutex::new(SessionInner {
                 txn: None,
                 depth: 0,
             }),
+            sync,
         }
+    }
+
+    /// Write options for standalone writes outside the session transaction.
+    pub(crate) fn write_options(&self) -> rocksdb::WriteOptions {
+        crate::RocksIndexOptions::write_options(self.sync)
     }
 
     /// Begin a new session-scoped transaction, or nest into an existing one.
@@ -131,7 +143,14 @@ impl RocksDbSessionState {
             guard.txn.is_none(),
             "depth==0 but txn is Some — invariant violated"
         );
-        let txn = self.db.transaction();
+        let txn = if self.sync {
+            self.db.transaction_opt(
+                &self.write_options(),
+                &rocksdb::TransactionOptions::default(),
+            )
+        } else {
+            self.db.transaction()
+        };
         // SAFETY: The Arc<IndexDb> guarantees the DB outlives the
         // transaction. We clear the txn in Drop before the Arc is released.
         // See the safety comment on the struct.
@@ -238,7 +257,9 @@ impl RocksDbSessionState {
             }
         }
         if guard.txn.is_none() {
-            self.db.write(batch).map_err(IndexError::other)?;
+            self.db
+                .write_opt(batch, &self.write_options())
+                .map_err(IndexError::other)?;
         }
         Ok(())
     }

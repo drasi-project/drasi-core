@@ -3947,7 +3947,9 @@ of changing storage names until startup succeeds.
 `StorageDurability` reports separate evidence for process restart, power loss,
 and storage loss. Each field is Guaranteed, NotGuaranteed, or Unknown.
 The native RocksDB provider declares local process-restart survival; that
-does not assert survival of power loss or losing its disk.
+does not assert survival of power loss or losing its disk. Configure it with
+`syncWrites: true` to sync every commit and declare power-loss survival, for
+example for admission with `FailureMode::PowerLoss`.
 
 `RecoveryScope::MemoryLifetime` asks about the current lifetime.
 `RecoveryScope::Failure(FailureMode::ProcessRestart)` asks about reconstruction

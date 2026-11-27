@@ -456,11 +456,13 @@ automatically persist or restore these new owner policies.
 **What "durable" survives:** the Rust storage interfaces now expose
 `StorageDurability`, with separate declarations for process restart, power loss,
 and permanent loss of local storage. Unknown declarations cannot satisfy a strong
-requirement. Memory stores promise none; the current RocksDB query/retained
-provider promises process restart but not power-loss survival. Redb state stores
-commit with `Immediate` durability and promise process/power-loss survival when
-the storage hardware honors sync. Neither promises recovery after losing the
-local storage. Consumer-progress wrappers preserve their store's declaration.
+requirement. Memory stores promise none; the RocksDB query/retained provider
+promises process restart, and with `syncWrites: true`
+(`RocksIndexOptions::with_sync_writes`) it syncs its write-ahead log on every
+commit and promises power-loss survival when the storage hardware honors sync.
+Redb state stores commit with `Immediate` durability and promise the same.
+Neither promises recovery after losing the local storage. Consumer-progress
+wrappers preserve their store's declaration.
 
 These descriptions do not change retention policy or make independent writes
 atomic. Optional `RecoveryRequirement` assertions now check a consumer's entire

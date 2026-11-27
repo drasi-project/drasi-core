@@ -91,7 +91,10 @@ impl ComputationIndexProvider for RocksDbComputationProvider {
             ))
         })?;
         let db = open_unified_db(path, &scope, query_id, &self.options)?;
-        let session = Arc::new(RocksDbSessionState::new(db.clone()));
+        let session = Arc::new(RocksDbSessionState::with_sync(
+            db.clone(),
+            self.options.sync_writes(),
+        ));
         let work = Arc::new(BlockingScope::default());
         let owner = Arc::new(ComputationSession {
             state: session.clone(),
@@ -151,8 +154,13 @@ impl ComputationIndexProvider for RocksDbComputationProvider {
         false
     }
 
+    /// Process-restart durable; power-loss durable only with synced writes.
     fn durability(&self) -> drasi_core::computation::StorageDurability {
-        drasi_core::computation::StorageDurability::LOCAL_PROCESS_RESTART
+        if self.options.sync_writes() {
+            drasi_core::computation::StorageDurability::LOCAL_POWER_LOSS
+        } else {
+            drasi_core::computation::StorageDurability::LOCAL_PROCESS_RESTART
+        }
     }
 }
 

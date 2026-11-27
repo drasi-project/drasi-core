@@ -19,6 +19,7 @@ pub struct RocksIndexOptions {
     archive_enabled: bool,
     direct_io: bool,
     memory_budget: RocksDbMemoryBudget,
+    sync_writes: bool,
     pub(crate) large_write_buffer_size: usize,
     pub(crate) small_write_buffer_size: usize,
 }
@@ -39,6 +40,7 @@ impl RocksIndexOptions {
             archive_enabled,
             direct_io,
             memory_budget,
+            sync_writes: false,
             large_write_buffer_size,
             small_write_buffer_size,
         }
@@ -57,5 +59,25 @@ impl RocksIndexOptions {
     /// Memory resources shared by the query databases opened with these options.
     pub fn memory_budget(&self) -> &RocksDbMemoryBudget {
         &self.memory_budget
+    }
+
+    /// Sync the write-ahead log before a computation commit or standalone
+    /// write returns, so acknowledged data survives an operating-system crash
+    /// or power loss (assuming the device honours sync requests). Computation
+    /// providers opened with this option declare power-loss durability.
+    pub fn with_sync_writes(mut self, sync_writes: bool) -> Self {
+        self.sync_writes = sync_writes;
+        self
+    }
+
+    /// Whether computation commits and standalone writes sync the write-ahead log.
+    pub fn sync_writes(&self) -> bool {
+        self.sync_writes
+    }
+
+    pub(crate) fn write_options(sync: bool) -> rocksdb::WriteOptions {
+        let mut options = rocksdb::WriteOptions::default();
+        options.set_sync(sync);
+        options
     }
 }

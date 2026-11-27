@@ -1529,6 +1529,84 @@ async fn producer_admission_rejects_volatile_lossy_and_weakened_configuration() 
     Ok(())
 }
 
+/// Power loss cannot be simulated in-process; this proves the declaration
+/// chain (synced RocksDB → power-loss durability → admission accepts
+/// `FailureMode::PowerLoss`) and that synced commits replay after reopen.
+#[tokio::test]
+async fn synced_rocksdb_admission_accepts_power_loss_scope_and_replays_after_reopen() -> Result<()>
+{
+    use drasi_core::computation::ComputationIndexProvider;
+    use drasi_core::interface::{FailureMode, StorageDurability};
+    use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+
+    let directory = tempfile::tempdir()?;
+    let open = || async {
+        let provider = RocksDbComputationProvider::new(
+            directory.path(),
+            RocksIndexOptions::new(false, false, Default::default()).with_sync_writes(true),
+        );
+        assert_eq!(provider.durability(), StorageDurability::LOCAL_POWER_LOSS);
+        let indexes = provider
+            .create_indexes(
+                "qos",
+                &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000012a")
+                    .expect("fixture UUID"),
+            )
+            .await?;
+        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1024 * 1024).expect("codec limit"));
+        codec.register_schema(GraphChangeCodec::schema())?;
+        let channel = QosChannel::persistent(
+            definition(true, RetentionPolicy::Backpressure, 4),
+            indexes,
+            codec,
+            "journal",
+        )
+        .await?;
+        assert_eq!(channel.durability(), StorageDurability::LOCAL_POWER_LOSS);
+        let mut options = admission_options()?;
+        options.failure_scope = FailureMode::PowerLoss;
+        channel.enable_admission(options).await?;
+        anyhow::Ok(channel)
+    };
+    {
+        let channel = open().await?;
+        let session = channel
+            .register_producer(ComponentId::try_new(
+                "00000000-0000-0000-0000-00000000012b",
+            )?)
+            .await?;
+        channel.admit(&session, 1, &event(1)?).await?;
+        channel.shutdown().await?;
+    }
+    let channel = open().await?;
+    let mut pipe = endpoint(
+        &channel,
+        &definition(true, RetentionPolicy::Backpressure, 4),
+        "fast",
+        false,
+    )?;
+    let mut receiver = pipe.pipe.take_receiver()?;
+    admitted(receiver.as_mut(), 1)
+        .await?
+        .complete(HandlingOutcome::Handled)
+        .await?;
+    channel.shutdown().await?;
+    Ok(())
+}
+
+/// Receives the admitted input at journal `position`.
+async fn admitted(
+    receiver: &mut dyn EnvelopeReceiver,
+    position: u64,
+) -> Result<Box<dyn Acknowledgement>> {
+    let delivery = tokio::time::timeout(Duration::from_secs(3), receiver.receive())
+        .await??
+        .expect("expected an admitted delivery");
+    let (envelope, _, ack) = delivery.into_parts();
+    assert_eq!(envelope.system().sequence(), position);
+    Ok(ack.expect("QoS deliveries are explicitly acknowledged"))
+}
+
 #[tokio::test]
 async fn cancelled_producer_admission_resolves_input_and_receipt_in_one_commit() -> Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};

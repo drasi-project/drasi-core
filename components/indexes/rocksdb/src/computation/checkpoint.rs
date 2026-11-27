@@ -222,6 +222,7 @@ impl CheckpointStore for ComputationCheckpointStore {
 
     async fn clear_checkpoints(&self) -> Result<(), IndexError> {
         let db = self.db.clone();
+        let options = self.session.write_options();
         self.work
             .run(move || {
                 let cf = db
@@ -237,7 +238,7 @@ impl CheckpointStore for ComputationCheckpointStore {
                         batch.delete_cf(&cf, key);
                     }
                 }
-                db.write(batch).map_err(IndexError::other)
+                db.write_opt(batch, &options).map_err(IndexError::other)
             })
             .await
     }
@@ -252,12 +253,13 @@ impl CheckpointStore for ComputationCheckpointStore {
 
     async fn write_config_hash(&self, hash: u64) -> Result<(), IndexError> {
         let db = self.db.clone();
+        let options = self.session.write_options();
         self.work
             .run(move || {
                 let cf = db
                     .cf_handle(STREAM_STATE_CF)
                     .ok_or(IndexError::CorruptedData)?;
-                db.put_cf(&cf, b"config_hash", hash.to_be_bytes())
+                db.put_cf_opt(&cf, b"config_hash", hash.to_be_bytes(), &options)
                     .map_err(IndexError::other)
             })
             .await
@@ -298,12 +300,13 @@ impl CheckpointStore for ComputationCheckpointStore {
         query_id.validate()?;
         let key = format!("result_sequence:{}", query_id.storage_key());
         let db = self.db.clone();
+        let options = self.session.write_options();
         self.work
             .run(move || {
                 let cf = db
                     .cf_handle(STREAM_STATE_CF)
                     .ok_or(IndexError::CorruptedData)?;
-                db.put_cf(&cf, key, sequence.to_be_bytes())
+                db.put_cf_opt(&cf, key, sequence.to_be_bytes(), &options)
                     .map_err(IndexError::other)
             })
             .await
@@ -326,12 +329,13 @@ impl CheckpointStore for ComputationCheckpointStore {
         query_id.validate()?;
         let key = format!("output_generation:{}", query_id.storage_key());
         let db = self.db.clone();
+        let options = self.session.write_options();
         self.work
             .run(move || {
                 let cf = db
                     .cf_handle(STREAM_STATE_CF)
                     .ok_or(IndexError::CorruptedData)?;
-                db.put_cf(&cf, key, generation.to_be_bytes())
+                db.put_cf_opt(&cf, key, generation.to_be_bytes(), &options)
                     .map_err(IndexError::other)
             })
             .await

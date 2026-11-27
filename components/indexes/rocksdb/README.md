@@ -27,6 +27,17 @@ No Drasi key/value codec or explicit point-lookup, cache, and memory-budget
 settings are intentionally changed by this dependency upgrade. Native engine
 defaults can still change.
 
+## Durability
+
+The `drasi.rocksdb/indexes` provider (`computation::plugin()`) declares
+process-restart survival by default. With `syncWrites: true`
+(`RocksIndexOptions::with_sync_writes(true)`), every computation commit and
+standalone write syncs the write-ahead log before returning, and the provider
+declares power-loss survival (`StorageDurability::LOCAL_POWER_LOSS`), so
+admission and replay can require `FailureMode::PowerLoss`. The guarantee
+assumes the file system and device honor sync requests. Neither setting
+survives losing the storage itself.
+
 ## Validation
 
 ```sh

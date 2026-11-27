@@ -88,6 +88,15 @@ fn configuration() -> anyhow::Result<ConfigDefinition> {
         )
         .default_description("the host's shared RocksDB memory budget")
         .minimum(1024 * 1024),
+        ConfigOption::new(
+            "syncWrites",
+            ConfigType::Boolean,
+            false,
+            "Sync the write-ahead log before each commit returns, so acknowledged data survives \
+             an operating-system crash or power loss. The provider then declares power-loss \
+             durability; without it, only process restarts.",
+        )
+        .default(Value::from(false)),
     ])
 }
 
@@ -106,7 +115,15 @@ impl RocksDbIndexFactory {
     }
 }
 
-fn settings(configuration: &Value) -> anyhow::Result<(PathBuf, bool, bool, Option<usize>)> {
+struct Settings {
+    path: PathBuf,
+    archive: bool,
+    direct_io: bool,
+    sync_writes: bool,
+    budget: Option<usize>,
+}
+
+fn settings(configuration: &Value) -> anyhow::Result<Settings> {
     let path = configuration
         .get("path")
         .and_then(Value::as_str)
@@ -132,12 +149,13 @@ fn settings(configuration: &Value) -> anyhow::Result<(PathBuf, bool, bool, Optio
         .and_then(Value::as_u64)
         .map(usize::try_from)
         .transpose()?;
-    Ok((
-        PathBuf::from(path),
-        flag("enableArchive"),
-        flag("directIo"),
+    Ok(Settings {
+        path: PathBuf::from(path),
+        archive: flag("enableArchive"),
+        direct_io: flag("directIo"),
+        sync_writes: flag("syncWrites"),
         budget,
-    ))
+    })
 }
 
 #[async_trait]
@@ -160,7 +178,13 @@ impl IndexProviderFactory for RocksDbIndexFactory {
         &self,
         request: &IndexProviderRequest,
     ) -> anyhow::Result<Arc<dyn ComputationIndexProvider>> {
-        let (path, archive, direct_io, budget) = settings(&request.request.configuration)?;
+        let Settings {
+            path,
+            archive,
+            direct_io,
+            sync_writes,
+            budget,
+        } = settings(&request.request.configuration)?;
         let path = match &request.storage_root {
             Some(root) => {
                 anyhow::ensure!(
@@ -180,7 +204,7 @@ impl IndexProviderFactory for RocksDbIndexFactory {
         };
         Ok(Arc::new(RocksDbComputationProvider::new(
             path,
-            RocksIndexOptions::new(archive, direct_io, budget),
+            RocksIndexOptions::new(archive, direct_io, budget).with_sync_writes(sync_writes),
         )))
     }
 }
@@ -223,6 +247,20 @@ mod tests {
             ))
             .await?;
         assert!(!provider.is_volatile());
+        assert_eq!(
+            provider.durability(),
+            drasi_core::computation::StorageDurability::LOCAL_PROCESS_RESTART
+        );
+        let synced = factory
+            .create(&request(
+                json!({"path": "synced", "syncWrites": true}),
+                Some(directory.path().into()),
+            ))
+            .await?;
+        assert_eq!(
+            synced.durability(),
+            drasi_core::computation::StorageDurability::LOCAL_POWER_LOSS
+        );
         for invalid in [json!({"path": "../escape"}), json!({"path": " "})] {
             assert!(factory.validate(&request(invalid, None)).is_err());
         }
