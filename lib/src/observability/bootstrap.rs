@@ -124,6 +124,48 @@ impl BootstrapTrace {
     }
 }
 
+/// One bounded provider snapshot read by a host that drives a component's
+/// bootstrap: a `bootstrap.snapshot` span with its input and change counts,
+/// not a span per record. Dropping it unfinished records a cancellation.
+pub struct SnapshotRead {
+    observation: OperationObservation,
+    inputs: usize,
+    changes: usize,
+}
+
+impl SnapshotRead {
+    /// Begin in the current component's scope, under the current context.
+    pub fn begin() -> Result<Self, TelemetryError> {
+        Ok(Self {
+            observation: ComponentObservations::current_or_disabled().begin(
+                ObservedOperation::Snapshot,
+                &ExecutionContext::current(),
+                Default::default(),
+            )?,
+            inputs: 0,
+            changes: 0,
+        })
+    }
+
+    /// Count one snapshot record carrying `changes` changes.
+    pub fn input(&mut self, changes: usize) {
+        self.inputs = self.inputs.saturating_add(1);
+        self.changes = self.changes.saturating_add(changes);
+    }
+
+    pub fn finish(mut self, success: bool) {
+        self.observation.finish(usize::from(!success));
+    }
+}
+
+impl Drop for SnapshotRead {
+    fn drop(&mut self) {
+        let count = |value: usize| i64::try_from(value).unwrap_or(i64::MAX);
+        self.observation.record("input_count", count(self.inputs));
+        self.observation.record("change_count", count(self.changes));
+    }
+}
+
 #[cfg(test)]
 pub(crate) struct BootstrapTraceGuard(BootstrapTrace);
 

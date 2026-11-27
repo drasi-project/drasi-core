@@ -5225,6 +5225,10 @@ impl Operations {
                                     &admission_snapshot,
                                     node.descriptor.id(),
                                 ),
+                                data_inputs: super::specification::snapshot_has_data_inputs(
+                                    &admission_snapshot,
+                                    node.descriptor.id(),
+                                ),
                                 replacement: lease.replacement,
                                 update: lease.pending_update.as_ref()
                                     .filter(|update| update.plan.mode == crate::computation::v1::ComponentUpdateMode::Recreate)
@@ -5353,6 +5357,7 @@ impl Operations {
                                             output_catalogue.clone(), super::ConstructionBindings {
                                                 inputs: bindings,
                                                 bootstrap_producers: super::specification::snapshot_bootstrap_producers(&admission_snapshot, node.descriptor.id()),
+                                                data_inputs: super::specification::snapshot_has_data_inputs(&admission_snapshot, node.descriptor.id()),
                                                 replacement: false,
                                                 update: None,
                                             },
@@ -5531,6 +5536,7 @@ impl Operations {
                                 output_catalogue.clone(), super::ConstructionBindings {
                                     inputs: bindings,
                                     bootstrap_producers: super::specification::snapshot_bootstrap_producers(&admission_snapshot, node.descriptor.id()),
+                                    data_inputs: super::specification::snapshot_has_data_inputs(&admission_snapshot, node.descriptor.id()),
                                     replacement: false,
                                     update: None,
                                 },

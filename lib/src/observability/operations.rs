@@ -867,15 +867,9 @@ impl ComponentObservations {
                 self.begin_query_phase_with_parent(phase, parent)
                     .map(|observation| observation.map(|observation| *observation))
             }
+            // Its input count is recorded once, when the run finishes.
             Kind::Bootstrap => self
-                .root(
-                    ObservedOperation::Bootstrap,
-                    parent,
-                    OperationFields {
-                        input_count: Some(0),
-                        ..Default::default()
-                    },
-                )
+                .root(ObservedOperation::Bootstrap, parent, Default::default())
                 .map(Some),
             Kind::FutureQueue | Kind::OutputReplay | Kind::InputReplay => self
                 .root(

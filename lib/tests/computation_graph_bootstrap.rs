@@ -675,7 +675,6 @@ async fn wait_started(control: &GraphControl, names: &[&str]) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "query plugin gap: edge bootstrap requests do not carry the labels the query reads"]
 async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_sessions() {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
@@ -844,7 +843,6 @@ async fn a_local_provider_is_exclusive_and_inputs_are_never_asked() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "query plugin gap: a bootstrap resource does not replace bootstrap requests over connected inputs"]
 async fn a_direct_seed_wins_even_when_the_connected_output_has_current_state() -> anyhow::Result<()>
 {
     let (source, handle) = relay_source();
@@ -929,7 +927,6 @@ async fn source_relay_and_upstream_query_snapshot_merge() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "query plugin gap: a restarted volatile query does not reset and bootstrap again from its connected inputs under strict recovery"]
 async fn a_restarted_consumer_bootstraps_again_before_live_changes() {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
@@ -1012,13 +1009,11 @@ async fn a_failing_provider_fails_the_consumer_bootstrap_with_its_reason() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "query plugin gap: a query whose inputs are connected after it is added cannot bootstrap over them"]
 async fn a_late_consumer_gets_its_own_snapshot_while_live_changes_continue() {
     late_join_during_scan(false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "query plugin gap: a query whose inputs are connected after it is added cannot bootstrap over them"]
 async fn an_over_budget_join_cancels_its_scan_without_stopping_the_live_branch() {
     late_join_during_scan(true).await;
 }

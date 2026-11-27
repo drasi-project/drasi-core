@@ -52,8 +52,9 @@ pub struct QueryConstruction {
     pub default_dispatch_capacity: usize,
     pub reset_configuration: bool,
     pub defer_build: bool,
-    /// Whether a graph edge connects a bootstrap producer to the query's
-    /// bootstrap input, which supplies bootstrap instead of a resource.
+    /// Whether the query bootstraps over graph edges instead of a resource:
+    /// an edge connects a bootstrap producer to it, or a graph-authored query
+    /// has no data inputs yet, so inputs connected later can initialize it.
     pub edge_bootstrap: bool,
     /// The factory's declaration for this instance; the constructed query must report it.
     pub description: drasi_computation_contracts::ComponentDescription,
@@ -111,11 +112,17 @@ fn optional<T: Any + Send + Sync>(
 }
 
 impl QueryConstruction {
+    /// The labels the query reads, carried in its bootstrap requests over
+    /// connected inputs so producers select only those elements. `None` asks
+    /// for everything (see the query's middleware and unlabeled patterns).
+    pub fn bootstrap_labels(
+        &self,
+    ) -> anyhow::Result<Option<drasi_computation_contracts::BootstrapLabels>> {
+        super::query_configuration::bootstrap_labels(&self.execution, &self.definition)
+    }
+
     pub(super) fn prepare(context: ConstructionContext) -> Result<Self, ComponentCreationError> {
-        let description = super::query::indexed_description(
-            &context.specification.descriptor,
-            super::query::bound_durability(&context, "indexes"),
-        );
+        let description = super::query::query_description(&context);
         let provider =
             optional::<QueryIndexProviderResource>(&context, "indexes")?.ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing index provider"))
@@ -172,7 +179,8 @@ impl QueryConstruction {
             .map_err(ComponentCreationError::terminal)?;
         Ok(Self {
             description,
-            edge_bootstrap: !context.bootstrap_producers().is_empty(),
+            edge_bootstrap: !context.bootstrap_producers().is_empty()
+                || (!config.contains_key("query_config") && !context.has_data_inputs()),
             instance_id: context.instance_id.clone(),
             generation: context.generation,
             replacement: context.is_replacement(),

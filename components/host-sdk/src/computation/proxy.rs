@@ -1656,51 +1656,42 @@ impl ControlHandler for BootstrapControl {
 
 impl NativeComponentProxy {
     /// Bind graph bootstrap: a transformer with connected bootstrap inputs
-    /// reads its snapshot from them. Without connected inputs it keeps a
+    /// reads its snapshot from them. A query's bootstrap resource is its
+    /// component-wide seed and replaces them; without either it keeps a
     /// directly bound provider, or none.
     fn bind_graph_bootstrap(&mut self) -> anyhow::Result<()> {
         if self.bootstrap.is_some() {
             return Ok(());
         }
-        let sources = self.query_bootstrap.clone();
-        let edges = match (&self.graph_bootstrap, &self.graph_control) {
-            (Some(ports), Some(control)) if !ports.inputs().is_empty() => {
+        let provider: Arc<dyn ComputationBootstrapProvider> = match (
+            self.query_bootstrap.clone(),
+            &self.graph_bootstrap,
+            &self.graph_control,
+        ) {
+            (Some(seed), _, _) => seed,
+            (None, Some(ports), Some(control)) if !ports.inputs().is_empty() => {
                 let scope = self
                     .construction_scope
                     .as_ref()
                     .context("graph bootstrap requires the actual component construction scope")?;
-                let provider: Arc<dyn ComputationBootstrapProvider> = PipeBootstrapProvider::new(
+                // A query asks every producer for only the labels it reads.
+                let labels = self
+                    .query_construction
+                    .as_ref()
+                    .map(|binding| binding.construction.bootstrap_labels())
+                    .transpose()?
+                    .flatten();
+                PipeBootstrapProvider::new_with_labels(
                     scope.graph_id.clone(),
                     ports.clone(),
                     control.clone(),
                     self.processing
                         .as_ref()
                         .and_then(super::processing::ProcessingBinding::progress_owner),
-                )?;
-                Some(provider)
+                    labels,
+                )?
             }
-            _ => None,
-        };
-        // A query reading both sources and upstream components bootstraps
-        // from each, as the ordinary pipeline does.
-        let provider: Arc<dyn ComputationBootstrapProvider> = match (sources, edges) {
-            (Some(sources), Some(edges)) => {
-                let scope = self
-                    .construction_scope
-                    .as_ref()
-                    .context("graph bootstrap requires the actual component construction scope")?;
-                Arc::new(CompositeBootstrapProvider::new(
-                    scope.instance_id.clone(),
-                    scope.graph_id.clone(),
-                    self.descriptor.id().clone(),
-                    vec![
-                        (ResourceId::try_new("source-inputs")?, sources),
-                        (ResourceId::try_new("component-inputs")?, edges),
-                    ],
-                )?)
-            }
-            (Some(provider), None) | (None, Some(provider)) => provider,
-            (None, None) => return Ok(()),
+            _ => return Ok(()),
         };
         self.install_bootstrap_provider(Arc::new(super::NativeBootstrapResource(provider)))?;
         self.graph_bootstrap_bound = true;
@@ -1947,6 +1938,14 @@ impl ComputationComponent for NativeComponentProxy {
             && self.graph_bootstrap.is_some()
             && self.bootstrap.is_none()
             && self.query_bootstrap.is_none();
+        // Connected inputs, none of which carries initial state: an empty
+        // bootstrap initializes a transformer configured to bootstrap.
+        let stateless_inputs = !unconnected
+            && self.bootstrap.is_none()
+            && self
+                .graph_bootstrap
+                .as_ref()
+                .is_some_and(|ports| ports.inputs().is_empty());
         anyhow::ensure!(
             self.metadata.capabilities.provider_bootstrap().is_none()
                 || self.metadata.capabilities.durable_bootstrap.is_some()
@@ -1972,7 +1971,7 @@ impl ComputationComponent for NativeComponentProxy {
                     .await?,
             )?;
             anyhow::ensure!(
-                unconnected || status.configured == self.bootstrap.is_some(),
+                unconnected || stateless_inputs || status.configured == self.bootstrap.is_some(),
                 "bootstrap configuration requires its actual provider before initialization"
             );
         }
@@ -2066,7 +2065,8 @@ impl ComputationComponent for NativeComponentProxy {
                             .await?,
                     )?;
                     anyhow::ensure!(
-                        !status.configured && status.complete,
+                        stateless_inputs && status.configured
+                            || !status.configured && status.complete,
                         "durable bootstrap requires a bound provider"
                     );
                 }

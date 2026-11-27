@@ -119,6 +119,24 @@ pub fn indexed_description(
         )
 }
 
+/// A query's description: [`indexed_description`] for its bound index
+/// provider. A bound `bootstrap` resource is the query's component-wide seed,
+/// so its connected inputs carry only the live suffix.
+pub(crate) fn query_description(
+    context: &super::ConstructionContext,
+) -> drasi_computation_contracts::ComponentDescription {
+    let mut description = indexed_description(
+        &context.specification.descriptor,
+        bound_durability(context, "indexes"),
+    );
+    description.local_seed = context
+        .specification
+        .dependencies
+        .get("bootstrap")
+        .is_some_and(|resources| !resources.is_empty());
+    description
+}
+
 /// The declared durability of the single resource bound to `dependency`
 /// (`Undeclared` when none is bound or it declares nothing).
 pub fn bound_durability(
@@ -409,10 +427,7 @@ impl ComponentFactory for ContinuousQueryFactory {
              index provider declares {durability:?}; the query stores its checkpoints in \
              that provider"
         );
-        Ok(indexed_description(
-            &context.specification.descriptor,
-            durability,
-        ))
+        Ok(query_description(context))
     }
     fn supports_state_reconstruction(&self) -> bool {
         self.constructor.supports_state_reconstruction()

@@ -38,7 +38,7 @@ mod telemetry;
 mod tracing_layer;
 mod worker;
 
-pub use bootstrap::BootstrapTrace;
+pub use bootstrap::{BootstrapTrace, SnapshotRead};
 pub use component_log::*;
 pub(crate) use detail_metrics::*;
 pub use event_history::*;

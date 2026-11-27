@@ -295,7 +295,14 @@ impl<L: TransformerLogic> NativeComponent for StatefulTransformer<L> {
         nothing_to_do()
     }
 
-    async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
+    async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
+        // The host aborts a start whose bootstrap failed; an unfinished
+        // bootstrap stopped that way did not succeed.
+        if ctx.mode() == crate::lifecycle::StopMode::Abort {
+            if let Some(run) = self.bootstrap_run.take() {
+                run.finish(QueryObservationOutcome::Error, None)?;
+            }
+        }
         Ok(self.stop_activation()?)
     }
 

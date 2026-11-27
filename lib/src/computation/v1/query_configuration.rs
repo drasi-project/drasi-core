@@ -47,7 +47,6 @@ impl QueryConfigurationSource for QueryConfig {
 /// A query whose middleware or input pipelines can rename or derive labels,
 /// or that matches a node or relation without a label, does not restrict its
 /// requests (`None`): its labels do not bound the source elements it reads.
-#[cfg(test)]
 pub(crate) fn bootstrap_labels(
     execution: &QueryExecutionSettings,
     definition: &super::ContinuousQueryDefinition,

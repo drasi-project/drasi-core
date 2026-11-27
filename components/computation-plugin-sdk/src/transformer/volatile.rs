@@ -34,8 +34,12 @@ impl<L: TransformerLogic> Engine<L> {
                 !self.unconnected_inputs,
                 "cannot rebuild an unconnected transformer from a missing input"
             );
+            // The host forces a reset to rebuild a restarted volatile view from
+            // a fresh snapshot; it discards no committed state.
             anyhow::ensure!(
-                updating || self.bootstrap_configured && self.recovery == RecoveryPolicy::AutoReset,
+                updating
+                    || self.bootstrap_configured
+                        && (force_reset || self.recovery == RecoveryPolicy::AutoReset),
                 "volatile reset requires an accepted update or AutoReset with bootstrap"
             );
             anyhow::ensure!(

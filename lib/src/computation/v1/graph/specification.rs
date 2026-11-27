@@ -1075,6 +1075,17 @@ pub(super) fn snapshot_bootstrap_producers(
     producers
 }
 
+/// Whether any declared data edge (not a bootstrap relationship) reaches `component`.
+pub(super) fn snapshot_has_data_inputs(
+    snapshot: &super::GraphSnapshot,
+    component: &ComponentId,
+) -> bool {
+    snapshot.edges.iter().any(|edge| {
+        &edge.definition.to.component == component
+            && !snapshot.is_bootstrap_relationship(&edge.definition)
+    })
+}
+
 /// Bindings for `component`'s declared incoming `edges`, ordered by input port
 /// then producer endpoint. Bootstrap relationships are not data inputs and are skipped. `stream` gives a producer output's declared stream;
 /// an endpoint without one is returned as the error.
@@ -1114,6 +1125,7 @@ pub struct ConstructionContext {
     output_catalogue: crate::computation::v1::OutputCatalogue,
     input_bindings: Vec<InputBinding>,
     bootstrap_producers: Vec<ComponentId>,
+    data_inputs: bool,
     replacement: bool,
     observability: crate::observability::RuntimeObservability,
     update_directive: Option<crate::computation::v1::ComponentUpdateDirective>,
@@ -1146,6 +1158,7 @@ pub(crate) struct ComponentUpdateExecution {
 pub(crate) struct ConstructionBindings {
     pub(crate) inputs: Vec<InputBinding>,
     pub(crate) bootstrap_producers: Vec<ComponentId>,
+    pub(crate) data_inputs: bool,
     pub(crate) replacement: bool,
     pub(crate) update: Option<crate::computation::v1::ComponentUpdateDirective>,
 }
@@ -1222,6 +1235,12 @@ impl ConstructionContext {
         &self.bootstrap_producers
     }
 
+    /// Whether any data edge reached this component when it was constructed.
+    /// A component without one may have its inputs connected later.
+    pub fn has_data_inputs(&self) -> bool {
+        self.data_inputs
+    }
+
     /// Read-only access to this graph's actual output providers. The view holds
     /// no graph control authority and is available during factory construction.
     pub fn output_catalogue(&self) -> &crate::computation::v1::OutputCatalogue {
@@ -1285,6 +1304,7 @@ impl ConstructionContext {
             observability,
             input_bindings: bindings.inputs,
             bootstrap_producers: bindings.bootstrap_producers,
+            data_inputs: bindings.data_inputs,
             replacement: bindings.replacement,
             update_directive: bindings.update,
         })

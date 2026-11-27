@@ -70,6 +70,10 @@ fn capture() -> &'static Capture {
     static CAPTURE: OnceLock<Capture> = OnceLock::new();
     CAPTURE.get_or_init(|| Capture(Arc::new(State::default())))
 }
+/// Whether this thread records spans with this library's capture dispatcher.
+pub(crate) fn capturing() -> bool {
+    tracing::dispatcher::get_default(|dispatch| dispatch.is::<Capture>())
+}
 pub(crate) fn dispatch() -> &'static tracing::Dispatch {
     static DISPATCH: OnceLock<tracing::Dispatch> = OnceLock::new();
     DISPATCH.get_or_init(|| tracing::Dispatch::new(capture().clone()))

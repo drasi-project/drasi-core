@@ -105,6 +105,21 @@ struct BindingState {
     queries: Mutex<Queries>,
     query_count: Arc<AtomicUsize>,
     processing_context: Mutex<Option<ExecutionContext>>,
+    /// The host's tracing dispatcher when the binding was created. A
+    /// statically linked plugin shares the host's `tracing` and records with
+    /// its own capture dispatcher while it runs, so host callbacks restore
+    /// this one before recording host spans.
+    dispatch: tracing::Dispatch,
+}
+
+impl BindingState {
+    fn traced<T>(&self, work: impl FnOnce() -> T) -> T {
+        if drasi_computation_plugin_sdk::telemetry_bridge::plugin_spans_captured() {
+            tracing::dispatcher::with_default(&self.dispatch, work)
+        } else {
+            work()
+        }
+    }
 }
 
 pub(super) struct NativeTelemetryBinding {
@@ -249,6 +264,7 @@ impl NativeTelemetryBinding {
                 queries: Default::default(),
                 query_count: Default::default(),
                 processing_context: Default::default(),
+                dispatch: tracing::dispatcher::get_default(Clone::clone),
             }),
             extension,
             config,
@@ -430,77 +446,79 @@ fn query_entry(
 unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes) -> abi::Reply {
     transport::reply_boundary(|| {
         let state = unsafe { state(context)? };
-        let result = state.lifetime.with_active(|| {
-            let request: QueryObservationRequest = query_record(state, bytes)?;
-            state
-                .query_count
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
-                    (value < state.backend.config().limits.open_spans).then_some(value + 1)
-                })
-                .map_err(|_| TelemetryError::Capacity("native query observations"))?;
-            OPEN_QUERY_OBSERVATIONS
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
-                    (value < MAX_NATIVE_OPEN_SPANS).then_some(value + 1)
-                })
-                .map_err(|_| {
-                    state.query_count.fetch_sub(1, Ordering::AcqRel);
-                    TelemetryError::Capacity("native query observations")
-                })?;
-            let slot = QuerySlot(state.query_count.clone());
-            let Some(observation) = state.backend.begin_query_observation(&request)? else {
-                return wire::encode(
+        let result = state.traced(|| {
+            state.lifetime.with_active(|| {
+                let request: QueryObservationRequest = query_record(state, bytes)?;
+                state
+                    .query_count
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                        (value < state.backend.config().limits.open_spans).then_some(value + 1)
+                    })
+                    .map_err(|_| TelemetryError::Capacity("native query observations"))?;
+                OPEN_QUERY_OBSERVATIONS
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                        (value < MAX_NATIVE_OPEN_SPANS).then_some(value + 1)
+                    })
+                    .map_err(|_| {
+                        state.query_count.fetch_sub(1, Ordering::AcqRel);
+                        TelemetryError::Capacity("native query observations")
+                    })?;
+                let slot = QuerySlot(state.query_count.clone());
+                let Some(observation) = state.backend.begin_query_observation(&request)? else {
+                    return wire::encode(
                     &Option::<drasi_computation_plugin_sdk::query_transport::QueryBeginReply>::None,
                 )
                 .map_err(|error| TelemetryError::Invalid(error.to_string()));
-            };
-            let entry = Arc::new(QueryEntry {
-                observation: RwLock::new(Some(observation)),
-                threads: Mutex::new(Vec::new()),
-                diagnostics: state.backend.diagnostics().clone(),
-                _slot: slot,
-            });
-            let context = entry
-                .observation
-                .read()
-                .map_err(|_| TelemetryError::Poisoned)?
-                .as_ref()
-                .ok_or(TelemetryError::Retired)?
-                .context();
-            // The plugin only parents spans from this trace-only V1 encoding; the host
-            // keeps the full context, including handled-branch timing, for outputs.
-            let encoded_context = context.clone().without_handled_branch().encode()?;
-            let mut queries = state.queries.lock().map_err(|_| TelemetryError::Poisoned)?;
-            queries.next = queries.next.checked_add(1).ok_or(TelemetryError::Capacity(
-                "native query observation identities",
-            ))?;
-            let token = QueryToken {
-                owner: state.query_owner,
-                lease: queries.next,
-            };
-            let reply = wire::encode(&Some(
-                drasi_computation_plugin_sdk::query_transport::QueryBeginReply {
-                    owner: token.owner,
-                    lease: token.lease,
-                    context: encoded_context,
-                },
-            ))
-            .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
-            let mut processing = state
-                .processing_context
-                .lock()
-                .map_err(|_| TelemetryError::Poisoned)?;
-            if matches!(
-                request.kind,
-                QueryObservationKind::Bootstrap
-                    | QueryObservationKind::FutureQueue
-                    | QueryObservationKind::OutputReplay
-                    | QueryObservationKind::InputReplay
-            ) || (request.kind == QueryObservationKind::Evaluate && processing.is_none())
-            {
-                *processing = Some(context);
-            }
-            queries.entries.insert(token.lease, entry);
-            Ok(reply)
+                };
+                let entry = Arc::new(QueryEntry {
+                    observation: RwLock::new(Some(observation)),
+                    threads: Mutex::new(Vec::new()),
+                    diagnostics: state.backend.diagnostics().clone(),
+                    _slot: slot,
+                });
+                let context = entry
+                    .observation
+                    .read()
+                    .map_err(|_| TelemetryError::Poisoned)?
+                    .as_ref()
+                    .ok_or(TelemetryError::Retired)?
+                    .context();
+                // The plugin only parents spans from this trace-only V1 encoding; the host
+                // keeps the full context, including handled-branch timing, for outputs.
+                let encoded_context = context.clone().without_handled_branch().encode()?;
+                let mut queries = state.queries.lock().map_err(|_| TelemetryError::Poisoned)?;
+                queries.next = queries.next.checked_add(1).ok_or(TelemetryError::Capacity(
+                    "native query observation identities",
+                ))?;
+                let token = QueryToken {
+                    owner: state.query_owner,
+                    lease: queries.next,
+                };
+                let reply = wire::encode(&Some(
+                    drasi_computation_plugin_sdk::query_transport::QueryBeginReply {
+                        owner: token.owner,
+                        lease: token.lease,
+                        context: encoded_context,
+                    },
+                ))
+                .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
+                let mut processing = state
+                    .processing_context
+                    .lock()
+                    .map_err(|_| TelemetryError::Poisoned)?;
+                if matches!(
+                    request.kind,
+                    QueryObservationKind::Bootstrap
+                        | QueryObservationKind::FutureQueue
+                        | QueryObservationKind::OutputReplay
+                        | QueryObservationKind::InputReplay
+                ) || (request.kind == QueryObservationKind::Evaluate && processing.is_none())
+                {
+                    *processing = Some(context);
+                }
+                queries.entries.insert(token.lease, entry);
+                Ok(reply)
+            })
         });
         result.map_err(|error| query_failure(state, error))
     })
@@ -518,39 +536,43 @@ unsafe extern "C" fn query_scope(
             .lifetime
             .with_active(|| query_entry(state, token))
             .map_err(|error| query_failure(state, error))?;
+        // The plugin's callback keeps the dispatcher it was called with.
+        let caller = tracing::dispatcher::get_default(Clone::clone);
         // A foreign callback can re-enter this binding; never keep the
         // revocation read gate across it when a retiring writer may be queued.
-        (|| {
-            if !state.lifetime.is_active()? {
-                return Err(TelemetryError::Retired);
-            }
-            let _entered = EnteredThread::enter(&entry)?;
-            let observation = entry
-                .observation
-                .try_read()
-                .map_err(|_| TelemetryError::Invalid("native query observation is busy".into()))?;
-            let observation = observation.as_ref().ok_or(TelemetryError::Retired)?;
-            let mut called = false;
-            let mut result = Ok(());
-            observation.in_scope(&mut || {
-                if called {
-                    result = Err(TelemetryError::Invalid(
-                        "query observation callback invoked twice".into(),
-                    ));
-                    return;
+        state
+            .traced(|| {
+                if !state.lifetime.is_active()? {
+                    return Err(TelemetryError::Retired);
                 }
-                called = true;
-                result = unsafe { transport::take_status(call(callback_state)) }
+                let _entered = EnteredThread::enter(&entry)?;
+                let observation = entry.observation.try_read().map_err(|_| {
+                    TelemetryError::Invalid("native query observation is busy".into())
+                })?;
+                let observation = observation.as_ref().ok_or(TelemetryError::Retired)?;
+                let mut called = false;
+                let mut result = Ok(());
+                observation.in_scope(&mut || {
+                    if called {
+                        result = Err(TelemetryError::Invalid(
+                            "query observation callback invoked twice".into(),
+                        ));
+                        return;
+                    }
+                    called = true;
+                    result = tracing::dispatcher::with_default(&caller, || unsafe {
+                        transport::take_status(call(callback_state))
+                    })
                     .map_err(|error| TelemetryError::Invalid(error.to_string()));
-            })?;
-            if !called {
-                return Err(TelemetryError::Invalid(
-                    "query observation callback not invoked".into(),
-                ));
-            }
-            result
-        })()
-        .map_err(|error| query_failure(state, error))
+                })?;
+                if !called {
+                    return Err(TelemetryError::Invalid(
+                        "query observation callback not invoked".into(),
+                    ));
+                }
+                result
+            })
+            .map_err(|error| query_failure(state, error))
     })
 }
 
@@ -562,29 +584,30 @@ unsafe extern "C" fn finish_query(
     transport::status_boundary(|| {
         let state = unsafe { state(context)? };
         state
-            .lifetime
-            .with_active(|| {
-                let result: QueryObservationResult = query_record(state, bytes)?;
-                let entry = query_entry(state, token)?;
-                let mut queries = state.queries.lock().map_err(|_| TelemetryError::Poisoned)?;
-                if !queries
-                    .entries
-                    .get(&token.lease)
-                    .is_some_and(|value| Arc::ptr_eq(value, &entry))
-                {
-                    return Err(TelemetryError::Invalid(
-                        "stale native query observation token".into(),
-                    ));
-                }
-                queries.entries.remove(&token.lease);
-                drop(queries);
-                let mut observation = entry.observation.try_write().map_err(|_| {
-                    TelemetryError::Invalid(
-                        "native query observation is busy; cancellation is pending".into(),
-                    )
-                })?;
-                let mut observation = observation.take().ok_or(TelemetryError::Retired)?;
-                observation.finish(result)
+            .traced(|| {
+                state.lifetime.with_active(|| {
+                    let result: QueryObservationResult = query_record(state, bytes)?;
+                    let entry = query_entry(state, token)?;
+                    let mut queries = state.queries.lock().map_err(|_| TelemetryError::Poisoned)?;
+                    if !queries
+                        .entries
+                        .get(&token.lease)
+                        .is_some_and(|value| Arc::ptr_eq(value, &entry))
+                    {
+                        return Err(TelemetryError::Invalid(
+                            "stale native query observation token".into(),
+                        ));
+                    }
+                    queries.entries.remove(&token.lease);
+                    drop(queries);
+                    let mut observation = entry.observation.try_write().map_err(|_| {
+                        TelemetryError::Invalid(
+                            "native query observation is busy; cancellation is pending".into(),
+                        )
+                    })?;
+                    let mut observation = observation.take().ok_or(TelemetryError::Retired)?;
+                    observation.finish(result)
+                })
             })
             .map_err(|error| query_failure(state, error))
     })
@@ -594,11 +617,12 @@ unsafe extern "C" fn query_event(context: *mut c_void, bytes: abi::BorrowedBytes
     transport::status_boundary(|| {
         let state = unsafe { state(context)? };
         state
-            .lifetime
-            .with_active(|| {
-                state
-                    .backend
-                    .query_observation_event(query_record(state, bytes)?)
+            .traced(|| {
+                state.lifetime.with_active(|| {
+                    state
+                        .backend
+                        .query_observation_event(query_record(state, bytes)?)
+                })
             })
             .map_err(|error| query_failure(state, error))
     })
@@ -632,20 +656,22 @@ unsafe extern "C" fn release(context: *mut c_void) {
 fn submission(context: *mut c_void, bytes: abi::BorrowedBytes, span: bool) -> u32 {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let state = unsafe { state(context)? };
-        let value = state.lifetime.with_active(|| {
-            let bytes = unsafe {
-                transport::borrowed_bytes(bytes, state.backend.config().limits.record_bytes)
-            }
-            .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
-            if span {
-                Ok(state.backend.submit_encoded_span(bytes))
-            } else {
-                let record = decode_telemetry::<TelemetryLogRecord>(
-                    bytes,
-                    state.backend.config().limits.record_bytes,
-                )?;
-                Ok(state.backend.submit_log(&record))
-            }
+        let value = state.traced(|| {
+            state.lifetime.with_active(|| {
+                let bytes = unsafe {
+                    transport::borrowed_bytes(bytes, state.backend.config().limits.record_bytes)
+                }
+                .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
+                if span {
+                    Ok(state.backend.submit_encoded_span(bytes))
+                } else {
+                    let record = decode_telemetry::<TelemetryLogRecord>(
+                        bytes,
+                        state.backend.config().limits.record_bytes,
+                    )?;
+                    Ok(state.backend.submit_log(&record))
+                }
+            })
         });
         if value.is_err() {
             state.backend.diagnostics().record(TelemetryLoss::Invalid);

@@ -364,6 +364,14 @@ impl HistogramFn for ForeignMetric {
     }
 }
 
+/// Whether the calling thread is inside a plugin built on this library that
+/// shares the caller's `tracing`: a statically linked plugin records with its
+/// own capture dispatcher, so a host recording its own spans from a plugin
+/// callback must restore its dispatcher first.
+pub fn plugin_spans_captured() -> bool {
+    crate::telemetry_capture::capturing()
+}
+
 /// # Safety
 /// Tables/buffers and the one-call callback state obey the telemetry V2 contract.
 pub unsafe extern "C" fn with_scope(

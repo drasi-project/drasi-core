@@ -129,6 +129,9 @@ impl BootstrapBinding {
                 .unit(operation::BIND_INPUTS, &wire::encode(&bindings)?)
                 .await?;
         }
+        // One `bootstrap.snapshot` observation per actual snapshot read, never
+        // for a completed bootstrap that only resumes.
+        let mut read = None;
         let mut snapshot = if let Mode::Durable(state) = &self.mode {
             let state = state.clone();
             let mut status: BootstrapStatus =
@@ -211,7 +214,11 @@ impl BootstrapBinding {
             } else if preparation != BootstrapPreparation::Ready
                 || status.complete && provider.has_pending_snapshot()?
             {
-                if !status.reset_allowed {
+                // A volatile view holds no committed state to protect, so it is
+                // rebuilt from a fresh snapshot under any recovery policy.
+                let volatile = state.durability().process_restart
+                    != drasi_core_types::interface::FailureSurvival::Guaranteed;
+                if !status.reset_allowed && !volatile {
                     return Err(anyhow::Error::new(
                         drasi_computation_contracts::QueryRecoveryError::SourceResetRequired,
                     )
@@ -244,6 +251,7 @@ impl BootstrapBinding {
                     .await?;
                 return Ok(replay);
             }
+            read = Some(drasi_lib::observability::SnapshotRead::begin()?);
             provider.open_snapshot(state).await?
         } else {
             let mut preparation = provider.prepare_with_state(&FreshRead).await?;
@@ -256,6 +264,7 @@ impl BootstrapBinding {
                 preparation == BootstrapPreparation::Ready,
                 "volatile bootstrap requires a fresh snapshot"
             );
+            read = Some(drasi_lib::observability::SnapshotRead::begin()?);
             let snapshot = provider.open_snapshot(Arc::new(FreshRead)).await?;
             anyhow::ensure!(
                 !matches!(self.mode, Mode::Quiescent) || snapshot.watermarks.is_empty(),
@@ -263,42 +272,60 @@ impl BootstrapBinding {
             );
             snapshot
         };
-        for watermark in &snapshot.watermarks {
-            watermark.validate()?;
-        }
-        let mut active_bindings = bindings.map(<[InputBinding]>::to_vec);
-        while let Some(envelope) = snapshot.changes.next().await {
-            let input = InputEnvelope {
-                port: self.input.clone(),
-                envelope: envelope?,
-                execution_context: drasi_lib::observability::ExecutionContext::current(),
-            };
-            if let Some(bindings) = bindings {
-                let mut selected = bindings.to_vec();
-                if let Some(origin) = provider.input_origin(input.envelope.system().stream())? {
-                    selected.retain(|binding| {
-                        binding.input_port != input.port
-                            || &binding.stream != input.envelope.system().stream()
-                    });
-                    selected.push(InputBinding {
-                        input_port: input.port.clone(),
-                        output: origin,
-                        stream: input.envelope.system().stream().clone(),
-                    });
+        let streamed = async {
+            // The whole watermark set, including duplicates and its size, is
+            // validated before any snapshot change is read.
+            drasi_computation_plugin_sdk::bootstrap::validate_watermarks(
+                &snapshot
+                    .watermarks
+                    .iter()
+                    .cloned()
+                    .map(Into::into)
+                    .collect::<Vec<drasi_computation_plugin_sdk::bootstrap::Watermark>>(),
+            )?;
+            let mut active_bindings = bindings.map(<[InputBinding]>::to_vec);
+            while let Some(envelope) = snapshot.changes.next().await {
+                let input = InputEnvelope {
+                    port: self.input.clone(),
+                    envelope: envelope?,
+                    execution_context: drasi_lib::observability::ExecutionContext::current(),
+                };
+                if let Some(bindings) = bindings {
+                    let mut selected = bindings.to_vec();
+                    if let Some(origin) = provider.input_origin(input.envelope.system().stream())? {
+                        selected.retain(|binding| {
+                            binding.input_port != input.port
+                                || &binding.stream != input.envelope.system().stream()
+                        });
+                        selected.push(InputBinding {
+                            input_port: input.port.clone(),
+                            output: origin,
+                            stream: input.envelope.system().stream().clone(),
+                        });
+                    }
+                    if active_bindings.as_ref() != Some(&selected) {
+                        component
+                            .unit(operation::BIND_INPUTS, &wire::encode(&selected)?)
+                            .await?;
+                        active_bindings = Some(selected);
+                    }
                 }
-                if active_bindings.as_ref() != Some(&selected) {
-                    component
-                        .unit(operation::BIND_INPUTS, &wire::encode(&selected)?)
-                        .await?;
-                    active_bindings = Some(selected);
+                if let Some(read) = &mut read {
+                    read.input(input.envelope.changes().operations().len());
                 }
+                let bytes = wire::encode(&wire::Envelope::input(&input, codec)?)?;
+                component.unit(operation::BOOTSTRAP_INPUT, &bytes).await?;
             }
-            let bytes = wire::encode(&wire::Envelope::input(&input, codec)?)?;
-            component.unit(operation::BOOTSTRAP_INPUT, &bytes).await?;
+            let mut watermarks = std::mem::take(&mut snapshot.watermarks);
+            drop(snapshot);
+            watermarks.extend(provider.complete_snapshot().await?);
+            Ok::<_, anyhow::Error>(watermarks)
         }
-        let mut watermarks = std::mem::take(&mut snapshot.watermarks);
-        drop(snapshot);
-        watermarks.extend(provider.complete_snapshot().await?);
+        .await;
+        if let Some(read) = read.take() {
+            read.finish(streamed.is_ok());
+        }
+        let watermarks = streamed?;
         let state = provider.completion_state()?;
         let replay = self.input_replay(provider.as_ref())?;
         let completion = if !matches!(self.mode, Mode::Quiescent) {

@@ -420,7 +420,6 @@ mod traces {
     }
 
     #[tokio::test]
-    #[ignore = "query plugin gap: bootstrap at graph start emits no query.bootstrap span to the host subscriber"]
     async fn bootstrap_is_one_linked_root_without_per_row_details() {
         for rows in [0, 1, 25] {
             let spans = bootstrap_case(rows, false).await;
@@ -475,7 +474,6 @@ mod traces {
     }
 
     #[tokio::test]
-    #[ignore = "query plugin gap: bootstrap at graph start emits no query.bootstrap span to the host subscriber"]
     async fn bootstrap_error_is_not_success() {
         let spans = bootstrap_case(2, true).await;
         let bootstrap = spans

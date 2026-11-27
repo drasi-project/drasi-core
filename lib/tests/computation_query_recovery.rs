@@ -400,7 +400,6 @@ fn bootstrap(calls: Arc<AtomicUsize>) -> plugin_query::Bindings {
 }
 
 #[tokio::test]
-#[ignore = "query plugin gap: the plugin reads a bootstrap snapshot's changes before validating its watermarks (over-limit or duplicate watermark sets)"]
 async fn invalid_bootstrap_watermarks_fail_before_reading_or_publishing_snapshot() {
     for duplicate in [false, true] {
         let failed = run(
