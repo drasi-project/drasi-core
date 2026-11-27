@@ -1797,32 +1797,56 @@ runtime is retired:
 
 The keep/port/delete decisions for the tests are recorded with the legacy
 removal plan (activity 6 test map). The port found query-plugin gaps that the
-old evaluator covered; each affected test is ignored with an
-`ignore = "query plugin gap: ..."` reason:
+old evaluator covered. Activity 6b closed each one and re-enabled its test:
 
-- a plugin query does not check its committed-input owner against the source's
-  consumer progress set (an impostor owner is accepted);
-- a plugin query over `LegacyIndexProviderAdapter` (configured storage backends)
-  does not recover rows and checkpoints on reopen, while the same query over
-  `RocksDbComputationProvider` does;
-- bootstrap watermarks are validated after the snapshot's changes are read;
-- edge bootstrap requests do not carry the query's labels, a local bootstrap
-  seed does not take precedence over input bootstrap, a restarted volatile
-  query does not reset and rebootstrap under strict recovery, and a query added
-  before its input edges are connected cannot bootstrap over them;
-- bootstrap and processing-phase spans of the plugin do not reach the host's
-  tracing subscriber;
-- replacing a running plugin query through the QoS shared reconciliation fails
-  with "native update requires its declared pause/stop boundary";
-- Garnet declares no storage durability, so a persistent plugin query refuses it;
-- eleven `QueryReplayTransformer` recovery scenarios could not be expressed in
-  drasi-lib tests and need a home in host-sdk tests.
+- edge bootstrap requests carry the labels the query reads; a `bootstrap`
+  resource is the query's local seed and replaces bootstrap over its inputs; a
+  restarted volatile query refreshes its view under `Strict` recovery; a query
+  whose inputs are connected after it is added bootstraps over them
+  (`lib/tests/computation_graph_bootstrap.rs`);
+- the whole bootstrap watermark set is validated before any snapshot change is
+  read (`lib/tests/computation_query_recovery.rs`);
+- an impostor committed-input owner is refused: the producer fails activation
+  with the actual owner (`lib/tests/computation_queries.rs`). The check already
+  existed; only the test was wrong;
+- rows and checkpoints recover on reopen over the RocksDB index provider plugin
+  (`computation_query_recovery.rs::rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen`,
+  which replaces the `LegacyIndexProviderAdapter` variant);
+- Garnet declares its storage durability (option `durability`:
+  `processRestart` or `powerLoss`) and reads paged output and live results
+  (`lib-integration-tests/tests/computation_garnet_recovery.rs`). Garnet's live
+  results are a plain hash, so each page reads all keys (O(n) per page);
+- a running plugin query is replaced or updated in place at its declared
+  pause boundary under QoS reconciliation (`computation_qos`,
+  `computation_queries.rs::an_exhausted_plugin_query_is_updated_in_place`);
+- `query.bootstrap` and `bootstrap.snapshot` spans reach the host subscriber
+  for a statically linked plugin (`lib/tests/asynchronous_observability.rs`);
+- the eleven `QueryReplayTransformer` scenarios run against the plugin in
+  `components/host-sdk/tests/native_query_plugin/consumer_replay.rs`. A volatile
+  plugin reset starts a new output incarnation, so the reset scenario expects a
+  new identity;
+- a shutdown after `stop_query` completes: a stop for shutdown releases a send
+  blocked on a stopped consumer (`lib-integration-tests/tests/shutdown_reopen.rs`);
+- the intermittent hang of the application-host update test: update planning
+  waits for an in-flight creation attempt to settle instead of planning an
+  accepted update against a transient `Creating` state
+  (`lib-integration-tests/tests/native_application_host.rs`, 60 concurrent runs).
+
+Two ignored tests were not plugin gaps; the retired linked query behaved the
+same way:
+
+- an unconnected output is a valid declaration, not a wait. The developer guide
+  lesson and its test now show that the components start and that a later
+  relationship connects them;
+- a graceful stop delivers retained output before it stops, so a sink handler
+  that never finishes makes shutdown report its missed deadline while cleanup
+  completes (`lib/examples/stockroom_native_persistent.rs` expects that report).
 
 **What remains:** Drasi Server's `ContinuousQueryFactory::default()` lookup
 (`drasi-server/src/computation.rs:335`) and its use of
 `DrasiLib::default_middleware_registry()` (`src/computation.rs:607`) move to the
-query plugin in phase 2; the gaps above; removing the test fixture when
-drasi-lib's unit tests move to plugin-backed tests.
+query plugin in phase 2; removing the test fixture when drasi-lib's unit tests
+move to plugin-backed tests.
 
 <a id="cw-108"></a>
 
