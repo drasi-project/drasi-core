@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::{
-    channels::{ComponentEvent, ComponentEventBroadcastSender, ComponentType},
+    component_events::{ComponentEvent, ComponentEventBroadcastSender, ComponentType},
     observability::ComponentEventHistory,
 };
 use std::sync::Mutex as SyncMutex;

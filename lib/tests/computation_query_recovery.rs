@@ -144,7 +144,7 @@ impl ComputationBootstrapProvider for InvalidWatermarks {
             } else {
                 Some(bytes::Bytes::from(vec![
                     0;
-                    drasi_lib::sources::SourceBase::MAX_SOURCE_POSITION_BYTES
+                    drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES
                         + 1
                 ]))
             },
@@ -2169,7 +2169,7 @@ mod persistent {
                     2,
                     bytes::Bytes::from(vec![
                         0;
-                        drasi_lib::sources::SourceBase::MAX_SOURCE_POSITION_BYTES
+                        drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES
                             + 1
                     ]),
                 ),

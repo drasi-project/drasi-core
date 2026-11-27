@@ -67,7 +67,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, RwLock};
 
-use crate::channels::ComponentType;
+use crate::component_events::ComponentType;
 use crate::computation::v1::{ComponentRole, ComponentSemanticKind};
 use crate::ComponentId;
 

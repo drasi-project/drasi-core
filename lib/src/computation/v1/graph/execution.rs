@@ -318,7 +318,7 @@ impl<T: Send + 'static> Tasks<T> {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .insert(id, task.clone());
-        if let Err(error) = crate::context::workers::try_spawn_owned_worker(&task.join, work) {
+        if let Err(error) = crate::workers::try_spawn_owned_worker(&task.join, work) {
             self.entries
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
@@ -402,10 +402,8 @@ impl<T: Send + 'static> Tasks<T> {
                 let join = self.wait(id, task.clone());
                 async move {
                     tokio::time::timeout(timeout, join).await.map_err(|_| {
-                        task.identity.error(
-                            crate::context::workers::WorkerCleanupError::TimedOut { timeout }
-                                .into(),
-                        )
+                        task.identity
+                            .error(crate::workers::WorkerCleanupError::TimedOut { timeout }.into())
                     })?
                 }
             })

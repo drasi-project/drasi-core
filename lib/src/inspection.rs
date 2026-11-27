@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use futures::stream::{self, Stream};
 
-use crate::channels::ComponentEvent;
+use crate::component_events::ComponentEvent;
 use crate::computation::runtime::Runtime;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::error::{DrasiError, OperationSubject};
@@ -130,7 +130,7 @@ impl InspectionAPI {
     pub async fn get_source_status_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<crate::channels::ComponentStatus> {
+    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
         self.computation
             .component_status(id, "source")
@@ -218,7 +218,7 @@ impl InspectionAPI {
     pub async fn get_query_status_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<crate::channels::ComponentStatus> {
+    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
         self.computation
             .component_status(id, "query")
@@ -247,7 +247,7 @@ impl InspectionAPI {
         // First verify the query exists via its status.
         let status = self.get_query_status_by_id(id).await?;
 
-        if status != crate::channels::ComponentStatus::Running {
+        if status != crate::component_events::ComponentStatus::Running {
             return Err(DrasiError::invalid_state(format!(
                 "Query '{id}' is not running"
             )));
@@ -359,7 +359,7 @@ impl InspectionAPI {
     pub async fn get_reaction_status_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<crate::channels::ComponentStatus> {
+    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
         self.computation
             .component_status(id, "reaction")
@@ -817,7 +817,7 @@ impl InspectionAPI {
     pub async fn get_source_status_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<crate::channels::ComponentStatus> {
+    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
         let id = self
             .computation
@@ -848,7 +848,7 @@ impl InspectionAPI {
     pub async fn get_query_status_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<crate::channels::ComponentStatus> {
+    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
         let id = self.computation.component_id_by_name(name, Some("query"))?;
         self.get_query_status_by_id(&id).await
@@ -886,7 +886,7 @@ impl InspectionAPI {
     pub async fn get_reaction_status_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<crate::channels::ComponentStatus> {
+    ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
         let id = self
             .computation

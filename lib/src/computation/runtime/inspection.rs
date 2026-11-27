@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::{
-    channels::{ComponentEvent, ComponentType},
+    component_events::{ComponentEvent, ComponentType},
     config::{QueryRuntime, ReactionRuntime, SourceRuntime},
     observability::{ComponentLogKey, ComponentLogType, LogMessage},
 };

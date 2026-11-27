@@ -239,10 +239,8 @@ impl ResourceTasks {
                 let result = tokio::time::timeout(timeout, job.wait())
                     .await
                     .map_err(|_| {
-                        job.identity.error(
-                            crate::context::workers::WorkerCleanupError::TimedOut { timeout }
-                                .into(),
-                        )
+                        job.identity
+                            .error(crate::workers::WorkerCleanupError::TimedOut { timeout }.into())
                     });
                 (job, result.and_then(|result| result))
             })

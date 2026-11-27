@@ -23,7 +23,7 @@
 
 pub mod label_extractor;
 pub mod manager;
-pub mod output_state;
+pub use crate::query_results as output_state;
 pub mod priority_queue;
 pub mod subscription_builder;
 pub mod traits;

@@ -327,8 +327,8 @@ async fn native_snapshot_retains_cleanup_across_cancelled_and_timed_out_stop() -
             .expect_err("unobserved server cleanup");
         anyhow::ensure!(
             matches!(
-                error.downcast_ref::<drasi_lib::context::workers::WorkerCleanupError>(),
-                Some(drasi_lib::context::workers::WorkerCleanupError::TimedOut { .. })
+                error.downcast_ref::<drasi_lib::workers::WorkerCleanupError>(),
+                Some(drasi_lib::workers::WorkerCleanupError::TimedOut { .. })
             ),
             "{error:#}"
         );

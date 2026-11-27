@@ -13,19 +13,15 @@
 // limitations under the License.
 
 use drasi_core::models::SourceChange;
-use drasi_core_types::{ComponentId, StreamId};
+use drasi_core_types::ComponentId;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 
-/// Trait for types that have a timestamp, required for priority queue ordering
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum OrderingStream {
-    Component(ComponentId),
-    Stream(StreamId),
-    Scheduled,
-}
+pub use crate::component_events::*;
+
+pub use crate::computation::v1::ordered_heap::OrderingStream;
 
 /// Timestamp and producer ordering facts used by the priority queue.
 pub trait Timestamped {
@@ -42,156 +38,6 @@ pub trait Timestamped {
     fn ordering_tie_breaker(&self) -> Option<(usize, u64)> {
         None
     }
-}
-
-/// Type of Drasi component
-///
-/// Used for identifying component types in events and monitoring.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum ComponentType {
-    Source,
-    Query,
-    Reaction,
-    BootstrapProvider,
-    IdentityProvider,
-}
-
-/// Execution status of a Drasi component
-///
-/// `ComponentStatus` represents the current lifecycle state of sources, queries, and reactions.
-/// Components transition through these states during their lifecycle, from creation through
-/// execution to shutdown.
-///
-/// # Status Lifecycle
-///
-/// A typical component lifecycle follows this progression:
-///
-/// ```text
-/// Added → Starting → Running → Stopping → Stopped
-///              ↓                              ↓
-///            Error                         Removed
-/// ```
-///
-/// # Status Values
-///
-/// - **Added**: Component has been registered in the graph but not yet started
-/// - **Starting**: Component is initializing (connecting to resources, loading data, etc.)
-/// - **Running**: Component is actively processing (ingesting, querying, or delivering)
-/// - **Stopping**: Component is shutting down gracefully
-/// - **Stopped**: Component is not running (stopped after previously running)
-/// - **Removed**: Component has been removed from the graph
-/// - **Error**: Component encountered an error and cannot continue (see error_message)
-///
-/// # Usage
-///
-/// Status is available through runtime information methods on [`DrasiLib`](crate::DrasiLib):
-///
-/// - [`get_source_status_by_name()`](crate::DrasiLib::get_source_status_by_name)
-/// - [`get_query_status_by_name()`](crate::DrasiLib::get_query_status_by_name)
-/// - [`get_reaction_status_by_name()`](crate::DrasiLib::get_reaction_status_by_name)
-///
-/// And through runtime info structs:
-///
-/// - [`SourceRuntime`](crate::SourceRuntime)
-/// - [`QueryRuntime`](crate::QueryRuntime)
-/// - [`ReactionRuntime`](crate::ReactionRuntime)
-///
-/// # Examples
-///
-/// ## Monitoring Component Status
-///
-/// ```no_run
-/// use drasi_lib::{DrasiLib, ComponentStatus};
-///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder().with_id("my-server").build().await?;
-/// core.start().await?;
-///
-/// // Check source status
-/// let source_status = core.get_source_status_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-/// match source_status {
-///     ComponentStatus::Running => println!("Source is running"),
-///     ComponentStatus::Error => println!("Source has errors"),
-///     ComponentStatus::Starting => println!("Source is starting up"),
-///     _ => println!("Source status: {:?}", source_status),
-/// }
-///
-/// // Get detailed info with status
-/// let source_info = core.get_source_info_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-/// if source_info.status == ComponentStatus::Error {
-///     if let Some(error) = source_info.error_message {
-///         eprintln!("Error: {}", error);
-///     }
-/// }
-/// # Ok(())
-/// # }
-/// ```
-///
-/// ## Waiting for Component to Start
-///
-/// ```no_run
-/// use drasi_lib::{DrasiLib, ComponentStatus};
-/// use tokio::time::{sleep, Duration};
-///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder().with_id("my-server").build().await?;
-/// core.start_source_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-///
-/// // Poll until source is running
-/// loop {
-///     let status = core.get_source_status_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-///     match status {
-///         ComponentStatus::Running => break,
-///         ComponentStatus::Error => return Err("Source failed to start".into()),
-///         _ => sleep(Duration::from_millis(100)).await,
-///     }
-/// }
-/// println!("Source is now running");
-/// # Ok(())
-/// # }
-/// ```
-///
-/// ## Checking All Components
-///
-/// ```no_run
-/// use drasi_lib::{DrasiLib, ComponentStatus};
-///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder().with_id("my-server").build().await?;
-/// core.start().await?;
-///
-/// // Check all sources
-/// let sources = core.list_sources().await?;
-/// for component in sources {
-///     println!("Source {}: {:?}", component.id, component.status);
-/// }
-///
-/// // Check all queries
-/// let queries = core.list_queries().await?;
-/// for component in queries {
-///     println!("Query {}: {:?}", component.id, component.status);
-/// }
-///
-/// // Check all reactions
-/// let reactions = core.list_reactions().await?;
-/// for component in reactions {
-///     println!("Reaction {}: {:?}", component.id, component.status);
-/// }
-/// # Ok(())
-/// # }
-/// ```
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum ComponentStatus {
-    /// Component has been registered in the graph but not yet started.
-    Added,
-    Starting,
-    Running,
-    Stopping,
-    Stopped,
-    /// Component has been removed from the graph.
-    Removed,
-    Reconfiguring,
-    Error,
 }
 
 /// A source change event with metadata for dispatching to queries.
@@ -266,15 +112,7 @@ pub struct SubscriptionResponse {
         Option<tokio::sync::oneshot::Receiver<anyhow::Result<crate::bootstrap::BootstrapResult>>>,
 }
 
-/// Subscription response from Query to Reaction
-pub struct QuerySubscriptionResponse {
-    pub query_id: ComponentId,
-    pub receiver: Box<dyn super::ChangeReceiver<QueryResult>>,
-    /// Query result sequence at subscribe time. Trigger fresh start uses this
-    /// as the skip cutoff so later live results already in `receiver` are not
-    /// dropped by a subsequent head sample.
-    pub as_of_sequence: u64,
-}
+pub use crate::query_results::QuerySubscriptionResponse;
 
 pub use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
 
@@ -294,19 +132,6 @@ impl Timestamped for QueryResult {
 /// Arc-wrapped QueryResult for zero-copy distribution
 pub type ArcQueryResult = Arc<QueryResult>;
 
-/// Lifecycle event emitted when a component's status changes.
-///
-/// Broadcast via the component event channel to all subscribers.
-/// Used for monitoring, logging, and reactive lifecycle coordination.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ComponentEvent {
-    pub component_id: ComponentId,
-    pub component_type: ComponentType,
-    pub status: ComponentStatus,
-    pub timestamp: chrono::DateTime<chrono::Utc>,
-    pub message: Option<String>,
-}
-
 /// Control messages for component lifecycle management.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ControlMessage {
@@ -316,11 +141,6 @@ pub enum ControlMessage {
     Shutdown,
 }
 
-pub type ComponentEventBroadcastSender = broadcast::Sender<ComponentEvent>;
-pub type ComponentEventBroadcastReceiver = broadcast::Receiver<ComponentEvent>;
-/// MPSC event transport used by ordinary Host SDK callbacks.
-pub type ComponentEventSender = mpsc::Sender<ComponentEvent>;
-pub type ComponentEventReceiver = mpsc::Receiver<ComponentEvent>;
 pub type ControlMessageReceiver = mpsc::Receiver<ControlMessage>;
 pub type ControlMessageSender = mpsc::Sender<ControlMessage>;
 

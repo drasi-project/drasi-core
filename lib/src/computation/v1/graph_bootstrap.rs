@@ -1803,7 +1803,7 @@ impl IndependentStateProvider for ProviderServer {
                 let _ = terminal.send(message);
                 stopped
             };
-            crate::context::workers::try_spawn_owned_worker(
+            crate::workers::try_spawn_owned_worker(
                 &scan.worker,
                 crate::observability::ExecutionScope::capture().scope(work),
             )
@@ -1882,7 +1882,7 @@ impl ProviderServer {
             }
             Ok(())
         };
-        crate::context::workers::try_spawn_owned_worker(
+        crate::workers::try_spawn_owned_worker(
             &scan.worker,
             crate::observability::ExecutionScope::capture().scope(work),
         )?;

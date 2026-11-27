@@ -520,7 +520,7 @@ impl Runtime {
         })
     }
 
-    pub(crate) fn event_sender(&self) -> crate::channels::ComponentEventBroadcastSender {
+    pub(crate) fn event_sender(&self) -> crate::component_events::ComponentEventBroadcastSender {
         self.events.broadcast.clone()
     }
 

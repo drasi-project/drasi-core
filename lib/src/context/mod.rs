@@ -61,7 +61,7 @@ use crate::state_store::StateStoreProvider;
 use crate::wal::WalProvider;
 
 pub mod resource_observer;
-pub mod workers;
+pub use crate::workers;
 
 pub use resource_observer::{ComponentResource, ComponentResourceObserver, PluginOrigin};
 

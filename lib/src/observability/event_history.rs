@@ -23,7 +23,7 @@ use std::collections::{HashMap, VecDeque};
 
 use tokio::sync::broadcast;
 
-use crate::channels::{ComponentEvent, ComponentStatus};
+use crate::component_events::{ComponentEvent, ComponentStatus};
 use crate::ComponentId;
 
 /// Default maximum number of events to retain per component.
@@ -237,7 +237,7 @@ impl ComponentEventHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channels::ComponentType;
+    use crate::component_events::ComponentType;
     use chrono::Utc;
 
     fn create_test_event(

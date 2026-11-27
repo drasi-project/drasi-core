@@ -528,7 +528,7 @@ fn append_watermarks(
                 .position
                 .as_ref()
                 .is_none_or(|position| position.len()
-                    <= crate::sources::SourceBase::MAX_SOURCE_POSITION_BYTES),
+                    <= drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES),
             "composite bootstrap source position exceeds the checkpoint bound"
         );
         anyhow::ensure!(

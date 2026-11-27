@@ -12,16 +12,66 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Query-result exchange types used by the runtime, plugins and snapshot readers.
+//! Query-result exchange types used by the runtime, plugins and snapshot readers:
+//! snapshots, outbox reads and live result subscriptions.
 //! Query execution and result-state ownership live in the computation runtime.
 
 use std::pin::Pin;
 use std::sync::Arc;
 
+use anyhow::Result;
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_stream::Stream;
 
-use crate::channels::QueryResult;
+pub use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
+
+use crate::observability::ExecutionContext;
+
+/// A delivered change and the execution context it was published under.
+#[derive(Clone, Debug)]
+pub struct ChangeMessage<T> {
+    pub payload: Arc<T>,
+    pub execution_context: ExecutionContext,
+}
+
+impl<T> ChangeMessage<T> {
+    pub fn new(payload: Arc<T>, execution_context: ExecutionContext) -> Self {
+        Self {
+            payload,
+            execution_context,
+        }
+    }
+
+    pub fn capture(payload: Arc<T>) -> Self {
+        Self::new(payload, ExecutionContext::current())
+    }
+}
+
+/// Trait for receiving changes from a dispatcher
+#[async_trait]
+pub trait ChangeReceiver<T>: Send + Sync
+where
+    T: Clone + Send + Sync + 'static,
+{
+    /// Receive the next change
+    async fn recv(&mut self) -> Result<Arc<T>>;
+
+    /// A receiver without a portable context capability returns the default context.
+    async fn recv_message(&mut self) -> Result<ChangeMessage<T>> {
+        Ok(ChangeMessage::new(self.recv().await?, Default::default()))
+    }
+}
+
+/// Subscription response from Query to Reaction
+pub struct QuerySubscriptionResponse {
+    pub query_id: drasi_core_types::ComponentId,
+    pub receiver: Box<dyn ChangeReceiver<QueryResult>>,
+    /// Query result sequence at subscribe time. Trigger fresh start uses this
+    /// as the skip cutoff so later live results already in `receiver` are not
+    /// dropped by a subsequent head sample.
+    pub as_of_sequence: u64,
+}
 
 /// Wire envelope pairing a row's engine-stamped `row_signature` with its data.
 ///
@@ -69,7 +119,7 @@ pub enum FetchError {
     /// (e.g., Error, Stopped). The snapshot/outbox may be incomplete.
     #[error("Query is not running (status: {status:?})")]
     NotRunning {
-        status: crate::channels::ComponentStatus,
+        status: crate::component_events::ComponentStatus,
     },
     /// The bootstrap did not complete within the allowed timeout.
     #[error("Timed out waiting for query to finish bootstrapping")]

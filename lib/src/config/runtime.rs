@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use super::schema::QueryConfig;
 use super::{ComponentId, ComponentName};
-use crate::channels::ComponentStatus;
+use crate::component_events::ComponentStatus;
 use crate::identity::IdentityProvider;
 use crate::indexes::IndexBackendPlugin;
 use crate::indexes::IndexFactory;

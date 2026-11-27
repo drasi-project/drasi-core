@@ -16,7 +16,7 @@ use std::sync::{Arc, Weak};
 use tokio::sync::RwLock;
 
 use crate::{
-    channels::{ComponentEvent, ComponentEventBroadcastReceiver, ComponentStatus},
+    component_events::{ComponentEvent, ComponentEventBroadcastReceiver, ComponentStatus},
     computation::{
         runtime::Runtime,
         v1::{ComputationInspector, GraphEntityId},

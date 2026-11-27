@@ -261,6 +261,7 @@ mod plugin_reaction;
 pub use plugin_reaction::*;
 mod pipeline;
 pub use pipeline::*;
+pub(crate) mod ordered_heap;
 mod ranked_pipe;
 pub use ranked_pipe::*;
 mod query_scheduling;

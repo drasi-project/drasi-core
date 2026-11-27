@@ -80,7 +80,7 @@ struct Entry {
     execution_context: ExecutionContext,
 }
 
-impl crate::channels::priority_queue::QueueOrder for Entry {
+impl super::ordered_heap::QueueOrder for Entry {
     fn priority_time(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         self.key.0
     }
@@ -91,7 +91,7 @@ impl crate::channels::priority_queue::QueueOrder for Entry {
 
 #[derive(Default)]
 struct State {
-    heap: crate::channels::priority_queue::OrderedHeap<Entry>,
+    heap: super::ordered_heap::OrderedHeap<Entry>,
     bindings: BTreeMap<usize, (Arc<Binding>, Closure)>,
     next_generation: u64,
     next_admission: u64,

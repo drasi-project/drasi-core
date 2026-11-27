@@ -22,12 +22,12 @@
 
 use futures::{stream::Stream, StreamExt};
 
-use crate::channels::{ComponentEvent, ComponentStatus};
+use crate::component_events::{ComponentEvent, ComponentStatus};
 use crate::component_ops::map_component_error;
 use crate::config::{ComponentId, QueryConfig, QueryRuntime};
 use crate::error::Result;
 use crate::lib_core::DrasiLib;
-use crate::queries::QueryResultSubscription;
+use crate::query_results::QueryResultSubscription;
 use crate::ComponentName;
 
 impl DrasiLib {
@@ -530,7 +530,7 @@ impl DrasiLib {
 
 #[cfg(test)]
 mod tests {
-    use crate::channels::ComponentStatus;
+    use crate::component_events::ComponentStatus;
     use crate::error::DrasiError;
     use crate::sources::tests::TestMockSource;
     use crate::test_helpers::creation::BuilderFixtures;

@@ -1812,7 +1812,7 @@ impl SourceBase {
     /// Cancellation or a five-second timeout retains an unfinished handle for
     /// subsequent cleanup. Source tasks must use cooperative async I/O.
     pub async fn abort_and_join_task(&self) -> Result<()> {
-        crate::context::workers::cancel_owned_worker(
+        crate::workers::cancel_owned_worker(
             &mut *self.task_handle.write().await,
             std::time::Duration::from_secs(5),
         )
@@ -1832,21 +1832,19 @@ impl SourceBase {
 
         {
             let mut task = self.task_handle.write().await;
-            match crate::context::workers::join_owned_worker(
-                &mut task,
-                std::time::Duration::from_secs(5),
-            )
-            .await
-            .map_err(|error| {
-                anyhow::Error::new(error).context(format!("Source '{}' worker cleanup", self.id))
-            })? {
-                crate::context::workers::WorkerCompletion::Completed(()) => {
+            match crate::workers::join_owned_worker(&mut task, std::time::Duration::from_secs(5))
+                .await
+                .map_err(|error| {
+                    anyhow::Error::new(error)
+                        .context(format!("Source '{}' worker cleanup", self.id))
+                })? {
+                crate::workers::WorkerCompletion::Completed(()) => {
                     info!("Source '{}' task completed successfully", self.id);
                 }
-                crate::context::workers::WorkerCompletion::Cancelled => {
+                crate::workers::WorkerCompletion::Cancelled => {
                     warn!("Source '{}' cancelled task has been joined", self.id);
                 }
-                crate::context::workers::WorkerCompletion::Absent => {}
+                crate::workers::WorkerCompletion::Absent => {}
             }
         }
 
@@ -2005,7 +2003,7 @@ mod tests {
         .unwrap();
         let (release, wait) = std::sync::mpsc::channel();
         let (started, ready) = tokio::sync::oneshot::channel();
-        crate::context::workers::spawn_owned_blocking_worker(&base.task_handle, move || {
+        crate::workers::spawn_owned_blocking_worker(&base.task_handle, move || {
             started.send(()).unwrap();
             wait.recv().unwrap();
         })
@@ -2019,7 +2017,7 @@ mod tests {
         }
         assert!(base.task_handle.read().await.is_some());
         assert!(
-            crate::context::workers::spawn_owned_worker(&base.task_handle, async {})
+            crate::workers::spawn_owned_worker(&base.task_handle, async {})
                 .await
                 .is_err()
         );
@@ -2043,7 +2041,7 @@ mod tests {
         let error = base.abort_and_join_task().await.unwrap_err();
         assert!(matches!(
             error.downcast_ref(),
-            Some(crate::context::workers::WorkerCleanupError::Join(error)) if error.is_panic()
+            Some(crate::workers::WorkerCleanupError::Join(error)) if error.is_panic()
         ));
         assert!(base.task_handle.read().await.is_none());
     }

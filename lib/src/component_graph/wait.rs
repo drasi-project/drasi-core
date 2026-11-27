@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::ComponentGraphView;
-use crate::channels::ComponentStatus;
+use crate::component_events::ComponentStatus;
 
 /// Wait on authoritative computation publications, without polling or a second
 /// mutable component graph.

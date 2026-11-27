@@ -632,7 +632,7 @@ impl ReactionBase {
 
         {
             let mut subscription_tasks = self.subscription_tasks.write().await;
-            crate::context::workers::cancel_owned_workers(
+            crate::workers::cancel_owned_workers(
                 &mut subscription_tasks,
                 std::time::Duration::from_secs(2),
             )
@@ -648,21 +648,21 @@ impl ReactionBase {
             let mut task = self.processing_task.write().await;
             let timeout = std::time::Duration::from_secs(2);
             let completion = if graceful {
-                crate::context::workers::join_owned_worker_gracefully(&mut task, timeout).await
+                crate::workers::join_owned_worker_gracefully(&mut task, timeout).await
             } else {
-                crate::context::workers::join_owned_worker(&mut task, timeout).await
+                crate::workers::join_owned_worker(&mut task, timeout).await
             };
             match completion.map_err(|error| {
                 anyhow::Error::new(error)
                     .context(format!("Reaction '{}' processing worker cleanup", self.id))
             })? {
-                crate::context::workers::WorkerCompletion::Completed(()) => {
+                crate::workers::WorkerCompletion::Completed(()) => {
                     debug!("[{}] Processing task completed gracefully", self.id);
                 }
-                crate::context::workers::WorkerCompletion::Cancelled => {
+                crate::workers::WorkerCompletion::Cancelled => {
                     warn!("[{}] Cancelled processing task has been joined", self.id);
                 }
-                crate::context::workers::WorkerCompletion::Absent => {}
+                crate::workers::WorkerCompletion::Absent => {}
             }
         }
 
@@ -1236,7 +1236,7 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn graceful_stop_retains_a_submitted_blocking_operation() -> Result<()> {
-        use crate::context::workers::{spawn_owned_worker, WorkerCleanupError};
+        use crate::workers::{spawn_owned_worker, WorkerCleanupError};
 
         let base = ReactionBase::new(ReactionBaseParams::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000022b")

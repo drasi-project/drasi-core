@@ -17,11 +17,10 @@ use std::sync::Arc;
 use anyhow::Result;
 use async_trait::async_trait;
 
-use super::output_state::{FetchError, OutboxResponse, SnapshotResponse};
+use crate::query_results::{FetchError, OutboxResponse, SnapshotResponse};
 use crate::{
-    channels::{ComponentStatus, QuerySubscriptionResponse},
-    config::AssignedQueryConfig as QueryConfig,
-    metrics::QueryOutputMetrics,
+    component_events::ComponentStatus, config::AssignedQueryConfig as QueryConfig,
+    metrics::QueryOutputMetrics, query_results::QuerySubscriptionResponse,
 };
 
 /// Application-facing query contract implemented by graph-owned queries and

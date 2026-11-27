@@ -111,7 +111,7 @@
 //! The graph owns component lifecycle and declared resources. A borrowed service
 //! does not grant permission to commit unrelated state or retain it after
 //! replacement. Components must retain and join their own background work;
-//! cancelling a wait is not completed cleanup. See [`context::workers`],
+//! cancelling a wait is not completed cleanup. See [`workers`],
 //! [`management::ConfigurationSession`] and [`computation::v1::GraphRun`].
 //! Query readers observe an existing component; they do not own another evaluator.
 //!
@@ -144,6 +144,12 @@ pub mod test_support;
 
 /// Runtime context types for plugin service injection
 pub mod context;
+
+/// Component lifecycle status and status-change events.
+pub mod component_events;
+
+/// Owned background workers: spawning, cancellation and joined cleanup.
+pub mod workers;
 
 /// State store provider for persistent plugin state
 pub mod state_store;
@@ -187,8 +193,10 @@ pub mod inspection;
 /// Implementation of the root-exported `DrasiLib`; prefer the root import.
 #[cfg_attr(not(test), doc(hidden))]
 pub mod lib_core;
-/// Query read contracts, snapshot/outbox exchange types and ordinary API facades.
+/// Query read contracts and query API facades.
 pub mod queries;
+/// Query snapshot, outbox and live result exchange types.
+pub mod query_results;
 /// Ordinary reaction traits, base helpers and result-snapshot interfaces.
 pub mod reactions;
 /// Ordinary source traits, base helpers and subscription interfaces.
@@ -255,16 +263,16 @@ pub use error::{DrasiError, Result};
 pub use recovery::{ReactionRecoveryPolicy, RecoveryError, RecoveryPolicy};
 
 /// Component status type for monitoring component states
-pub use channels::ComponentStatus;
+pub use component_events::ComponentStatus;
 
 /// Component event for tracking lifecycle changes
-pub use channels::{ComponentEvent, ComponentType};
+pub use component_events::{ComponentEvent, ComponentType};
 
 /// Subscription response for source subscriptions
 pub use channels::SubscriptionResponse;
 
 /// Dispatch mode for configuring event routing (Broadcast or Channel)
-pub use channels::DispatchMode;
+pub use config::DispatchMode;
 
 /// Log level and log message types for component log streaming
 pub use observability::{ComponentLogType, LogLevel, LogMessage};

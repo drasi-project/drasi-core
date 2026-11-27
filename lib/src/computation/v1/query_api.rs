@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 use crate::{
     config::{AssignedQueryConfig, ResolvedQueryConfig as QueryConfig},
     metrics::QueryOutputMetrics,
-    queries::{FetchError, OutboxResponse, SnapshotResponse},
+    query_results::{FetchError, OutboxResponse, SnapshotResponse},
 };
 
 use super::{query_catalog::LocalQueryOutput, QueryResultsCatalog};
@@ -508,7 +508,7 @@ impl QueryApi {
                             requested,
                             oldest,
                             latest,
-                        } => FetchError::OutboxGap(crate::queries::output_state::OutboxGap {
+                        } => FetchError::OutboxGap(crate::query_results::OutboxGap {
                             requested,
                             earliest_available: oldest.unwrap_or(latest),
                             latest_sequence: latest,

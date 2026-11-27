@@ -10,11 +10,12 @@ use std::{
 
 use super::Runtime;
 use crate::{
-    channels::{ChangeReceiver, QueryResult, QuerySubscriptionResponse},
     computation::v1::*,
     config::AssignedQueryConfig as QueryConfig,
     metrics::QueryOutputMetrics,
-    queries::{FetchError, OutboxResponse, Query, SnapshotResponse},
+    queries::Query,
+    query_results::{ChangeReceiver, QueryResult, QuerySubscriptionResponse},
+    query_results::{FetchError, OutboxResponse, SnapshotResponse},
     ComponentStatus,
 };
 use async_trait::async_trait;
@@ -1229,14 +1230,15 @@ impl QueryResultReader {
 }
 
 #[async_trait]
-impl crate::channels::ChangeReceiver<crate::channels::QueryResult> for NativeReceiver {
-    async fn recv(&mut self) -> anyhow::Result<Arc<crate::channels::QueryResult>> {
+impl crate::query_results::ChangeReceiver<crate::query_results::QueryResult> for NativeReceiver {
+    async fn recv(&mut self) -> anyhow::Result<Arc<crate::query_results::QueryResult>> {
         Ok(self.recv_message().await?.payload)
     }
 
     async fn recv_message(
         &mut self,
-    ) -> anyhow::Result<crate::channels::ChangeMessage<crate::channels::QueryResult>> {
+    ) -> anyhow::Result<crate::query_results::ChangeMessage<crate::query_results::QueryResult>>
+    {
         let mut observed = self.control.subscribe_observed();
         loop {
             self.require_current()?;
@@ -1244,7 +1246,7 @@ impl crate::channels::ChangeReceiver<crate::channels::QueryResult> for NativeRec
                 result = self.receiver.receive_message_after_head() => {
                     let message = result?;
                     self.require_current()?;
-                    return Ok(crate::channels::ChangeMessage::new(
+                    return Ok(crate::query_results::ChangeMessage::new(
                         Arc::new(QueryChangeCodec::to_legacy_result(&message.envelope)?),
                         message.execution_context,
                     ));

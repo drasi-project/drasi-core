@@ -64,7 +64,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::channels::DispatchMode;
+use crate::config::DispatchMode;
 use crate::config::{
     DrasiLibConfig, QueryConfig, QueryInputConfig, QueryJoinConfig, QueryLanguage,
     QueryResultConfig,
@@ -1098,7 +1098,7 @@ impl Query {
             dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
-            outbox_capacity: crate::queries::output_state::DEFAULT_OUTBOX_CAPACITY,
+            outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
             bootstrap_timeout_secs: 300,
             bootstrap_provider: None,
         }
@@ -1122,7 +1122,7 @@ impl Query {
             dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
-            outbox_capacity: crate::queries::output_state::DEFAULT_OUTBOX_CAPACITY,
+            outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
             bootstrap_timeout_secs: 300,
             bootstrap_provider: None,
         }

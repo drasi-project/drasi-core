@@ -4,7 +4,7 @@
 //! Owned component-log capture and the process-scoped default logging service.
 
 use super::{ComponentLogKey, ComponentLogLayer, ComponentLogRegistry, LogLevel, LogMessage};
-use crate::context::workers::{
+use crate::workers::{
     join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCleanupError, WorkerCompletion,
 };
 use std::{

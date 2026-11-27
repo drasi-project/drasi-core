@@ -32,7 +32,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::channels::ComponentStatus;
+use crate::component_events::ComponentStatus;
 use crate::component_graph::GraphEdge;
 use crate::config::schema::AssignedQueryConfig as QueryConfig;
 

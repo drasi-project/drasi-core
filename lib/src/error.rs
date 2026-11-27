@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn aggregate_retains_all_causes_and_primary_downcasting() {
-        use crate::context::workers::WorkerCleanupError;
+        use crate::workers::WorkerCleanupError;
 
         let failures = OperationFailures::new(
             "shutdown failed",

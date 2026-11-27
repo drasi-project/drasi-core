@@ -894,7 +894,7 @@ impl QueryResultsCatalog {
         &self,
         id: &ComponentId,
         timeout: Duration,
-    ) -> anyhow::Result<crate::queries::SnapshotResponse> {
+    ) -> anyhow::Result<crate::query_results::SnapshotResponse> {
         let (snapshot, hash) = self.query_snapshot(id, timeout).await?;
         if let Some(metrics) = self.configured_metrics(&id.clone())? {
             metrics.record_snapshot_fetch();
@@ -907,16 +907,17 @@ impl QueryResultsCatalog {
         id: &ComponentId,
         after: u64,
         timeout: Duration,
-    ) -> std::result::Result<crate::queries::OutboxResponse, crate::queries::FetchError> {
+    ) -> std::result::Result<crate::query_results::OutboxResponse, crate::query_results::FetchError>
+    {
         let view = self.query_view(id, timeout).await.map_err(|error| {
             log::warn!("Native outbox is not available: {error:#}");
             if error
                 .downcast_ref::<tokio::time::error::Elapsed>()
                 .is_some()
             {
-                crate::queries::FetchError::TimedOut
+                crate::query_results::FetchError::TimedOut
             } else {
-                crate::queries::FetchError::NotRunning {
+                crate::query_results::FetchError::NotRunning {
                     status: crate::ComponentStatus::Error,
                 }
             }
@@ -1335,7 +1336,7 @@ mod tests {
                     deadline
                 )
                 .await,
-            Err(crate::queries::FetchError::TimedOut)
+            Err(crate::query_results::FetchError::TimedOut)
         ));
         query.stop(&lifecycle_contexts::stop()).await?;
         Ok(())
@@ -1676,7 +1677,7 @@ mod tests {
                     Duration::from_secs(1)
                 )
                 .await,
-            Err(crate::queries::FetchError::OutboxGap(_))
+            Err(crate::query_results::FetchError::OutboxGap(_))
         ));
         assert_eq!(
             catalog

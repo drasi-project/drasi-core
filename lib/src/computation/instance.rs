@@ -346,7 +346,7 @@ impl Entry {
             };
         let scope =
             crate::observability::ExecutionScope::capture().with_context(Default::default());
-        crate::context::workers::try_spawn_owned_worker(&entry.task, scope.scope(work))
+        crate::workers::try_spawn_owned_worker(&entry.task, scope.scope(work))
             .expect("new instance owns a vacant driver slot");
         entry
     }
@@ -649,7 +649,7 @@ impl InstanceGraph {
         work: impl std::future::Future<Output = ()> + Send + 'static,
     ) -> anyhow::Result<()> {
         let scope = crate::observability::ExecutionScope::capture();
-        crate::context::workers::try_spawn_owned_worker(&self.startup_task, scope.scope(work))?;
+        crate::workers::try_spawn_owned_worker(&self.startup_task, scope.scope(work))?;
         Ok(())
     }
 

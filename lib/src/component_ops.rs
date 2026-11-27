@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn component_mapping_preserves_graph_and_worker_cleanup_causes() {
         use crate::computation::v1::{ComponentId, GraphError};
-        use crate::context::workers::WorkerCleanupError;
+        use crate::workers::WorkerCleanupError;
 
         let cause = GraphError::Component {
             component: ComponentId::generate(),
