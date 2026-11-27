@@ -79,11 +79,22 @@ NATIVE_MSSQL_PACKAGES := drasi-computation-source-mssql \
                         drasi-computation-sink-storedproc-mssql
 NATIVE_SQLITE_PACKAGES := drasi-computation-bootstrap-sqlite drasi-computation-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
+# Reaction crates whose end-to-end tests feed queries from sources that can no
+# longer do so; the sink plugins' tests cover those behaviours (host-sdk
+# native_network_loopback sink_crash and sse, lib-integration-tests
+# native_application_admission). Their other tests still run.
+QUERY_FED_REACTIONS := drasi-reaction-application drasi-reaction-http \
+                       drasi-reaction-log drasi-reaction-profiler drasi-reaction-sse
+QUERY_FED_REACTION_EXCLUDES := $(foreach crate,$(QUERY_FED_REACTIONS),--exclude $(crate))
+QUERY_FED_REACTION_PACKAGES := $(foreach crate,$(QUERY_FED_REACTIONS),-p $(crate))
 
 test:
 	cargo test --locked -p drasi-core-types -p drasi-computation-contracts -p drasi-computation-plugin-abi -p drasi-computation-plugin-sdk --lib
 	$(MAKE) build-test-plugins
-	cargo test --locked --workspace --exclude drasi-host-sdk --no-fail-fast -- --test-threads=1
+	cargo test --locked --workspace --exclude drasi-host-sdk $(QUERY_FED_REACTION_EXCLUDES) --no-fail-fast -- --test-threads=1
+	cargo test --locked $(QUERY_FED_REACTION_PACKAGES) --lib --no-fail-fast -- --test-threads=1
+	cargo test --locked $(QUERY_FED_REACTION_PACKAGES) --doc --no-fail-fast
+	cargo test --locked -p drasi-reaction-http --test integration_tests --test output_schema --no-fail-fast -- --test-threads=1 --skip end_to_end_through_drasilib
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test logging_policy --test native_query_observability -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency -- --test-threads=1
