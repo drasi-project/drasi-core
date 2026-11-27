@@ -1021,6 +1021,37 @@ doubles the surface that has to be maintained and tested.
 Retiring the linked query constructors is a separate item, [CW-80](#cw-80).
 Using the native query plugin does not depend on this work.
 
+Plugin capabilities the old model had and native plugins now have as well
+(none of them changes `ABI_VERSION`):
+
+- Nested configuration schemas, form hints, conditional requirements, and
+  references with environment defaults at any depth: [X-03](#source-x-03).
+- Plugin and factory presentation (display name, description, icon) and build
+  provenance (git commit, build time, SDK and core versions) in the optional
+  `info_v1` extension (`PluginDefinition::with_presentation`,
+  `with_factory_presentation`, `with_build_info`). Kind listings
+  (`PluginKindEntry`, `PluginRegistry::computation_kinds`) carry the
+  presentation, and `scan_plugin_metadata`/`read_plugin_metadata` fill
+  `git_commit`, `build_timestamp` and `core_version`
+  (`host-sdk/tests/plugin_info.rs`).
+- Every kind is listed: kind listings include bootstrap factories as well as
+  component and provider factories.
+- Log level changes after load: the logging extension returns a plugin
+  `set_max_level` table, and `drasi_host_sdk::computation::set_max_log_level`
+  changes the Host's level and every loaded library's
+  (`host-sdk/tests/plugin_log_level.rs`). Statically linked plugins share the
+  Host's `log` facade.
+- Configurable I/O workers: each plugin definition has its own I/O runtime,
+  sized by `PluginDefinition::with_io_workers` and overridden by
+  `DRASI_PLUGIN_WORKERS_<PLUGIN_ID>` or `DRASI_PLUGIN_WORKERS`, statically
+  linked or loaded (`computation-plugin-sdk/tests/io_workers.rs`).
+- The component directory (name to ID) is not needed: the old reaction
+  context used it only to name a reaction's bound queries (`query_bindings`,
+  and the Drasi Server dashboard reaction). Native components receive their
+  inputs as `InputBinding`s (producing component ID, port and stream) and
+  sinks name them by operator-chosen output aliases (`outputs`), which do not
+  change when a component is renamed. No native host service is planned.
+
 **Example:** `drasi-core/components/plugin-sdk/src/ffi/vtable_gen.rs:478-489`
 accepts any JSON value that is not a `KeyedSnapshotRow` envelope and yields it as
 row signature 0, so a current plugin that sends a wrongly shaped row produces a
@@ -2020,48 +2051,72 @@ against their own library from published crates with documented steps.
 
 **Kind:** Improvement. **Priority:** High (P1). **Effort:** Medium.
 
-`ConfigOption::secret()` exists and secrets are flattened to top-level fields,
-but nested settings are still invisible to configuration forms and some
-credential paths are missing. Database factories still mark a whole `settings`
-object secret by hand.
+Plugins can now publish nested configuration and use references anywhere in
+it:
 
-**What remains:**
-
-- Describe nested configuration (fields, defaults, conditional requirements)
-  in published schemas and `configuration_details`, so forms can render it.
-- A redacting `Debug` helper on configuration types. (The rule is in place:
-  native plugin configuration keys are lowerCamelCase at every level and every
-  nested configuration type has `deny_unknown_fields`; the SDK conformance
-  kits' `configuration_round_trip` checks the published keys with
-  `testing::ensure_camel_case_configuration`. The stored-procedure sinks'
-  `routes`/`defaultTemplate` still reject unknown keys with a hand-written
-  shape check, because the shared `reaction-common` `TemplateSpec` flattens
-  its extension.)
-- Nested secret references (for example HTTP webhook secrets, HT-04 in
-  [CW-100](#cw-100)) and proof that object-valued secrets resolve (NI-01 in
-  [CW-101](#cw-101)).
+- Resolved: nested schemas. Object fields declare their members
+  (`ConfigOption::object`, `.members`), array fields their items
+  (`ConfigOption::array`, `.items`) and maps their values (`ConfigOption::map`)
+  in the base metadata (`ConfigField::properties` and `items`), with nested
+  descriptions, defaults, limits and allowed values in `configuration-v1`.
+  Conditional requirements (`ConfigCondition`,
+  `ConfigDefinition::try_with_conditions`) and form hints (`ConfigUi`, published
+  as `x-ui:*`) are part of the same declaration, and
+  `configuration_json_schema`/`NativeFactory::configuration_schema()` render
+  them as nested `properties`, `items`/`additionalProperties`, `if`/`then` and
+  `x-ui:*` (`computation-plugin-sdk/src/configuration.rs` tests).
+- Resolved: references at any depth. `ConfigurationValue::Object` and `Array`
+  carry references in nested positions; `ConfigurationValue::Fallback` is a
+  reference with a default for an unset key (`${NAME:-default}`); a string
+  resolved for an integer, number or boolean position is converted. The graph
+  validates nested references and refuses a literal, an environment reference
+  or a default at any secret position, before resolution. The Host SDK's
+  `ConfigurationReferences` converts the `${NAME}`, `${NAME:-default}`,
+  `{"kind": "EnvironmentVariable"}` and `{"kind": "Secret"}` shorthand
+  (`host-sdk/tests/configuration_references.rs`). Object-valued secrets
+  resolve, per value or as one JSON secret: the HTTP sink's `secretHeaders`
+  and the gRPC sink's `secretMetadata` are now maps of secret values (NI-01's
+  documented per-header form is valid).
 - Resolved (Sink X-09): sources, transformers, sinks and consumers bind an
   `identity` resource when their factory declares activation or on-demand
   credentials; consumers receive pushed credentials at each START and can
   request fresh ones during the activation (`HostServices::credentials`). See
   [provider plugins](#cw-118).
-- Document default, persistence, redaction and rotation semantics, and warn
-  against removing credentials from `configuration()`, which breaks
-  reconstruction.
+- Resolved: the default, persistence, redaction and rotation semantics, and the
+  warning against removing credentials from `configuration()`, are in the SDK
+  guide (`computation-plugin-sdk/README.md`, "References, secrets and
+  environment defaults").
 
-**Example:** a plugin that declares one secret object for its whole
-configuration shows a form with a single opaque field, with no host, port or
-TLS mode, and a pasted literal object is rejected because secret fields
-require references. (The MySQL source used to do this; it now declares only
-`password` and the TLS client key as secrets.)
+**What remains:**
 
-**Evidence:** `drasi-core/components/computation-plugin-sdk/src/configuration.rs:221-226`;
-`drasi-core/components/host-sdk/src/computation/factory.rs:1373`;
-`drasi-core/lib/src/computation/v1/graph/specification.rs:140-160`.
+- Adopt nested schemas in plugins whose settings are still opaque objects (for
+  example the HTTP source's `webhooks`, HT-04 and HT-08, and the database
+  sources' TLS objects).
+- A redacting `Debug` helper on configuration types. (The rule is in place:
+  native plugin configuration keys are lowerCamelCase at every level, now also
+  checked in published nested schemas, and every nested configuration type has
+  `deny_unknown_fields`; the SDK conformance kits' `configuration_round_trip`
+  checks the published keys with `testing::ensure_camel_case_configuration`.
+  The stored-procedure sinks' `routes`/`defaultTemplate` still reject unknown
+  keys with a hand-written shape check, because the shared `reaction-common`
+  `TemplateSpec` flattens its extension.)
+- Drasi Server (phase 2) parses component configuration with
+  `ConfigurationReferences` instead of its own reference forms.
 
-**Done when:** nested settings appear in published schemas; no factory sets
-`.secret = true` by hand; consumer sinks can use activation credentials or the
-limit is documented (done); and the semantics are documented in the SDK guide.
+**Example:** a webhook route's HMAC secret under `webhooks.routes[].auth` is
+still read from an environment variable named in configuration, because the
+HTTP source publishes `webhooks` as an opaque object; once it declares the
+nested schema with a secret member, the Host resolves a secret reference there.
+
+**Evidence:** `drasi-core/components/computation-plugin-sdk/src/metadata.rs`
+(`ConfigField`, `ConfigSchema`); `drasi-core/components/computation-plugin-sdk/src/configuration.rs`;
+`drasi-core/lib/src/computation/v1/graph/specification.rs` (`ConfigurationValue`,
+`validate_value`, `resolve_value`); `drasi-core/components/host-sdk/src/management/references.rs`.
+
+**Done when:** nested settings appear in published schemas (done); no factory
+sets `.secret = true` by hand (done); consumer sinks can use activation
+credentials (done); the semantics are documented in the SDK guide (done); and
+the plugins with opaque nested settings publish them.
 
 <a id="source-x-04"></a>
 <a id="sink-x-10"></a>
@@ -2985,11 +3040,11 @@ Listener death is already reported: the listener task catches a panic or error, 
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Medium.
 
-Webhook HMAC and bearer secrets can only name environment variables. The Host resolves secret references only in top-level configuration fields, and webhook auth is nested under `webhooks.routes[].auth`, so a webhook secret cannot come from a secret store the way `authToken` can. Signatures also have no replay protection, and HMAC-SHA1 cannot be disabled.
+Webhook HMAC and bearer secrets can only name environment variables. The Host now resolves secret references at any depth ([X-03](#source-x-03)), but the source publishes `webhooks` as an opaque object, so the Host cannot know that `webhooks.routes[].auth` holds secrets and a webhook secret cannot come from a secret store the way `authToken` can. Signatures also have no replay protection, and HMAC-SHA1 cannot be disabled.
 
 **What remains:**
 
-- Let webhook secrets be secret references, either through a flattened top-level secret map (for example `webhookSecrets: { github: <secret ref> }` referenced by name from each route) or nested-path references in the Host resolver (Source D-2 chose flattening for the other fields).
+- Let webhook secrets be secret references: publish the nested `webhooks` schema with secret members (`ConfigOption::object`/`array`, `.secret()`) and read the resolved values instead of `secretEnv`/`tokenEnv`.
 - Add an optional timestamp-tolerance check for signed requests, so a captured request cannot be replayed later.
 - Add an option to refuse `hmac-sha1` signatures.
 
@@ -3399,37 +3454,34 @@ secret example, duplicated helpers, metrics and loaded-library tests.
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Small.
 
-HTTP `secretHeaders` and gRPC `secretMetadata` are single secret fields of type
-object. The Host already resolves one `secret-json:NAME` reference to a whole
-JSON object, and Drasi Server uses that form, but neither sink has a test of
-it. The HTTP documentation shows a per-header reference inside a literal
-object, which the graph specification rejects because a secret field must be
-one unresolved reference.
+HTTP `secretHeaders` and gRPC `secretMetadata` are maps whose values are
+secret (`ConfigOption::map` with a secret item). Each value may be a secret
+reference, as the HTTP documentation shows, or the whole map may be one
+`secret-json:NAME` reference that resolves to an object of strings; literal
+values and environment references are refused. Resolution of both forms is
+tested in `host-sdk/tests/configuration_references.rs`, but neither sink has a
+test of the header it sends.
 
 **What remains:**
 
-- Change the HTTP example to a single reference, as the gRPC documentation
-  already does.
-- Add a test for each sink that resolves a `secret-json` reference into the
-  header map and checks that the value is sent and never logged.
+- Add a test for each sink that resolves its map from secret references and
+  checks that the values are sent and never logged.
 
-**Example:** `"secretHeaders": {"x-api-key": "<secret reference>"}` (as
-documented) fails with "configuration field secretHeaders requires a
-compatible value or unresolved secret reference". The working form is
-`"secretHeaders": <reference to secret-json:API_HEADERS>`, where the secret
-holds `{"x-api-key":"..."}`.
+**Example:** `"secretHeaders": {"x-api-key": <secret reference>}` and
+`"secretHeaders": <reference to secret-json:API_HEADERS>` (where the secret
+holds `{"x-api-key":"..."}`) both resolve; `"secretHeaders": {"x-api-key":
+"literal"}` is refused because the value is secret.
 
 **Evidence:** `drasi-core/components/computation-plugins/sinks/http/CONFIGURATION.md:87`,
 `drasi-core/components/computation-plugins/sinks/http/src/config.rs:141`,
 `drasi-core/components/computation-plugins/sinks/grpc/src/config.rs:163`,
 `drasi-core/components/computation-plugins/sinks/grpc/CONFIGURATION.md:48-49,73`,
-`drasi-core/lib/src/computation/v1/graph/specification.rs:141-145,161-162`,
-`drasi-core/components/host-sdk/src/management.rs:384-421`,
+`drasi-core/lib/src/computation/v1/graph/specification.rs` (`validate_value`),
+`drasi-core/components/host-sdk/tests/configuration_references.rs`,
 `drasi-server/tests/native_computation_test.rs:236`.
 
-**Done when:** both CONFIGURATION.md files show the single-reference form, and
-an HTTP test and a gRPC test resolve a `secret-json` reference into sent
-headers.
+**Done when:** an HTTP test and a gRPC test resolve the map from secret
+references into sent headers and show the values are never logged.
 
 <a id="ni-03"></a>
 
