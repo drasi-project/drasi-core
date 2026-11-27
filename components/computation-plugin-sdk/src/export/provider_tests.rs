@@ -47,6 +47,12 @@ impl SecretStore for Store {
             "panic" => panic!("provider panic"),
             "missing" => Err(ProviderError::not_found(format!("{name} is not stored"))),
             "later" => Err(ProviderError::unavailable("backend is offline")),
+            "io-workers" => SecretValue::new(
+                tokio::runtime::Handle::current()
+                    .metrics()
+                    .num_workers()
+                    .to_string(),
+            ),
             _ => SecretValue::new(format!("{}{name}", self.prefix)),
         }
     }
@@ -306,5 +312,47 @@ async fn provider_failures_keep_their_reason_and_panics_damage_the_provider() ->
     let after = provider.secret("db").await.unwrap_err();
     assert_eq!(after.code, abi::status::PANICKED);
     provider.close().await?;
+    Ok(())
+}
+
+/// Two plugins in one SDK copy, as when they are linked statically, each run
+/// their operations on their own runtime with their requested worker count.
+#[cfg(feature = "test-support")]
+#[tokio::test(flavor = "current_thread")]
+async fn each_plugin_runs_its_operations_on_its_own_io_runtime() -> anyhow::Result<()> {
+    let provider = |plugin: &str, workers: usize| -> anyhow::Result<_> {
+        let definition = || {
+            PluginDefinition::new_with_providers(plugin, "1", vec![store("test/store")])?
+                .with_io_workers(std::num::NonZeroUsize::new(workers).unwrap())
+        };
+        assert_eq!(
+            ExportedPlugin::new(definition()?)?.io_workers().get(),
+            workers
+        );
+        crate::testing::ProviderUnderTest::create(
+            definition()?,
+            "test/store",
+            serde_json::json!({}),
+        )
+    };
+    let three = provider("provider-io-three", 3)?;
+    let two = provider("provider-io-two", 2)?;
+    three.open().await?;
+    two.open().await?;
+    assert_eq!(three.secret("io-workers").await?.expose(), "3");
+    assert_eq!(two.secret("io-workers").await?.expose(), "2");
+    three.close().await?;
+    two.close().await?;
+    Ok(())
+}
+
+#[test]
+fn io_worker_requests_are_bounded() -> anyhow::Result<()> {
+    let definition = || definition(vec![store("test/store")]);
+    let workers = |count| std::num::NonZeroUsize::new(count).unwrap();
+    assert!(definition()?
+        .with_io_workers(workers(crate::io_runtime::MAX_IO_WORKERS + 1))
+        .is_err());
+    definition()?.with_io_workers(workers(crate::io_runtime::MAX_IO_WORKERS))?;
     Ok(())
 }

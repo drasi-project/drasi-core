@@ -109,9 +109,17 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         scan_plugin_metadata(&plugin_path(KIND)).context("bootstrap-only metadata discovery")?;
     assert_eq!(metadata.abi_family.as_deref(), Some("computation"));
     let mut registry = PluginRegistry::new();
-    assert!(registry
-        .register_computation_plugin(native.clone())?
-        .is_empty());
+    let kinds = registry.register_computation_plugin(native.clone())?;
+    assert!(kinds
+        .iter()
+        .all(|kind| kind.category == drasi_host_sdk::plugin_types::PluginCategory::Bootstrap));
+    assert_eq!(
+        kinds
+            .iter()
+            .map(|kind| kind.kind.clone())
+            .collect::<std::collections::BTreeSet<_>>(),
+        expected.keys().cloned().collect()
+    );
     let metadata = registry.computation_bootstrap_metadata();
     assert_eq!(metadata.len(), expected.len());
     assert_eq!(

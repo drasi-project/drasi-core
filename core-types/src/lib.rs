@@ -14,5 +14,9 @@ pub mod query;
 pub mod schema;
 pub mod storage_identity;
 
+/// This crate's package version, published as the core version in plugin build
+/// provenance.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub use component_identity::{ComponentId, ComponentIdentityError, ComponentName, StreamId};
 pub use storage_identity::{CheckpointKey, OutputPartition, StorageScope, StorePartition};

@@ -16,7 +16,7 @@ use std::{
     ffi::c_void,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
     },
 };
 
@@ -303,6 +303,8 @@ pub struct PluginDefinition {
     providers: Vec<crate::providers::ProviderFactory>,
     provider_metadata: Vec<crate::metadata::ProviderFactoryMetadata>,
     configurations: crate::configuration::ConfigurationMetadata,
+    io_workers: Option<std::num::NonZeroUsize>,
+    info: crate::info::PluginInfo,
 }
 impl PluginDefinition {
     pub fn new(
@@ -418,6 +420,8 @@ impl PluginDefinition {
             providers: Vec::new(),
             provider_metadata: Vec::new(),
             configurations,
+            io_workers: None,
+            info: crate::info::PluginInfo::default(),
         })
     }
     pub fn with_bootstrap_factories(
@@ -513,6 +517,20 @@ impl PluginDefinition {
         Ok(self)
     }
 
+    /// Request this many worker threads for the plugin's own I/O runtime
+    /// (default [`crate::io_runtime::DEFAULT_IO_WORKERS`]). The
+    /// `DRASI_PLUGIN_WORKERS` variables override it; see [`crate::io_runtime`].
+    /// Refuses more than [`crate::io_runtime::MAX_IO_WORKERS`].
+    pub fn with_io_workers(mut self, workers: std::num::NonZeroUsize) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            workers.get() <= crate::io_runtime::MAX_IO_WORKERS,
+            "plugin requests {workers} I/O workers; at most {} are supported",
+            crate::io_runtime::MAX_IO_WORKERS
+        );
+        self.io_workers = Some(workers);
+        Ok(self)
+    }
+
     /// The plugin's identity and component factory declarations.
     pub fn metadata(&self) -> &PluginMetadata {
         &self.metadata
@@ -521,6 +539,64 @@ impl PluginDefinition {
     /// The published provider declarations, in registration order.
     pub fn provider_metadata(&self) -> &[crate::metadata::ProviderFactoryMetadata] {
         &self.provider_metadata
+    }
+
+    /// The presentation and build provenance published through the optional
+    /// `info-v1` extension.
+    pub fn info(&self) -> &crate::info::PluginInfo {
+        &self.info
+    }
+
+    /// Set the plugin's presentation (display name, description, icon).
+    pub fn with_presentation(
+        mut self,
+        presentation: crate::info::Presentation,
+    ) -> anyhow::Result<Self> {
+        presentation.validate()?;
+        self.info.presentation = Some(presentation);
+        Ok(self)
+    }
+
+    /// Set or replace the presentation of one declared component, bootstrap or
+    /// provider factory, selected by its unambiguous implementation name or
+    /// its implementation identity. Declare the factory first.
+    pub fn with_factory_presentation(
+        mut self,
+        factory: impl Into<crate::info::FactoryReference>,
+        presentation: crate::info::Presentation,
+    ) -> anyhow::Result<Self> {
+        presentation.validate()?;
+        let implementation = factory.into().resolve(self.declared_implementations())?;
+        self.info
+            .set_factory_presentation(implementation, presentation);
+        Ok(self)
+    }
+
+    /// Replace the build provenance (by default, the SDK build's own).
+    pub fn with_build_info(mut self, build: crate::info::BuildInfo) -> anyhow::Result<Self> {
+        build.validate()?;
+        self.info.build = build;
+        Ok(self)
+    }
+
+    /// Every declared component, bootstrap and provider factory identity.
+    fn declared_implementations(
+        &self,
+    ) -> impl Iterator<Item = &drasi_computation_contracts::ImplementationIdentity> {
+        self.metadata
+            .factories
+            .iter()
+            .map(|factory| &factory.implementation)
+            .chain(
+                self.bootstrap_metadata
+                    .iter()
+                    .map(|factory| &factory.implementation),
+            )
+            .chain(
+                self.provider_metadata
+                    .iter()
+                    .map(|factory| &factory.implementation),
+            )
     }
 
     /// Whether the definition publishes nothing that crosses the ABI.
@@ -559,6 +635,13 @@ impl PluginDefinition {
         }
         self.providers = providers;
         self.provider_metadata = metadata;
+        // Index presentations stay with the definition's info, which the Host
+        // reads before splitting; the exported manifest names only exports.
+        self.info.factories.retain(|factory| {
+            indexes
+                .iter()
+                .all(|(declaration, _)| declaration.implementation != factory.implementation)
+        });
         indexes
     }
 }
@@ -602,6 +685,7 @@ fn validate_declared_implementations(
 struct PluginState {
     definition: PluginDefinition,
     codec: Arc<BinaryEnvelopeCodec>,
+    io: Arc<crate::io_runtime::PluginIo>,
 }
 
 /// Immutable export backing. Keep it alive while metadata pointers or plugin
@@ -611,6 +695,8 @@ pub struct ExportedPlugin {
     _manifest: Box<[u8]>,
     configuration: abi::configuration::ConfigurationMetadataV1,
     _configuration_manifest: Box<[u8]>,
+    info: abi::info::PluginInfoV1,
+    _info_manifest: Box<[u8]>,
     state: Arc<PluginState>,
 }
 // Metadata borrows immutable allocations owned by this object/static TARGET.
@@ -639,6 +725,10 @@ impl ExportedPlugin {
             configuration_manifest.len() <= abi::MAX_METADATA_BYTES,
             "native configuration descriptions exceed size limit"
         );
+        definition
+            .info
+            .validate_factories(definition.declared_implementations())?;
+        let info_manifest = definition.info.encode()?.into_boxed_slice();
         Ok(Self {
             metadata: abi::Metadata {
                 header: Header::new::<abi::Metadata>(),
@@ -653,14 +743,41 @@ impl ExportedPlugin {
                 manifest: BorrowedBytes::new(&configuration_manifest),
             },
             _configuration_manifest: configuration_manifest,
-            state: Arc::new(PluginState { definition, codec }),
+            info: abi::info::PluginInfoV1 {
+                header: Header::new::<abi::info::PluginInfoV1>(),
+                version: abi::info::VERSION,
+                reserved: 0,
+                manifest: BorrowedBytes::new(&info_manifest),
+            },
+            _info_manifest: info_manifest,
+            state: Arc::new(PluginState {
+                io: Arc::new(crate::io_runtime::PluginIo::new(
+                    definition.metadata.plugin.id.clone(),
+                    crate::io_runtime::resolve_io_workers(
+                        &definition.metadata.plugin.id,
+                        definition.io_workers,
+                        |name| std::env::var_os(name),
+                    ),
+                )),
+                definition,
+                codec,
+            }),
         })
+    }
+    /// The worker threads of this plugin's I/O runtime, as resolved when it
+    /// was exported; see [`crate::io_runtime`].
+    pub fn io_workers(&self) -> std::num::NonZeroUsize {
+        self.state.io.workers()
     }
     pub fn metadata(&self) -> *const abi::Metadata {
         &self.metadata
     }
     pub fn configuration(&self) -> *const abi::configuration::ConfigurationMetadataV1 {
         &self.configuration
+    }
+    /// The optional presentation and build provenance (`info-v1`).
+    pub fn info(&self) -> *const abi::info::PluginInfoV1 {
+        &self.info
     }
     pub fn batching(&self) -> *const abi::batching::PluginBatchingV1 {
         &PLUGIN_BATCHING
@@ -981,7 +1098,7 @@ unsafe fn begin_consumer_operation(
                 )
             })?;
         let guard = BusyGuard(instance.clone());
-        let runtime = io_runtime()?;
+        let runtime = instance.factory_state.plugin.io.runtime()?;
         let damaged = instance.damaged.clone();
         let operation = crate::telemetry_transport::export_operation(
             async move {
@@ -1158,7 +1275,12 @@ unsafe extern "C" fn create_bootstrap(
         unsafe {
             transport::write_out(
                 out,
-                crate::bootstrap::export_provider(provider, state.codec.clone(), reader),
+                crate::bootstrap::export_provider(
+                    provider,
+                    state.codec.clone(),
+                    reader,
+                    state.io.clone(),
+                ),
             )
         }
     })
@@ -1746,6 +1868,7 @@ unsafe extern "C" fn create_component(
                 component.base().output_readers(),
                 state.plugin.codec.clone(),
                 damaged.clone(),
+                state.plugin.io.clone(),
             )?;
             let source_schema = match &component {
                 Component::Source(source) => source
@@ -1939,23 +2062,6 @@ unsafe extern "C" fn bind_control(state: *mut c_void, control: *const abi::Contr
     })
 }
 
-pub(crate) fn io_runtime() -> Result<Arc<tokio::runtime::Runtime>, Failure> {
-    // Each binary owns its own I/O drivers. Only the host polls component work.
-    // The static retains the runtime alongside the process-pinned plugin code.
-    static RUNTIME: OnceLock<Result<Arc<tokio::runtime::Runtime>, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .thread_name("drasi-native-plugin-io")
-                .enable_all()
-                .build()
-                .map(Arc::new)
-                .map_err(|error| error.to_string())
-        })
-        .clone()
-        .map_err(Failure::failed)
-}
 struct BusyGuard(Arc<Instance>);
 impl Drop for BusyGuard {
     fn drop(&mut self) {
@@ -2209,7 +2315,7 @@ fn start_contextual_operation(
             })?;
         Some(BusyGuard(instance.clone()))
     };
-    let runtime = io_runtime()?;
+    let runtime = instance.factory_state.plugin.io.runtime()?;
     let acknowledged = instance
         .administration
         .prepare(&instance, code, context.as_ref())?;

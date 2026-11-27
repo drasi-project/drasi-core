@@ -413,9 +413,10 @@ pub unsafe extern "C" fn with_query_scope(
     })
 }
 
+static LOGGING_INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
+
 pub fn initialize_native_logging() -> anyhow::Result<()> {
-    static INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
-    INITIALIZED
+    LOGGING_INITIALIZED
         .get_or_init(|| {
             crate::telemetry_capture::install_logger()?;
             log::set_max_level(log::LevelFilter::Trace);
@@ -424,6 +425,15 @@ pub fn initialize_native_logging() -> anyhow::Result<()> {
         })
         .clone()
         .map_err(anyhow::Error::msg)
+}
+
+/// The library's lowest global level: native telemetry, once initialized,
+/// filters scoped records itself and needs every record to reach its logger.
+pub(crate) fn telemetry_level_floor() -> log::LevelFilter {
+    match LOGGING_INITIALIZED.get() {
+        Some(Ok(())) => log::LevelFilter::Trace,
+        _ => log::LevelFilter::Off,
+    }
 }
 
 pub fn native_telemetry_losses() -> TelemetryLossSnapshot {

@@ -385,7 +385,7 @@ unsafe extern "C" fn request(
         }
         let request_guard = RequestGuard(transfer.clone());
         let mut closed = transfer.closed.subscribe();
-        let runtime = io_runtime()?;
+        let runtime = transfer.binding.io.runtime()?;
         let damaged = transfer.binding.damaged.clone();
         let operation = transport::export_component_operation(
             async move {

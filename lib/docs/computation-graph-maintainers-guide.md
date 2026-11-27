@@ -2749,7 +2749,7 @@ ABI from a package version.
 Optional capabilities are separately exported extension symbols, each with its
 own version: `activation_credentials_v1`, `batching_v1`, `bootstrap_v1`,
 `bootstrap_coordination_v1`, `configuration_v1`, `consumer_v1`,
-`consumer_progress_v1`, `logging_v1`, `management_v1`, `output_follow_v2`,
+`consumer_progress_v1`, `info_v1`, `logging_v1`, `management_v1`, `output_follow_v2`,
 `output_reads_v2`, `recovery_v1`, `source_schema_v1` and `telemetry_v1` to
 `telemetry_v4`. The Host negotiates each one; a declaration whose extension is
 missing is refused, and an unsupported extension is never treated as an empty

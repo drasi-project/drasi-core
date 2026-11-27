@@ -98,6 +98,14 @@ pub struct PluginKindInfo {
     /// ID of the plugin that provides this kind (empty for core plugins).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub plugin_id: String,
+    /// Optional human-facing presentation of the kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// An icon name, URL or data URI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Registry of all known plugin descriptors.
@@ -157,28 +165,19 @@ impl PluginRegistry {
         }
         self.provider_registry()?
             .register(plugin.provider_entries())?;
-        let kinds = plugin
-            .factories()
-            .iter()
-            .map(|factory| crate::plugin_types::PluginKindEntry {
-                category: crate::plugin_types::PluginCategory::Computation,
-                kind: factory.metadata().implementation.name.to_string(),
-                config_version: factory.metadata().configuration_version.to_string(),
-                config_schema_name: factory.metadata().implementation.name.to_string(),
-            })
-            .chain(plugin.provider_entries().iter().map(|entry| {
-                let metadata = entry.metadata();
-                crate::plugin_types::PluginKindEntry {
-                    category: crate::plugin_types::PluginCategory::from(metadata.category),
-                    kind: metadata.implementation.name.to_string(),
-                    config_version: metadata.configuration_version.to_string(),
-                    config_schema_name: metadata.implementation.name.to_string(),
-                }
-            }))
-            .collect();
+        let kinds = computation_kind_entries(&plugin);
         self.computation_plugins.insert(id, plugin);
         self.version += 1;
         Ok(kinds)
+    }
+
+    /// Every component, bootstrap and provider kind of the registered
+    /// computation-family plugins, with its presentation.
+    pub fn computation_kinds(&self) -> Vec<crate::plugin_types::PluginKindEntry> {
+        self.computation_plugins
+            .values()
+            .flat_map(|plugin| computation_kind_entries(plugin))
+            .collect()
     }
 
     pub fn computation_plugin_metadata(&self) -> Vec<crate::computation::PluginMetadata> {
@@ -615,6 +614,11 @@ impl PluginRegistry {
                 config_schema_json: r.descriptor.config_schema_json(),
                 config_schema_name: r.descriptor.config_schema_name().to_string(),
                 plugin_id: r.plugin_id.clone(),
+                display_name: Some(r.descriptor.display_name().to_string()),
+                description: Some(r.descriptor.display_description())
+                    .filter(|description| !description.is_empty())
+                    .map(str::to_string),
+                icon: Some(r.descriptor.display_icon().to_string()),
             })
             .collect();
         infos.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -632,6 +636,11 @@ impl PluginRegistry {
                 config_schema_json: r.descriptor.config_schema_json(),
                 config_schema_name: r.descriptor.config_schema_name().to_string(),
                 plugin_id: r.plugin_id.clone(),
+                display_name: Some(r.descriptor.display_name().to_string()),
+                description: Some(r.descriptor.display_description())
+                    .filter(|description| !description.is_empty())
+                    .map(str::to_string),
+                icon: Some(r.descriptor.display_icon().to_string()),
             })
             .collect();
         infos.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -649,6 +658,11 @@ impl PluginRegistry {
                 config_schema_json: r.descriptor.config_schema_json(),
                 config_schema_name: r.descriptor.config_schema_name().to_string(),
                 plugin_id: r.plugin_id.clone(),
+                display_name: Some(r.descriptor.display_name().to_string()),
+                description: Some(r.descriptor.display_description())
+                    .filter(|description| !description.is_empty())
+                    .map(str::to_string),
+                icon: Some(r.descriptor.display_icon().to_string()),
             })
             .collect();
         infos.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -666,6 +680,9 @@ impl PluginRegistry {
                 config_schema_json: r.descriptor.config_schema_json(),
                 config_schema_name: r.descriptor.config_schema_name().to_string(),
                 plugin_id: r.plugin_id.clone(),
+                display_name: None,
+                description: None,
+                icon: None,
             })
             .collect();
         infos.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -683,6 +700,9 @@ impl PluginRegistry {
                 config_schema_json: r.descriptor.config_schema_json(),
                 config_schema_name: r.descriptor.config_schema_name().to_string(),
                 plugin_id: r.plugin_id.clone(),
+                display_name: None,
+                description: None,
+                icon: None,
             })
             .collect();
         infos.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -712,6 +732,63 @@ impl PluginRegistry {
                 .map(|plugin| plugin.factories().len())
                 .sum::<usize>()
     }
+}
+
+/// The kinds a computation-family plugin provides: component factories,
+/// bootstrap factories and provider factories. A factory's presentation
+/// falls back, field by field, to the plugin's own presentation.
+fn computation_kind_entries(
+    plugin: &crate::computation::NativePlugin,
+) -> Vec<crate::plugin_types::PluginKindEntry> {
+    use crate::plugin_types::{PluginCategory, PluginKindEntry};
+    let entry = |category: PluginCategory,
+                 implementation: &drasi_lib::computation::v1::ImplementationIdentity,
+                 configuration_version: String| {
+        let factory = plugin.factory_presentation(implementation);
+        let shared = plugin.presentation();
+        let field = |select: fn(&crate::computation::Presentation) -> &Option<String>| {
+            factory
+                .and_then(|presentation| select(presentation).clone())
+                .or_else(|| shared.and_then(|presentation| select(presentation).clone()))
+        };
+        PluginKindEntry {
+            category,
+            kind: implementation.name.to_string(),
+            config_version: configuration_version,
+            config_schema_name: implementation.name.to_string(),
+            display_name: field(|presentation| &presentation.display_name),
+            description: field(|presentation| &presentation.description),
+            icon: field(|presentation| &presentation.icon),
+        }
+    };
+    plugin
+        .factories()
+        .iter()
+        .map(|factory| {
+            let metadata = factory.metadata();
+            entry(
+                PluginCategory::Computation,
+                &metadata.implementation,
+                metadata.configuration_version.to_string(),
+            )
+        })
+        .chain(plugin.bootstrap_factories().iter().map(|factory| {
+            let metadata = factory.metadata();
+            entry(
+                PluginCategory::Bootstrap,
+                &metadata.implementation,
+                metadata.configuration_version.to_string(),
+            )
+        }))
+        .chain(plugin.provider_entries().iter().map(|provider| {
+            let metadata = provider.metadata();
+            entry(
+                PluginCategory::from(metadata.category),
+                &metadata.implementation,
+                metadata.configuration_version.to_string(),
+            )
+        }))
+        .collect()
 }
 
 /// Native registration identity includes the ABI family and package version.

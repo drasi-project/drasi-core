@@ -203,7 +203,8 @@ pub struct PluginBinaryMetadata {
     pub sdk_version: String,
     pub abi_family: Option<String>,
     pub abi_version: Option<String>,
-    /// drasi-core version.
+    /// drasi-core version; for the computation family, the drasi-core-types
+    /// version its SDK was built with.
     pub core_version: String,
     /// drasi-lib version.
     pub lib_version: String,
@@ -230,15 +231,25 @@ pub fn read_plugin_metadata(path: &Path) -> Option<PluginBinaryMetadata> {
         }
     };
     match crate::computation::try_read_metadata(lib.clone()) {
-        Ok(Some(metadata)) => {
+        Ok(Some((metadata, info))) => {
+            let build = info.map(|info| info.build);
             return Some(PluginBinaryMetadata {
                 plugin_version: metadata.plugin.version.to_string(),
                 sdk_version: metadata.abi_version.clone(),
                 abi_family: Some(crate::loader::COMPUTATION_ABI_FAMILY.into()),
                 abi_version: Some(metadata.abi_version),
                 target_triple: drasi_computation_plugin_sdk::metadata::TARGET.to_owned(),
+                core_version: build
+                    .as_ref()
+                    .and_then(|build| build.core_version.clone())
+                    .unwrap_or_default(),
+                git_commit: build
+                    .as_ref()
+                    .map(|build| build.git_commit.clone())
+                    .unwrap_or_default(),
+                build_timestamp: build.map(|build| build.build_timestamp).unwrap_or_default(),
                 ..Default::default()
-            })
+            });
         }
         Ok(None) => {}
         Err(error) => {

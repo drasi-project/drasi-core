@@ -15,15 +15,23 @@
 //! The library has a single `log` logger, shared with native telemetry: a
 //! record written inside a component's telemetry scope is captured for that
 //! component, and every other record is forwarded to the host's logger.
+//!
+//! The host can change a loaded library's level after load through the
+//! plugin table the install returns (`drasi_host_sdk::computation::
+//! set_max_log_level` does this for every loaded library). A statically
+//! linked plugin follows the host's `log::set_max_level` directly.
 
 use crate::{abi, transport::Failure};
-use std::sync::OnceLock;
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    OnceLock,
+};
 
 struct HostLogger {
     table: abi::logging::HostLoggerV1,
     // Native telemetry can raise the library's global maximum level, so the
-    // host's own level is kept separately.
-    level: log::LevelFilter,
+    // host's own level is kept separately, as a level code.
+    level: AtomicU32,
 }
 
 // The table is host-owned for the process lifetime and its callback is
@@ -35,7 +43,7 @@ static HOST_LOGGER: OnceLock<HostLogger> = OnceLock::new();
 
 impl log::Log for HostLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.level() <= self.level
+        metadata.level() <= level_filter(self.level.load(Ordering::Relaxed))
     }
 
     fn log(&self, record: &log::Record<'_>) {
@@ -72,6 +80,12 @@ fn level_code(level: log::Level) -> u32 {
     }
 }
 
+fn level_code_of(filter: log::LevelFilter) -> u32 {
+    filter
+        .to_level()
+        .map_or(abi::logging::level::OFF, level_code)
+}
+
 fn level_filter(code: u32) -> log::LevelFilter {
     match code {
         abi::logging::level::ERROR => log::LevelFilter::Error,
@@ -83,15 +97,27 @@ fn level_filter(code: u32) -> log::LevelFilter {
     }
 }
 
-/// Installs the host's logger as this library's `log` logger. Called once by
-/// the host through the exported `drasi_computation_plugin_logging_v1`; a
-/// repeated call keeps the first table.
+static PLUGIN_LOGGER: abi::logging::PluginLoggerV1 = abi::logging::PluginLoggerV1 {
+    header: abi::Header::new::<abi::logging::PluginLoggerV1>(),
+    version: abi::logging::VERSION,
+    reserved: 0,
+    set_max_level: Some(set_max_level_boundary),
+};
+
+/// Installs the host's logger as this library's `log` logger and writes the
+/// library's plugin table to `out`. Called once by the host through the
+/// exported `drasi_computation_plugin_logging_v1`; a repeated call keeps the
+/// first host table.
 ///
 /// # Safety
 /// `table` must point to a valid [`abi::logging::HostLoggerV1`] that, with its
-/// context, stays valid for the process lifetime.
+/// context, stays valid for the process lifetime. `out` must be writable for
+/// an [`abi::logging::PluginLoggerV1`].
 #[doc(hidden)]
-pub unsafe fn install_host_logger(table: *const abi::logging::HostLoggerV1) -> Result<(), Failure> {
+pub unsafe fn install_host_logger(
+    table: *const abi::logging::HostLoggerV1,
+    out: *mut abi::logging::PluginLoggerV1,
+) -> Result<(), Failure> {
     let table = unsafe { table.as_ref() }
         .copied()
         .ok_or_else(|| Failure::protocol("missing host logger table"))?;
@@ -102,18 +128,55 @@ pub unsafe fn install_host_logger(table: *const abi::logging::HostLoggerV1) -> R
     if table.version != abi::logging::VERSION || table.log.is_none() {
         return Err(Failure::protocol("unsupported host logger table"));
     }
+    if out.is_null() {
+        return Err(Failure::protocol("missing plugin logger table"));
+    }
     let mut installed = false;
     HOST_LOGGER.get_or_init(|| {
         installed = true;
         HostLogger {
             table,
-            level: level_filter(table.max_level),
+            level: AtomicU32::new(level_code_of(level_filter(table.max_level))),
         }
     });
-    if installed && crate::telemetry_capture::install_logger().is_ok() {
-        log::set_max_level(log::max_level().max(level_filter(table.max_level)));
+    if installed {
+        apply_max_level();
     }
+    unsafe { crate::transport::write_out(out, PLUGIN_LOGGER) }
+}
+
+/// Changes the most verbose level forwarded to the host's logger. Refuses a
+/// code outside [`abi::logging::level`] and a library without a host logger.
+fn set_host_max_level(code: u32) -> Result<(), Failure> {
+    if code > abi::logging::level::TRACE {
+        return Err(Failure::new(
+            abi::status::INVALID_ARGUMENT,
+            format!("unknown log level code {code}"),
+        ));
+    }
+    let logger = HOST_LOGGER
+        .get()
+        .ok_or_else(|| Failure::new(abi::status::CLOSED, "no host logger is installed"))?;
+    logger.level.store(code, Ordering::Relaxed);
+    apply_max_level();
     Ok(())
+}
+
+unsafe extern "C" fn set_max_level_boundary(code: u32) -> abi::Status {
+    crate::transport::status_boundary(|| set_host_max_level(code))
+}
+
+/// Sets the library's global level to the host's, unless native telemetry has
+/// raised it to capture every scoped record, and only while the library's
+/// logger is the SDK's.
+fn apply_max_level() {
+    let Some(logger) = HOST_LOGGER.get() else {
+        return;
+    };
+    if crate::telemetry_capture::install_logger().is_ok() {
+        let host = level_filter(logger.level.load(Ordering::Relaxed));
+        log::set_max_level(host.max(crate::telemetry_bridge::telemetry_level_floor()));
+    }
 }
 
 /// The host's logger, once the host has installed one.
@@ -140,5 +203,17 @@ mod tests {
             level_filter(abi::logging::level::OFF),
             log::LevelFilter::Off
         );
+    }
+
+    // This test binary never installs a host logger; the installed path is
+    // covered by tests/host_log_level.rs, which owns its process's logger.
+    #[test]
+    fn level_changes_refuse_unknown_codes_and_a_missing_host_logger() {
+        let status = unsafe { set_max_level_boundary(abi::logging::level::TRACE + 1) };
+        assert_eq!(status.code, abi::status::INVALID_ARGUMENT);
+        assert!(unsafe { crate::transport::take_status(status) }.is_err());
+        let status = unsafe { set_max_level_boundary(abi::logging::level::INFO) };
+        assert_eq!(status.code, abi::status::CLOSED);
+        assert!(unsafe { crate::transport::take_status(status) }.is_err());
     }
 }

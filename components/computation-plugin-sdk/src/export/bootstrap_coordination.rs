@@ -621,6 +621,7 @@ unsafe extern "C" fn open(
                     crate::NativeBootstrapProvider::Durable(provider),
                     owner.plugin.codec.clone(),
                     Some(reader),
+                    owner.plugin.io.clone(),
                 ),
             )
         }
@@ -653,7 +654,7 @@ unsafe extern "C" fn stop(raw: *mut c_void, out: *mut abi::OperationHandle) -> S
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .retiring = true;
-        let runtime = io_runtime()?;
+        let runtime = owner.plugin.io.runtime()?;
         let damaged = owner.damaged.clone();
         let scope = owner.execution_scope.has_plugin_telemetry().then(|| {
             owner

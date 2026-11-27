@@ -476,7 +476,7 @@ unsafe extern "C" fn begin(
             leases.retain(|lease| lease.strong_count() > 0);
             leases.push(Arc::downgrade(&lease));
         }
-        let runtime = io_runtime()?;
+        let runtime = binding.io.runtime()?;
         let damaged = binding.damaged.clone();
         let opening = lease.clone();
         let mut cancelled = opening.cancel.subscribe();
@@ -581,7 +581,7 @@ unsafe fn lease_request(
         let active = NextGuard(lease.clone());
         let (guard, mut changed) = lease.binding.claim_generation(Some(lease.generation))?;
         let mut cancelled = lease.cancel.subscribe();
-        let runtime = io_runtime()?;
+        let runtime = lease.binding.io.runtime()?;
         let damaged = lease.binding.damaged.clone();
         let scope = lease
             .binding

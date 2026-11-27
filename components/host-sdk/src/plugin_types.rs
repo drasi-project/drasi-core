@@ -62,6 +62,14 @@ pub struct PluginKindEntry {
     pub kind: String,
     pub config_version: String,
     pub config_schema_name: String,
+    /// Optional human-facing presentation of the kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// An icon name, URL or data URI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Lifecycle status of a loaded plugin.
@@ -143,8 +151,13 @@ mod tests {
             kind: "postgres".to_string(),
             config_version: "1.0.0".to_string(),
             config_schema_name: "PostgresSourceConfig".to_string(),
+            display_name: Some("PostgreSQL".to_string()),
+            description: None,
+            icon: None,
         };
         let json = serde_json::to_string(&entry).expect("serialize");
+        assert!(json.contains("\"displayName\":\"PostgreSQL\""));
+        assert!(!json.contains("description") && !json.contains("icon"));
         let deserialized: PluginKindEntry = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(entry, deserialized);
     }

@@ -620,6 +620,7 @@ struct Instance {
     ended: AtomicBool,
     damaged: AtomicBool,
     reader: Option<SourceProgressView>,
+    io: Arc<crate::io_runtime::PluginIo>,
 }
 impl Instance {
     fn validate_reader(&self) -> anyhow::Result<()> {
@@ -847,6 +848,7 @@ pub(crate) fn export_provider(
     provider: NativeBootstrapProvider,
     codec: Arc<BinaryEnvelopeCodec>,
     reader: Option<SourceProgressView>,
+    io: Arc<crate::io_runtime::PluginIo>,
 ) -> BootstrapHandle {
     BootstrapHandle {
         state: Box::into_raw(Box::new(Arc::new(Instance {
@@ -867,6 +869,7 @@ pub(crate) fn export_provider(
             ended: AtomicBool::new(false),
             damaged: AtomicBool::new(false),
             reader,
+            io,
         })))
         .cast(),
         vtable: &VTABLE,
@@ -938,7 +941,7 @@ unsafe extern "C" fn begin(
             instance,
             completed: false,
         };
-        let runtime = crate::export::io_runtime()?;
+        let runtime = guard.instance.io.runtime()?;
         let scope = guard
             .instance
             .execution_scope
@@ -969,6 +972,13 @@ unsafe extern "C" fn begin(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_io() -> Arc<crate::io_runtime::PluginIo> {
+        Arc::new(crate::io_runtime::PluginIo::new(
+            "drasi-bootstrap-test".into(),
+            crate::io_runtime::DEFAULT_IO_WORKERS,
+        ))
+    }
 
     struct RetryPreparation {
         initial: BootstrapPreparation,
@@ -1047,6 +1057,7 @@ mod tests {
                 drasi_computation_contracts::GraphChangeCodec::schema(),
             ])?),
             None,
+            test_io(),
         );
         let prepared: Prepared = invoke(&provider, PREPARE).await?;
         assert_eq!(
@@ -1127,6 +1138,7 @@ mod tests {
                         drasi_computation_contracts::GraphChangeCodec::schema(),
                     ])?),
                     None,
+                    test_io(),
                 );
                 let first: Prepared = invoke(&provider, PREPARE).await?;
                 assert_eq!(BootstrapPreparation::from(first.preparation), initial);

@@ -922,17 +922,24 @@ pub struct PluginMetadataSummary {
 pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
     let lib = Arc::new(unsafe { Library::new(path).ok()? });
     match crate::computation::try_read_metadata(lib.clone()) {
-        Ok(Some(metadata)) => {
+        Ok(Some((metadata, info))) => {
+            let build = info.map(|info| info.build);
             return Some(PluginMetadataSummary {
                 plugin_id: crate::plugin_registry::computation_plugin_id(&metadata),
                 version: metadata.plugin.version.to_string(),
                 sdk_version: metadata.abi_version.clone(),
                 abi_family: Some(COMPUTATION_ABI_FAMILY.into()),
                 abi_version: Some(metadata.abi_version),
-                core_version: String::new(),
+                core_version: build
+                    .as_ref()
+                    .and_then(|build| build.core_version.clone())
+                    .unwrap_or_default(),
                 target_triple: drasi_computation_plugin_sdk::metadata::TARGET.to_owned(),
-                git_commit: String::new(),
-                build_timestamp: String::new(),
+                git_commit: build
+                    .as_ref()
+                    .map(|build| build.git_commit.clone())
+                    .unwrap_or_default(),
+                build_timestamp: build.map(|build| build.build_timestamp).unwrap_or_default(),
                 file_path: path.to_path_buf(),
             });
         }

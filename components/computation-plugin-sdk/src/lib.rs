@@ -34,7 +34,9 @@ mod control;
 pub mod diagnostics;
 mod export;
 pub mod identity;
+pub mod info;
 pub mod input_position;
+pub mod io_runtime;
 pub mod lifecycle;
 pub mod metadata;
 pub mod output_reads;
@@ -94,6 +96,7 @@ pub use identity::{
     CredentialError, CredentialErrorKind, CredentialRequest, CredentialService, Credentials,
     IdentityProvider, IdentityProviderFactory,
 };
+pub use info::{BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation};
 pub use metadata::{
     Capabilities, ConfigCondition, ConfigField, ConfigSchema, ConfigType, FactoryMetadata,
     HostServices, PluginMetadata, ProviderCategory, ProviderFactoryMetadata,
@@ -156,6 +159,17 @@ macro_rules! export_computation_plugin {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 match __drasi_computation_export() {
                     Ok(export) => export.configuration(),
+                    Err(_) => std::ptr::null(),
+                }
+            }))
+            .unwrap_or(std::ptr::null())
+        }
+        #[no_mangle]
+        pub extern "C" fn drasi_computation_plugin_info_v1(
+        ) -> *const $crate::abi::info::PluginInfoV1 {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                match __drasi_computation_export() {
+                    Ok(export) => export.info(),
                     Err(_) => std::ptr::null(),
                 }
             }))
@@ -322,9 +336,10 @@ macro_rules! export_computation_plugin {
         #[no_mangle]
         pub unsafe extern "C" fn drasi_computation_plugin_logging_v1(
             table: *const $crate::abi::logging::HostLoggerV1,
+            out: *mut $crate::abi::logging::PluginLoggerV1,
         ) -> $crate::abi::Status {
             $crate::transport::status_boundary(|| unsafe {
-                $crate::diagnostics::install_host_logger(table)
+                $crate::diagnostics::install_host_logger(table, out)
             })
         }
         #[no_mangle]

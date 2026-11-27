@@ -851,6 +851,31 @@ gRPC sink `batchSize`
 is bounded to `1..=65536`. Optional capabilities are negotiated separately;
 configuration descriptions alone do not enable them.
 
+## Presentation and build information
+
+The optional `info-v1` entry point (`drasi_computation_plugin_info_v1`) publishes a
+bounded JSON `PluginInfo`: an optional plugin `Presentation` (display name,
+description, icon name/URL/data URI), presentations of declared component,
+bootstrap or provider factories, and `BuildInfo` (SDK and `drasi-core-types`
+versions, git commit, RFC 3339 UTC build time). It never affects construction or
+compatibility.
+
+```rust,ignore
+PluginDefinition::new(PLUGIN_ID, VERSION, factories, schemas)?
+    .with_presentation(Presentation::new().with_display_name("PostgreSQL").with_icon("postgres"))?
+    .with_factory_presentation("drasi.standard/postgres", Presentation::new().with_description("..."))?
+```
+
+`with_factory_presentation` selects a factory by unambiguous implementation name or
+identity, so declare the factory first; text is length-bounded and free of control
+characters. The SDK build embeds the placeholders `dev`/`dev-build` unless built in
+the release profile or with `DRASI_EMBED_GIT_SHA`/`DRASI_EMBED_BUILD_TIMESTAMP`
+set; `with_build_info` overrides them. The Host reads the extension for linked and
+loaded plugins (`NativePlugin::info`, `presentation`, `factory_presentation`,
+`build_info`) and during metadata-only scans (`scan_plugin_metadata`,
+`read_plugin_metadata`). A library without it loads without presentation or build
+information; a malformed one, or one naming an undeclared factory, is refused.
+
 ## Read-only source data schemas
 
 `NativeSource::source_schema_reader()` may return an independent
@@ -1101,8 +1126,11 @@ Plugins write diagnostics and operator output with the `log` facade
 (re-exported as `drasi_computation_plugin_sdk::log`). `export_computation_plugin!`
 exports `drasi_computation_plugin_logging_v1`; the Host calls it right after
 loading the library, and the SDK's `diagnostics` module installs a logger that
-forwards each record to the Host's logger. Statically linked plugins share the
-Host's facade directly.
+forwards each record to the Host's logger at the Host's level at load. The
+install returns the library's `PluginLoggerV1` table, whose `set_max_level`
+changes that level later; `drasi_host_sdk::computation::set_max_log_level`
+sets the Host's own `log` level and every loaded library's. Statically linked
+plugins share the Host's facade directly and follow its `log::set_max_level`.
 
 The SDK retains a per-instance panic quarantine across data, control and
 lifecycle operations. A detected panic during polling, operation destruction or
@@ -1137,9 +1165,17 @@ failure without abandoning that work. Explicit graph cancellation remains force
 cancellation with the rollback limitations above. These policies do not add a
 process-isolation or comprehensive host panic-containment guarantee.
 
-The SDK has one explicitly owned, process-lifetime Tokio I/O runtime per binary.
-It enters that runtime while the host polls plugin futures so timer/socket drivers
-work without borrowing the host's Tokio internals. It never spawns graph execution
+The SDK gives each plugin definition its own explicitly owned, process-lifetime
+multi-thread Tokio I/O runtime, both in a loaded library and when several plugins
+are linked statically into one process; exports of the same plugin id and worker
+count share one. It enters that runtime while the host polls the plugin's futures
+so timer/socket drivers work without borrowing the host's Tokio internals. The
+runtime has one worker thread unless `PluginDefinition::with_io_workers` requests
+more (at most `io_runtime::MAX_IO_WORKERS`); `DRASI_PLUGIN_WORKERS_<PLUGIN>` (the
+plugin id upper-cased, other characters than ASCII letters and digits as `_`)
+and then `DRASI_PLUGIN_WORKERS` override the request when the plugin is
+exported. An invalid or out-of-range value is ignored with a warning; see the
+`io_runtime` module. It never spawns graph execution
 or processing futures. If a component starts auxiliary I/O workers, it must own
 their cancellation/join lifetime and implement stop/pause accordingly. Transaction
 participants must not start workers. Host and plugin task-locals never cross the ABI.

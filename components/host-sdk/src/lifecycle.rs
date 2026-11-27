@@ -114,6 +114,11 @@ impl PluginLifecycleManager {
                 kind: SourcePluginDescriptor::kind(&source).to_string(),
                 config_version: SourcePluginDescriptor::config_version(&source).to_string(),
                 config_schema_name: SourcePluginDescriptor::config_schema_name(&source).to_string(),
+                display_name: Some(SourcePluginDescriptor::display_name(&source).to_string()),
+                description: Some(SourcePluginDescriptor::display_description(&source))
+                    .filter(|description| !description.is_empty())
+                    .map(str::to_string),
+                icon: Some(SourcePluginDescriptor::display_icon(&source).to_string()),
             });
             reg.register_source_with_package_version(
                 Arc::new(source),
@@ -129,6 +134,11 @@ impl PluginLifecycleManager {
                 config_version: ReactionPluginDescriptor::config_version(&reaction).to_string(),
                 config_schema_name: ReactionPluginDescriptor::config_schema_name(&reaction)
                     .to_string(),
+                display_name: Some(ReactionPluginDescriptor::display_name(&reaction).to_string()),
+                description: Some(ReactionPluginDescriptor::display_description(&reaction))
+                    .filter(|description| !description.is_empty())
+                    .map(str::to_string),
+                icon: Some(ReactionPluginDescriptor::display_icon(&reaction).to_string()),
             });
             reg.register_reaction_with_package_version(
                 Arc::new(reaction),
@@ -144,6 +154,11 @@ impl PluginLifecycleManager {
                 config_version: BootstrapPluginDescriptor::config_version(&bootstrap).to_string(),
                 config_schema_name: BootstrapPluginDescriptor::config_schema_name(&bootstrap)
                     .to_string(),
+                display_name: Some(BootstrapPluginDescriptor::display_name(&bootstrap).to_string()),
+                description: Some(BootstrapPluginDescriptor::display_description(&bootstrap))
+                    .filter(|description| !description.is_empty())
+                    .map(str::to_string),
+                icon: Some(BootstrapPluginDescriptor::display_icon(&bootstrap).to_string()),
             });
             reg.register_bootstrapper_with_package_version(
                 Arc::new(bootstrap),
@@ -164,6 +179,9 @@ impl PluginLifecycleManager {
                     &identity_provider,
                 )
                 .to_string(),
+                display_name: None,
+                description: None,
+                icon: None,
             });
             reg.register_identity_provider_with_package_version(
                 Arc::new(identity_provider),
@@ -180,6 +198,9 @@ impl PluginLifecycleManager {
                     .to_string(),
                 config_schema_name: SecretStorePluginDescriptor::config_schema_name(&secret_store)
                     .to_string(),
+                display_name: None,
+                description: None,
+                icon: None,
             });
             reg.register_secret_store_with_package_version(
                 Arc::new(secret_store),

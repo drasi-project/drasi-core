@@ -166,7 +166,7 @@ unsafe extern "C" fn begin(raw: *mut c_void, out: *mut abi::OperationHandle) -> 
             coordinator.check_active().map_err(Failure::from)?;
         }
         let (guard, mut changed) = state.claim()?;
-        let runtime = io_runtime()?;
+        let runtime = instance.factory_state.plugin.io.runtime()?;
         let damaged = instance.damaged.clone();
         let scope = instance
             .execution_scope

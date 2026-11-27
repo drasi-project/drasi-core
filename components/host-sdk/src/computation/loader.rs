@@ -23,6 +23,7 @@ pub struct NativePlugin {
     bootstrap_factories: Vec<Arc<NativeBootstrapFactory>>,
     providers: Vec<Arc<super::ProviderFactoryProxy>>,
     index_providers: Vec<Arc<super::IndexProviderEntry>>,
+    info: Option<drasi_computation_plugin_sdk::PluginInfo>,
 }
 impl NativePlugin {
     /// Link an in-process SDK plugin through the same validated catalogue and
@@ -31,6 +32,8 @@ impl NativePlugin {
     pub fn from_definition(
         mut definition: drasi_computation_plugin_sdk::PluginDefinition,
     ) -> anyhow::Result<Arc<Self>> {
+        // Read before the split so index provider presentations are retained.
+        let info = definition.info().clone();
         let index_providers: Vec<_> = definition
             .split_index_providers()
             .into_iter()
@@ -38,13 +41,17 @@ impl NativePlugin {
             .collect();
         if definition.is_empty() {
             definition.metadata().validate()?;
-            return Ok(Arc::new(Self {
-                metadata: definition.metadata().clone(),
-                factories: Vec::new(),
-                bootstrap_factories: Vec::new(),
-                providers: Vec::new(),
-                index_providers,
-            }));
+            return Ok(Arc::new(
+                Self {
+                    metadata: definition.metadata().clone(),
+                    factories: Vec::new(),
+                    bootstrap_factories: Vec::new(),
+                    providers: Vec::new(),
+                    index_providers,
+                    info: None,
+                }
+                .with_info(info)?,
+            ));
         }
         let exported = drasi_computation_plugin_sdk::ExportedPlugin::new(definition)?;
         // Exported handles retain the definition; metadata is copied before the
@@ -58,6 +65,7 @@ impl NativePlugin {
                     bootstrap: Some(exported.bootstrap()),
                     consumer: Some(exported.consumer()),
                     configuration: Some(exported.configuration()),
+                    info: Some(exported.info()),
                     batching: Some(exported.batching()),
                     consumer_progress: Some(exported.consumer_progress()),
                     source_schema: Some(exported.source_schema()),
@@ -76,11 +84,55 @@ impl NativePlugin {
         };
         let mut plugin = Arc::into_inner(plugin).expect("a new plugin has one owner");
         plugin.index_providers = index_providers;
-        Ok(Arc::new(plugin))
+        Ok(Arc::new(plugin.with_info(info)?))
+    }
+
+    /// Adopt plugin information after checking it names only this plugin's
+    /// declared factories.
+    fn with_info(mut self, info: drasi_computation_plugin_sdk::PluginInfo) -> anyhow::Result<Self> {
+        let declared: Vec<_> = self
+            .factories
+            .iter()
+            .map(|factory| factory.metadata().implementation.clone())
+            .chain(
+                self.bootstrap_factories
+                    .iter()
+                    .map(|factory| factory.metadata().implementation.clone()),
+            )
+            .chain(
+                self.provider_entries()
+                    .iter()
+                    .map(|entry| entry.metadata().implementation.clone()),
+            )
+            .collect();
+        info.validate_factories(&declared)
+            .context("invalid plugin information")?;
+        self.info = Some(info);
+        Ok(self)
     }
 
     pub fn metadata(&self) -> &PluginMetadata {
         &self.metadata
+    }
+    /// Presentation and build provenance from the optional `info-v1`
+    /// extension; `None` when the library does not export it.
+    pub fn info(&self) -> Option<&drasi_computation_plugin_sdk::PluginInfo> {
+        self.info.as_ref()
+    }
+    /// The plugin's own presentation (display name, description, icon).
+    pub fn presentation(&self) -> Option<&drasi_computation_plugin_sdk::Presentation> {
+        self.info.as_ref()?.presentation.as_ref()
+    }
+    /// The presentation declared for one of this plugin's factories.
+    pub fn factory_presentation(
+        &self,
+        implementation: &drasi_lib::computation::v1::ImplementationIdentity,
+    ) -> Option<&drasi_computation_plugin_sdk::Presentation> {
+        self.info.as_ref()?.factory_presentation(implementation)
+    }
+    /// The library's build provenance (SDK and core versions, commit, time).
+    pub fn build_info(&self) -> Option<&drasi_computation_plugin_sdk::BuildInfo> {
+        Some(&self.info.as_ref()?.build)
     }
     pub fn factories(&self) -> &[Arc<NativeFactory>] {
         &self.factories
@@ -184,6 +236,7 @@ impl NativePlugin {
         let output_follow = unsafe { read_output_follow(extensions.output_follow, &manifest)? };
         let mut configurations =
             unsafe { read_configuration(extensions.configuration, &manifest)? };
+        let info = unsafe { read_info(extensions.info)? };
         let batching = unsafe { read_batching(extensions.batching, &manifest)? };
         let consumer_progress =
             unsafe { read_consumer_progress(extensions.consumer_progress, &manifest)? };
@@ -328,12 +381,17 @@ impl NativePlugin {
             !factories.is_empty() || !bootstrap_factories.is_empty() || !providers.is_empty(),
             "native plugin has no component or bootstrap factories and no provider factories"
         );
-        Ok(Arc::new(Self {
+        let plugin = Self {
             metadata: manifest,
             factories,
             bootstrap_factories,
             providers,
             index_providers: Vec::new(),
+            info: None,
+        };
+        Ok(Arc::new(match info {
+            Some(info) => plugin.with_info(info)?,
+            None => plugin,
         }))
     }
 }
@@ -345,6 +403,7 @@ pub struct EntryPoints {
     pub bootstrap: Option<abi::bootstrap::BootstrapFn>,
     pub consumer: Option<abi::consumer::ConsumerFn>,
     pub configuration: Option<abi::configuration::ConfigurationFn>,
+    pub info: Option<abi::info::InfoFn>,
     pub batching: Option<abi::batching::BatchingFn>,
     pub consumer_progress: Option<abi::consumer_progress::ConsumerProgressFn>,
     pub source_schema: Option<abi::source_schema::SourceSchemaFn>,
@@ -368,6 +427,7 @@ impl EntryPoints {
                 bootstrap: self.bootstrap.map(|entry| entry()),
                 consumer: self.consumer.map(|entry| entry()),
                 configuration: self.configuration.map(|entry| entry()),
+                info: self.info.map(|entry| entry()),
                 batching: self.batching.map(|entry| entry()),
                 consumer_progress: self.consumer_progress.map(|entry| entry()),
                 source_schema: self.source_schema.map(|entry| entry()),
@@ -393,6 +453,7 @@ struct Extensions {
     bootstrap: Option<*const abi::bootstrap::PluginBootstrapV1>,
     consumer: Option<*const abi::consumer::PluginConsumerV1>,
     configuration: Option<*const abi::configuration::ConfigurationMetadataV1>,
+    info: Option<*const abi::info::PluginInfoV1>,
     batching: Option<*const abi::batching::PluginBatchingV1>,
     consumer_progress: Option<*const abi::consumer_progress::PluginConsumerProgressV1>,
     source_schema: Option<*const abi::source_schema::PluginSourceSchemaV1>,
@@ -452,6 +513,9 @@ pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<A
         unsafe { library.get::<abi::configuration::ConfigurationFn>(abi::configuration::SYMBOL) }
             .ok()
             .map(|symbol| *symbol);
+    let info = unsafe { library.get::<abi::info::InfoFn>(abi::info::SYMBOL) }
+        .ok()
+        .map(|symbol| *symbol);
     let batching = unsafe { library.get::<abi::batching::BatchingFn>(abi::batching::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
@@ -511,6 +575,7 @@ pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<A
         && bootstrap.is_none()
         && consumer.is_none()
         && configuration.is_none()
+        && info.is_none()
         && batching.is_none()
         && consumer_progress.is_none()
         && source_schema.is_none()
@@ -547,6 +612,7 @@ pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<A
                 bootstrap,
                 consumer,
                 configuration,
+                info,
                 batching,
                 consumer_progress,
                 source_schema,
@@ -654,6 +720,23 @@ unsafe fn read_configuration(
         .into_iter()
         .map(|factory| (factory.implementation, factory.details))
         .collect())
+}
+
+/// Validate the optional `info-v1` manifest on its own; its factory entries are
+/// checked against the plugin's factories once those are known.
+unsafe fn read_info(
+    entry: Option<*const abi::info::PluginInfoV1>,
+) -> anyhow::Result<Option<drasi_computation_plugin_sdk::PluginInfo>> {
+    let Some(entry) = entry else {
+        return Ok(None);
+    };
+    let table = unsafe { checked_table(entry) }.context("invalid plugin information")?;
+    anyhow::ensure!(
+        table.version == abi::info::VERSION && table.reserved == 0,
+        "incompatible plugin information extension"
+    );
+    let bytes = unsafe { borrowed_bytes(table.manifest, abi::MAX_METADATA_BYTES)? };
+    drasi_computation_plugin_sdk::PluginInfo::decode(bytes).map(Some)
 }
 
 unsafe fn read_bootstrap(
@@ -1092,9 +1175,18 @@ unsafe fn read_consumer(
     Ok(table)
 }
 
-/// Inspect without calling the plugin entry or creating factory handles.
-/// Extension factory catalogues are validated when the plugin is loaded.
-pub(crate) fn try_read_metadata(library: Arc<Library>) -> anyhow::Result<Option<PluginMetadata>> {
+/// Inspect without calling the plugin entry or creating factory handles, and
+/// return the base metadata with the optional presentation and build
+/// provenance. Extension factory catalogues, and the presentation entries
+/// naming them, are validated when the plugin is loaded.
+pub(crate) fn try_read_metadata(
+    library: Arc<Library>,
+) -> anyhow::Result<
+    Option<(
+        PluginMetadata,
+        Option<drasi_computation_plugin_sdk::PluginInfo>,
+    )>,
+> {
     let activation_credentials = unsafe {
         library.get::<abi::activation_credentials::Entry>(abi::activation_credentials::SYMBOL)
     }
@@ -1117,6 +1209,9 @@ pub(crate) fn try_read_metadata(library: Arc<Library>) -> anyhow::Result<Option<
         unsafe { library.get::<abi::configuration::ConfigurationFn>(abi::configuration::SYMBOL) }
             .ok()
             .map(|symbol| *symbol);
+    let info = unsafe { library.get::<abi::info::InfoFn>(abi::info::SYMBOL) }
+        .ok()
+        .map(|symbol| *symbol);
     let batching = unsafe { library.get::<abi::batching::BatchingFn>(abi::batching::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
@@ -1174,6 +1269,7 @@ pub(crate) fn try_read_metadata(library: Arc<Library>) -> anyhow::Result<Option<
         && bootstrap.is_none()
         && consumer.is_none()
         && configuration.is_none()
+        && info.is_none()
         && batching.is_none()
         && consumer_progress.is_none()
         && source_schema.is_none()
@@ -1205,6 +1301,7 @@ pub(crate) fn try_read_metadata(library: Arc<Library>) -> anyhow::Result<Option<
     unsafe { read_recovery(recovery.map(|entry| entry()), &manifest)? };
     unsafe { read_consumer(consumer.map(|entry| entry()), &manifest)? };
     unsafe { read_configuration(configuration.map(|entry| entry()), &manifest)? };
+    let info = unsafe { read_info(info.map(|entry| entry()))? };
     unsafe { read_batching(batching.map(|entry| entry()), &manifest)? };
     unsafe { read_consumer_progress(consumer_progress.map(|entry| entry()), &manifest)? };
     unsafe { read_source_schema(source_schema.map(|entry| entry()))? };
@@ -1218,7 +1315,7 @@ pub(crate) fn try_read_metadata(library: Arc<Library>) -> anyhow::Result<Option<
         !manifest.factories.is_empty() || bootstrap.is_some() || providers.is_some(),
         "native plugin has no component factories, bootstrap or providers extension"
     );
-    Ok(Some(manifest))
+    Ok(Some((manifest, info)))
 }
 
 pub(super) struct PluginOwner {

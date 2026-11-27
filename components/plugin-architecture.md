@@ -225,11 +225,18 @@ the same two symbols.
 
 | Family | Base metadata / entry point | Additional interfaces |
 |---|---|---|
-| Native | `drasi_computation_plugin_metadata` / `drasi_computation_plugin_entry` | Separately negotiated configuration, admission, recovery, bootstrap, consumer, batching, query-snapshot, output-read, output-follow and execution-context telemetry extensions |
+| Native | `drasi_computation_plugin_metadata` / `drasi_computation_plugin_entry` | Separately negotiated configuration, plugin information (`info_v1`: presentation and build provenance), admission, recovery, bootstrap, consumer, batching, query-snapshot, output-read, output-follow and execution-context telemetry extensions |
 | Ordinary compatibility | `drasi_plugin_metadata` / `drasi_plugin_init` | The selected ordinary SDK's registration and callback interfaces |
 
 Use the corresponding SDK export macro rather than writing these interfaces by
 hand. Unknown versions or a malformed advertised extension must fail explicitly.
+
+The optional `drasi_computation_plugin_info_v1` extension carries the plugin's
+and its factories' display name, description and icon, and its build provenance
+(SDK and core versions, git commit, build time). Metadata-only scans read it
+without calling the entry; listings (`PluginKindEntry`,
+`PluginRegistry::computation_kinds`) include component, bootstrap and provider
+kinds with their presentation.
 
 The telemetry family evolves through separate V1, V2 and optional V3 exports.
 V3 adds transient handled-branch ownership transport; it does not append fields
@@ -350,8 +357,11 @@ cleanup. Detailed service contracts live in the [native SDK guide](computation-p
 
 ### Multiple Tokio Runtimes
 
-The native SDK owns one process-lifetime I/O runtime per loaded binary, entered
-while the host polls plugin futures so timers/sockets have their own drivers.
+The native SDK owns one process-lifetime I/O runtime per plugin definition, in a
+loaded binary and when plugins are linked statically, entered while the host
+polls that plugin's futures so timers/sockets have their own drivers. Its worker
+count defaults to one and is set by `PluginDefinition::with_io_workers`, which
+`DRASI_PLUGIN_WORKERS_<PLUGIN>` and then `DRASI_PLUGIN_WORKERS` override.
 It does not spawn a separate graph or processing scheduler.
 The host controls when each component operation runs.
 
@@ -487,6 +497,14 @@ depends on the configured subscriber/features; it is not a replacement for a
 documented native tracing contract. Consult
 [logging and worker guidance](../lib/docs/developer-guide/README.md#observing-the-application)
 and the SDK's actual supported interfaces before adding instrumentation.
+
+`export_computation_plugin!` exports the native logging extension
+(`abi::logging`): right after loading, the Host hands the library a forwarding
+callback with its current level, and the library returns a table whose
+`set_max_level` changes that level after load.
+`drasi_host_sdk::computation::set_max_log_level` applies a new level to the
+Host's `log` facade and to every loaded library; statically linked plugins share
+the Host's facade.
 
 ## Plugin Development Guide
 

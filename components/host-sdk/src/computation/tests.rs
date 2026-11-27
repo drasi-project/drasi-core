@@ -41,6 +41,8 @@ mod consumer_progress_tests;
 pub(super) mod consumer_tests;
 #[path = "deprovision_tests.rs"]
 mod deprovision_tests;
+#[path = "info_tests.rs"]
+mod info_tests;
 #[path = "output_read_tests.rs"]
 mod output_read_tests;
 #[path = "port_format_tests.rs"]

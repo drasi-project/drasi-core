@@ -116,6 +116,7 @@ unsafe extern "C" fn create(
             concurrency: metadata.max_concurrency,
             phase: Mutex::new(Phase::Created),
             damaged: Arc::new(transport::PanicState::default()),
+            io: state.io.clone(),
         });
         unsafe {
             transport::write_out(
@@ -151,6 +152,7 @@ struct Provider {
     concurrency: u32,
     phase: Mutex<Phase>,
     damaged: Arc<transport::PanicState>,
+    io: Arc<crate::io_runtime::PluginIo>,
 }
 
 impl Provider {
@@ -231,7 +233,7 @@ unsafe extern "C" fn begin(
             _ => 0,
         };
         let payload = unsafe { transport::borrowed_bytes(input, limit)? }.to_vec();
-        let runtime = io_runtime()?;
+        let runtime = provider.io.runtime()?;
         let damaged = provider.damaged.clone();
         let operation = match code {
             operation::OPEN => {

@@ -238,7 +238,10 @@ called once by the host right after loading a library. The plugin SDK installs
 a `log` logger that forwards each enabled record (level, target, message) to
 the host's callback, so a loaded library's diagnostics reach the host's logger.
 The table carries the host's level at load time; it is host-owned and valid for
-the process lifetime.
+the process lifetime. On success the plugin writes its own
+`logging::PluginLoggerV1` (plugin-owned, process lifetime) to the second
+argument; its `set_max_level` changes the library's level after load and
+refuses an unknown level code. Both tables carry `logging::VERSION`.
 
 Both extensions leave base tables, strict metadata, ABI 0.1 and wire 1 unchanged.
 Only negotiated, bound factories may use them; missing services never imply

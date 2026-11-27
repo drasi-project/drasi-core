@@ -90,6 +90,7 @@ pub mod configuration;
 pub mod consumer;
 pub mod consumer_progress;
 pub mod identity;
+pub mod info;
 pub mod logging;
 pub mod management;
 pub mod output_follow;

@@ -49,6 +49,9 @@ pub use drasi_computation_plugin_sdk::bootstrap::BootstrapFactoryMetadata;
 pub use drasi_computation_plugin_sdk::configuration::{
     configuration_json_schema, ConfigDetails, ConfigFieldDetails,
 };
+pub use drasi_computation_plugin_sdk::info::{
+    BuildInfo, FactoryPresentation, PluginInfo, Presentation,
+};
 pub use drasi_computation_plugin_sdk::metadata::{
     Capabilities, ConfigField, ConfigSchema, ConfigType, FactoryMetadata, PluginMetadata,
     ProviderCategory, ProviderFactoryMetadata,
@@ -60,6 +63,7 @@ pub use factory::{NativeFactory, NativeServices};
 pub use identity::{IdentityResource, MAX_CREDENTIAL_REQUESTS};
 pub use loader::{load, try_load, EntryPoints, NativePlugin};
 pub(crate) use loader::{try_load_library, try_read_metadata};
+pub use logging::set_max_log_level;
 pub use output_snapshots::{NativeOutputSnapshotsResource, OutputSelector, OutputSnapshotsService};
 pub use processing::NativeProcessingResource;
 pub(crate) use providers::classify as classify_provider_error;

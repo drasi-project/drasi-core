@@ -73,6 +73,7 @@ pub(super) struct ReadBinding {
     changed: tokio::sync::watch::Sender<()>,
     quiescence: tokio::sync::watch::Sender<()>,
     pub(super) damaged: Arc<transport::PanicState>,
+    pub(super) io: Arc<crate::io_runtime::PluginIo>,
     /// Weak registry so stop/release can end live leases promptly.
     pub(super) leases: Mutex<Vec<std::sync::Weak<super::output_follow::Lease>>>,
     pub(super) lease_count: AtomicUsize,
@@ -88,6 +89,7 @@ pub(super) fn capture(
     readers: OutputReaders,
     codec: Arc<BinaryEnvelopeCodec>,
     damaged: Arc<transport::PanicState>,
+    io: Arc<crate::io_runtime::PluginIo>,
 ) -> anyhow::Result<Option<Arc<ReadBinding>>> {
     validate_registrations(metadata, descriptor, &readers)?;
     let capabilities = &metadata.capabilities;
@@ -112,6 +114,7 @@ pub(super) fn capture(
         changed: tokio::sync::watch::channel(()).0,
         quiescence: tokio::sync::watch::channel(()).0,
         damaged,
+        io,
         leases: Mutex::new(Vec::new()),
         lease_count: AtomicUsize::new(0),
         transfers: Mutex::new(Vec::new()),
@@ -1199,7 +1202,7 @@ unsafe extern "C" fn request(
         let input = unsafe { transport::borrowed_bytes(input, max_bytes)? }.to_vec();
         let cursor = handle.request_cursor(code, &input)?;
         let (guard, mut changed) = handle.binding.claim_read(code)?;
-        let runtime = io_runtime()?;
+        let runtime = handle.binding.io.runtime()?;
         let damaged = handle.binding.damaged.clone();
         let scope = handle
             .binding
@@ -1287,6 +1290,10 @@ pub(super) fn test_binding() -> Arc<ReadBinding> {
         OutputReaders::new().with_snapshot_follow(out, Arc::new(Unused)),
         Arc::new(wire::codec(&[GraphChangeCodec::schema()]).unwrap()),
         Arc::new(transport::PanicState::default()),
+        Arc::new(crate::io_runtime::PluginIo::new(
+            "drasi-binding-test".into(),
+            crate::io_runtime::DEFAULT_IO_WORKERS,
+        )),
     )
     .unwrap()
     .expect("a declared follow provider creates a binding")
