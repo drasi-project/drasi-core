@@ -10,6 +10,8 @@ use std::path::Path;
 mod archives;
 #[path = "durable_bootstrap.rs"]
 mod bootstrap;
+#[path = "consumer_replay.rs"]
+mod consumer_replay;
 #[path = "corrupt_recovery.rs"]
 mod corrupt_recovery;
 #[path = "durable_destinations.rs"]
