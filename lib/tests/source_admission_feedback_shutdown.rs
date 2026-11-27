@@ -12,7 +12,9 @@ use drasi_core::{
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_index_rocksdb::{
+    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use tokio::sync::{mpsc, Semaphore};
 
@@ -20,6 +22,17 @@ const SOURCE: &str = "90f602e4-6310-47d2-b9d9-e774629624c1";
 const SINK: &str = "2aa60a0d-8a91-494f-aa5f-dd44ee08d5fc";
 const CLIENT: &str = "06ff2239-dcf0-4b6a-9790-a2bd716f1e2d";
 const INSTANCE: &str = "feedback-shutdown-repro";
+
+fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbComputationProvider> {
+    Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("bounded storage"),
+        ),
+    ))
+}
 const GRAPH: &str = "__drasi_lib_runtime__";
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -72,15 +85,7 @@ fn input(sequence: u64) -> ChangeEnvelope {
 }
 
 async fn open_channel(path: &Path, capacity: usize) -> Arc<QosChannel> {
-    let provider = LegacyIndexProviderAdapter::scoped(
-        Arc::new(
-            RocksDbIndexProvider::new(path, false, false)
-                .with_memory_budget_bytes(32 << 20)
-                .expect("bounded storage"),
-        ),
-        INSTANCE,
-    )
-    .expect("scoped provider");
+    let provider = rocks_provider(path);
     let mut codec = EnvelopeCodec::new(size(65536));
     codec
         .register_schema(GraphChangeCodec::schema())
@@ -648,15 +653,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
         .await
         .expect("target session");
     let other_directory = tempfile::tempdir().expect("other journal");
-    let provider = LegacyIndexProviderAdapter::scoped(
-        Arc::new(
-            RocksDbIndexProvider::new(other_directory.path(), false, false)
-                .with_memory_budget_bytes(32 << 20)
-                .expect("memory bound"),
-        ),
-        INSTANCE,
-    )
-    .expect("provider");
+    let provider = rocks_provider(other_directory.path());
     let mut codec = EnvelopeCodec::new(size(65536));
     codec
         .register_schema(GraphChangeCodec::schema())

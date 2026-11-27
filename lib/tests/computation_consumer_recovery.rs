@@ -14,10 +14,11 @@
 
 #![cfg(test)]
 
+#[cfg(feature = "computation-rocksdb-tests")]
+#[path = "feed_support/mod.rs"]
+mod feed_support;
 #[path = "support/mod.rs"]
 mod fixture_support;
-#[cfg(feature = "computation-rocksdb-tests")]
-use fixture_support::FixtureDrasiLibBuilderExt as _;
 #[path = "query_support/mod.rs"]
 mod query_support;
 
@@ -26,10 +27,7 @@ use drasi_core::{
     computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::{
-    computation::v1::*,
-    state_store::{MemoryStateStoreProvider, StateStoreProvider},
-};
+use drasi_lib::computation::v1::*;
 use std::{
     num::NonZeroUsize,
     sync::{
@@ -43,17 +41,9 @@ const TEXT: &str = "MATCH (p:Person) RETURN p.name AS name";
 const IDENTITY_ANNOTATION: &str = "drasi.query-recovery-identity.v1";
 
 #[test]
-fn memory_backed_progress_does_not_become_durable_through_a_state_store_wrapper() {
+fn memory_backed_progress_does_not_become_durable_through_an_index_provider() {
     use drasi_core::interface::{FailureMode, StorageDurability};
 
-    let provider = Arc::new(MemoryStateStoreProvider::new());
-    let wrapped = StateStoreConsumerProgress::new(
-        "graph",
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a7")
-            .expect("fixture UUID"),
-        provider.clone(),
-    )
-    .expect("progress");
     let memory = MemoryConsumerProgress::default();
     let indexed = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -64,8 +54,7 @@ fn memory_backed_progress_does_not_become_durable_through_a_state_store_wrapper(
             &fixture_support::component_id(0x1a7),
         ))
         .expect("progress");
-    assert_eq!(provider.durability(), StorageDurability::VOLATILE);
-    for progress in [&wrapped as &dyn ConsumerProgressStore, &memory, &indexed] {
+    for progress in [&memory as &dyn ConsumerProgressStore, &indexed] {
         assert_eq!(progress.durability(), StorageDurability::VOLATILE);
         assert!(progress
             .durability()
@@ -82,11 +71,6 @@ fn id(value: &str) -> ComponentId {
         "invalid" => 4,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
-}
-
-fn progress_partition() -> drasi_lib::StorePartition {
-    drasi_lib::StorePartition::component(fixture_support::component_id(424))
-        .in_scope(&drasi_lib::StorageScope::new("computation-consumer:67"))
 }
 
 fn input(envelope: ChangeEnvelope) -> InputEnvelope {
@@ -617,91 +601,21 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
     }
 }
 
-#[tokio::test]
-async fn unidentified_unknown_or_malformed_persisted_progress_is_rejected_without_overwrite() {
-    let checkpoint = checkpoint(&emit(2, &["Alice"]).await[0], 1);
-    let record = serde_json::json!({"version": 2, "checkpoint": checkpoint});
-    let mut unknown = record.clone();
-    unknown["version"] = 999.into();
-    let mut missing_identity = record.clone();
-    missing_identity["checkpoint"]
-        .as_object_mut()
-        .unwrap()
-        .remove("identity");
-    let mut missing_incarnation = record.clone();
-    missing_incarnation["checkpoint"]["identity"]
-        .as_object_mut()
-        .unwrap()
-        .remove("incarnation");
-    let mut missing_scope = record.clone();
-    missing_scope["checkpoint"]["identity"]
-        .as_object_mut()
-        .unwrap()
-        .remove("construction_scope");
-    let mut wrong_query = record.clone();
-    wrong_query["checkpoint"]["identity"]["query_id"] = "other".into();
-    for bytes in [
-        vec![0; 16],
-        b"{".to_vec(),
-        serde_json::to_vec(&unknown).unwrap(),
-        serde_json::to_vec(&missing_identity).unwrap(),
-        serde_json::to_vec(&missing_incarnation).unwrap(),
-        serde_json::to_vec(&missing_scope).unwrap(),
-        serde_json::to_vec(&wrong_query).unwrap(),
-    ] {
-        let provider = Arc::new(MemoryStateStoreProvider::new());
-        provider
-            .set(
-                &progress_partition(),
-                &format!("handled:{}", id("query")),
-                bytes.clone(),
-            )
-            .await
-            .unwrap();
-        let progress = Arc::new(
-            StateStoreConsumerProgress::new(
-                "g",
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a8")
-                    .expect("fixture UUID"),
-                provider.clone(),
-            )
-            .unwrap(),
-        );
-        assert!(progress.load(&id("query")).await.is_err());
-        assert!(progress
-            .commit_handled(&id("query"), checkpoint.clone())
-            .await
-            .is_err());
-        assert_eq!(
-            provider
-                .get(&progress_partition(), &format!("handled:{}", id("query")))
-                .await
-                .unwrap(),
-            Some(bytes)
-        );
-    }
-}
-
 #[cfg(feature = "computation-rocksdb-tests")]
 mod construction_scopes {
     use super::*;
-    use drasi_core::interface::{
-        CreatedIndexes, IndexBackendPlugin, IndexError, OutboxWriter, OutputPartition,
-    };
+    use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError};
     use drasi_index_rocksdb::RocksDbIndexProvider;
+    use drasi_lib::application::PropertyMapBuilder;
     use drasi_lib::{
         ComponentName, ComponentStatus, DrasiLib, Query, StorageBackendRef, StorageScope,
     };
-    use drasi_source_application::{
-        ApplicationSource, ApplicationSourceConfig, PropertyMapBuilder,
-    };
-    use std::{collections::HashMap, path::Path, result::Result};
+    use std::result::Result;
 
-    type Captured = Arc<Mutex<Vec<(StorageScope, Vec<u8>)>>>;
-
+    /// Records the storage scope each query's indexes are created in.
     struct CaptureProvider {
         inner: RocksDbIndexProvider,
-        captured: Captured,
+        scopes: Arc<Mutex<Vec<StorageScope>>>,
     }
 
     #[async_trait]
@@ -716,15 +630,10 @@ mod construction_scopes {
             scope: &StorageScope,
             query: &ComponentId,
         ) -> Result<CreatedIndexes, IndexError> {
-            let mut indexes = self.inner.create_scoped_indexes(scope, query).await?;
-            indexes.outbox_writer = indexes.outbox_writer.map(|inner| {
-                Arc::new(CaptureOutbox {
-                    inner,
-                    scope: scope.clone(),
-                    captured: self.captured.clone(),
-                }) as Arc<dyn OutboxWriter>
-            });
-            Ok(indexes)
+            if query == &id("query") {
+                self.scopes.lock().unwrap().push(scope.clone());
+            }
+            self.inner.create_scoped_indexes(scope, query).await
         }
 
         fn is_volatile(&self) -> bool {
@@ -734,117 +643,33 @@ mod construction_scopes {
         fn supports_atomic_query_output(&self) -> bool {
             self.inner.supports_atomic_query_output()
         }
-    }
 
-    struct CaptureOutbox {
-        inner: Arc<dyn OutboxWriter>,
-        scope: StorageScope,
-        captured: Captured,
-    }
-
-    impl CaptureOutbox {
-        fn record(&self, query: &OutputPartition, data: &[u8]) {
-            if query == &OutputPartition::Component(id("query")) {
-                self.captured
-                    .lock()
-                    .unwrap()
-                    .push((self.scope.clone(), data.to_vec()));
-            }
+        fn durability(&self) -> drasi_core::interface::StorageDurability {
+            self.inner.durability()
         }
     }
 
-    #[async_trait]
-    impl OutboxWriter for CaptureOutbox {
-        async fn append(
-            &self,
-            query: &OutputPartition,
-            sequence: u64,
-            data: &[u8],
-        ) -> Result<(), IndexError> {
-            self.inner.append(query, sequence, data).await?;
-            self.record(query, data);
-            Ok(())
-        }
-
-        async fn append_and_trim(
-            &self,
-            query: &OutputPartition,
-            sequence: u64,
-            data: &[u8],
-            retain_from: u64,
-        ) -> Result<usize, IndexError> {
-            let count = self
-                .inner
-                .append_and_trim(query, sequence, data, retain_from)
-                .await?;
-            self.record(query, data);
-            Ok(count)
-        }
-
-        async fn read_from(
-            &self,
-            query: &OutputPartition,
-            after: u64,
-        ) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
-            self.inner.read_from(query, after).await
-        }
-
-        async fn read_latest_sequence(
-            &self,
-            query: &OutputPartition,
-        ) -> Result<Option<u64>, IndexError> {
-            self.inner.read_latest_sequence(query).await
-        }
-
-        async fn clear(&self, query: &OutputPartition) -> Result<(), IndexError> {
-            self.inner.clear(query).await
-        }
-
-        async fn trim_before(
-            &self,
-            query: &OutputPartition,
-            sequence: u64,
-        ) -> Result<usize, IndexError> {
-            self.inner.trim_before(query, sequence).await
-        }
-
-        async fn trim_to_capacity(
-            &self,
-            query: &OutputPartition,
-            capacity: usize,
-        ) -> Result<usize, IndexError> {
-            self.inner.trim_to_capacity(query, capacity).await
-        }
-    }
-
-    async fn ordinary_output(
-        root: &Path,
+    /// Run instance `instance` over `provider`, insert `name` and return the
+    /// query's storage scope and its output at query sequence `head`.
+    async fn instance_output(
         instance: &str,
         name: &str,
         head: u64,
         provider: Arc<CaptureProvider>,
     ) -> anyhow::Result<(StorageScope, ChangeEnvelope)> {
-        let (source, handle) = ApplicationSource::new(
-            fixture_support::component_id(5),
-            ApplicationSourceConfig {
-                properties: HashMap::new(),
-                durability: Some(drasi_lib::DurabilityConfig {
-                    enabled: true,
-                    ..Default::default()
-                }),
-            },
-        )?;
-        let before = provider.captured.lock().unwrap().len();
+        // The feed resumes its transport sequence like a durable source.
+        let (source, handle) = super::feed_support::feed_source_after(
+            "people",
+            &fixture_support::component_id(5).to_string(),
+            head - 1,
+        );
         let core = DrasiLib::builder()
             // Scope isolation and reopen deliberately reuse these fixture UUIDs.
             .with_allow_external_component_ids(true)
             .with_query_factory(super::query_support::query_factory())
             .with_id(instance)
             .with_index_provider("rocks", provider.clone())
-            .with_wal_provider(Arc::new(drasi_wal_redb::RedbWalProvider::new(
-                root.join(format!("wal-{instance}")),
-            )))
-            .with_fixture_source(ComponentName::try_new("people")?, source)
+            .with_components(source)
             .with_query(
                 Query::cypher(ComponentName::try_new("query")?)
                     .with_id(id("query"))
@@ -856,7 +681,10 @@ mod construction_scopes {
             )
             .build()
             .await?;
+        let (reaction, mut outputs) =
+            fixture_support::add_application_reaction(&core, "output", &["query"], true).await?;
         core.start().await?;
+        reaction.wait_started().await?;
         tokio::time::timeout(Duration::from_secs(15), async {
             while core.get_query_status_by_id(&id("query")).await? != ComponentStatus::Running {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -871,29 +699,25 @@ mod construction_scopes {
                 PropertyMapBuilder::new().with_string("name", name).build(),
             )
             .await?;
-        tokio::time::timeout(Duration::from_secs(15), async {
+        let output = tokio::time::timeout(Duration::from_secs(15), async {
             loop {
-                let snapshot = core
-                    .subscribe_query_results_by_id(&id("query"))
-                    .await?
-                    .snapshot;
-                if snapshot.as_of_sequence == head {
-                    break;
+                let input = outputs
+                    .recv()
+                    .await
+                    .ok_or_else(|| anyhow::anyhow!("reaction closed"))?;
+                if QueryChangeCodec::query_sequence(&input.envelope)? == head {
+                    return Ok::<_, anyhow::Error>(input.envelope);
                 }
-                anyhow::ensure!(snapshot.as_of_sequence < head, "unexpected output sequence");
-                tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            Ok::<_, anyhow::Error>(())
         })
         .await??;
-        let (scope, bytes) = {
-            let captured = provider.captured.lock().unwrap();
-            assert!(captured.len() > before);
-            captured.last().unwrap().clone()
-        };
-        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1 << 20).unwrap());
-        codec.register_schema(QueryChangeCodec::schema())?;
-        let output = codec.decode(&bytes)?;
+        let scope = provider
+            .scopes
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .expect("the query created its indexes");
         core.shutdown().await?;
         drop(handle);
         drop(core);
@@ -901,21 +725,19 @@ mod construction_scopes {
     }
 
     #[tokio::test]
-    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
-    async fn ordinary_persistent_producers_bind_instance_scope_and_keep_it_across_reopen() {
+    async fn persistent_producers_bind_instance_scope_and_keep_it_across_reopen() {
         std::fs::create_dir_all("target/computation-consumer-recovery").unwrap();
         let directory = tempfile::Builder::new()
             .tempdir_in("target/computation-consumer-recovery")
             .unwrap();
         let provider = Arc::new(CaptureProvider {
             inner: RocksDbIndexProvider::new(directory.path().join("indexes"), false, false),
-            captured: Arc::default(),
+            scopes: Arc::default(),
         });
-        let (scope_a, alice) =
-            ordinary_output(directory.path(), "alpha", "Alice", 1, provider.clone())
-                .await
-                .unwrap();
-        let (scope_b, bob) = ordinary_output(directory.path(), "beta", "Bob", 1, provider.clone())
+        let (scope_a, alice) = instance_output("alpha", "Alice", 1, provider.clone())
+            .await
+            .unwrap();
+        let (scope_b, bob) = instance_output("beta", "Bob", 1, provider.clone())
             .await
             .unwrap();
         let a = QueryRecoveryIdentity::from_envelope(&alice).unwrap();
@@ -930,11 +752,7 @@ mod construction_scopes {
             scope_a, scope_b,
             "the backend partitions really are independent"
         );
-        assert_eq!(
-            a.graph_id(),
-            b.graph_id(),
-            "ordinary query graph names are local"
-        );
+        assert_eq!(a.graph_id(), b.graph_id(), "query graph names are local");
         assert_eq!(a.query_id(), b.query_id());
         assert_eq!(a.configuration_hash(), b.configuration_hash());
         assert!(a.incarnation().is_none() && b.incarnation().is_none());
@@ -952,10 +770,9 @@ mod construction_scopes {
             a
         );
 
-        let (reopened_scope, reopened) =
-            ordinary_output(directory.path(), "alpha", "Alicia", 2, provider)
-                .await
-                .unwrap();
+        let (reopened_scope, reopened) = instance_output("alpha", "Alicia", 2, provider)
+            .await
+            .unwrap();
         assert_eq!(reopened_scope, scope_a);
         assert_eq!(QueryRecoveryIdentity::from_envelope(&reopened).unwrap(), a);
         sink.handle(input(reopened)).await.unwrap();
@@ -971,7 +788,6 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
     let previous = checkpoint(&emit(2, &["Alice"]).await[0], 7);
     let target = checkpoint(&emit(2, &["Alice"]).await[0], 0);
     assert_ne!(previous.identity, target.identity, "a new incarnation");
-    let provider = Arc::new(MemoryStateStoreProvider::new());
     let stores: Vec<Arc<dyn ConsumerProgressStore>> = vec![
         Arc::new(MemoryConsumerProgress::default()),
         Arc::new(
@@ -981,15 +797,6 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
                 &fixture_support::component_id(0x1a9),
             )
             .await
-            .unwrap(),
-        ),
-        Arc::new(
-            StateStoreConsumerProgress::new(
-                "g",
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a8")
-                    .expect("fixture UUID"),
-                provider.clone(),
-            )
             .unwrap(),
         ),
     ];
@@ -1018,66 +825,6 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
             progress.load(&id("query")).await.unwrap(),
             Some(target.clone())
         );
-    }
-    let reopened = StateStoreConsumerProgress::new(
-        "g",
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a8")
-            .expect("fixture UUID"),
-        provider.clone(),
-    )
-    .unwrap();
-    assert_eq!(reopened.load(&id("query")).await.unwrap(), Some(target));
-    provider
-        .set(
-            &progress_partition(),
-            "producer:replay/out",
-            u64::MAX.to_be_bytes().to_vec(),
-        )
-        .await
-        .unwrap();
-    assert!(reopened
-        .allocate_sequence(&StreamId::try_new("replay/out").unwrap())
-        .await
-        .is_err());
-}
-
-#[tokio::test]
-async fn consumer_identity_and_producer_sequence_survive_an_actual_state_store_reopen() {
-    std::fs::create_dir_all("target/computation-consumer-recovery").unwrap();
-    let directory = tempfile::Builder::new()
-        .tempdir_in("target/computation-consumer-recovery")
-        .unwrap();
-    let path = directory.path().join("consumer.redb");
-    let saved = checkpoint(&emit(2, &["Alice"]).await[0], 1);
-    let stream = StreamId::try_new("replay/out").unwrap();
-    {
-        let provider =
-            Arc::new(drasi_state_store_redb::RedbStateStoreProvider::new(&path).unwrap());
-        let progress = StateStoreConsumerProgress::new(
-            "graph",
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a7")
-                .expect("fixture UUID"),
-            provider,
-        )
-        .unwrap();
-        progress
-            .commit_handled(&id("query"), saved.clone())
-            .await
-            .unwrap();
-        assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 1);
-    }
-    {
-        let provider =
-            Arc::new(drasi_state_store_redb::RedbStateStoreProvider::new(&path).unwrap());
-        let progress = StateStoreConsumerProgress::new(
-            "graph",
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a7")
-                .expect("fixture UUID"),
-            provider,
-        )
-        .unwrap();
-        assert_eq!(progress.load(&id("query")).await.unwrap(), Some(saved));
-        assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 2);
     }
 }
 

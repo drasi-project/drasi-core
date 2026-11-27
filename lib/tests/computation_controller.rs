@@ -1589,6 +1589,102 @@ async fn explicit_failure_propagation_stops_only_its_dependent_closure() {
     );
 }
 
+struct FailingTransformer {
+    descriptor: ComponentDescriptor,
+}
+
+#[async_trait]
+impl ComputationComponent for FailingTransformer {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl Transformer for FailingTransformer {
+    async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
+        anyhow::bail!("the consumer cannot process its input")
+    }
+}
+
+#[tokio::test]
+async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
+    let producer = Arc::new(Calls::default());
+    let independent = Arc::new(Calls::default());
+    let (received, mut receiver) = mpsc::channel(4);
+    let (producer_id, consumer_id) = (component(1793), component(1794));
+    let (other_id, other_sink_id) = (component(1795), component(1796));
+    let fenced = edge(&producer_id, &consumer_id);
+    let mut graph = ComputationGraph::builder("fencing")
+        .fixture_source(source(
+            &producer_id,
+            producer.clone(),
+            vec![output(root(&producer_id, "fenced", 1, &[7]))],
+        ))
+        .fixture_transformer(Box::new(FailingTransformer {
+            descriptor: descriptor(&consumer_id, &["in"], &["out"]),
+        }))
+        .fixture_source(source(&other_id, Arc::new(Calls::default()), vec![]))
+        .fixture_sink(sink(&other_sink_id, independent.clone(), received))
+        .bind_stream(endpoint(&producer_id, "out"), stream("fenced"))
+        .bind_stream(endpoint(&other_id, "out"), stream("independent"))
+        .connect(fenced.clone(), Box::new(BoundedPipeConfig { capacity: 1 }))
+        .connect(
+            edge(&other_id, &other_sink_id),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .relationship_policy(
+            fenced,
+            RelationshipPolicy {
+                fence_producer_on_failure: true,
+                ..Default::default()
+            },
+        )
+        .build()
+        .expect("graph");
+    let run = graph.start().expect("scope");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        control.startup_report().await.expect("all start outcomes");
+        let mut observed = control.subscribe_observed();
+        observed
+            .wait_for(|state| {
+                state.components[&consumer_id].lifecycle == ComponentLifecycle::Failed
+                    && state.components[&producer_id].lifecycle == ComponentLifecycle::Failed
+            })
+            .await
+            .expect("consumer failure fenced its producer");
+        let observed = control.observed();
+        assert_eq!(
+            observed.components[&consumer_id]
+                .failure
+                .as_ref()
+                .expect("consumer failure")
+                .phase,
+            FailurePhase::Processing
+        );
+        assert_eq!(producer.stop.load(Ordering::SeqCst), 1);
+        assert_eq!(independent.stop.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            observed.components[&other_sink_id].lifecycle,
+            ComponentLifecycle::Running
+        );
+        assert_eq!(
+            control.desired_snapshot().nodes.len(),
+            4,
+            "failure did not erase desired nodes"
+        );
+        assert!(receiver.try_recv().is_err());
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+    assert_eq!(producer.stop.load(Ordering::SeqCst), 1, "no duplicate stop");
+}
+
 #[tokio::test]
 async fn explicit_creation_dependency_blocks_when_its_required_instance_is_unrealized() {
     let (received, _receiver) = mpsc::channel(1);

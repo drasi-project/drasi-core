@@ -575,63 +575,6 @@ async fn checkpointed_batches_record_each_handled_prefix_and_deduplicate_replay(
     assert_eq!(state.handled.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
-async fn state_store_consumer_checkpoints_and_producer_sequences_survive_wrapper_reconstruction() {
-    let provider = Arc::new(drasi_lib::state_store::MemoryStateStoreProvider::new());
-    let first = StateStoreConsumerProgress::new(
-        "graph",
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a7")
-            .expect("fixture UUID"),
-        provider.clone(),
-    )
-    .expect("scope");
-    let stream = StreamId::try_new("replay/out").expect("stream");
-    let identity =
-        QueryRecoveryIdentity::try_new("graph", fixture_support::component_id(46), 42, None)
-            .expect("identity");
-    assert_eq!(first.allocate_sequence(&stream).await.expect("sequence"), 1);
-    first
-        .commit_handled(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                .expect("fixture UUID"),
-            ConsumerCheckpoint {
-                sequence: 7,
-                generation: 2,
-                identity: identity.clone(),
-            },
-        )
-        .await
-        .expect("handled progress");
-    let restored = StateStoreConsumerProgress::new(
-        "graph",
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001a7")
-            .expect("fixture UUID"),
-        provider,
-    )
-    .expect("same scope");
-    assert_eq!(
-        restored
-            .allocate_sequence(&stream)
-            .await
-            .expect("new producer sequence"),
-        2
-    );
-    assert_eq!(
-        restored
-            .load(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .await
-            .expect("restored progress"),
-        Some(ConsumerCheckpoint {
-            sequence: 7,
-            generation: 2,
-            identity,
-        })
-    );
-}
-
 struct LateBindingSource {
     descriptor: ComponentDescriptor,
     receiver: tokio::sync::mpsc::UnboundedReceiver<ChangeEnvelope>,

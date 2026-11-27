@@ -22,8 +22,10 @@ mod query_support;
 use async_trait::async_trait;
 use drasi_core::{
     computation::ComputationIndexProvider,
-    interface::{CreatedIndexes, IndexBackendPlugin, IndexError},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
+};
+use drasi_index_rocksdb::{
+    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::computation::v1::*;
 use std::{
@@ -35,7 +37,7 @@ use std::{
 
 fn definition(query: &str) -> ContinuousQueryDefinition {
     ContinuousQueryDefinition {
-        graph_id: "legacy-index".into(),
+        graph_id: "query-storage".into(),
         id: fixture_support::component_id(46),
         query: query.into(),
         language: ComputationQueryLanguage::Cypher,
@@ -143,6 +145,7 @@ struct Run {
 /// Run the plugin query `text` over `provider` and `inputs` until it has
 /// published `expected` envelopes or failed, then read its row count.
 async fn run(
+    graph: &str,
     provider: Arc<dyn ComputationIndexProvider>,
     publication: QueryPublicationMode,
     text: &str,
@@ -153,11 +156,11 @@ async fn run(
     let query = definition.id.clone();
     let source = fixture_support::component_id(1);
     let sink = fixture_support::component_id(2);
-    let catalog = QueryResultsCatalog::new("legacy-index").expect("catalog");
+    let catalog = QueryResultsCatalog::new(graph).expect("catalog");
     let events = Arc::new(Mutex::new(Vec::new()));
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
     let builder = plugin_query::add(
-        ComputationGraph::builder("legacy-index")
+        ComputationGraph::builder(graph)
             .source(
                 ComponentName::try_new("source").unwrap(),
                 Box::new(Feed {
@@ -236,63 +239,25 @@ async fn run(
     }
 }
 
-struct UndeclaredAtomicity(Arc<dyn IndexBackendPlugin>);
-
-#[async_trait::async_trait]
-impl IndexBackendPlugin for UndeclaredAtomicity {
-    async fn create_indexes(
-        &self,
-        id: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<CreatedIndexes, IndexError> {
-        self.0.create_indexes(id).await
-    }
-
-    async fn create_scoped_indexes(
-        &self,
-        scope: &drasi_core_types::StorageScope,
-        id: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<CreatedIndexes, IndexError> {
-        self.0.create_scoped_indexes(scope, id).await
-    }
-
-    fn is_volatile(&self) -> bool {
-        self.0.is_volatile()
-    }
-}
-
-#[tokio::test]
-async fn output_atomicity_is_not_inferred_from_the_presence_of_persistent_writers() {
-    let temp = tempfile::tempdir().expect("temp");
-    let adapter = LegacyIndexProviderAdapter::new(Arc::new(UndeclaredAtomicity(Arc::new(
-        drasi_index_rocksdb::RocksDbIndexProvider::new(temp.path(), false, false),
-    ))));
-    let resources = adapter
-        .create_indexes(
-            "unproven",
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                .expect("fixture UUID"),
-        )
-        .await
-        .expect("resources");
-    assert!(resources.atomic_result_transaction().is_err());
-    resources
-        .cleanup()
-        .expect("I/O owner")
-        .shutdown()
-        .await
-        .expect("cleanup");
-    adapter.shutdown().await.expect("provider cleanup");
+fn rocks(path: &std::path::Path) -> Arc<dyn ComputationIndexProvider> {
+    Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
+        ),
+    ))
 }
 
 #[tokio::test]
 async fn compatibility_failure_before_any_output_leaves_a_durable_pre_evaluation_fence() {
     let temp = tempfile::tempdir().expect("temp");
-    let adapter = LegacyIndexProviderAdapter::new(Arc::new(
-        drasi_index_rocksdb::RocksDbIndexProvider::new(temp.path(), false, false),
-    ));
+    let provider = rocks(temp.path());
     let text = "MATCH (n:Item) RETURN size(42) AS invalid";
     let failed = run(
-        adapter.clone(),
+        "query-storage",
+        provider.clone(),
         QueryPublicationMode::NonAtomic,
         text,
         vec![input("one", 1)],
@@ -305,7 +270,8 @@ async fn compatibility_failure_before_any_output_leaves_a_durable_pre_evaluation
     );
     assert!(failed.output.is_empty());
     let reopened = run(
-        adapter.clone(),
+        "query-storage",
+        provider.clone(),
         QueryPublicationMode::NonAtomic,
         text,
         Vec::new(),
@@ -314,26 +280,18 @@ async fn compatibility_failure_before_any_output_leaves_a_durable_pre_evaluation
     .await;
     let failure = reopened
         .failure
-        .expect("uncertain legacy core cannot silently resume");
+        .expect("an uncertain query cannot silently resume");
     assert!(failure.contains("publication is incomplete"), "{failure}");
-    adapter.shutdown().await.expect("provider cleanup");
 }
 
 #[tokio::test]
-async fn scoped_legacy_backend_keeps_same_named_queries_in_different_instances_isolated() {
+async fn graph_scopes_keep_same_named_queries_in_different_instances_isolated() {
     let temp = tempfile::tempdir().expect("temp");
-    let plugin = Arc::new(drasi_index_rocksdb::RocksDbIndexProvider::new(
-        temp.path(),
-        false,
-        false,
-    ));
-    let one = LegacyIndexProviderAdapter::scoped(plugin.clone(), "one::computation::graph")
-        .expect("first scope");
-    let two = LegacyIndexProviderAdapter::scoped(plugin, "two::computation::graph")
-        .expect("second scope");
+    let provider = rocks(temp.path());
     let text = "MATCH (n:Item) RETURN n.name AS name";
     let first = run(
-        one.clone(),
+        "one",
+        provider.clone(),
         QueryPublicationMode::NonAtomic,
         text,
         vec![input("one", 1)],
@@ -343,7 +301,8 @@ async fn scoped_legacy_backend_keeps_same_named_queries_in_different_instances_i
     assert_eq!(first.failure, None);
     assert_eq!(first.rows, 1);
     let isolated = run(
-        two.clone(),
+        "two",
+        provider.clone(),
         QueryPublicationMode::NonAtomic,
         text,
         Vec::new(),
@@ -353,7 +312,8 @@ async fn scoped_legacy_backend_keeps_same_named_queries_in_different_instances_i
     assert_eq!(isolated.failure, None);
     assert_eq!(isolated.rows, 0, "isolated rows");
     let second = run(
-        two.clone(),
+        "two",
+        provider.clone(),
         QueryPublicationMode::NonAtomic,
         text,
         vec![input("one", 1)],
@@ -361,8 +321,6 @@ async fn scoped_legacy_backend_keeps_same_named_queries_in_different_instances_i
     )
     .await;
     assert_eq!(second.output.len(), 1, "independent checkpoint");
-    one.shutdown().await.expect("first shutdown");
-    two.shutdown().await.expect("second shutdown");
 }
 
 /// A query run by the query plugin in a graph, with the optional resources

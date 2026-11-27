@@ -9,8 +9,6 @@ mod query_support;
 use std::{sync::Arc, time::Duration};
 
 use drasi_lib::{computation::v1::*, ComponentStatus, DrasiLib, Query};
-use drasi_reaction_application::ApplicationReaction;
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig, PropertyMapBuilder};
 use serde_json::json;
 
 const DEADLINE: Duration = Duration::from_secs(10);

@@ -11,12 +11,25 @@ use drasi_core::{
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_index_rocksdb::{
+    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use tokio::sync::{mpsc, Semaphore};
 
 const GRAPH: &str = "__drasi_lib_runtime__";
 const INSTANCE: &str = "admission-activation";
+
+fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbComputationProvider> {
+    Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("bounded storage"),
+        ),
+    ))
+}
 const DEADLINE: Duration = Duration::from_secs(10);
 
 fn id(name: &str) -> ComponentId {
@@ -155,15 +168,7 @@ impl Fixture {
 
     async fn with_capacity(fail_start: bool, capacity: usize) -> Self {
         let directory = tempfile::tempdir().expect("store directory");
-        let provider = LegacyIndexProviderAdapter::scoped(
-            Arc::new(
-                RocksDbIndexProvider::new(directory.path(), false, false)
-                    .with_memory_budget_bytes(32 << 20)
-                    .expect("bounded storage"),
-            ),
-            INSTANCE,
-        )
-        .expect("scoped provider");
+        let provider = rocks_provider(directory.path());
         let stream = StreamId::try_new("source/out").expect("stream");
         let mut codec = EnvelopeCodec::new(size(64 * 1024));
         codec

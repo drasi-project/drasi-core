@@ -404,24 +404,11 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
             .build()
             .await
             .unwrap();
-        let inputs = ["query-1", "query-2"]
-            .into_iter()
-            .map(|name| {
-                drasi_computation_contracts::ComponentReference::by_id(
-                    core.component_by_name(&drasi_lib::ComponentName::try_new(name).unwrap())
-                        .unwrap()
-                        .id()
-                        .clone(),
-                )
-            })
-            .collect();
-        let (reaction, _output) = drasi_reaction_application::ApplicationReaction::new(
-            fixture_support::component_id(138),
-            inputs,
-        );
-        core.add_reaction(
-            drasi_lib::ComponentName::try_new("reaction-1").unwrap(),
-            reaction,
+        fixture_support::add_application_reaction(
+            &core,
+            "reaction-1",
+            &["query-1", "query-2"],
+            true,
         )
         .await
         .unwrap();

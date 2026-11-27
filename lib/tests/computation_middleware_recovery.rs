@@ -106,25 +106,15 @@ fn scratch() -> tempfile::TempDir {
         .expect("isolated test storage")
 }
 
-#[derive(Clone, Copy)]
-enum Backend {
-    Computation,
-    Plugin,
-}
-fn provider(path: &Path, backend: Backend) -> Arc<dyn ComputationIndexProvider> {
-    match backend {
-        Backend::Computation => Arc::new(RocksDbComputationProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
-            ),
-        )),
-        Backend::Plugin => LegacyIndexProviderAdapter::new(Arc::new(
-            drasi_index_rocksdb::RocksDbIndexProvider::new(path, false, false),
-        )),
-    }
+fn provider(path: &Path) -> Arc<dyn ComputationIndexProvider> {
+    Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
+        ),
+    ))
 }
 
 #[derive(Default)]
@@ -534,96 +524,92 @@ async fn apply(query: &mut QueryProbe, output: &[OutputEnvelope]) -> usize {
 
 #[tokio::test]
 async fn unwind_reopen_and_lost_ack_replay_remove_children_without_rerunning_pipeline() {
-    for backend in [Backend::Computation, Backend::Plugin] {
-        for raw in [false, true] {
-            let directory = scratch();
-            let provider = provider(directory.path(), backend);
-            let calls = Arc::new(ProbeState::default());
-            let registry = registry(calls.clone());
-            let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
-            let mut query = query(provider.clone()).await;
-            let first = event("source", 1, 10, change(1, &["a", "b"], false), raw);
-            let output = middleware.transform(input(first)).await.unwrap();
-            assert_eq!(apply(&mut query, &output).await, 2);
-            middleware.delivery_completed(&output).await.unwrap();
-            middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-            query.stop(&lifecycle_contexts::stop()).await.unwrap();
-            drop((middleware, query));
+    for raw in [false, true] {
+        let directory = scratch();
+        let provider = provider(directory.path());
+        let calls = Arc::new(ProbeState::default());
+        let registry = registry(calls.clone());
+        let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
+        let mut query = query(provider.clone()).await;
+        let first = event("source", 1, 10, change(1, &["a", "b"], false), raw);
+        let output = middleware.transform(input(first)).await.unwrap();
+        assert_eq!(apply(&mut query, &output).await, 2);
+        middleware.delivery_completed(&output).await.unwrap();
+        middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
+        query.stop(&lifecycle_contexts::stop()).await.unwrap();
+        drop((middleware, query));
 
-            let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
-            let mut query = self::query(provider.clone()).await;
-            assert!(!middleware.has_pending_emissions());
-            let update = event("source", 2, 1, change(2, &["a"], true), raw);
-            let output = middleware.transform(input(update.clone())).await.unwrap();
-            assert_eq!(logical(&output[0].envelope), 2);
-            assert_deleted(&output[0].envelope, "-b");
-            assert_eq!(apply(&mut query, &output).await, 1);
-            middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-            query.stop(&lifecycle_contexts::stop()).await.unwrap();
-            drop((middleware, query));
+        let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
+        let mut query = self::query(provider.clone()).await;
+        assert!(!middleware.has_pending_emissions());
+        let update = event("source", 2, 1, change(2, &["a"], true), raw);
+        let output = middleware.transform(input(update.clone())).await.unwrap();
+        assert_eq!(logical(&output[0].envelope), 2);
+        assert_deleted(&output[0].envelope, "-b");
+        assert_eq!(apply(&mut query, &output).await, 1);
+        middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
+        query.stop(&lifecycle_contexts::stop()).await.unwrap();
+        drop((middleware, query));
 
-            let evaluated = calls.calls.load(Ordering::SeqCst);
-            let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
-            let mut query = self::query(provider.clone()).await;
-            let replay = middleware.on_wakeup().await.unwrap();
-            assert_eq!(calls.calls.load(Ordering::SeqCst), evaluated);
-            assert_eq!(decoded(&replay[0].envelope), decoded(&output[0].envelope));
-            assert!(
-                replay[0].envelope.system().sequence() > output[0].envelope.system().sequence()
-            );
-            assert_eq!(
-                replay[0].envelope.changes().id(),
-                output[0].envelope.changes().id()
-            );
-            assert_eq!(
-                replay[0].envelope.lineage().unwrap().envelope_id(),
-                update.id()
-            );
-            assert_eq!(
-                GraphChangeCodec::source_metadata(&replay[0].envelope).unwrap(),
-                GraphChangeCodec::source_metadata(&update).unwrap()
-            );
-            assert!(query
-                .transform(input(replay[0].envelope.clone()))
-                .await
-                .unwrap()
-                .is_empty());
-            middleware.delivery_completed(&replay).await.unwrap();
-            let duplicate = middleware.transform(input(update)).await.unwrap();
-            assert_eq!(
-                decoded(&duplicate[0].envelope),
-                decoded(&output[0].envelope)
-            );
-            assert_eq!(logical(&duplicate[0].envelope), 2);
-            assert_eq!(calls.calls.load(Ordering::SeqCst), evaluated);
-            assert!(query
-                .transform(input(duplicate[0].envelope.clone()))
-                .await
-                .unwrap()
-                .is_empty());
-            middleware.delivery_completed(&duplicate).await.unwrap();
-            let deletion = SourceChange::Delete {
-                metadata: parent("source", "parent", 3, json!([]))
-                    .get_metadata()
-                    .clone(),
-            };
-            let output = middleware
-                .transform(input(event("source", 3, 2, deletion, raw)))
-                .await
-                .unwrap();
-            assert_deleted(&output[0].envelope, "-a");
-            assert_eq!(apply(&mut query, &output).await, 0);
-            middleware.delivery_completed(&output).await.unwrap();
-            middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-            query.stop(&lifecycle_contexts::stop()).await.unwrap();
-        }
+        let evaluated = calls.calls.load(Ordering::SeqCst);
+        let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
+        let mut query = self::query(provider.clone()).await;
+        let replay = middleware.on_wakeup().await.unwrap();
+        assert_eq!(calls.calls.load(Ordering::SeqCst), evaluated);
+        assert_eq!(decoded(&replay[0].envelope), decoded(&output[0].envelope));
+        assert!(replay[0].envelope.system().sequence() > output[0].envelope.system().sequence());
+        assert_eq!(
+            replay[0].envelope.changes().id(),
+            output[0].envelope.changes().id()
+        );
+        assert_eq!(
+            replay[0].envelope.lineage().unwrap().envelope_id(),
+            update.id()
+        );
+        assert_eq!(
+            GraphChangeCodec::source_metadata(&replay[0].envelope).unwrap(),
+            GraphChangeCodec::source_metadata(&update).unwrap()
+        );
+        assert!(query
+            .transform(input(replay[0].envelope.clone()))
+            .await
+            .unwrap()
+            .is_empty());
+        middleware.delivery_completed(&replay).await.unwrap();
+        let duplicate = middleware.transform(input(update)).await.unwrap();
+        assert_eq!(
+            decoded(&duplicate[0].envelope),
+            decoded(&output[0].envelope)
+        );
+        assert_eq!(logical(&duplicate[0].envelope), 2);
+        assert_eq!(calls.calls.load(Ordering::SeqCst), evaluated);
+        assert!(query
+            .transform(input(duplicate[0].envelope.clone()))
+            .await
+            .unwrap()
+            .is_empty());
+        middleware.delivery_completed(&duplicate).await.unwrap();
+        let deletion = SourceChange::Delete {
+            metadata: parent("source", "parent", 3, json!([]))
+                .get_metadata()
+                .clone(),
+        };
+        let output = middleware
+            .transform(input(event("source", 3, 2, deletion, raw)))
+            .await
+            .unwrap();
+        assert_deleted(&output[0].envelope, "-a");
+        assert_eq!(apply(&mut query, &output).await, 0);
+        middleware.delivery_completed(&output).await.unwrap();
+        middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
+        query.stop(&lifecycle_contexts::stop()).await.unwrap();
     }
 }
 
 #[tokio::test]
 async fn pending_commit_is_replayed_before_a_new_live_input_and_survives_clean_restart() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry.clone(), definition(), 2).await;
     let first = middleware
@@ -674,68 +660,66 @@ async fn pending_commit_is_replayed_before_a_new_live_input_and_survives_clean_r
 }
 
 #[tokio::test]
-async fn output_bindings_requeue_middleware_handoff_and_survive_both_providers() {
-    for backend in [Backend::Computation, Backend::Plugin] {
-        let directory = scratch();
-        let provider = provider(directory.path(), backend);
-        let probe = Arc::new(ProbeState::default());
-        let registry = registry(probe.clone());
-        let bindings = OutputBindings::try_new([OutputDestination {
-            output: PortId::try_new("out").unwrap(),
-            consumer: id("sink"),
-            input: PortId::try_new("in").unwrap(),
-            journal: uuid::Uuid::from_u128(1),
-            subscriber: "sink".into(),
-        }])
+async fn output_bindings_requeue_middleware_handoff_and_survive_reconstruction() {
+    let directory = scratch();
+    let provider = provider(directory.path());
+    let probe = Arc::new(ProbeState::default());
+    let registry = registry(probe.clone());
+    let bindings = OutputBindings::try_new([OutputDestination {
+        output: PortId::try_new("out").unwrap(),
+        consumer: id("sink"),
+        input: PortId::try_new("in").unwrap(),
+        journal: uuid::Uuid::from_u128(1),
+        subscriber: "sink".into(),
+    }])
+    .unwrap();
+    let mut middleware = open(provider.clone(), registry.clone(), definition(), 2).await;
+    middleware
+        .bind_output_destinations(&bindings)
+        .await
         .unwrap();
-        let mut middleware = open(provider.clone(), registry.clone(), definition(), 2).await;
-        middleware
-            .bind_output_destinations(&bindings)
-            .await
-            .unwrap();
-        let output = middleware
-            .transform(input(event(
-                "source",
-                1,
-                1,
-                change(1, &["a"], false),
-                false,
-            )))
-            .await
-            .unwrap();
-        let calls = probe.calls.load(Ordering::SeqCst);
-        middleware
-            .bind_output_destinations(&bindings)
-            .await
-            .unwrap();
-        assert!(middleware.has_pending_emissions());
-        let replay = middleware.on_wakeup().await.unwrap();
-        assert_eq!(logical(&replay[0].envelope), 1);
-        assert_ne!(output[0].envelope.id(), replay[0].envelope.id());
-        assert_eq!(probe.calls.load(Ordering::SeqCst), calls);
-        middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-        drop(middleware);
-        let mut middleware = open(provider, registry, definition(), 2).await;
-        middleware
-            .bind_output_destinations(&bindings)
-            .await
-            .unwrap();
-        let replay = middleware.on_wakeup().await.unwrap();
-        assert_eq!(logical(&replay[0].envelope), 1);
-        assert_eq!(probe.calls.load(Ordering::SeqCst), calls);
-        middleware.delivery_completed(&replay).await.unwrap();
-        middleware
-            .bind_output_destinations(&OutputBindings::default())
-            .await
-            .unwrap();
-        middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-    }
+    let output = middleware
+        .transform(input(event(
+            "source",
+            1,
+            1,
+            change(1, &["a"], false),
+            false,
+        )))
+        .await
+        .unwrap();
+    let calls = probe.calls.load(Ordering::SeqCst);
+    middleware
+        .bind_output_destinations(&bindings)
+        .await
+        .unwrap();
+    assert!(middleware.has_pending_emissions());
+    let replay = middleware.on_wakeup().await.unwrap();
+    assert_eq!(logical(&replay[0].envelope), 1);
+    assert_ne!(output[0].envelope.id(), replay[0].envelope.id());
+    assert_eq!(probe.calls.load(Ordering::SeqCst), calls);
+    middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
+    drop(middleware);
+    let mut middleware = open(provider, registry, definition(), 2).await;
+    middleware
+        .bind_output_destinations(&bindings)
+        .await
+        .unwrap();
+    let replay = middleware.on_wakeup().await.unwrap();
+    assert_eq!(logical(&replay[0].envelope), 1);
+    assert_eq!(probe.calls.load(Ordering::SeqCst), calls);
+    middleware.delivery_completed(&replay).await.unwrap();
+    middleware
+        .bind_output_destinations(&OutputBindings::default())
+        .await
+        .unwrap();
+    middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
 }
 
 #[tokio::test]
 async fn retention_full_never_evicts_unconfirmed_output_and_can_retry_after_confirmation() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry.clone(), definition(), 1).await;
     let first = middleware
@@ -785,7 +769,7 @@ async fn retention_full_never_evicts_unconfirmed_output_and_can_retry_after_conf
 async fn partial_batch_failure_and_cancellation_roll_back_prior_element_mutations() {
     for cancel in [false, true] {
         let directory = scratch();
-        let provider = provider(directory.path(), Backend::Computation);
+        let provider = provider(directory.path());
         let probe = Arc::new(ProbeState::default());
         let registry = registry(probe.clone());
         let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
@@ -859,7 +843,7 @@ async fn durable_mode_rejects_volatile_resources_and_persistent_queries_reject_v
     .await
     .is_err());
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let mut middleware = MiddlewareTransformer::new(definition(), registry).unwrap();
     middleware
         .start(&lifecycle_contexts::start())
@@ -883,7 +867,7 @@ async fn durable_mode_rejects_volatile_resources_and_persistent_queries_reject_v
 #[tokio::test]
 async fn configuration_and_retained_input_identity_mismatches_are_rejected() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry.clone(), definition(), 2).await;
     let first = middleware
@@ -971,7 +955,7 @@ async fn configuration_and_retained_input_identity_mismatches_are_rejected() {
 async fn raw_zero_and_generic_progress_are_distinct_from_chained_logical_output_progress() {
     for raw in [false, true] {
         let directory = scratch();
-        let provider = provider(directory.path(), Backend::Computation);
+        let provider = provider(directory.path());
         let probe = Arc::new(ProbeState::default());
         probe.mode.store(3, Ordering::SeqCst);
         let registry = registry(probe.clone());
@@ -1100,7 +1084,7 @@ async fn raw_zero_and_generic_progress_are_distinct_from_chained_logical_output_
 #[tokio::test]
 async fn nested_unwind_and_patch_properties_survive_reconstruction() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut definition = definition();
     definition.middleware = vec![
@@ -1582,7 +1566,7 @@ async fn element_outbox_checkpoint_and_commit_failures_rollback_the_whole_input(
         Fault::Commit,
     ] {
         let directory = scratch();
-        let provider = provider(directory.path(), Backend::Computation);
+        let provider = provider(directory.path());
         let injection = Injection::new(point);
         let faulty: Arc<dyn ComputationIndexProvider> = Arc::new(InjectingProvider {
             inner: provider.clone(),
@@ -1644,7 +1628,7 @@ async fn element_outbox_checkpoint_and_commit_failures_rollback_the_whole_input(
 async fn uncertain_commit_and_interrupted_commit_acknowledgement_recover_exact_output() {
     for point in [Fault::CommitAcknowledgement, Fault::CommittedThenWait] {
         let directory = scratch();
-        let provider = provider(directory.path(), Backend::Computation);
+        let provider = provider(directory.path());
         let injection = Injection::new(point);
         let faulty: Arc<dyn ComputationIndexProvider> = Arc::new(InjectingProvider {
             inner: provider.clone(),
@@ -1697,7 +1681,7 @@ async fn uncertain_commit_and_interrupted_commit_acknowledgement_recover_exact_o
 async fn failed_delivery_confirmation_and_replay_reservation_retain_pending_output() {
     for point in [Fault::Confirmation, Fault::Emission] {
         let directory = scratch();
-        let provider = provider(directory.path(), Backend::Computation);
+        let provider = provider(directory.path());
         let injection = Injection::new(point);
         let faulty: Arc<dyn ComputationIndexProvider> = Arc::new(InjectingProvider {
             inner: provider.clone(),
@@ -1736,7 +1720,7 @@ async fn failed_delivery_confirmation_and_replay_reservation_retain_pending_outp
 #[tokio::test]
 async fn logical_gaps_changed_producers_and_missing_annotations_fail_before_query_evaluation() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry.clone(), definition(), 4).await;
     let first = middleware
@@ -1784,7 +1768,7 @@ async fn logical_gaps_changed_producers_and_missing_annotations_fail_before_quer
     drop(query);
 
     let other_directory = scratch();
-    let other_provider = self::provider(other_directory.path(), Backend::Computation);
+    let other_provider = self::provider(other_directory.path());
     let mut replacement = open(other_provider, registry, definition(), 4).await;
     let fresh = replacement
         .transform(input(event(
@@ -1814,7 +1798,7 @@ async fn logical_gaps_changed_producers_and_missing_annotations_fail_before_quer
 #[tokio::test]
 async fn graph_progress_metadata_is_versioned_and_validates_its_immediate_owner() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider, registry, definition(), 2).await;
     let output = middleware
@@ -2051,7 +2035,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
     ] {
         let directory = scratch();
         let provider: Arc<dyn ComputationIndexProvider> = Arc::new(IncompleteProvider {
-            inner: provider(directory.path(), Backend::Computation),
+            inner: provider(directory.path()),
             shape,
         });
         assert!(MiddlewareTransformer::new_durable(
@@ -2065,7 +2049,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
     }
     let directory = scratch();
     let provider: Arc<dyn ComputationIndexProvider> = Arc::new(IncompleteProvider {
-        inner: provider(directory.path(), Backend::Computation),
+        inner: provider(directory.path()),
         shape: ResourceShape::NoQuiescence,
     });
     let mut middleware = MiddlewareTransformer::new_durable(
@@ -2090,7 +2074,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
 async fn durable_emission_overflow_cannot_mutate_input_state_or_discard_pending_output() {
     for pending in [false, true] {
         let directory = scratch();
-        let provider = provider(directory.path(), Backend::Computation);
+        let provider = provider(directory.path());
         let calls = Arc::new(ProbeState::default());
         let registry = registry(calls.clone());
         let mut middleware = open(provider.clone(), registry.clone(), definition(), 2).await;
@@ -2176,145 +2160,9 @@ async fn durable_emission_overflow_cannot_mutate_input_state_or_discard_pending_
 }
 
 #[tokio::test]
-async fn redb_wal_reopens_at_middleware_commit_while_undelivered_output_replays_from_rocksdb() {
-    use drasi_lib::wal::{WalProvider, WriteAheadLogConfig};
-
-    let directory = scratch();
-    let provider = provider(&directory.path().join("indexes"), Backend::Computation);
-    let registry = registry(Arc::new(ProbeState::default()));
-    let progress = Arc::new(QuerySourceProgress::new(GRAPH, id("middleware")).unwrap());
-    let scope = StorageScope::new(GRAPH);
-    let wal = Arc::new(drasi_wal_redb::RedbWalProvider::new(
-        directory.path().join("wal"),
-    ));
-    wal.register(&scope, &id("source"), WriteAheadLogConfig::default())
-        .await
-        .unwrap();
-    assert_eq!(
-        wal.append(&scope, &id("source"), &change(1, &["a", "b"], false))
-            .await
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        wal.append(&scope, &id("source"), &change(2, &["a"], true))
-            .await
-            .unwrap(),
-        2
-    );
-    let mut middleware = MiddlewareTransformer::new_durable(
-        definition(),
-        registry.clone(),
-        provider.clone(),
-        options(1),
-    )
-    .await
-    .unwrap()
-    .with_source_progress(progress.clone())
-    .unwrap();
-    middleware
-        .start(&lifecycle_contexts::start())
-        .await
-        .unwrap();
-    assert!(progress.replay_only());
-    let mut source = WalReplaySource::new(
-        id("source"),
-        stream("source"),
-        Arc::new(WalSourceResource {
-            provider: wal.clone(),
-            scope: scope.clone(),
-            source_id: id("source"),
-        }),
-        0,
-    )
-    .with_source_progress(progress.clone());
-    source.start(&lifecycle_contexts::start()).await.unwrap();
-    let source_output = source.next().await.unwrap().unwrap();
-    let committed = middleware
-        .transform(input(source_output.envelope))
-        .await
-        .unwrap();
-    assert_eq!(logical(&committed[0].envelope), 1);
-    assert_eq!(
-        progress.snapshot().checkpoints[&SourceProgressKey::Source(id("source"))].sequence,
-        1
-    );
-    // Input can be pruned at the middleware commit: its still-unconfirmed
-    // transformed output is now the durable recovery boundary.
-    assert_eq!(wal.prune_up_to(&scope, &id("source"), 1).await.unwrap(), 1);
-    source.stop(&lifecycle_contexts::stop()).await.unwrap();
-    middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-    drop((source, middleware, wal));
-
-    let wal = Arc::new(drasi_wal_redb::RedbWalProvider::new(
-        directory.path().join("wal"),
-    ));
-    wal.register(&scope, &id("source"), WriteAheadLogConfig::default())
-        .await
-        .unwrap();
-    let mut middleware =
-        MiddlewareTransformer::new_durable(definition(), registry, provider.clone(), options(1))
-            .await
-            .unwrap()
-            .with_source_progress(progress.clone())
-            .unwrap();
-    middleware
-        .start(&lifecycle_contexts::start())
-        .await
-        .unwrap();
-    let resource = Arc::new(WalSourceResource {
-        provider: wal.clone(),
-        scope,
-        source_id: id("source"),
-    });
-    let mut invalid = WalReplaySource::new(id("invalid"), stream("invalid"), resource.clone(), 2)
-        .with_source_progress(progress.clone());
-    assert!(invalid
-        .start(&lifecycle_contexts::start())
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("committed recovery boundary"));
-    invalid.stop(&lifecycle_contexts::stop()).await.unwrap();
-    let mut source = WalReplaySource::new(id("source"), stream("source"), resource, 0)
-        .with_source_progress(progress);
-    source.start(&lifecycle_contexts::start()).await.unwrap();
-    let mut query = query(provider).await;
-    let replay = middleware.on_wakeup().await.unwrap();
-    assert_eq!(
-        decoded(&replay[0].envelope),
-        decoded(&committed[0].envelope)
-    );
-    assert_eq!(apply(&mut query, &replay).await, 2);
-    middleware.delivery_completed(&replay).await.unwrap();
-    let next = source.next().await.unwrap().unwrap();
-    assert_eq!(
-        GraphChangeCodec::source_metadata(&next.envelope)
-            .unwrap()
-            .unwrap()
-            .sequence,
-        Some(2)
-    );
-    assert_eq!(
-        next.envelope.system().sequence(),
-        2,
-        "transport progress must survive reconstruction"
-    );
-    let output = middleware.transform(input(next.envelope)).await.unwrap();
-    assert_eq!(logical(&output[0].envelope), 2);
-    assert_eq!(output[0].envelope.system().sequence(), 3);
-    assert_deleted(&output[0].envelope, "-b");
-    assert_eq!(apply(&mut query, &output).await, 1);
-    middleware.delivery_completed(&output).await.unwrap();
-    source.stop(&lifecycle_contexts::stop()).await.unwrap();
-    middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
-    query.stop(&lifecycle_contexts::stop()).await.unwrap();
-}
-
-#[tokio::test]
 async fn durable_control_notifications_checkpoint_logical_progress_before_later_graph_changes() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry, definition(), 4).await;
     let mut query = query(provider).await;
@@ -2362,7 +2210,7 @@ async fn durable_control_notifications_checkpoint_logical_progress_before_later_
 #[tokio::test]
 async fn replayed_middleware_control_does_not_evaluate_not_yet_due_query_futures() {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry, definition(), 4).await;
     let due = chrono::Utc::now().timestamp_millis() + 60_000;
@@ -2471,7 +2319,7 @@ impl EnvelopeSink for SignalSink {
 async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_durable_acceptance()
 {
     let directory = scratch();
-    let provider = provider(directory.path(), Backend::Computation);
+    let provider = provider(directory.path());
     let calls = Arc::new(ProbeState::default());
     let registry = registry(calls.clone());
     let mut original = open(provider.clone(), registry.clone(), definition(), 2).await;
