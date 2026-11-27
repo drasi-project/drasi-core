@@ -187,8 +187,9 @@ exclude = [
   "query-perf",
   "examples/query",
   "lib-integration-tests",
-  "examples/lib/neo4j-getting-started",
   "xtask",
+  # Reference material outside the build.
+  "components/legacy",
 ]
 
 resolver = "2"

@@ -175,9 +175,9 @@ This preserves correct insert/update/delete semantics across restarts: a route t
 
 ## Example
 
-See [`examples/lib/ris-live-getting-started/`](../../../examples/lib/ris-live-getting-started/) for a full web dashboard example that streams live BGP data.
+See [`components/legacy/examples/ris-live-getting-started/`](../../legacy/examples/ris-live-getting-started/) for a full web dashboard example that streams live BGP data.
 
-![RIS Live Dashboard](../../../examples/lib/ris-live-getting-started/dashboard-screenshot.png)
+![RIS Live Dashboard](../../legacy/examples/ris-live-getting-started/dashboard-screenshot.png)
 
 ## Limitations
 

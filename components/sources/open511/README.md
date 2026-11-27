@@ -325,5 +325,5 @@ the library and joins its mock server.
 ## Related
 
 - [Bootstrap provider](../../bootstrappers/open511/) — loads initial snapshot
-- [Getting started example](../../examples/lib/open511-getting-started/) — runnable demo
+- [Getting started example](../../legacy/examples/open511-getting-started/) — runnable demo
 - [GRAPH_SCHEMA.md](GRAPH_SCHEMA.md) — complete graph model reference

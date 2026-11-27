@@ -150,7 +150,7 @@ Shared nodes (Route, Trip, Vehicle, Stop, Agency) are reference-counted across f
 
 ## Example application
 
-The [`examples/lib/gtfs-rt-getting-started/`](../../examples/lib/gtfs-rt-getting-started/) directory contains a complete standalone dashboard that connects to RTD Denver's public feeds and displays:
+The [`components/legacy/examples/gtfs-rt-getting-started/`](../../legacy/examples/gtfs-rt-getting-started/) directory contains a complete standalone dashboard that connects to RTD Denver's public feeds and displays:
 
 - **Live Vehicle Map** — Leaflet.js map with color-coded markers (green = on time, yellow = delayed, red = very delayed)
 - **Delay Leaderboard** — auto-updating table of most delayed trips
@@ -160,7 +160,7 @@ The [`examples/lib/gtfs-rt-getting-started/`](../../examples/lib/gtfs-rt-getting
 Run it with:
 
 ```bash
-cd examples/lib/gtfs-rt-getting-started
+cd components/legacy/examples/gtfs-rt-getting-started
 cargo run
 # Open http://localhost:8090
 ```
