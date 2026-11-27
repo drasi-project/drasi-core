@@ -236,10 +236,74 @@ pub trait EnvelopeSender: Send + Sync {
     ) -> std::result::Result<EnqueueReceipt, SendFailure>;
 }
 
+/// A consumer's position in a durable pipe's retained history.
+#[async_trait]
+pub trait RetainedInput: Send + Sync {
+    /// Whether every input after the consumer's position is still retained.
+    async fn retained(&self) -> std::result::Result<bool, PipeError>;
+
+    /// When inputs after the consumer's position are no longer retained,
+    /// move the consumer to the pipe's head and return that cut as the
+    /// watermark of the fresh snapshot the consumer reads next. Only a consumer
+    /// that rebuilds its state from that snapshot may do this.
+    async fn skip_unretained(
+        &self,
+    ) -> std::result::Result<Option<super::BootstrapWatermark>, PipeError>;
+}
+
+/// The retained histories of a component's data inputs at one activation.
+#[derive(Clone, Default)]
+pub struct RetainedInputs(Vec<Arc<dyn RetainedInput>>);
+
+impl RetainedInputs {
+    pub fn new(inputs: Vec<Arc<dyn RetainedInput>>) -> Self {
+        Self(inputs)
+    }
+
+    /// Whether every input still retains what follows its consumer's position.
+    pub async fn retained(&self) -> std::result::Result<bool, PipeError> {
+        for input in &self.0 {
+            if !input.retained().await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Move every input that lost history to its head; returns those cuts.
+    pub async fn skip_unretained(
+        &self,
+    ) -> std::result::Result<Vec<super::BootstrapWatermark>, PipeError> {
+        let mut cuts = Vec::new();
+        for input in &self.0 {
+            cuts.extend(input.skip_unretained().await?);
+        }
+        Ok(cuts)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for RetainedInputs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("RetainedInputs")
+            .field(&self.0.len())
+            .finish()
+    }
+}
+
 /// Single-consumer boundary. The negotiated FIFO guarantee follows producer
 /// sequence, never wall-clock timestamps.
 #[async_trait]
 pub trait EnvelopeReceiver: Send + Sync {
+    /// The consumer's position in a durable retained history, when the pipe
+    /// can lose history the consumer has not read.
+    fn retained_input(&self) -> Option<Arc<dyn RetainedInput>> {
+        None
+    }
+
     fn supports_batch_receive(&self) -> bool {
         false
     }

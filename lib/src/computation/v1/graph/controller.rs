@@ -5551,7 +5551,10 @@ impl Operations {
                         let mut context = crate::computation::v1::StartContext::new(
                             hooks.scope("start", HookScopes::after(activation_timeout)),
                         ).with_unconnected_inputs(!admission_snapshot.has_input_definition(node.descriptor.id()))
-                        .with_state_subscribers(!lease.bootstrap.outputs().is_empty());
+                        .with_state_subscribers(!lease.bootstrap.outputs().is_empty())
+                        .with_retained_inputs(crate::computation::v1::RetainedInputs::new(
+                            lease.inputs.iter().filter_map(|input| input.receiver.retained_input()).collect(),
+                        ));
                         if !lease.bootstrap.outputs().is_empty() && lease.component.recovery_contract().output_bindings.is_some() {
                             context = context.with_rebuild_destinations(super::bound_output_destinations(
                                 &node, &lease.outputs, &admission_snapshot, &resources,

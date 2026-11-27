@@ -244,6 +244,9 @@ struct Receiver {
 
 #[async_trait]
 impl EnvelopeReceiver for Receiver {
+    fn retained_input(&self) -> Option<Arc<dyn super::RetainedInput>> {
+        self.inner.retained_input()
+    }
     async fn receive(&mut self) -> Result<Option<Delivery>, PipeError> {
         let phase = *self.window.phase.borrow();
         if phase == Phase::Live {

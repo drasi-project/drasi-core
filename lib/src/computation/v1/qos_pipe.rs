@@ -1888,8 +1888,60 @@ impl Acknowledgement for BatchAck {
     }
 }
 
+/// A subscriber's cursor on a channel that prunes its oldest records.
+struct RetainedCursor(Arc<Endpoint>);
+
+#[async_trait]
+impl super::RetainedInput for RetainedCursor {
+    async fn retained(&self) -> Result<bool, PipeError> {
+        let state = self.0.channel.state.lock().await;
+        self.0.check()?;
+        let position = state.metadata.cursors[&self.0.subscriber].position;
+        Ok(state.oldest.is_none_or(|oldest| position >= oldest - 1))
+    }
+
+    async fn skip_unretained(&self) -> Result<Option<super::BootstrapWatermark>, PipeError> {
+        let (position, head, envelope) = {
+            let state = self.0.channel.state.lock().await;
+            self.0.check()?;
+            let position = state.metadata.cursors[&self.0.subscriber].position;
+            if state.oldest.is_none_or(|oldest| position >= oldest - 1) {
+                return Ok(None);
+            }
+            let head = state.metadata.head;
+            let envelope = state
+                .entries
+                .get(&head)
+                .cloned()
+                .ok_or_else(|| backend("QoS head record is not retained"))?;
+            (position, head, envelope)
+        };
+        let progress =
+            super::GraphProducerProgress::from_envelope(&envelope).map_err(PipeError::Backend)?;
+        let cut = super::BootstrapWatermark {
+            stream: envelope.system().stream().clone(),
+            source_id: None,
+            sequence: progress
+                .as_ref()
+                .map_or(envelope.system().sequence(), |progress| progress.sequence()),
+            position: None,
+            producer: progress.map(|progress| progress.identity().clone()),
+        };
+        self.0.complete(head, true).await?;
+        log::warn!(
+            "QoS subscriber {} lost positions after {position}; a fresh snapshot resumes it after {head}",
+            self.0.subscriber,
+        );
+        Ok(Some(cut))
+    }
+}
+
 #[async_trait]
 impl EnvelopeReceiver for Receiver {
+    fn retained_input(&self) -> Option<Arc<dyn super::RetainedInput>> {
+        (self.endpoint.channel.definition.retention == RetentionPolicy::PruneOldest)
+            .then(|| Arc::new(RetainedCursor(self.endpoint.clone())) as _)
+    }
     fn supports_batch_receive(&self) -> bool {
         true
     }

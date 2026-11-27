@@ -117,6 +117,7 @@ impl BootstrapBinding {
             &mut super::processing::ProcessingBinding,
             &drasi_lib::computation::v1::OutputBindings,
         )>,
+        retained: &drasi_lib::computation::v1::RetainedInputs,
     ) -> anyhow::Result<Vec<InputEnvelope>> {
         anyhow::ensure!(
             !self.cleanup_required,
@@ -132,6 +133,7 @@ impl BootstrapBinding {
         // One `bootstrap.snapshot` observation per actual snapshot read, never
         // for a completed bootstrap that only resumes.
         let mut read = None;
+        let mut cuts = Vec::new();
         let mut snapshot = if let Mode::Durable(state) = &self.mode {
             let state = state.clone();
             let mut status: BootstrapStatus =
@@ -183,9 +185,25 @@ impl BootstrapBinding {
                 }
                 result => result?,
             };
+            // Input that a completed view has not read is gone from its pipe.
+            // As for an unavailable source position, only a reset and a fresh
+            // snapshot recover it.
+            let input_lost = !rebuild
+                && status.complete
+                && preparation == BootstrapPreparation::Ready
+                && !retained.retained().await?;
+            let preparation = if input_lost {
+                BootstrapPreparation::ResetRequired
+            } else {
+                preparation
+            };
             // A completed view that never read an input cannot resume one. When
             // a dependent installed that view, its first input arrives as a change.
-            if !rebuild && status.complete && preparation == BootstrapPreparation::ResetRequired {
+            if !rebuild
+                && !input_lost
+                && status.complete
+                && preparation == BootstrapPreparation::ResetRequired
+            {
                 if let Some([binding]) = bindings {
                     self.stop().await?;
                     if provider
@@ -251,6 +269,8 @@ impl BootstrapBinding {
                     .await?;
                 return Ok(replay);
             }
+            // The fresh snapshot covers what the inputs no longer retain.
+            cuts = retained.skip_unretained().await?;
             read = Some(drasi_lib::observability::SnapshotRead::begin()?);
             provider.open_snapshot(state).await?
         } else {
@@ -264,6 +284,7 @@ impl BootstrapBinding {
                 preparation == BootstrapPreparation::Ready,
                 "volatile bootstrap requires a fresh snapshot"
             );
+            cuts = retained.skip_unretained().await?;
             read = Some(drasi_lib::observability::SnapshotRead::begin()?);
             let snapshot = provider.open_snapshot(Arc::new(FreshRead)).await?;
             anyhow::ensure!(
@@ -319,6 +340,16 @@ impl BootstrapBinding {
             let mut watermarks = std::mem::take(&mut snapshot.watermarks);
             drop(snapshot);
             watermarks.extend(provider.complete_snapshot().await?);
+            // An input moved past lost history resumes after its cut, unless
+            // the snapshot already names a boundary for that stream.
+            for cut in cuts {
+                if !watermarks
+                    .iter()
+                    .any(|watermark| watermark.stream == cut.stream)
+                {
+                    watermarks.push(cut);
+                }
+            }
             Ok::<_, anyhow::Error>(watermarks)
         }
         .await;

@@ -65,6 +65,7 @@ pub struct StartContext {
     unconnected_inputs: bool,
     state_subscribers: bool,
     rebuild_destinations: Option<super::OutputBindings>,
+    retained_inputs: super::RetainedInputs,
 }
 
 /// Context for [`super::ComputationComponent::pause`].
@@ -130,6 +131,7 @@ impl StartContext {
             unconnected_inputs: false,
             state_subscribers: false,
             rebuild_destinations: None,
+            retained_inputs: super::RetainedInputs::default(),
         }
     }
 
@@ -164,6 +166,18 @@ impl StartContext {
     /// correction during Start, before normal post-activation delivery binding.
     pub fn rebuild_destinations(&self) -> Option<&super::OutputBindings> {
         self.rebuild_destinations.as_ref()
+    }
+
+    pub(crate) fn with_retained_inputs(mut self, inputs: super::RetainedInputs) -> Self {
+        self.retained_inputs = inputs;
+        self
+    }
+
+    /// The data inputs whose pipes can lose history this component has not
+    /// read. A restarted consumer that must rebuild when an input lost history
+    /// checks them before it resumes.
+    pub fn retained_inputs(&self) -> &super::RetainedInputs {
+        &self.retained_inputs
     }
 }
 

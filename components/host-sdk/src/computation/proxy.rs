@@ -2060,6 +2060,7 @@ impl ComputationComponent for NativeComponentProxy {
                     &self.codec,
                     bindings,
                     self.processing.as_mut().zip(context.rebuild_destinations()),
+                    context.retained_inputs(),
                 ))
                 .await?
                 .into();

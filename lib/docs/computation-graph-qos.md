@@ -767,6 +767,13 @@ Cancelled or failed advancement does not log a successful skip. This diagnostic
 is not a durable audit-delivery guarantee. Strict gap detection is not a
 substitute for lossless retention.
 
+A restarted consumer that bootstraps, such as a persistent query, checks its
+strict inputs before it resumes (`StartContext::retained_inputs`). When input
+it has not read was pruned, the start applies its recovery policy instead of
+failing later on the gap: `Strict` refuses to start (`SourceResetRequired`);
+`AutoReset` resets, reads a fresh snapshot from its bootstrap provider and
+moves the input to the journal's head, which becomes that snapshot's cut.
+
 ## Declarative hosts
 
 `DesiredPipe::Qos` stores the resource, subscriber, channel definition and gap
