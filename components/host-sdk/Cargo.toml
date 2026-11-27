@@ -23,7 +23,7 @@ drasi-core-types = { workspace = true }
 drasi-query-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true, features = ["computation"] }
 drasi-computation-plugin-abi = { workspace = true }
-drasi-computation-plugin-sdk = { workspace = true }
+drasi-computation-plugin-sdk = { workspace = true, features = ["indexes"] }
 drasi-computation-contracts = { workspace = true }
 libloading = "0.8"
 async-trait = "0.1"
@@ -111,6 +111,8 @@ prost = "0.14"
 prost-types = "0.14"
 tonic = "0.14"
 drasi-computation-transformer-query = { path = "../computation-plugins/transformers/query" }
+drasi-computation-identity-test-fixture = { workspace = true }
+drasi-computation-secret-store-file = { workspace = true }
 serde_yaml = "0.9"
 
 [[example]]

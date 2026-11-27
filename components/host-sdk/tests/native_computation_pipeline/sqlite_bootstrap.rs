@@ -258,8 +258,18 @@ fn bind_rest_token(
             secret: true,
         },
     );
-    let secrets = drasi_lib::secret_store::MemorySecretStoreProvider::new()
-        .with_secret("rest-token", REST_TOKEN);
+    struct Token;
+    #[async_trait::async_trait]
+    impl ConfigurationResolver for Token {
+        fn validate_reference(&self, key: &str) -> anyhow::Result<()> {
+            anyhow::ensure!(key == "secret:rest-token", "unknown test secret");
+            Ok(())
+        }
+        async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
+            self.validate_reference(key)?;
+            Ok(REST_TOKEN.into())
+        }
+    }
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
@@ -271,11 +281,7 @@ fn bind_rest_token(
             resource,
             ResourceHandle::new(
                 ResourceRole::SecretStore,
-                Arc::new(ConfigurationResolverResource(Arc::new(
-                    drasi_host_sdk::management::HostConfigurationResolver::new(Some(Arc::new(
-                        secrets,
-                    ))),
-                ))),
+                Arc::new(ConfigurationResolverResource(Arc::new(Token))),
             ),
         )?)
 }

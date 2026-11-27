@@ -26,6 +26,18 @@ pub enum PluginCategory {
     IdentityProvider,
     SecretStore,
     Computation,
+    IndexProvider,
+}
+
+impl From<drasi_computation_plugin_sdk::ProviderCategory> for PluginCategory {
+    fn from(category: drasi_computation_plugin_sdk::ProviderCategory) -> Self {
+        use drasi_computation_plugin_sdk::ProviderCategory;
+        match category {
+            ProviderCategory::SecretStore => Self::SecretStore,
+            ProviderCategory::Identity => Self::IdentityProvider,
+            ProviderCategory::Indexes => Self::IndexProvider,
+        }
+    }
 }
 
 impl std::fmt::Display for PluginCategory {
@@ -37,6 +49,7 @@ impl std::fmt::Display for PluginCategory {
             PluginCategory::IdentityProvider => write!(f, "identity-provider"),
             PluginCategory::SecretStore => write!(f, "secret_store"),
             PluginCategory::Computation => write!(f, "computation"),
+            PluginCategory::IndexProvider => write!(f, "index-provider"),
         }
     }
 }

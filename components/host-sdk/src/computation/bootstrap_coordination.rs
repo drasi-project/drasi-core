@@ -152,7 +152,7 @@ pub struct NativeSourceBootstrapResource {
     _plugin: Arc<PluginOwner>,
     factory_state: usize,
     owners: NativeSourceBootstrapProgress,
-    identity: Option<Arc<super::NativeIdentityResource>>,
+    identity: Option<Arc<super::IdentityResource>>,
     lifecycle: Mutex<Lifecycle>,
     stop: tokio::sync::Mutex<Option<OperationFuture>>,
     _telemetry: Option<super::telemetry::NativeTelemetryBinding>,
@@ -218,7 +218,7 @@ impl NativeSourceBootstrapResource {
         extension: PluginBootstrapCoordinationV1,
         factory_state: *mut c_void,
         plugin: Arc<PluginOwner>,
-        identity: Option<Arc<super::NativeIdentityResource>>,
+        identity: Option<Arc<super::IdentityResource>>,
         telemetry: Option<super::telemetry::NativeTelemetryBinding>,
     ) -> anyhow::Result<Arc<Self>> {
         owners.validate(&request)?;
@@ -316,7 +316,7 @@ impl NativeSourceBootstrapResource {
 
     pub(super) fn validate_identity(
         &self,
-        identity: Option<&Arc<super::NativeIdentityResource>>,
+        identity: Option<&Arc<super::IdentityResource>>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             match (&self.identity, identity) {

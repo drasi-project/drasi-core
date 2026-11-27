@@ -21,17 +21,35 @@ pub struct NativePlugin {
     metadata: PluginMetadata,
     factories: Vec<Arc<NativeFactory>>,
     bootstrap_factories: Vec<Arc<NativeBootstrapFactory>>,
+    providers: Vec<Arc<super::ProviderFactoryProxy>>,
+    index_providers: Vec<Arc<super::IndexProviderEntry>>,
 }
 impl NativePlugin {
     /// Link an in-process SDK plugin through the same validated catalogue and
-    /// operation tables used for a separately loaded native library.
+    /// operation tables used for a separately loaded native library. Index
+    /// providers, which are static-only, are linked directly.
     pub fn from_definition(
-        definition: drasi_computation_plugin_sdk::PluginDefinition,
+        mut definition: drasi_computation_plugin_sdk::PluginDefinition,
     ) -> anyhow::Result<Arc<Self>> {
+        let index_providers: Vec<_> = definition
+            .split_index_providers()
+            .into_iter()
+            .map(|(metadata, factory)| Arc::new(super::IndexProviderEntry::new(metadata, factory)))
+            .collect();
+        if definition.is_empty() {
+            definition.metadata().validate()?;
+            return Ok(Arc::new(Self {
+                metadata: definition.metadata().clone(),
+                factories: Vec::new(),
+                bootstrap_factories: Vec::new(),
+                providers: Vec::new(),
+                index_providers,
+            }));
+        }
         let exported = drasi_computation_plugin_sdk::ExportedPlugin::new(definition)?;
         // Exported handles retain the definition; metadata is copied before the
         // temporary export backing is released. Statically linked code cannot unload.
-        unsafe {
+        let plugin = unsafe {
             Self::from_exports(
                 || exported.metadata(),
                 |out| exported.entry(out),
@@ -52,9 +70,13 @@ impl NativePlugin {
                     telemetry_v2: Some(exported.telemetry_v2()),
                     telemetry_v3: Some(exported.telemetry_v3()),
                     telemetry_v4: Some(exported.telemetry_v4()),
+                    providers: Some(exported.providers()),
                 },
-            )
-        }
+            )?
+        };
+        let mut plugin = Arc::into_inner(plugin).expect("a new plugin has one owner");
+        plugin.index_providers = index_providers;
+        Ok(Arc::new(plugin))
     }
 
     pub fn metadata(&self) -> &PluginMetadata {
@@ -65,6 +87,28 @@ impl NativePlugin {
     }
     pub fn bootstrap_factories(&self) -> &[Arc<NativeBootstrapFactory>] {
         &self.bootstrap_factories
+    }
+    /// Secret-store and identity provider factories.
+    pub fn provider_factories(&self) -> &[Arc<super::ProviderFactoryProxy>] {
+        &self.providers
+    }
+    /// Statically linked index provider factories.
+    pub fn index_providers(&self) -> &[Arc<super::IndexProviderEntry>] {
+        &self.index_providers
+    }
+    /// Every provider factory, as registry entries.
+    pub fn provider_entries(&self) -> Vec<super::ProviderEntry> {
+        self.providers
+            .iter()
+            .cloned()
+            .map(super::ProviderEntry::Plugin)
+            .chain(
+                self.index_providers
+                    .iter()
+                    .cloned()
+                    .map(super::ProviderEntry::Indexes),
+            )
+            .collect()
     }
 
     /// Register native factories and their supported query-authoring recipe identities.
@@ -98,7 +142,7 @@ impl NativePlugin {
     /// foreign producers). Production discovery should use load/try_load.
     ///
     /// # Safety
-    /// Both functions and every returned pointer must obey ABI 0.2. Their code and
+    /// Both functions and every returned pointer must obey ABI 0.1. Their code and
     /// metadata must be pinned for process lifetime. This is not a plugin sandbox.
     pub unsafe fn from_entry_points(
         metadata: abi::MetadataFn,
@@ -169,9 +213,14 @@ impl NativePlugin {
         let consumer = unsafe { read_consumer(extensions.consumer, &manifest)? };
         let bootstrap = unsafe { read_bootstrap(extensions.bootstrap)? };
         let recovery = unsafe { read_recovery(extensions.recovery, &manifest)? };
+        let providers = unsafe { super::providers::read_table(extensions.providers)? };
         let mut handle = abi::PluginHandle::null();
         entry(&mut handle)?;
         let plugin = Arc::new(unsafe { PluginOwner::new(handle)? });
+        let providers = providers
+            .map(|table| super::providers::read_factories(table, &plugin, &manifest.plugin))
+            .transpose()?
+            .unwrap_or_default();
         let schemas: Vec<_> = manifest
             .schemas
             .iter()
@@ -276,13 +325,15 @@ impl NativePlugin {
             }
         }
         anyhow::ensure!(
-            !factories.is_empty() || !bootstrap_factories.is_empty(),
-            "native plugin has no component or bootstrap factories"
+            !factories.is_empty() || !bootstrap_factories.is_empty() || !providers.is_empty(),
+            "native plugin has no component or bootstrap factories and no provider factories"
         );
         Ok(Arc::new(Self {
             metadata: manifest,
             factories,
             bootstrap_factories,
+            providers,
+            index_providers: Vec::new(),
         }))
     }
 }
@@ -306,6 +357,7 @@ pub struct EntryPoints {
     pub telemetry_v2: Option<abi::telemetry::TelemetryFnV2>,
     pub telemetry_v3: Option<abi::telemetry::TelemetryFnV3>,
     pub telemetry_v4: Option<abi::telemetry::TelemetryFnV4>,
+    pub providers: Option<abi::providers::ProvidersFn>,
 }
 
 impl EntryPoints {
@@ -328,6 +380,7 @@ impl EntryPoints {
                 telemetry_v2: self.telemetry_v2.map(|entry| entry()),
                 telemetry_v3: self.telemetry_v3.map(|entry| entry()),
                 telemetry_v4: self.telemetry_v4.map(|entry| entry()),
+                providers: self.providers.map(|entry| entry()),
             }
         }
     }
@@ -353,6 +406,7 @@ struct Extensions {
     telemetry_v2: Option<*const abi::telemetry::PluginTelemetryV2>,
     telemetry_v3: Option<*const abi::telemetry::PluginTelemetryV3>,
     telemetry_v4: Option<*const abi::telemetry::PluginTelemetryV4>,
+    providers: Option<*const abi::providers::PluginProvidersV1>,
 }
 
 /// Load a native library. Accepted and rejected native candidates are pinned once
@@ -447,8 +501,12 @@ pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<A
     let logging = unsafe { library.get::<abi::logging::InstallFn>(abi::logging::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
+    let providers = unsafe { library.get::<abi::providers::ProvidersFn>(abi::providers::SYMBOL) }
+        .ok()
+        .map(|symbol| *symbol);
     if metadata.is_none()
         && entry.is_none()
+        && providers.is_none()
         && recovery.is_none()
         && bootstrap.is_none()
         && consumer.is_none()
@@ -501,6 +559,7 @@ pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<A
                 telemetry_v2,
                 telemetry_v3,
                 telemetry_v4,
+                providers,
             },
         )?
     }))
@@ -1104,8 +1163,12 @@ pub(crate) fn try_read_metadata(library: Arc<Library>) -> anyhow::Result<Option<
         unsafe { library.get::<abi::telemetry::TelemetryFnV4>(abi::telemetry::SYMBOL_V4) }
             .ok()
             .map(|symbol| *symbol);
+    let providers = unsafe { library.get::<abi::providers::ProvidersFn>(abi::providers::SYMBOL) }
+        .ok()
+        .map(|symbol| *symbol);
     if metadata.is_none()
         && !has_entry
+        && providers.is_none()
         && activation_credentials.is_none()
         && recovery.is_none()
         && bootstrap.is_none()
@@ -1150,9 +1213,10 @@ pub(crate) fn try_read_metadata(library: Arc<Library>) -> anyhow::Result<Option<
     unsafe { read_output_follow(output_follow.map(|entry| entry()), &manifest)? };
     unsafe { read_management(management.map(|entry| entry()), &manifest)? };
     let bootstrap = unsafe { read_bootstrap(bootstrap.map(|entry| entry()))? };
+    let providers = unsafe { super::providers::read_table(providers.map(|entry| entry()))? };
     anyhow::ensure!(
-        !manifest.factories.is_empty() || bootstrap.is_some(),
-        "native plugin has no component factories or bootstrap extension"
+        !manifest.factories.is_empty() || bootstrap.is_some() || providers.is_some(),
+        "native plugin has no component factories, bootstrap or providers extension"
     );
     Ok(Some(manifest))
 }
@@ -1245,7 +1309,7 @@ impl RecordValidator for RemoteValidator {
 
 #[cfg(test)]
 mod activation_credentials_tests {
-    use super::super::activation_credentials_tests::fixture;
+    use super::super::identity_tests::fixture;
     use super::*;
     use drasi_computation_plugin_sdk as sdk;
 

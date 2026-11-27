@@ -14,7 +14,7 @@
 
 //! Version resolver for finding compatible plugin versions from an OCI registry.
 
-use crate::loader::{ordinary_abi_compatible, COMPUTATION_ABI_FAMILY, ORDINARY_ABI_FAMILY};
+use crate::loader::{COMPUTATION_ABI_FAMILY, ORDINARY_ABI_FAMILY};
 use crate::registry::oci::OciRegistryClient;
 use crate::registry::platform::{
     fallback_arch_suffixes, target_triple_to_arch_suffix, target_triple_to_oci_platform,
@@ -308,7 +308,9 @@ impl<'a> PluginResolver<'a> {
                     match ann.get(key) {
                         Some(plugin_ver) => {
                             let compatible = if key == annotations::ABI_VERSION {
-                                ordinary_abi_compatible(plugin_ver)
+                                self.host_info
+                                    .family(ORDINARY_ABI_FAMILY)
+                                    .is_some_and(|family| (family.accepts)(plugin_ver))
                             } else {
                                 major_minor_match(host_ver, plugin_ver)
                             };
@@ -332,7 +334,11 @@ impl<'a> PluginResolver<'a> {
                     ));
                 }
                 match ann.get(annotations::ABI_VERSION) {
-                    Some(version) if drasi_computation_plugin_abi::accepts_abi_version(version) => {}
+                    Some(version)
+                        if self
+                            .host_info
+                            .family(COMPUTATION_ABI_FAMILY)
+                            .is_some_and(|family| (family.accepts)(version)) => {}
                     Some(version) => mismatches.push(format!(
                         "  computation ABI version: host={}, plugin={version} (requires the same major and minor before 1.0, then the same major and an older or equal minor)",
                         self.host_info.computation_abi_version()
@@ -452,16 +458,11 @@ mod tests {
     }
 
     const TARGET: &str = "aarch64-apple-darwin";
-    const ORDINARY_ABI: &str = drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION;
+    const ORDINARY_ABI: &str = "0.19.0";
     const COMPUTATION_ABI: &str = drasi_computation_plugin_abi::ABI_VERSION;
 
     fn host() -> HostVersionInfo {
-        HostVersionInfo {
-            sdk_version: "0.11.0".into(),
-            core_version: "0.5.8".into(),
-            lib_version: "0.9.1".into(),
-            target_triple: TARGET.into(),
-        }
+        HostVersionInfo::new("0.11.0", "0.5.8", "0.9.1", TARGET)
     }
 
     /// The ordinary ABI with its major/minor/patch adjusted.

@@ -23,6 +23,7 @@
 //! - [`StateStoreVtableBuilder`] — build a `StateStoreVtable` from a host `StateStoreProvider`
 //! - Callback types for log/lifecycle event capture
 
+pub mod abi_families;
 pub mod callbacks;
 pub mod component_directory_bridge;
 pub mod computation;

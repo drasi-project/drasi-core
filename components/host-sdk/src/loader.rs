@@ -666,8 +666,16 @@ fn parse_semver(s: &str) -> Option<(u32, u32, u32)> {
 
 /// Declared ABI family of the ordinary Source/Reaction plugins.
 pub const ORDINARY_ABI_FAMILY: &str = "ordinary";
-/// Declared ABI family of native ComputationGraph plugins.
-pub const COMPUTATION_ABI_FAMILY: &str = "computation";
+pub use crate::abi_families::COMPUTATION_ABI_FAMILY;
+
+/// The descriptor loader's ABI family entry (see [`crate::abi_families`]).
+pub fn ordinary_abi_family() -> crate::abi_families::AbiFamily {
+    crate::abi_families::AbiFamily {
+        name: ORDINARY_ABI_FAMILY,
+        abi_version: drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION,
+        accepts: ordinary_abi_compatible,
+    }
+}
 
 /// The ordinary ABI rule shared by registry resolution and binary loading: a
 /// valid semantic version with the host's major.minor (patch may differ).

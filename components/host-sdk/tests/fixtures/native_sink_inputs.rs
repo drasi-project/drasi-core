@@ -53,8 +53,35 @@ pub fn create_with_identity(
     factory: &NativeFactory,
     id: ComponentId,
     configuration: Value,
-    identity: std::sync::Arc<drasi_host_sdk::computation::NativeIdentityResource>,
+    identity: std::sync::Arc<drasi_host_sdk::computation::IdentityResource>,
 ) -> Result<NativeComponentProxy> {
     let inputs = inputs_for(&configuration);
     factory.create_component_with_identity_and_inputs(id, configuration, identity, inputs)
+}
+
+/// An identity resource over the statically linked test identity provider
+/// with `configuration`.
+#[allow(dead_code)]
+pub async fn test_identity(
+    configuration: Value,
+) -> Result<std::sync::Arc<drasi_host_sdk::computation::IdentityResource>> {
+    use drasi_host_sdk::computation::{IdentityResource, NativePlugin};
+    let plugin = NativePlugin::from_definition(drasi_computation_identity_test_fixture::plugin()?)?;
+    let factory = &plugin.provider_factories()[0];
+    let provider = factory
+        .create(drasi_computation_plugin_sdk::ProviderCreateRequest {
+            implementation: factory.metadata().implementation.clone(),
+            configuration_version: factory.metadata().configuration_version,
+            configuration,
+            scope: drasi_computation_plugin_sdk::ProviderScope {
+                instance: "test".into(),
+                graph: None,
+                resource: "identity".into(),
+            },
+        })
+        .await?;
+    Ok(std::sync::Arc::new(IdentityResource::new(
+        provider,
+        Default::default(),
+    )?))
 }

@@ -5,6 +5,7 @@
 """Check independently selected native builds, not a feature-unified workspace."""
 
 import json
+import pathlib
 import subprocess
 import sys
 
@@ -48,6 +49,29 @@ def dependency_selections(native):
     yield "drasi-computation-plugin-sdk", ["otel-context"]
 
 
+# Host SDK modules serving native plugins; the legacy descriptor loader is the
+# only remaining user of the legacy plugin SDK.
+HOST_NATIVE_MODULES = [
+    "components/host-sdk/src/computation",
+    "components/host-sdk/src/management",
+    "components/host-sdk/src/registry",
+    "components/host-sdk/src/management.rs",
+    "components/host-sdk/src/abi_families.rs",
+]
+
+
+def legacy_sdk_uses(root):
+    uses = []
+    for module in HOST_NATIVE_MODULES:
+        path = root / module
+        files = sorted(path.rglob("*.rs")) if path.is_dir() else [path]
+        for file in files:
+            for number, line in enumerate(file.read_text().splitlines(), 1):
+                if "drasi_plugin_sdk" in line:
+                    uses.append(f"{file.relative_to(root)}:{number}")
+    return uses
+
+
 def main():
     metadata = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))
     native = sorted(
@@ -68,6 +92,12 @@ def main():
             failed.append(f"{label}: {', '.join(sorted(unwanted))}")
         else:
             print(f"{label}: native dependency policy satisfied")
+    root = pathlib.Path(metadata["workspace_root"])
+    uses = legacy_sdk_uses(root)
+    if uses:
+        failed.append("host-sdk native modules use drasi_plugin_sdk: " + ", ".join(uses))
+    else:
+        print("host-sdk native modules: no legacy plugin SDK use")
     if failed:
         raise RuntimeError("Native dependency isolation failed:\n" + "\n".join(failed))
 

@@ -14,7 +14,7 @@
 
 //! OCI registry client for pulling and inspecting plugin artifacts.
 
-use crate::loader::{ordinary_abi_compatible, COMPUTATION_ABI_FAMILY, ORDINARY_ABI_FAMILY};
+use crate::loader::{COMPUTATION_ABI_FAMILY, ORDINARY_ABI_FAMILY};
 use crate::registry::cosign::{CosignVerifier, SignatureStatus};
 use crate::registry::types::{
     annotations, media_types, PluginMetadataJson, PluginReference, RegistryAuth, RegistryConfig,
@@ -97,17 +97,10 @@ fn validate_binary_abi(
             "ABI metadata mismatch: manifest={manifest_abi}, metadata={metadata_abi}, binary={binary_abi}"
         );
     }
-    let (compatible, host_abi) = if manifest_family == ORDINARY_ABI_FAMILY {
-        (
-            ordinary_abi_compatible(binary_abi),
-            drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION,
-        )
-    } else {
-        (
-            drasi_computation_plugin_abi::accepts_abi_version(binary_abi),
-            drasi_computation_plugin_abi::ABI_VERSION,
-        )
-    };
+    let families = crate::abi_families::host_families();
+    let family = crate::abi_families::find(&families, manifest_family)
+        .with_context(|| format!("this host does not load the {manifest_family} ABI family"))?;
+    let (compatible, host_abi) = ((family.accepts)(binary_abi), family.abi_version);
     if !compatible {
         bail!("{manifest_family} ABI version mismatch: host={host_abi}, binary={binary_abi}");
     }
@@ -519,7 +512,7 @@ pub struct PluginVersionInfo {
 mod abi_tests {
     use super::*;
 
-    const ORDINARY: &str = drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION;
+    const ORDINARY: &str = "0.19.0";
     const COMPUTATION: &str = drasi_computation_plugin_abi::ABI_VERSION;
 
     fn manifest(family: Option<&str>, abi: Option<&str>) -> OciImageManifest {

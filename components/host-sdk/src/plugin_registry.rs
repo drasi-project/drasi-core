@@ -155,6 +155,8 @@ impl PluginRegistry {
                 "native bootstrap factory is already registered"
             );
         }
+        self.provider_registry()?
+            .register(plugin.provider_entries())?;
         let kinds = plugin
             .factories()
             .iter()
@@ -164,6 +166,15 @@ impl PluginRegistry {
                 config_version: factory.metadata().configuration_version.to_string(),
                 config_schema_name: factory.metadata().implementation.name.to_string(),
             })
+            .chain(plugin.provider_entries().iter().map(|entry| {
+                let metadata = entry.metadata();
+                crate::plugin_types::PluginKindEntry {
+                    category: crate::plugin_types::PluginCategory::from(metadata.category),
+                    kind: metadata.implementation.name.to_string(),
+                    config_version: metadata.configuration_version.to_string(),
+                    config_schema_name: metadata.implementation.name.to_string(),
+                }
+            }))
             .collect();
         self.computation_plugins.insert(id, plugin);
         self.version += 1;
@@ -255,12 +266,44 @@ impl PluginRegistry {
         Ok(factories)
     }
 
-    /// Already loaded descriptors only; no provider construction or credentials.
-    pub fn computation_identity_providers(&self) -> crate::computation::NativeIdentityProviders {
-        self.identity_providers
-            .iter()
-            .map(|(kind, registration)| (kind.clone(), registration.descriptor.clone()))
+    /// Every registered provider factory: secret stores, identity providers
+    /// and in-process index providers. Identities are unique across plugins.
+    pub fn provider_registry(&self) -> anyhow::Result<crate::computation::ProviderRegistry> {
+        let mut registry = crate::computation::ProviderRegistry::new();
+        for plugin in self.computation_plugins.values() {
+            registry.register(plugin.provider_entries())?;
+        }
+        Ok(registry)
+    }
+
+    /// Declarations of every registered provider factory.
+    pub fn provider_metadata(&self) -> Vec<crate::computation::ProviderFactoryMetadata> {
+        self.computation_plugins
+            .values()
+            .flat_map(|plugin| {
+                plugin
+                    .provider_entries()
+                    .iter()
+                    .map(|entry| entry.metadata().clone())
+                    .collect::<Vec<_>>()
+            })
             .collect()
+    }
+
+    /// The JSON Schema of a registered provider's configuration, for
+    /// discovery and documentation.
+    pub fn provider_configuration_schema(
+        &self,
+        category: crate::computation::ProviderCategory,
+        kind: &str,
+        version: Option<&str>,
+    ) -> anyhow::Result<serde_json::Value> {
+        let registry = self.provider_registry()?;
+        let metadata = registry.get(category, kind, version)?.metadata();
+        Ok(crate::computation::configuration_json_schema(
+            &metadata.configuration,
+            Some(&metadata.details),
+        ))
     }
 
     pub fn transactional_transformer_registry(

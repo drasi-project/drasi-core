@@ -118,7 +118,7 @@ pub struct NativeServices {
     pub output_snapshots: Option<super::OutputSnapshotsService>,
     /// Graph-owned volatile handled-input tracking; never passed to the plugin.
     pub input_progress: Option<Arc<QuerySourceProgress>>,
-    pub identity: Option<Arc<super::NativeIdentityResource>>,
+    pub identity: Option<Arc<super::IdentityResource>>,
     pub processing: Option<Arc<super::NativeProcessingResource>>,
     pub source_bootstrap: Option<Arc<super::NativeSourceBootstrapResource>>,
 }
@@ -131,7 +131,7 @@ struct Bindings {
     consumer_progress: Option<Arc<ConsumerProgressSet>>,
     output_snapshots: Option<super::OutputSnapshotsService>,
     input_progress: Option<Arc<QuerySourceProgress>>,
-    identity: Option<Arc<super::NativeIdentityResource>>,
+    identity: Option<Arc<super::IdentityResource>>,
     processing: Option<super::processing::ProcessingBinding>,
     source_bootstrap: Option<(
         Arc<super::NativeSourceBootstrapResource>,
@@ -203,12 +203,12 @@ impl NativeFactory {
                 >(ResourceRole::Checkpoint)),
             );
         }
-        if services.activation_credentials {
+        if services.activation_credentials || services.credentials {
             descriptor.dependencies.insert(
                 "identity".into(),
-                optional(ResourceRequirement::exactly_one::<
-                    super::NativeIdentityResource,
-                >(ResourceRole::Identity)),
+                optional(ResourceRequirement::exactly_one::<super::IdentityResource>(
+                    ResourceRole::Identity,
+                )),
             );
         }
         if services.consumer.is_some() {
@@ -411,7 +411,7 @@ impl NativeFactory {
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
-        identity: Arc<super::NativeIdentityResource>,
+        identity: Arc<super::IdentityResource>,
     ) -> anyhow::Result<NativeComponentProxy> {
         self.create_component_with_identity_and_inputs(id, configuration, identity, Vec::new())
     }
@@ -422,7 +422,7 @@ impl NativeFactory {
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
-        identity: Arc<super::NativeIdentityResource>,
+        identity: Arc<super::IdentityResource>,
         inputs: Vec<InputBinding>,
     ) -> anyhow::Result<NativeComponentProxy> {
         self.construct(
@@ -454,7 +454,7 @@ impl NativeFactory {
         configuration: serde_json::Value,
         scope: Scope,
         progress: super::NativeSourceBootstrapProgress,
-        identity: Option<Arc<super::NativeIdentityResource>>,
+        identity: Option<Arc<super::IdentityResource>>,
     ) -> anyhow::Result<Arc<super::NativeSourceBootstrapResource>> {
         anyhow::ensure!(
             identity.is_none() || self.extensions.activation_credentials.is_some(),
@@ -1106,9 +1106,9 @@ impl NativeFactory {
                 services.output_snapshot_reads,
             ),
             (
-                "activation credentials",
+                "an identity (activation or on-demand credentials)",
                 identity.is_some(),
-                services.activation_credentials,
+                services.activation_credentials || services.credentials,
             ),
             (
                 "source bootstrap coordination",
@@ -1171,7 +1171,12 @@ impl NativeFactory {
             })
             .transpose()?;
         self.validate_configuration(&request.configuration)?;
+        let credentials = identity
+            .clone()
+            .filter(|_| services.credentials)
+            .map(|identity| super::identity::CredentialBinding::new(identity, request.id.as_str()));
         let activation_identity = identity
+            .filter(|_| services.activation_credentials)
             .map(|resource| -> anyhow::Result<_> {
                 let extension = self.extensions.activation_credentials.expect("declared");
                 request.activation_credentials_bound = true;
@@ -1235,6 +1240,7 @@ impl NativeFactory {
             .as_ref()
             .map(|progress| progress.binding.table());
         let snapshots_table = output_snapshots.as_ref().map(|binding| binding.table());
+        let credentials_table = credentials.as_ref().map(|binding| binding.table());
         let create =
             |processing: *const abi::processing::ProcessingV1,
              coordinator: *const abi::bootstrap_coordination::BootstrapCoordinatorHandle,
@@ -1250,6 +1256,7 @@ impl NativeFactory {
                     output_snapshots: pointer(&snapshots_table),
                     processing,
                     coordinator,
+                    credentials: pointer(&credentials_table),
                     consumer: u32::from(consumer),
                     ..abi::services::ServiceBindingsV1::none()
                 };
@@ -1328,6 +1335,7 @@ impl NativeFactory {
             .transpose()?;
         let component = component
             .with_identity(activation_identity)
+            .with_credentials(credentials)
             .with_source_coordinator(source_coordinator)
             .with_processing(processing)
             .with_output_snapshots(output_snapshots)
@@ -1463,7 +1471,7 @@ impl ComponentFactory for NativeFactory {
                         "consumer_progress" => services.consumer_progress,
                         "consumer" => services.consumer.is_some(),
                         "output_snapshots" => services.output_snapshot_reads,
-                        "identity" => services.activation_credentials,
+                        "identity" => services.activation_credentials || services.credentials,
                         "processing" => self.metadata.capabilities.indexed_processing,
                         _ => false,
                     },
@@ -1626,7 +1634,7 @@ impl ComponentFactory for NativeFactory {
         };
         let identity = if bound("identity") {
             context
-                .resources::<super::NativeIdentityResource>("identity")
+                .resources::<super::IdentityResource>("identity")
                 .map_err(ComponentCreationError::terminal)?
                 .into_iter()
                 .next()

@@ -28,10 +28,94 @@ use drasi_index_rocksdb::{
 use drasi_lib::{
     computation::v1::*,
     management::{DesiredInstance, ManagementResourceResolver},
-    DrasiLib, MemorySecretStoreProvider,
+    DrasiLib,
 };
 use serde_json::json;
 use tokio::sync::{mpsc, watch, Mutex, Notify};
+
+/// Secrets of the test secret store, shared with its in-process plugin.
+#[derive(Clone, Default)]
+struct MemorySecrets(Arc<std::sync::Mutex<BTreeMap<String, String>>>);
+
+impl MemorySecrets {
+    fn with_secret(self, name: &str, value: &str) -> Self {
+        self.set_secret(name, value);
+        self
+    }
+    fn set_secret(&self, name: &str, value: &str) {
+        self.0
+            .lock()
+            .expect("test secrets")
+            .insert(name.into(), value.into());
+    }
+}
+
+struct MemorySecretsFactory(MemorySecrets);
+
+impl drasi_computation_plugin_sdk::SecretStoreFactory for MemorySecretsFactory {
+    fn metadata(&self) -> drasi_computation_plugin_sdk::ProviderFactoryMetadata {
+        drasi_computation_plugin_sdk::ProviderFactoryMetadata::new(
+            ImplementationIdentity::try_new("test/memory-secrets", "1").expect("identity"),
+            drasi_computation_plugin_sdk::ProviderCategory::SecretStore,
+            1,
+            &drasi_computation_plugin_sdk::ConfigDefinition::try_new([]).expect("configuration"),
+        )
+    }
+    fn create(
+        &self,
+        _: &drasi_computation_plugin_sdk::ProviderCreateRequest,
+    ) -> Result<Arc<dyn drasi_computation_plugin_sdk::SecretStore>> {
+        Ok(Arc::new(MemorySecretsFactory(self.0.clone())))
+    }
+}
+
+#[async_trait]
+impl drasi_computation_plugin_sdk::SecretStore for MemorySecretsFactory {
+    async fn get_secret(
+        &self,
+        name: &str,
+    ) -> std::result::Result<
+        drasi_computation_plugin_sdk::SecretValue,
+        drasi_computation_plugin_sdk::ProviderError,
+    > {
+        let value = self
+            .0
+             .0
+            .lock()
+            .expect("test secrets")
+            .get(name)
+            .cloned()
+            .ok_or_else(|| {
+                drasi_computation_plugin_sdk::ProviderError::not_found("no such test secret")
+            })?;
+        drasi_computation_plugin_sdk::SecretValue::new(value)
+    }
+}
+
+/// Host resources with the `secrets` secret-store instance over `secrets`.
+async fn host_resources(secrets: MemorySecrets) -> Result<HostManagementResources> {
+    let mut registry = PluginRegistry::new();
+    registry.register_computation_plugin(
+        drasi_host_sdk::computation::NativePlugin::from_definition(
+            drasi_computation_plugin_sdk::PluginDefinition::new_with_providers(
+                "reconstruction-secrets",
+                "1",
+                vec![drasi_computation_plugin_sdk::ProviderFactory::SecretStore(
+                    Arc::new(MemorySecretsFactory(secrets)),
+                )],
+            )?,
+        )?,
+    )?;
+    HostManagementResources::new(
+        &registry,
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?
+    .with_provider_instance(
+        "secrets",
+        drasi_host_sdk::management::ProviderSelector::new("test/memory-secrets", 1),
+    )
+    .await
+}
 
 fn name(value: &str) -> ComponentName {
     ComponentName::try_new(value).expect("component name")
@@ -335,7 +419,6 @@ async fn unversioned_provider_bindings_remain_supported_but_do_not_invent_an_ide
     let resolver = HostManagementResources::new(
         &PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        None,
     )?
     .with_index_provider("external", provider.clone())?;
     let specification = ResourceSpecification {
@@ -415,7 +498,7 @@ fn definition(
         &mut desired,
         "credentials",
         ResourceRole::SecretStore,
-        json!({"kind":"configuration"}),
+        json!({"kind":"secretStore","provider":"secrets"}),
     );
     add_component(
         &mut desired,
@@ -616,26 +699,23 @@ fn factories(source: Option<Arc<Factory>>, sink: Arc<Factory>) -> Result<Factory
     Ok(registry)
 }
 
-fn instance(
+async fn instance(
     factories: FactoryRegistry,
-    secrets: Arc<MemorySecretStoreProvider>,
+    secrets: MemorySecrets,
     provider: Arc<dyn ComputationIndexProvider>,
 ) -> Result<drasi_lib::DrasiLibBuilder> {
-    instance_for("recipe-instance", factories, secrets, provider)
+    instance_for("recipe-instance", factories, secrets, provider).await
 }
 
-fn instance_for(
+async fn instance_for(
     name: &str,
     factories: FactoryRegistry,
-    secrets: Arc<MemorySecretStoreProvider>,
+    secrets: MemorySecrets,
     provider: Arc<dyn ComputationIndexProvider>,
 ) -> Result<drasi_lib::DrasiLibBuilder> {
-    let resources = HostManagementResources::new(
-        &PluginRegistry::new(),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        Some(secrets),
-    )?
-    .with_versioned_index_provider("disk", storage_identity(), 1, provider)?;
+    let resources = host_resources(secrets)
+        .await?
+        .with_versioned_index_provider("disk", storage_identity(), 1, provider)?;
     Ok(DrasiLib::builder()
         .with_id(name)
         .with_component_factories(factories)
@@ -675,13 +755,9 @@ async fn prepare(
     core: &DrasiLib,
     definition: DesiredTopology,
     factories: FactoryRegistry,
-    secrets: Arc<MemorySecretStoreProvider>,
+    secrets: MemorySecrets,
 ) -> Result<ComponentBatch> {
-    let resolver = Arc::new(HostManagementResources::new(
-        &PluginRegistry::new(),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        Some(secrets),
-    )?);
+    let resolver = Arc::new(host_resources(secrets).await?);
     let mut bindings = TopologyBindings {
         factories,
         ..Default::default()
@@ -711,7 +787,7 @@ async fn ordinary_factory_facades_retain_failures_retry_and_restore_the_same_con
     let source = Factory::new(true, fixtures.clone());
     let reaction = Factory::new(false, fixtures.clone());
     fixtures.fail.store(true, Ordering::Release);
-    let secrets = Arc::new(MemorySecretStoreProvider::new().with_secret("token", "resolved-token"));
+    let secrets = MemorySecrets::default().with_secret("token", "resolved-token");
     let core = DrasiLib::builder()
         .with_id("facade-instance")
         .build()
@@ -964,9 +1040,9 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         let source = Factory::new(true, fixtures.clone());
         let sink = Factory::new(false, fixtures.clone());
         let registry = factories(Some(source.clone()), sink.clone())?;
-        let secrets =
-            Arc::new(MemorySecretStoreProvider::new().with_secret("token", "resolved-token"));
-        let core = instance(registry.clone(), secrets.clone(), storage.clone())?
+        let secrets = MemorySecrets::default().with_secret("token", "resolved-token");
+        let core = instance(registry.clone(), secrets.clone(), storage.clone())
+            .await?
             .build()
             .await?;
         declare_definition(
@@ -1008,7 +1084,8 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
             "all acquired bundles were explicitly cleaned"
         );
 
-        let core = instance(registry.clone(), secrets.clone(), storage.clone())?
+        let core = instance(registry.clone(), secrets.clone(), storage.clone())
+            .await?
             .with_allow_external_component_ids(true)
             .build()
             .await?;
@@ -1047,7 +1124,8 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         core.shutdown().await?;
         assert_eq!(open.load(Ordering::SeqCst), 0);
         if persistent {
-            let core = instance_for("different-instance", registry, secrets, storage)?
+            let core = instance_for("different-instance", registry, secrets, storage)
+                .await?
                 .with_allow_external_component_ids(true)
                 .build()
                 .await?;
@@ -1103,13 +1181,13 @@ async fn incompatible_provider_recipe_versions_remain_visible_without_opening_me
         let (fixtures, _sender) = fixtures();
         let source = Factory::new(true, fixtures.clone());
         let sink = Factory::new(false, fixtures);
-        let secrets =
-            Arc::new(MemorySecretStoreProvider::new().with_secret("token", "resolved-token"));
+        let secrets = MemorySecrets::default().with_secret("token", "resolved-token");
         let core = instance(
             factories(Some(source.clone()), sink.clone())?,
             secrets,
             storage,
-        )?
+        )
+        .await?
         .build()
         .await?;
         let desired = declare_definition(&core, "restore", source, sink, true, move |desired| {
@@ -1183,20 +1261,15 @@ async fn rejected_storage_bundle_keeps_its_cleanup_owner_until_graph_shutdown() 
     let (fixtures, _sender) = fixtures();
     let source = Factory::new(true, fixtures.clone());
     let sink = Factory::new(false, fixtures);
-    let resources = HostManagementResources::new(
-        &PluginRegistry::new(),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        Some(Arc::new(
-            MemorySecretStoreProvider::new().with_secret("token", "resolved-token"),
-        )),
-    )?
-    .with_index_provider("disk", provider(directory.path(), open.clone()))?
-    .with_versioned_index_provider(
-        "invalid",
-        storage_identity(),
-        1,
-        Arc::new(InvalidPersistentProvider(invalid_open.clone())),
-    )?;
+    let resources = host_resources(MemorySecrets::default().with_secret("token", "resolved-token"))
+        .await?
+        .with_index_provider("disk", provider(directory.path(), open.clone()))?
+        .with_versioned_index_provider(
+            "invalid",
+            storage_identity(),
+            1,
+            Arc::new(InvalidPersistentProvider(invalid_open.clone())),
+        )?;
     let core = DrasiLib::builder()
         .with_id("recipe-instance")
         .with_component_factories(factories(Some(source.clone()), sink.clone())?)
@@ -1265,9 +1338,9 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
                 .descriptor
                 .configuration_version = 2;
         }
-        let secrets = Arc::new(MemorySecretStoreProvider::new());
+        let secrets = MemorySecrets::default();
         if failure != "secret" {
-            secrets.set_secret("token", "resolved-token").await;
+            secrets.set_secret("token", "resolved-token");
         }
         fixtures
             .fail
@@ -1276,7 +1349,8 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
             factories((failure != "factory").then_some(available), sink.clone())?,
             secrets.clone(),
             storage.clone(),
-        )?
+        )
+        .await?
         .build()
         .await?;
         let saved =
@@ -1309,8 +1383,9 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
         );
 
         fixtures.fail.store(false, Ordering::Release);
-        secrets.set_secret("token", "resolved-token").await;
-        let core = instance(factories(Some(source), sink)?, secrets, storage)?
+        secrets.set_secret("token", "resolved-token");
+        let core = instance(factories(Some(source), sink)?, secrets, storage)
+            .await?
             .with_allow_external_component_ids(true)
             .build()
             .await?;
@@ -1343,8 +1418,9 @@ async fn cancelled_restoration_wait_keeps_declarations_and_cleanup_owned() -> Re
     let source = Factory::new(true, fixtures.clone());
     let sink = Factory::new(false, fixtures.clone());
     let registry = factories(Some(source.clone()), sink.clone())?;
-    let secrets = Arc::new(MemorySecretStoreProvider::new().with_secret("token", "resolved-token"));
-    let core = instance(registry.clone(), secrets.clone(), storage.clone())?
+    let secrets = MemorySecrets::default().with_secret("token", "resolved-token");
+    let core = instance(registry.clone(), secrets.clone(), storage.clone())
+        .await?
         .build()
         .await?;
     let saved = declare_definition(&core, "restore", source, sink, true, |_| Ok(())).await?;
@@ -1369,7 +1445,8 @@ async fn cancelled_restoration_wait_keeps_declarations_and_cleanup_owned() -> Re
     assert_eq!(open.load(Ordering::SeqCst), 0);
 
     fixtures.gate.enabled.store(false, Ordering::Release);
-    let core = instance(registry, secrets, storage)?
+    let core = instance(registry, secrets, storage)
+        .await?
         .with_allow_external_component_ids(true)
         .build()
         .await?;

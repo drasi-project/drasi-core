@@ -9,7 +9,6 @@ use drasi_host_sdk::{computation::NativePlugin, management::HostConfigurationRes
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::secret_store::MemorySecretStoreProvider;
 use rand::{distributions::Alphanumeric, Rng};
 use std::num::NonZeroU64;
 use tokio::sync::Mutex;
@@ -483,9 +482,7 @@ impl PersistentStockroom {
                 ResourceHandle::new(
                     ResourceRole::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(
-                        HostConfigurationResolver::new(Some(Arc::new(
-                            MemorySecretStoreProvider::new().with_secret("inventory-token", token),
-                        ))),
+                        HostConfigurationResolver::new().with_secret("inventory-token", token),
                     ))),
                 ),
             )?

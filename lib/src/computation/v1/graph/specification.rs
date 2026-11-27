@@ -198,11 +198,19 @@ impl ConfigurationSchema {
                         })?
                         .get::<ConfigurationResolverResource>()
                         .map_err(ComponentCreationError::terminal)?;
-                    resolver
-                        .0
-                        .resolve(key)
-                        .await
-                        .map_err(ComponentCreationError::retryable)?
+                    resolver.0.resolve(key).await.map_err(|error| {
+                        // A resolver that classifies its failure (for example
+                        // a secret that does not exist) keeps that class.
+                        use drasi_computation_contracts::lifecycle::{
+                            lifecycle_error_kind, LifecycleErrorKind,
+                        };
+                        match lifecycle_error_kind(&error) {
+                            Some(
+                                LifecycleErrorKind::Terminal | LifecycleErrorKind::Unsupported,
+                            ) => ComponentCreationError::terminal(error),
+                            _ => ComponentCreationError::retryable(error),
+                        }
+                    })?
                 }
             };
             if self
@@ -728,6 +736,8 @@ pub trait ComponentFactory: Send + Sync {
     ) -> Result<ConstructedComponent, ComponentCreationError>;
 }
 
+/// A resolution failure is retryable unless the resolver classifies it as a
+/// terminal `LifecycleError` (for example a secret that does not exist).
 #[async_trait]
 pub trait ConfigurationResolver: Send + Sync {
     /// Pure reference validation; do not fetch external values here.

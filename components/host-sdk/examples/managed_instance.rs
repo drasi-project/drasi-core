@@ -28,7 +28,6 @@ async fn main() -> Result<()> {
     let resources = Arc::new(HostManagementResources::new(
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        None,
     )?);
     let instance = DrasiLib::builder()
         .with_id(&args[4])

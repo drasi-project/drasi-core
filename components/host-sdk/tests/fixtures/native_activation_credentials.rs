@@ -11,7 +11,7 @@ use std::sync::{
     Arc,
 };
 
-static COUNTERS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
+static COUNTERS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
 pub const CONSTRUCTED: u32 = 0;
 pub const LITERAL: u32 = 1;
 pub const AUTHENTICATED: u32 = 2;
@@ -24,6 +24,20 @@ pub const LAST_KIND: u32 = 7;
 pub const ERASED: u32 = 8;
 /// Disposes that received credentials they must not have.
 pub const UNEXPECTED_DISPOSE_CREDENTIALS: u32 = 9;
+/// Successful on-demand credential requests during START.
+pub const ON_DEMAND: u32 = 10;
+/// On-demand requests refused CLOSED outside an activation (INITIALIZE).
+pub const ON_DEMAND_CLOSED: u32 = 11;
+/// The provider's call number in the last echoed on-demand token.
+pub const LAST_ON_DEMAND_CALL: u32 = 12;
+/// 1 when the last echoed on-demand request carried the pinned scope.
+pub const PINNED_SCOPE: u32 = 13;
+/// Successful on-demand requests during an erasing DISPOSE.
+pub const ERASE_ON_DEMAND: u32 = 14;
+
+/// The on-demand credential service of the last constructed component of
+/// this copy of the fixture, for tests driving it directly.
+pub static SERVICE: std::sync::Mutex<Option<sdk::CredentialService>> = std::sync::Mutex::new(None);
 
 #[no_mangle]
 pub extern "C" fn drasi_activation_fixture_probe(counter: u32) -> u64 {
@@ -107,6 +121,7 @@ impl sdk::Factory for Factory {
                 erases_owned_state: true,
                 services: sdk::HostServices {
                     activation_credentials: true,
+                    credentials: true,
                     ..Default::default()
                 },
                 ..sdk::Capabilities::default()
@@ -118,8 +133,13 @@ impl sdk::Factory for Factory {
         &self,
         request: &sdk::CreateRequest,
         _: sdk::ControlSender,
-        _services: sdk::ServiceBindings,
+        services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
+        anyhow::ensure!(
+            services.credentials.is_none() || request.activation_credentials_bound,
+            "on-demand credentials come with the bound identity"
+        );
+        *SERVICE.lock().unwrap_or_else(|error| error.into_inner()) = services.credentials.clone();
         anyhow::ensure!(
             request.activation_credentials_bound
                 || request.configuration["user"]
@@ -132,6 +152,7 @@ impl sdk::Factory for Factory {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             bound: request.activation_credentials_bound,
+            credentials: services.credentials,
         }))
         .into())
     }
@@ -166,6 +187,31 @@ struct Sink {
     descriptor: ComponentDescriptor,
     configuration: Value,
     bound: bool,
+    credentials: Option<sdk::CredentialService>,
+}
+
+impl Sink {
+    /// One on-demand request with `scope`; an echoed token records its call
+    /// number and whether the pinned scope replaced `scope`.
+    async fn on_demand(&self, scope: &str) -> std::result::Result<(), sdk::CredentialError> {
+        let Some(service) = &self.credentials else {
+            return Ok(());
+        };
+        let credentials = service
+            .request(sdk::CredentialRequest::new().with("scope", scope))
+            .await?;
+        if let sdk::Credentials::Token { token, .. } = &credentials {
+            if let Ok(echo) = serde_json::from_str::<Value>(token) {
+                COUNTERS[LAST_ON_DEMAND_CALL as usize]
+                    .store(echo["call"].as_u64().unwrap_or(0), Ordering::SeqCst);
+                COUNTERS[PINNED_SCOPE as usize].store(
+                    u64::from(echo["properties"]["scope"] == "pinned"),
+                    Ordering::SeqCst,
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 struct InFlight;
@@ -193,6 +239,11 @@ impl sdk::NativeComponent for Sink {
         &mut self,
         _: &sdk::lifecycle::InitializeContext,
     ) -> sdk::lifecycle::LifecycleResult {
+        if let Err(error) = self.on_demand("initialize").await {
+            if error.kind == sdk::CredentialErrorKind::Closed {
+                increment(ON_DEMAND_CLOSED);
+            }
+        }
         sdk::lifecycle::nothing_to_do()
     }
     async fn pause(&mut self, _: &sdk::lifecycle::PauseContext) -> sdk::lifecycle::LifecycleResult {
@@ -215,7 +266,10 @@ impl sdk::NativeComponent for Sink {
             context.credentials(),
         ) {
             (true, Some(credentials)) => {
-                let (username, _) = credentials.clone().into_auth_pair();
+                if self.on_demand("erase").await.is_ok() && self.credentials.is_some() {
+                    increment(ERASE_ON_DEMAND);
+                }
+                let (username, _) = credentials.clone().try_into_auth_pair()?;
                 if username == "provider-user" {
                     increment(ERASED);
                     Ok(())
@@ -264,17 +318,23 @@ impl Sink {
             self.bound,
             "credentials cannot be supplied to a literal component"
         );
+        if self.configuration["mode"] == "on-demand" {
+            for _ in 0..2 {
+                self.on_demand("read").await?;
+                increment(ON_DEMAND);
+            }
+            return Ok(());
+        }
+        let kind = if matches!(&credentials, sdk::ActivationCredentials::Token { .. }) {
+            2
+        } else {
+            1
+        };
+        // This fixture, like most components, does not accept certificates.
+        let (username, secret) = credentials.try_into_auth_pair()?;
         increment(AUTHENTICATED);
         let _in_flight = InFlight::new();
-        COUNTERS[LAST_KIND as usize].store(
-            if matches!(&credentials, sdk::ActivationCredentials::Token { .. }) {
-                2
-            } else {
-                1
-            },
-            Ordering::SeqCst,
-        );
-        let (username, secret) = credentials.into_auth_pair();
+        COUNTERS[LAST_KIND as usize].store(kind, Ordering::SeqCst);
         anyhow::ensure!(username == "provider-user", "unexpected provider username");
         COUNTERS[LAST_SECRET as usize].store(
             match secret.as_str() {

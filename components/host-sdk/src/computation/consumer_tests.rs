@@ -853,7 +853,6 @@ async fn native_consumer_recipe_preserves_progress_and_isolates_instance_owners(
     let resolver = HostManagementResources::new(
         &crate::PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        None,
     )?
     .with_index_provider("disk", provider(directory.path())?)?;
     let indexes = ResourceSpecification {

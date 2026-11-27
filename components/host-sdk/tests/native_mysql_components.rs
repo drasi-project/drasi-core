@@ -631,7 +631,7 @@ async fn family(dynamic: bool) -> Result<()> {
         }
         actual_input.context("single real query change")?;
         storedproc::procedure_lifecycle(&database,&sink_factory).await?;
-        identity::rotation(&sink_factory)?;
+        identity::rotation(&sink_factory).await?;
         database.sql("BEGIN; DELETE FROM items; ROLLBACK;").await?;
         database.sql("UPDATE items SET value='barrier' WHERE id=2").await?;
         for output in &mut outputs { next(output).await?; }

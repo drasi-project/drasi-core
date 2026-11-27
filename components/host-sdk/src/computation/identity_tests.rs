@@ -3,11 +3,8 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk as sdk;
-use drasi_lib::{
-    computation::v1::*,
-    identity::{CredentialContext, Credentials, IdentityProvider},
-};
+use drasi_computation_plugin_sdk::{self as sdk, Credentials};
+use drasi_lib::computation::v1::*;
 use futures_util::poll;
 use serde_json::{json, Value};
 use std::{
@@ -26,6 +23,8 @@ struct Fixture {
     plugin: Arc<NativePlugin>,
     probe: extern "C" fn(u32) -> u64,
     reset: extern "C" fn(),
+    /// The statically linked copy, whose `fixture::SERVICE` tests can drive.
+    linked: bool,
 }
 
 fn fixtures() -> anyhow::Result<Vec<Fixture>> {
@@ -60,11 +59,13 @@ fn fixtures() -> anyhow::Result<Vec<Fixture>> {
             plugin: NativePlugin::from_definition(fixture::definition()?)?,
             probe: fixture::drasi_activation_fixture_probe,
             reset: fixture::drasi_activation_fixture_reset,
+            linked: true,
         },
         Fixture {
             plugin,
             probe,
             reset,
+            linked: false,
         },
     ])
 }
@@ -93,8 +94,66 @@ impl Provider {
             contexts: Arc::new(Mutex::new(Vec::new())),
         }
     }
-    fn resource(&self) -> Arc<NativeIdentityResource> {
-        Arc::new(NativeIdentityResource::new(Arc::new(self.clone())))
+    async fn resource(&self) -> Arc<IdentityResource> {
+        self.resource_with(BTreeMap::new()).await
+    }
+
+    /// The provider as a statically linked identity plugin, through the same
+    /// provider tables as a loaded one.
+    async fn resource_with(&self, context: BTreeMap<String, String>) -> Arc<IdentityResource> {
+        let plugin = NativePlugin::from_definition(
+            sdk::PluginDefinition::new_with_providers(
+                "controlled-identity",
+                "1",
+                vec![sdk::ProviderFactory::Identity(Arc::new(ControlledFactory(
+                    self.clone(),
+                )))],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        Arc::new(
+            IdentityResource::new(create_provider(&plugin, json!({})).await.unwrap(), context)
+                .unwrap(),
+        )
+    }
+}
+
+/// Create and open the plugin's only provider with `configuration`.
+async fn create_provider(
+    plugin: &NativePlugin,
+    configuration: Value,
+) -> anyhow::Result<Arc<ProviderProxy>> {
+    let factory = &plugin.provider_factories()[0];
+    factory
+        .create(sdk::ProviderCreateRequest {
+            implementation: factory.metadata().implementation.clone(),
+            configuration_version: factory.metadata().configuration_version,
+            configuration,
+            scope: sdk::ProviderScope {
+                instance: "test".into(),
+                graph: None,
+                resource: "identity".into(),
+            },
+        })
+        .await
+}
+
+struct ControlledFactory(Provider);
+impl sdk::IdentityProviderFactory for ControlledFactory {
+    fn metadata(&self) -> sdk::ProviderFactoryMetadata {
+        sdk::ProviderFactoryMetadata::new(
+            ImplementationIdentity::try_new("test/controlled-identity", "1").unwrap(),
+            sdk::ProviderCategory::Identity,
+            1,
+            &sdk::ConfigDefinition::try_new([]).unwrap(),
+        )
+    }
+    fn create(
+        &self,
+        _: &sdk::ProviderCreateRequest,
+    ) -> anyhow::Result<Arc<dyn sdk::IdentityProvider>> {
+        Ok(Arc::new(self.0.clone()))
     }
 }
 struct Active(Arc<AtomicUsize>);
@@ -104,26 +163,27 @@ impl Drop for Active {
     }
 }
 #[async_trait]
-impl IdentityProvider for Provider {
-    async fn get_credentials(&self, context: &CredentialContext) -> anyhow::Result<Credentials> {
+impl sdk::IdentityProvider for Provider {
+    async fn get_credentials(
+        &self,
+        request: &sdk::CredentialRequest,
+    ) -> std::result::Result<Credentials, sdk::ProviderError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.contexts
             .lock()
             .unwrap()
-            .push(context.properties.clone().into_iter().collect());
+            .push(request.properties.clone());
         self.active.fetch_add(1, Ordering::SeqCst);
         let _active = Active(self.active.clone());
         if self.pending.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }
-        anyhow::ensure!(
-            !self.failed.load(Ordering::SeqCst),
-            "must-not-leak-first-secret"
-        );
+        if self.failed.load(Ordering::SeqCst) {
+            return Err(sdk::ProviderError::unavailable(
+                "must-not-leak-first-secret",
+            ));
+        }
         Ok(self.value.lock().unwrap().clone())
-    }
-    fn clone_box(&self) -> Box<dyn IdentityProvider> {
-        Box::new(self.clone())
     }
 }
 
@@ -140,7 +200,7 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
         let mut proxy = factory.create_component_with_identity(
             id(),
             configuration.clone(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         proxy
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -159,6 +219,7 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
         *provider.value.lock().unwrap() = Credentials::Token {
             username: "provider-user".into(),
             token: "second-secret".into(),
+            expires_at_ms: None,
         };
         proxy
             .start(&crate::computation::test_hooks::start_ctx())
@@ -200,12 +261,13 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
             .start(&crate::computation::test_hooks::start_ctx())
             .await
             .unwrap_err();
-        assert!(error.to_string().contains("certificate"));
+        assert!(format!("{error:#}").contains("certificate"), "{error:#}");
         assert!(!format!("{error:#}").contains("secret-key"));
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 2);
         *provider.value.lock().unwrap() = Credentials::Token {
             username: "provider-user".into(),
             token: "x".repeat(sdk::activation_credentials::MAX_CREDENTIAL_FIELD_BYTES + 1),
+            expires_at_ms: None,
         };
         assert!(proxy
             .start(&crate::computation::test_hooks::start_ctx())
@@ -244,7 +306,7 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
         missing_auth.as_object_mut().unwrap().remove("user");
         missing_auth.as_object_mut().unwrap().remove("password");
         assert!(factory
-            .create_component_with_identity(id(), missing_auth, Provider::new().resource())
+            .create_component_with_identity(id(), missing_auth, Provider::new().resource().await)
             .is_ok());
     }
     Ok(())
@@ -259,7 +321,7 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         let mut old = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         old.initialize(&crate::computation::test_hooks::initialize_ctx())
             .await?;
@@ -285,11 +347,12 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         *provider.value.lock().unwrap() = Credentials::Token {
             username: "provider-user".into(),
             token: "second-secret".into(),
+            expires_at_ms: None,
         };
         let mut replacement = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         replacement
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -305,8 +368,11 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
 
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("pending");
-        let mut pending =
-            factory.create_component_with_identity(id(), configuration, provider.resource())?;
+        let mut pending = factory.create_component_with_identity(
+            id(),
+            configuration,
+            provider.resource().await,
+        )?;
         pending
             .initialize(&crate::computation::test_hooks::initialize_ctx())
             .await?;
@@ -343,7 +409,7 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         let mut replacement = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         replacement
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -358,8 +424,11 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
 
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("failure");
-        let mut failed =
-            factory.create_component_with_identity(id(), configuration, provider.resource())?;
+        let mut failed = factory.create_component_with_identity(
+            id(),
+            configuration,
+            provider.resource().await,
+        )?;
         failed
             .initialize(&crate::computation::test_hooks::initialize_ctx())
             .await?;
@@ -373,8 +442,11 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             .await?;
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("panic");
-        let mut panicked =
-            factory.create_component_with_identity(id(), configuration, provider.resource())?;
+        let mut panicked = factory.create_component_with_identity(
+            id(),
+            configuration,
+            provider.resource().await,
+        )?;
         panicked
             .initialize(&crate::computation::test_hooks::initialize_ctx())
             .await?;
@@ -401,7 +473,7 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         let mut malformed = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         malformed
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -443,7 +515,7 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
         let mut never_started = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         never_started
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -452,13 +524,15 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
             .dispose(&crate::computation::test_hooks::erase_ctx())
             .await?;
         assert_eq!((fixture.probe)(fixture::ERASED), 1);
-        assert_eq!(provider.reads.load(Ordering::SeqCst), 1);
+        // The pushed credentials and one on-demand request during the erase.
+        assert_eq!((fixture.probe)(fixture::ERASE_ON_DEMAND), 1);
+        assert_eq!(provider.reads.load(Ordering::SeqCst), 2);
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 0);
 
         let mut preserved = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         preserved
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -468,7 +542,7 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
             .await?;
         assert_eq!(
             provider.reads.load(Ordering::SeqCst),
-            1,
+            2,
             "preserve resolves nothing"
         );
 
@@ -488,7 +562,7 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
         let mut failing = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            provider.resource(),
+            provider.resource().await,
         )?;
         failing
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -516,7 +590,8 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
 async fn activation_credentials_current_thread() -> anyhow::Result<()> {
     refresh_and_failure_matrix().await?;
     cancellation_matrix().await?;
-    configured_identity_matrix().await?;
+    recipe_identity_matrix().await?;
+    on_demand_matrix().await?;
     erase_without_start_matrix().await?;
     graph_binding_matrix().await
 }
@@ -526,7 +601,8 @@ async fn activation_credentials_current_thread() -> anyhow::Result<()> {
 async fn activation_credentials_multi_thread() -> anyhow::Result<()> {
     refresh_and_failure_matrix().await?;
     cancellation_matrix().await?;
-    configured_identity_matrix().await?;
+    recipe_identity_matrix().await?;
+    on_demand_matrix().await?;
     erase_without_start_matrix().await?;
     graph_binding_matrix().await
 }
@@ -567,7 +643,7 @@ async fn graph_binding_matrix() -> anyhow::Result<()> {
                     Arc::new(String::from("not a provider")),
                 )
             } else {
-                provider.resource().resource()
+                provider.resource().await.resource()
             };
             let source_id = ComponentId::try_new("7cbaa829-f2f9-5db0-9662-76334affaae0")?;
             let out = PortId::try_new("out")?;
@@ -634,150 +710,121 @@ async fn graph_binding_matrix() -> anyhow::Result<()> {
     Ok(())
 }
 
-struct Descriptor {
-    creations: Arc<AtomicUsize>,
-    failed: Arc<AtomicBool>,
-}
-#[async_trait]
-impl drasi_plugin_sdk::IdentityProviderPluginDescriptor for Descriptor {
-    fn kind(&self) -> &str {
-        "credential-fixture"
+fn topology(
+    specification: &ResourceSpecification,
+    recipe: Value,
+    dependencies: BTreeMap<ResourceId, ResourceRole>,
+) -> DesiredTopology {
+    let mut topology = drasi_lib::management::DesiredInstance::default().topology;
+    topology.resources.push(specification.clone());
+    topology
+        .resource_configurations
+        .insert(specification.id.clone(), recipe);
+    if !dependencies.is_empty() {
+        topology
+            .resource_dependencies
+            .insert(specification.id.clone(), dependencies);
     }
-    fn config_version(&self) -> &str {
-        "1"
-    }
-    fn config_schema_name(&self) -> &str {
-        "IdentityConfig"
-    }
-    fn config_schema_json(&self) -> String {
-        json!({"IdentityConfig":{"type":"object","required":["password"],"properties":{
-            "password":{"$ref":"#/components/schemas/ConfigValueString"}
-        },"additionalProperties":false}})
-        .to_string()
-    }
-    async fn create_identity_provider(
-        &self,
-        configuration: &Value,
-    ) -> anyhow::Result<Box<dyn IdentityProvider>> {
-        self.creations.fetch_add(1, Ordering::SeqCst);
-        anyhow::ensure!(
-            !self.failed.load(Ordering::SeqCst),
-            "provider creation secret-must-not-leak"
-        );
-        let value: drasi_plugin_sdk::ConfigValue<String> =
-            serde_json::from_value(configuration["password"].clone())?;
-        let password = drasi_plugin_sdk::DtoMapper::new()
-            .resolve_string(&value)
-            .await?;
-        Ok(Box::new(
-            drasi_lib::identity::PasswordIdentityProvider::new("provider-user", password),
-        ))
-    }
-}
-struct Secrets {
-    value: Mutex<String>,
-    reads: AtomicUsize,
-}
-#[async_trait]
-impl drasi_lib::secret_store::SecretStoreProvider for Secrets {
-    async fn get_secret(&self, name: &str) -> anyhow::Result<String> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        anyhow::ensure!(name == "database-password", "unknown fixture secret");
-        Ok(self.value.lock().unwrap().clone())
-    }
+    topology
 }
 
-async fn configured_identity_matrix() -> anyhow::Result<()> {
+/// `identity` recipes: a graph-owned provider whose configuration references
+/// a secret-store resource, a host instance with a pinned context, and the
+/// refused declarations.
+async fn recipe_identity_matrix() -> anyhow::Result<()> {
     use crate::{
-        management::{HostManagementResources, NativeIdentityConfig},
+        management::{HostManagementResources, ProviderSelector},
         PluginRegistry,
     };
+    use drasi_computation_identity_test_fixture::TEST_IDENTITY;
+    use drasi_computation_secret_store_file::FILE_SECRET_STORE;
     use drasi_lib::management::ManagementResourceResolver;
-    use drasi_plugin_sdk::computation::{PluginConfiguration, PluginResolution};
+    let directory = tempfile::tempdir()?;
+    let secrets_path = directory.path().join("secrets.json");
+    std::fs::write(&secrets_path, r#"{"database-user":"provider-user"}"#)?;
+    let mut registry = PluginRegistry::new();
+    registry.register_computation_plugin(NativePlugin::from_definition(
+        drasi_computation_identity_test_fixture::plugin()?,
+    )?)?;
+    registry.register_computation_plugin(NativePlugin::from_definition(
+        drasi_computation_secret_store_file::plugin()?,
+    )?)?;
+    let resolver = HostManagementResources::new(
+        &registry,
+        drasi_lib::DrasiLib::default_middleware_registry(),
+    )?
+    .with_provider_instance(
+        "secrets",
+        ProviderSelector::new(FILE_SECRET_STORE, 1)
+            .with_literal("path", secrets_path.to_string_lossy().as_ref()),
+    )
+    .await?
+    .with_provider_instance(
+        "test-identity",
+        ProviderSelector::new(TEST_IDENTITY, 1).with_reference(
+            "username",
+            "secrets",
+            "secret:database-user",
+            true,
+        ),
+    )
+    .await?;
+    let store = ResourceSpecification {
+        id: ResourceId::try_new("store")?,
+        role: ResourceRole::SecretStore,
+        ownership: ResourceOwnership::Graph,
+        binding: "store".into(),
+    };
+    let specification = ResourceSpecification {
+        id: ResourceId::try_new("database-identity")?,
+        role: ResourceRole::Identity,
+        ownership: ResourceOwnership::Graph,
+        binding: "database-identity".into(),
+    };
+    let recipe = json!({"kind":"identity","provider":{
+        "kind":TEST_IDENTITY,"configurationVersion":1,
+        "configuration":{"username":{"Reference":{
+            "resource":"store","key":"secret:database-user","secret":true}}}
+    }});
+    let persisted = serde_json::to_string(&recipe)?;
+    let empty = drasi_lib::management::DesiredInstance::default().topology;
+    resolver.validate_transition(
+        &empty,
+        &topology(
+            &specification,
+            recipe.clone(),
+            BTreeMap::from([(store.id.clone(), ResourceRole::SecretStore)]),
+        ),
+    )?;
     for fixture in fixtures()? {
         (fixture.reset)();
         let factory = &fixture.plugin.factories()[0];
-        let creations = Arc::new(AtomicUsize::new(0));
-        let failed = Arc::new(AtomicBool::new(false));
-        let descriptor = Arc::new(Descriptor {
-            creations: creations.clone(),
-            failed: failed.clone(),
-        });
-        let secrets = Arc::new(Secrets {
-            value: Mutex::new("first-secret".into()),
-            reads: AtomicUsize::new(0),
-        });
-        let mut registry = PluginRegistry::new();
-        registry.register_identity_provider(descriptor.clone());
-        let resolver = HostManagementResources::new(
-            &registry,
-            drasi_lib::DrasiLib::default_middleware_registry(),
-            Some(secrets.clone()),
-        )?;
-        let specification = ResourceSpecification {
-            id: ResourceId::try_new("database-identity")?,
-            role: ResourceRole::Identity,
-            ownership: ResourceOwnership::Graph,
-            binding: "database-identity".into(),
-        };
-        let recipe = json!({"kind":"nativeIdentity","provider":{
-            "kind":"credential-fixture","config_version":"1",
-            "config":{"password":{"kind":"Secret","name":"database-password"}}
-        }});
-        let persisted = serde_json::to_string(&recipe)?;
-        let resource = resolver
-            .resolve("instance", "graph", &specification, &recipe)
-            .await?
-            .get::<NativeIdentityResource>()?;
-        let mut proxy =
-            factory.create_component_with_identity(id(), fixture::configuration(), resource)?;
-        proxy
-            .initialize(&crate::computation::test_hooks::initialize_ctx())
+        let store_handle = resolver
+            .resolve(
+                "instance",
+                "graph",
+                &store,
+                &json!({"kind":"secretStore","provider":"secrets"}),
+            )
             .await?;
-        assert_eq!(creations.load(Ordering::SeqCst), 0);
-        assert_eq!(secrets.reads.load(Ordering::SeqCst), 0);
-        proxy
-            .start(&crate::computation::test_hooks::start_ctx())
+        assert!(!store_handle.has_cleanup(), "the host owns its instances");
+        let handle = resolver
+            .resolve_with_dependencies(
+                "instance",
+                "graph",
+                &specification,
+                &recipe,
+                &BTreeMap::from([(store.id.clone(), store_handle)]),
+            )
             .await?;
-        proxy
-            .stop(&crate::computation::test_hooks::stop_ctx())
-            .await?;
-        *secrets.value.lock().unwrap() = "second-secret".into();
-        proxy
-            .start(&crate::computation::test_hooks::start_ctx())
-            .await?;
-        proxy
-            .stop(&crate::computation::test_hooks::stop_ctx())
-            .await?;
-        assert_eq!(creations.load(Ordering::SeqCst), 2);
-        assert_eq!(secrets.reads.load(Ordering::SeqCst), 2);
-        assert_eq!((fixture.probe)(fixture::LAST_SECRET), 2);
-        failed.store(true, Ordering::SeqCst);
-        let error = proxy
-            .start(&crate::computation::test_hooks::start_ctx())
-            .await
-            .unwrap_err();
-        assert!(!format!("{error:#}").contains("secret-must-not-leak"));
-        assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 2);
-        proxy
-            .stop(&crate::computation::test_hooks::stop_ctx())
-            .await?;
-
-        let configuration: NativeIdentityConfig =
-            serde_json::from_value(json!({"provider":recipe["provider"]}))?;
-        let services =
-            LegacyPluginServices::empty("instance").with_secret_store(Some(secrets.clone()));
-        let injected = Provider::new();
-        let resource = NativeIdentityResource::configured(
-            descriptor,
-            configuration.provider.clone(),
-            PluginResolution::from_services(&services),
-        )?
-        .with_injected_provider(Arc::new(injected.clone()));
+        assert!(
+            handle.has_cleanup(),
+            "a graph-owned provider closes with it"
+        );
         let mut proxy = factory.create_component_with_identity(
             id(),
             fixture::configuration(),
-            Arc::new(resource),
+            handle.get::<IdentityResource>()?,
         )?;
         proxy
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -788,64 +835,52 @@ async fn configured_identity_matrix() -> anyhow::Result<()> {
         proxy
             .stop(&crate::computation::test_hooks::stop_ctx())
             .await?;
+        assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 1);
+        // The fixture's password is test-pass: neither fixture secret.
+        assert_eq!((fixture.probe)(fixture::LAST_SECRET), 3);
+        assert_eq!(serde_json::to_string(&recipe)?, persisted);
+
+        let instance = resolver
+            .resolve(
+                "instance",
+                "graph",
+                &specification,
+                &json!({"kind":"identity","provider":"test-identity","context":{"scope":"pinned"}}),
+            )
+            .await?;
+        assert!(!instance.has_cleanup());
         assert_eq!(
-            creations.load(Ordering::SeqCst),
-            3,
-            "injected provider must bypass even a failing configured provider"
+            instance.get::<IdentityResource>()?.context()["scope"],
+            "pinned"
         );
-        assert_eq!(injected.reads.load(Ordering::SeqCst), 1);
-        injected.failed.store(true, Ordering::SeqCst);
-        let starts = (fixture.probe)(fixture::AUTHENTICATED);
-        assert!(proxy
+        let mut proxy = factory.create_component_with_identity(
+            id(),
+            fixture::configuration(),
+            instance.get::<IdentityResource>()?,
+        )?;
+        proxy
+            .initialize(&crate::computation::test_hooks::initialize_ctx())
+            .await?;
+        proxy
             .start(&crate::computation::test_hooks::start_ctx())
-            .await
-            .is_err());
-        assert_eq!((fixture.probe)(fixture::AUTHENTICATED), starts);
-        assert_eq!(
-            creations.load(Ordering::SeqCst),
-            3,
-            "failed injection must not fall back to configured credentials"
-        );
+            .await?;
         proxy
             .stop(&crate::computation::test_hooks::stop_ctx())
             .await?;
-        assert_eq!(serde_json::to_string(&recipe)?, persisted);
-        assert!(!format!("{configuration:?}").contains("database-password"));
-        let mut wrong_role = specification.clone();
-        wrong_role.role = ResourceRole::Checkpoint;
-        assert!(configuration
-            .validate(&wrong_role, &BTreeMap::new())
-            .is_err());
-        assert!(configuration
-            .validate(
-                &specification,
-                &BTreeMap::from([(ResourceId::try_new("other")?, ResourceRole::SecretStore)])
-            )
-            .is_err());
-        let unknown = NativeIdentityConfig {
-            provider: PluginConfiguration::new("not-loaded", "1", json!({})),
-        };
-        assert!(unknown
-            .resolve(
-                "instance",
-                &specification,
-                &BTreeMap::new(),
-                &registry.computation_identity_providers(),
-                None
-            )
-            .is_err());
-        let mut component = factory.specification(id(), fixture::configuration())?;
-        component
-            .dependencies
-            .insert("identity".into(), vec![specification.id.clone()]);
+        assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 2);
+
         let requirement = &factory.descriptor().dependencies["identity"];
         assert_eq!(requirement.role, ResourceRole::Identity);
         assert_eq!(requirement.minimum, 0);
         assert_eq!(requirement.maximum, Some(1));
         assert_eq!(
             requirement.concrete_type,
-            Some(std::any::TypeId::of::<NativeIdentityResource>())
+            Some(std::any::TypeId::of::<IdentityResource>())
         );
+        let mut component = factory.specification(id(), fixture::configuration())?;
+        component
+            .dependencies
+            .insert("identity".into(), vec![specification.id.clone()]);
         factory.validate(&component)?;
         component
             .dependencies
@@ -858,7 +893,217 @@ async fn configured_identity_matrix() -> anyhow::Result<()> {
             .dependencies
             .insert("unknown".into(), vec![specification.id.clone()]);
         assert!(factory.validate(&component).is_err());
-        assert!(specification.role == ResourceRole::Identity);
+    }
+
+    let selector = |kind: &str, version: u32| json!({"kind":"identity","provider":{"kind":kind,"configurationVersion":version}});
+    let mut wrong_role = specification.clone();
+    wrong_role.role = ResourceRole::Checkpoint;
+    let mut borrowed = specification.clone();
+    borrowed.ownership = ResourceOwnership::Borrowed;
+    let mut oversized = serde_json::Map::new();
+    for index in 0..=sdk::identity::MAX_PROPERTIES {
+        oversized.insert(format!("key{index}"), json!("value"));
+    }
+    for (declaration, recipe) in [
+        (&wrong_role, selector(TEST_IDENTITY, 1)),
+        (&borrowed, selector(TEST_IDENTITY, 1)),
+        (&specification, selector("drasi.test/unknown", 1)),
+        (&specification, selector(TEST_IDENTITY, 2)),
+        (&specification, selector(FILE_SECRET_STORE, 1)),
+        (
+            &specification,
+            json!({"kind":"identity","provider":"missing"}),
+        ),
+        (
+            &specification,
+            json!({"kind":"identity","provider":"secrets"}),
+        ),
+        (
+            &specification,
+            json!({"kind":"identity","provider":"test-identity","context":oversized}),
+        ),
+        (
+            &specification,
+            json!({"kind":"nativeIdentity","provider":{"kind":TEST_IDENTITY,
+                "config_version":"1","config":{}}}),
+        ),
+    ] {
+        assert!(
+            resolver
+                .validate_transition(
+                    &empty,
+                    &topology(declaration, recipe.clone(), BTreeMap::new())
+                )
+                .is_err(),
+            "{recipe}"
+        );
+    }
+    let selector: ProviderSelector = serde_json::from_value(json!({
+        "kind":TEST_IDENTITY,"configurationVersion":1,
+        "configuration":{"username":{"Literal":"must-not-print"}}
+    }))?;
+    assert!(!format!("{selector:?}").contains("must-not-print"));
+    Ok(())
+}
+
+/// On-demand credentials: refused outside an activation, requested with the
+/// component's context (overridden by the resource's fixed context) during
+/// START and an erasing DISPOSE, refreshed on every request, bounded and
+/// limited in flight.
+async fn on_demand_matrix() -> anyhow::Result<()> {
+    use futures_util::FutureExt as _;
+    let identity =
+        NativePlugin::from_definition(drasi_computation_identity_test_fixture::plugin()?)?;
+    for fixture in fixtures()? {
+        (fixture.reset)();
+        let factory = &fixture.plugin.factories()[0];
+        let echo = create_provider(
+            &identity,
+            json!({"credentials":"token","echoProperties":true,"username":"provider-user"}),
+        )
+        .await?;
+        let mut configuration = fixture::configuration();
+        configuration["mode"] = json!("on-demand");
+        let mut proxy = factory.create_component_with_identity(
+            id(),
+            configuration.clone(),
+            Arc::new(IdentityResource::new(echo.clone(), BTreeMap::new())?),
+        )?;
+        let service = fixture
+            .linked
+            .then(|| fixture::SERVICE.lock().unwrap().clone())
+            .flatten();
+        assert_eq!(service.is_some(), fixture.linked);
+        proxy
+            .initialize(&crate::computation::test_hooks::initialize_ctx())
+            .await?;
+        assert_eq!((fixture.probe)(fixture::ON_DEMAND_CLOSED), 1);
+        proxy
+            .start(&crate::computation::test_hooks::start_ctx())
+            .await?;
+        assert_eq!((fixture.probe)(fixture::ON_DEMAND), 2);
+        // Call 1 is the pushed activation credential.
+        assert_eq!((fixture.probe)(fixture::LAST_ON_DEMAND_CALL), 3);
+        assert_eq!((fixture.probe)(fixture::PINNED_SCOPE), 0);
+        let mut calls = 3;
+        if let Some(service) = &service {
+            service
+                .request(sdk::CredentialRequest::new().with("scope", "read"))
+                .await?;
+            calls += 1;
+        }
+        proxy
+            .stop(&crate::computation::test_hooks::stop_ctx())
+            .await?;
+        if let Some(service) = &service {
+            let error = service
+                .request(sdk::CredentialRequest::new())
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind, sdk::CredentialErrorKind::Closed);
+        }
+        proxy
+            .start(&crate::computation::test_hooks::start_ctx())
+            .await?;
+        assert_eq!((fixture.probe)(fixture::ON_DEMAND), 4);
+        assert_eq!(
+            (fixture.probe)(fixture::LAST_ON_DEMAND_CALL),
+            calls + 3,
+            "each activation and request refreshes the credentials"
+        );
+        proxy
+            .stop(&crate::computation::test_hooks::stop_ctx())
+            .await?;
+
+        let mut pinned = factory.create_component_with_identity(
+            id(),
+            configuration.clone(),
+            Arc::new(IdentityResource::new(
+                echo.clone(),
+                BTreeMap::from([("scope".into(), "pinned".into())]),
+            )?),
+        )?;
+        let service = fixture
+            .linked
+            .then(|| fixture::SERVICE.lock().unwrap().clone())
+            .flatten();
+        pinned
+            .initialize(&crate::computation::test_hooks::initialize_ctx())
+            .await?;
+        pinned
+            .start(&crate::computation::test_hooks::start_ctx())
+            .await?;
+        assert_eq!((fixture.probe)(fixture::PINNED_SCOPE), 1);
+        if let Some(service) = &service {
+            // The fixed context adds a key, so a full request is oversized.
+            let mut full = sdk::CredentialRequest::new();
+            for index in 0..sdk::identity::MAX_PROPERTIES {
+                full = full.with(format!("key{index}"), "value");
+            }
+            let error = service.request(full).await.unwrap_err();
+            assert_eq!(error.kind, sdk::CredentialErrorKind::Invalid);
+        }
+        pinned
+            .stop(&crate::computation::test_hooks::stop_ctx())
+            .await?;
+
+        if fixture.linked {
+            let controlled = Provider::new();
+            let mut busy = factory.create_component_with_identity(
+                id(),
+                fixture::configuration(),
+                controlled.resource().await,
+            )?;
+            let service = fixture::SERVICE
+                .lock()
+                .unwrap()
+                .clone()
+                .expect("bound credential service");
+            busy.initialize(&crate::computation::test_hooks::initialize_ctx())
+                .await?;
+            busy.start(&crate::computation::test_hooks::start_ctx())
+                .await?;
+            controlled.pending.store(true, Ordering::SeqCst);
+            let mut pending: Vec<_> = (0..MAX_CREDENTIAL_REQUESTS)
+                .map(|_| service.request(sdk::CredentialRequest::new()).boxed())
+                .collect();
+            for request in &mut pending {
+                assert!(poll!(request.as_mut()).is_pending());
+            }
+            let error = service
+                .request(sdk::CredentialRequest::new())
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind, sdk::CredentialErrorKind::Busy);
+            drop(pending);
+            controlled.pending.store(false, Ordering::SeqCst);
+            busy.stop(&crate::computation::test_hooks::stop_ctx())
+                .await?;
+        }
+
+        // A component without certificate support refuses a certificate.
+        let certificate = create_provider(
+            &identity,
+            json!({"credentials":"certificate","username":"provider-user"}),
+        )
+        .await?;
+        let mut refused = factory.create_component_with_identity(
+            id(),
+            fixture::configuration(),
+            Arc::new(IdentityResource::new(certificate, BTreeMap::new())?),
+        )?;
+        refused
+            .initialize(&crate::computation::test_hooks::initialize_ctx())
+            .await?;
+        let error = refused
+            .start(&crate::computation::test_hooks::start_ctx())
+            .await
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("certificate credentials are not supported"));
+        assert!(!format!("{error:#}").contains("PRIVATE KEY"));
+        refused
+            .stop(&crate::computation::test_hooks::stop_ctx())
+            .await?;
     }
     Ok(())
 }

@@ -705,9 +705,12 @@ pub struct NativeComponentProxy {
     query_api: Option<Arc<QueryApi>>,
     query_construction: Option<Box<super::query::QueryBinding>>,
     identity: Option<(
-        Arc<super::NativeIdentityResource>,
+        Arc<super::IdentityResource>,
         drasi_computation_plugin_sdk::ActivationCredentialContext,
     )>,
+    /// On-demand credentials, open from START until STOP completes and
+    /// during an erasing DISPOSE.
+    credentials: Option<super::identity::CredentialBinding>,
     stop: tokio::sync::Mutex<StopState>,
     disposal: tokio::sync::Mutex<RetirementState>,
     update: tokio::sync::Mutex<Option<updates::UpdateState>>,
@@ -1085,6 +1088,7 @@ impl NativeComponentProxy {
             query_construction: None,
             input_bindings: Vec::new(),
             identity: None,
+            credentials: None,
             stop: tokio::sync::Mutex::new(StopState::default()),
             disposal: tokio::sync::Mutex::new(RetirementState::default()),
             update: tokio::sync::Mutex::new(None),
@@ -1208,11 +1212,18 @@ impl NativeComponentProxy {
     pub(super) fn with_identity(
         mut self,
         identity: Option<(
-            Arc<super::NativeIdentityResource>,
+            Arc<super::IdentityResource>,
             drasi_computation_plugin_sdk::ActivationCredentialContext,
         )>,
     ) -> Self {
         self.identity = identity;
+        self
+    }
+    pub(super) fn with_credentials(
+        mut self,
+        credentials: Option<super::identity::CredentialBinding>,
+    ) -> Self {
+        self.credentials = credentials;
         self
     }
     pub(super) fn with_output_snapshots(
@@ -2009,6 +2020,9 @@ impl ComputationComponent for NativeComponentProxy {
         if let Some(binding) = &self.output_snapshots {
             binding.activate()?;
         }
+        if let Some(binding) = &self.credentials {
+            binding.activate()?;
+        }
         let progress_call = self
             .processing
             .as_ref()
@@ -2123,6 +2137,9 @@ impl ComputationComponent for NativeComponentProxy {
             if let Some(binding) = &self.output_snapshots {
                 binding.deactivate();
             }
+            if let Some(binding) = &self.credentials {
+                binding.deactivate();
+            }
             if let Some(processing) = &mut self.processing {
                 if let Err(cleanup) = processing.close().await {
                     return Err(drasi_lib::error::OperationFailures::new(
@@ -2220,6 +2237,9 @@ impl ComputationComponent for NativeComponentProxy {
         if let Some(binding) = &self.output_snapshots {
             binding.deactivate();
         }
+        if let Some(binding) = &self.credentials {
+            binding.deactivate();
+        }
         if let Some(binding) = &self.output_snapshots {
             binding.ensure_quiesced()?;
         }
@@ -2291,6 +2311,9 @@ impl ComputationComponent for NativeComponentProxy {
         // Erasure needs the owned processing state open while native code
         // removes it; it is closed again whatever the outcome.
         self.activated = true;
+        if let Some(binding) = &self.credentials {
+            binding.activate()?;
+        }
         let result = async {
             let state = self.disposal.get_mut();
             if !state.completed && state.operation.is_none() {
@@ -2304,6 +2327,9 @@ impl ComputationComponent for NativeComponentProxy {
             self.run_dispose(&request).await
         }
         .await;
+        if let Some(binding) = &self.credentials {
+            binding.deactivate();
+        }
         let cleanup = match &mut self.processing {
             Some(processing) => processing.close().await,
             None => Ok(()),

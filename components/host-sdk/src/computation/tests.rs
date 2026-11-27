@@ -1109,7 +1109,6 @@ fn strict_metadata_roles_versions_schema_and_required_fields() {
         .unwrap();
     spec.configuration_version += 1;
     assert!(ComponentFactory::validate(plugin.factories()[0].as_ref(), &spec).is_err());
-    assert_eq!(drasi_plugin_sdk::ffi::FFI_SDK_VERSION, "0.19.0");
 }
 
 #[test]

@@ -52,6 +52,8 @@ impl Default for RegistryConfig {
 /// [`Self::computation_abi_version`]), never from a Cargo package version.
 #[derive(Debug, Clone)]
 pub struct HostVersionInfo {
+    /// The plugin ABI families the host loads ([`crate::abi_families`]).
+    pub families: Vec<crate::abi_families::AbiFamily>,
     /// Version of drasi-plugin-sdk used by the host.
     pub sdk_version: String,
     /// Version of drasi-core used by the host.
@@ -63,15 +65,37 @@ pub struct HostVersionInfo {
 }
 
 impl HostVersionInfo {
-    /// The ordinary FFI ABI used by the host's binary loader, independent of
-    /// the SDK package version.
+    /// Version information with every ABI family this host loads.
+    pub fn new(
+        sdk_version: impl Into<String>,
+        core_version: impl Into<String>,
+        lib_version: impl Into<String>,
+        target_triple: impl Into<String>,
+    ) -> Self {
+        Self {
+            families: crate::abi_families::host_families(),
+            sdk_version: sdk_version.into(),
+            core_version: core_version.into(),
+            lib_version: lib_version.into(),
+            target_triple: target_triple.into(),
+        }
+    }
+
+    pub fn family(&self, name: &str) -> Option<&crate::abi_families::AbiFamily> {
+        crate::abi_families::find(&self.families, name)
+    }
+
+    /// The ordinary FFI ABI of the host's descriptor loader, or `none` when
+    /// that family is not loaded. Independent of the SDK package version.
     pub fn abi_version(&self) -> &'static str {
-        drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION
+        self.family(crate::loader::ORDINARY_ABI_FAMILY)
+            .map_or("none", |family| family.abi_version)
     }
 
     /// The native ComputationGraph ABI used by the host's native loader.
     pub fn computation_abi_version(&self) -> &'static str {
-        drasi_computation_plugin_abi::ABI_VERSION
+        self.family(crate::abi_families::COMPUTATION_ABI_FAMILY)
+            .map_or("none", |family| family.abi_version)
     }
 }
 

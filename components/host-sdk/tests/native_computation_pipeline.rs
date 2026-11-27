@@ -259,7 +259,6 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let resources = Arc::new(drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        None,
     )?);
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
@@ -601,7 +600,6 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     let resources = Arc::new(drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        None,
     )?);
     let directory = directory()?;
     let store = Arc::new(RedbConfigurationStore::new(
@@ -1950,7 +1948,6 @@ async fn managed_qos_recipes_replay_real_native_records_and_isolate_instances() 
     let resources = HostManagementResources::new(
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        None,
     )?
     .with_index_provider("persistent", storage(root.path()))?;
     let definition = QosChannelDefinition {

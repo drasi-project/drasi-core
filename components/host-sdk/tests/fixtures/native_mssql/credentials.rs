@@ -2,48 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::NativeIdentityResource;
-use drasi_lib::identity::{CredentialContext, Credentials, IdentityProvider};
-use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    Mutex,
-};
-
-#[derive(Clone)]
-struct Provider {
-    calls: Arc<AtomicUsize>,
-    certificate: Arc<AtomicUsize>,
-    contexts: Arc<Mutex<Vec<(String, String)>>>,
-}
-#[async_trait]
-impl IdentityProvider for Provider {
-    async fn get_credentials(&self, context: &CredentialContext) -> Result<Credentials> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        self.contexts
-            .lock()
-            .map_err(|_| anyhow::anyhow!("context lock"))?
-            .push((
-                context
-                    .properties
-                    .get("hostname")
-                    .context("hostname")?
-                    .clone(),
-                context.properties.get("port").context("port")?.clone(),
-            ));
-        if self.certificate.load(Ordering::SeqCst) > 0 {
-            Ok(Credentials::Certificate {
-                cert_pem: "must-not-leak-certificate".into(),
-                key_pem: "must-not-leak-key".into(),
-                username: None,
-            })
-        } else {
-            anyhow::bail!("must-not-leak-provider-secret")
-        }
-    }
-    fn clone_box(&self) -> Box<dyn IdentityProvider> {
-        Box::new(self.clone())
-    }
-}
 /// Database-free checks of the actual library: the sink is an external
 /// consumer that exports activation credentials, refuses unbound empty
 /// literals and constructs without I/O. Identity bindings are not yet offered
@@ -83,23 +41,23 @@ async fn public_binding(dynamic: bool) -> Result<()> {
         "configuration did not round-trip"
     );
     drop(sink);
-    let provider = Provider {
-        calls: Arc::default(),
-        certificate: Arc::default(),
-        contexts: Arc::default(),
-    };
+    let calls =
+        drasi_computation_identity_test_fixture::drasi_test_identity_get_credentials_calls();
     ensure!(
         crate::sink_inputs::create_with_identity(
             factory,
             sink_id,
             config,
-            Arc::new(NativeIdentityResource::new(Arc::new(provider.clone()))),
+            crate::sink_inputs::test_identity(json!({"credentials": "token"})).await?,
         )
         .is_err(),
         "the Host now binds identities to external consumers: replace this check with \
          provider-credential and token activation tests"
     );
-    assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        drasi_computation_identity_test_fixture::drasi_test_identity_get_credentials_calls(),
+        calls
+    );
     Ok(())
 }
 #[tokio::test]

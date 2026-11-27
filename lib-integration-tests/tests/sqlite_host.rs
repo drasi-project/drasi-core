@@ -45,8 +45,6 @@ fn bind_rest_token(
             secret: true,
         },
     );
-    let secrets = drasi_lib::secret_store::MemorySecretStoreProvider::new()
-        .with_secret("rest-token", REST_TOKEN);
     Ok(builder
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
@@ -59,9 +57,8 @@ fn bind_rest_token(
             ResourceHandle::new(
                 ResourceRole::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(
-                    drasi_host_sdk::management::HostConfigurationResolver::new(Some(Arc::new(
-                        secrets,
-                    ))),
+                    drasi_host_sdk::management::HostConfigurationResolver::new()
+                        .with_secret("rest-token", REST_TOKEN),
                 ))),
             ),
         )?)

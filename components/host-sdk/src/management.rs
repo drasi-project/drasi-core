@@ -8,16 +8,15 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_lib::{
-    computation::v1::*, management::ManagementResourceResolver, secret_store::SecretStoreProvider,
-};
+use drasi_lib::{computation::v1::*, management::ManagementResourceResolver};
 use serde::{Deserialize, Serialize};
 
-mod identity;
 mod native;
+mod providers;
 mod time_merge;
-pub use identity::NativeIdentityConfig;
 pub use native::{ConsumerProgressConfig, NativeOutputSelector, NativeOutputSnapshotsConfig};
+use providers::{InstanceResource, ProviderInstance};
+pub use providers::{ProviderReference, ProviderSelector, ENVIRONMENT_RESOLVER};
 pub use time_merge::SourceTimeMergeStorageConfig;
 
 fn managed_resource_component_id(
@@ -49,12 +48,26 @@ enum Recipe {
         /// durability that resource declares.
         indexes: ResourceId,
     },
+    /// Index storage from a host instance (optionally pinned to its
+    /// implementation and configuration version) or a graph-owned provider.
     Indexes {
-        provider: String,
+        provider: ProviderReference,
         #[serde(default)]
         implementation: Option<ImplementationIdentity>,
         #[serde(default, rename = "configurationVersion")]
         configuration_version: Option<u32>,
+    },
+    /// A secret store bound as a configuration resolver for `secret:NAME`
+    /// and `secret-json:NAME` references.
+    SecretStore {
+        provider: ProviderReference,
+    },
+    /// An identity provider. `context` is fixed by the operator and
+    /// overrides properties components supply.
+    Identity {
+        provider: ProviderReference,
+        #[serde(default)]
+        context: BTreeMap<String, String>,
     },
     SharedStorage {
         provider: String,
@@ -65,7 +78,6 @@ enum Recipe {
     NativeConsumer(NativeConsumerConfig),
     NativeOutputSnapshots(NativeOutputSnapshotsConfig),
     ConsumerProgress(ConsumerProgressConfig),
-    NativeIdentity(NativeIdentityConfig),
     Middleware,
     QueryMiddleware,
     TransactionalTransformers,
@@ -197,21 +209,21 @@ impl SharedQosConfig {
     }
 }
 
-/// Standard host-owned recipes with registered index providers. Supply a custom
+/// Standard host-owned recipes, including provider recipes resolved from
+/// the plugin registry's provider factories. Supply a custom
 /// ManagementResourceResolver for other recipe kinds; backend implementation
 /// dependencies do not belong in drasi-lib.
+///
+/// Named host instances of providers (secret stores, identity providers and
+/// index providers) are constructed eagerly by [`Self::with_provider_instance`]
+/// and share one namespace; recipes name them as `"provider": "<name>"`.
 pub struct HostManagementResources {
     middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
     transactional: Arc<TransactionalTransformerRegistry>,
-    secrets: Option<Arc<dyn SecretStoreProvider>>,
     factories: FactoryRegistry,
-    identity_providers: crate::computation::NativeIdentityProviders,
-    indexes: BTreeMap<String, RegisteredIndexes>,
-}
-
-struct RegisteredIndexes {
-    provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-    identity: Option<(ImplementationIdentity, u32)>,
+    providers: crate::computation::ProviderRegistry,
+    instances: BTreeMap<String, ProviderInstance>,
+    storage_root: Option<std::path::PathBuf>,
 }
 
 /// Durable consumer settings; the actual provider is a declared graph dependency.
@@ -293,16 +305,69 @@ impl HostManagementResources {
     pub fn new(
         registry: &crate::PluginRegistry,
         middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
-        secrets: Option<Arc<dyn SecretStoreProvider>>,
     ) -> Result<Self> {
         Ok(Self {
             transactional: registry.transactional_transformer_registry(middleware.clone())?,
             middleware,
-            secrets,
             factories: registry.computation_factory_registry()?,
-            identity_providers: registry.computation_identity_providers(),
-            indexes: BTreeMap::new(),
+            providers: registry.provider_registry()?,
+            instances: BTreeMap::new(),
+            storage_root: None,
         })
+    }
+
+    /// The directory under which file-backed index providers store data:
+    /// `<root>/<instance name>` for a host instance and
+    /// `<root>/<instance>/<graph>/<resource>` for a graph-owned provider.
+    pub fn with_storage_root(mut self, root: impl Into<std::path::PathBuf>) -> Self {
+        self.storage_root = Some(root.into());
+        self
+    }
+
+    /// Construct the named host instance of a registered provider now. Its
+    /// configuration may reference the reserved `environment` resolver
+    /// (`env:NAME`, `env-json:NAME`) and, unless it is itself a secret store,
+    /// secret stores registered earlier by name.
+    pub async fn with_provider_instance(
+        mut self,
+        name: impl Into<String>,
+        selector: ProviderSelector,
+    ) -> Result<Self> {
+        let name = name.into();
+        let id = ResourceId::try_new(name.clone())?;
+        anyhow::ensure!(
+            name != ENVIRONMENT_RESOLVER && !self.instances.contains_key(&name),
+            "duplicate provider instance {name}"
+        );
+        let entry = selector.entry(&self.providers)?;
+        let category = entry.metadata().category;
+        let mut resources = BTreeMap::from([(
+            ResourceId::try_new(ENVIRONMENT_RESOLVER)?,
+            providers::environment_handle(),
+        )]);
+        if category != crate::computation::ProviderCategory::SecretStore {
+            for (other, instance) in &self.instances {
+                if let InstanceResource::SecretStore(_) = &instance.resource {
+                    resources.insert(
+                        ResourceId::try_new(other.clone())?,
+                        instance.handle(&BTreeMap::new(), false)?,
+                    );
+                }
+            }
+        }
+        let storage_root = self.storage_root.as_ref().map(|root| root.join(&name));
+        let instance = selector
+            .construct(
+                &self.providers,
+                category,
+                providers::provider_scope("host", None, id.as_str()),
+                &resources,
+                storage_root,
+            )
+            .await
+            .with_context(|| format!("provider instance {name}"))?;
+        self.instances.insert(name, instance);
+        Ok(self)
     }
 
     /// Register an external index implementation for durable QoS journal recipes.
@@ -346,26 +411,137 @@ impl HostManagementResources {
     ) -> Result<Self> {
         ResourceId::try_new(name.clone())?;
         anyhow::ensure!(
-            !self.indexes.contains_key(&name),
+            name != ENVIRONMENT_RESOLVER && !self.instances.contains_key(&name),
             "duplicate managed index provider"
         );
-        self.indexes
-            .insert(name, RegisteredIndexes { provider, identity });
+        self.instances.insert(
+            name,
+            ProviderInstance {
+                identity,
+                resource: InstanceResource::Indexes {
+                    provider,
+                    volatile: false,
+                },
+            },
+        );
         Ok(self)
+    }
+
+    /// A named host index provider.
+    fn host_indexes(
+        &self,
+        name: &str,
+    ) -> Option<&Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
+        self.instances.get(name).and_then(ProviderInstance::indexes)
+    }
+
+    /// Pure validation of a provider recipe against the declaration.
+    fn validate_provider(
+        &self,
+        specification: &ResourceSpecification,
+        category: crate::computation::ProviderCategory,
+        provider: &ProviderReference,
+        dependencies: &BTreeMap<ResourceId, ResourceRole>,
+    ) -> Result<()> {
+        providers::recipe_category(specification, category)?;
+        match provider {
+            ProviderReference::Instance(name) => {
+                let instance = self
+                    .instances
+                    .get(name)
+                    .with_context(|| format!("provider instance {name} is not registered"))?;
+                anyhow::ensure!(
+                    instance.category() == category,
+                    "provider instance {name} is a {} provider, not {category}",
+                    instance.category()
+                );
+                anyhow::ensure!(
+                    dependencies.is_empty(),
+                    "a host provider instance takes no resource dependencies"
+                );
+                Ok(())
+            }
+            ProviderReference::Factory(selector) => {
+                anyhow::ensure!(
+                    specification.ownership == ResourceOwnership::Graph,
+                    "a provider factory recipe requires a graph-owned declaration"
+                );
+                selector.validate(&self.providers, category, dependencies)
+            }
+        }
+    }
+
+    /// Resolve a provider recipe: a host instance without cleanup, or a
+    /// graph-owned provider closed with its resource.
+    async fn resolve_provider(
+        &self,
+        (instance, graph): (&str, &str),
+        specification: &ResourceSpecification,
+        category: crate::computation::ProviderCategory,
+        provider: &ProviderReference,
+        context: &BTreeMap<String, String>,
+        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> Result<ResourceHandle> {
+        self.validate_provider(
+            specification,
+            category,
+            provider,
+            &dependencies
+                .iter()
+                .map(|(id, handle)| (id.clone(), handle.role()))
+                .collect(),
+        )?;
+        match provider {
+            ProviderReference::Instance(name) => self
+                .instances
+                .get(name)
+                .context("provider instance is not registered")?
+                .handle(context, false),
+            ProviderReference::Factory(selector) => {
+                let storage_root = self.storage_root.as_ref().map(|root| {
+                    root.join(instance)
+                        .join(graph)
+                        .join(specification.id.as_str())
+                });
+                selector
+                    .construct(
+                        &self.providers,
+                        category,
+                        providers::provider_scope(instance, Some(graph), specification.id.as_str()),
+                        dependencies,
+                        storage_root,
+                    )
+                    .await?
+                    .handle(context, true)
+            }
+        }
     }
 }
 
+/// The `configuration` recipe: environment values and the recipe's own
+/// literal `secrets`. Secrets from a store come from a `secretStore`
+/// resource, never from this resolver.
 pub struct HostConfigurationResolver {
-    secrets: Option<Arc<dyn SecretStoreProvider>>,
     local: BTreeMap<String, String>,
 }
 
 impl HostConfigurationResolver {
-    pub fn new(secrets: Option<Arc<dyn SecretStoreProvider>>) -> Self {
+    pub fn new() -> Self {
         Self {
-            secrets,
             local: BTreeMap::new(),
         }
+    }
+
+    /// Add a local secret, as the `configuration` recipe's `secrets` map does.
+    pub fn with_secret(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.local.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl Default for HostConfigurationResolver {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -409,16 +585,12 @@ impl ConfigurationResolver for HostConfigurationResolver {
     async fn resolve(&self, key: &str) -> Result<serde_json::Value> {
         let (kind, name) = reference(key)?;
         let value = if kind.starts_with("secret") {
-            match self.local.get(name) {
-                Some(value) => value.clone(),
-                None => {
-                    self.secrets
-                        .as_ref()
-                        .context("no secret provider supplied")?
-                        .get_secret(name)
-                        .await?
-                }
-            }
+            self.local.get(name).cloned().with_context(|| {
+                format!(
+                    "secret {name} is not in the configuration recipe; resolve stored secrets \
+                     through a secretStore resource"
+                )
+            })?
         } else {
             std::env::var(name).context("environment reference unavailable")?
         };
@@ -432,6 +604,27 @@ impl ConfigurationResolver for HostConfigurationResolver {
 
 #[async_trait]
 impl ManagementResourceResolver for HostManagementResources {
+    /// Secret-store and identity providers hold no recoverable state, so a
+    /// changed recipe recreates the resource and its users keep their state.
+    fn plan_update(
+        &self,
+        resource: &ResourceId,
+        _previous: &DesiredTopology,
+        desired: &DesiredTopology,
+    ) -> Result<ComponentUpdatePlan> {
+        let configuration = desired
+            .resource_configurations
+            .get(resource)
+            .context("managed resource recipe is unavailable")?;
+        match serde_json::from_value(configuration.clone())? {
+            Recipe::SecretStore { .. } | Recipe::Identity { .. } => Ok(ComponentUpdatePlan {
+                mode: ComponentUpdateMode::Recreate,
+                data: ComponentUpdateData::Preserve,
+            }),
+            _ => anyhow::bail!("resource {resource} owner does not support live recipe updates"),
+        }
+    }
+
     fn validate_transition(
         &self,
         previous: &DesiredTopology,
@@ -458,7 +651,40 @@ impl ManagementResourceResolver for HostManagementResources {
                 Recipe::SourceProgress { indexes, .. } => {
                     validate_source_progress(resource, &indexes, &dependencies)?
                 }
-                Recipe::NativeIdentity(config) => config.validate(resource, &dependencies)?,
+                Recipe::SecretStore { provider } => self.validate_provider(
+                    resource,
+                    crate::computation::ProviderCategory::SecretStore,
+                    &provider,
+                    &dependencies,
+                )?,
+                Recipe::Identity { provider, context } => {
+                    self.validate_provider(
+                        resource,
+                        crate::computation::ProviderCategory::Identity,
+                        &provider,
+                        &dependencies,
+                    )?;
+                    drasi_computation_plugin_sdk::CredentialRequest {
+                        properties: context,
+                    }
+                    .validate()?;
+                }
+                Recipe::Indexes {
+                    provider: provider @ ProviderReference::Factory(_),
+                    implementation,
+                    configuration_version,
+                } => {
+                    anyhow::ensure!(
+                        implementation.is_none() && configuration_version.is_none(),
+                        "indexes pins apply only to a host provider instance"
+                    );
+                    self.validate_provider(
+                        resource,
+                        crate::computation::ProviderCategory::Indexes,
+                        &provider,
+                        &dependencies,
+                    )?
+                }
                 Recipe::SourceTimeMergeStorage(config) => {
                     config.validate(resource, &dependencies)?;
                     config.validate_owner(&resource.id, desired)?;
@@ -474,10 +700,19 @@ impl ManagementResourceResolver for HostManagementResources {
                 .context("managed resource recipe is unavailable")?;
             let recipe: Recipe = serde_json::from_value(configuration.clone())?;
             let persistent = match recipe {
-                Recipe::Indexes { provider, .. } => self
-                    .indexes
+                Recipe::Indexes {
+                    provider: ProviderReference::Instance(provider),
+                    ..
+                } => self
+                    .instances
                     .get(&provider)
-                    .is_none_or(|entry| !entry.provider.is_volatile()),
+                    .is_none_or(ProviderInstance::persistent),
+                Recipe::Indexes {
+                    provider: ProviderReference::Factory(selector),
+                    ..
+                } => selector
+                    .entry(&self.providers)
+                    .map_or(true, |entry| !entry.metadata().volatile),
                 Recipe::SharedStorage { .. }
                 | Recipe::SharedQos(_)
                 | Recipe::NativeConsumer(_)
@@ -559,14 +794,52 @@ impl ManagementResourceResolver for HostManagementResources {
             )
             .with_capabilities(capabilities));
         }
-        if let Recipe::NativeIdentity(config) = recipe {
-            return config.resolve(
-                instance,
-                specification,
-                dependencies,
-                &self.identity_providers,
-                self.secrets.clone(),
-            );
+        match &recipe {
+            Recipe::SecretStore { provider } => {
+                return self
+                    .resolve_provider(
+                        (instance, graph),
+                        specification,
+                        crate::computation::ProviderCategory::SecretStore,
+                        provider,
+                        &BTreeMap::new(),
+                        dependencies,
+                    )
+                    .await;
+            }
+            Recipe::Identity { provider, context } => {
+                return self
+                    .resolve_provider(
+                        (instance, graph),
+                        specification,
+                        crate::computation::ProviderCategory::Identity,
+                        provider,
+                        context,
+                        dependencies,
+                    )
+                    .await;
+            }
+            Recipe::Indexes {
+                provider: provider @ ProviderReference::Factory(_),
+                implementation,
+                configuration_version,
+            } => {
+                anyhow::ensure!(
+                    implementation.is_none() && configuration_version.is_none(),
+                    "indexes pins apply only to a host provider instance"
+                );
+                return self
+                    .resolve_provider(
+                        (instance, graph),
+                        specification,
+                        crate::computation::ProviderCategory::Indexes,
+                        provider,
+                        &BTreeMap::new(),
+                        dependencies,
+                    )
+                    .await;
+            }
+            _ => {}
         }
         anyhow::ensure!(
             dependencies.is_empty(),
@@ -584,19 +857,24 @@ impl ManagementResourceResolver for HostManagementResources {
                 Arc::new(QueryResultsCatalog::new(graph)?),
             ),
             Recipe::Indexes {
-                provider,
+                provider: ProviderReference::Instance(provider),
                 implementation,
                 configuration_version,
             } => {
                 let entry = self
-                    .indexes
+                    .instances
                     .get(&provider)
+                    .filter(|entry| entry.indexes().is_some())
                     .context("managed index provider is not registered")?;
                 match (implementation, configuration_version) {
                     (None, None) => {}
                     (Some(implementation), Some(version)) if version > 0 => {
                         anyhow::ensure!(
-                            entry.identity.as_ref() == Some(&(implementation, version)),
+                            entry.identity.as_ref().is_some_and(|(actual, actual_version)| {
+                                actual.name == implementation.name
+                                    && actual.version == implementation.version
+                                    && *actual_version == version
+                            }),
                             "managed index provider implementation or configuration version mismatch"
                         );
                     }
@@ -604,10 +882,11 @@ impl ManagementResourceResolver for HostManagementResources {
                         "version-pinned indexes require implementation and a positive configurationVersion"
                     ),
                 }
-                drasi_lib::computation::v1::QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
-                    entry.provider.clone(),
-                )
+                entry.handle(&BTreeMap::new(), false)?
+            }
+            Recipe::Indexes { .. } => unreachable!("graph-owned indexes resolved separately"),
+            Recipe::SecretStore { .. } | Recipe::Identity { .. } => {
+                unreachable!("provider recipes resolved separately")
             }
             Recipe::SharedStorage {
                 provider,
@@ -619,11 +898,10 @@ impl ManagementResourceResolver for HostManagementResources {
                     "shared storage requires a graph-owned index-backend declaration"
                 );
                 let provider = self
-                    .indexes
-                    .get(&provider)
+                    .host_indexes(&provider)
                     .context("shared storage index provider is not registered")?;
                 let scope = format!("shared/{}/{instance}/{graph}", instance.len());
-                let indexes = provider.provider.create_indexes(&scope, &component).await?;
+                let indexes = provider.create_indexes(&scope, &component).await?;
                 SharedStorageGroup::new(graph, component, indexes)?.resource()
             }
             Recipe::SharedQos(_) => unreachable!("shared QoS resolved with dependencies"),
@@ -637,7 +915,6 @@ impl ManagementResourceResolver for HostManagementResources {
             Recipe::ConsumerProgress(_) => {
                 unreachable!("consumer progress resolved with dependencies")
             }
-            Recipe::NativeIdentity(_) => unreachable!("native identity resolved with dependencies"),
             Recipe::SourceProgress { .. } => {
                 unreachable!("source progress resolved with dependencies")
             }
@@ -675,16 +952,16 @@ impl ManagementResourceResolver for HostManagementResources {
                 let channel = if definition.durable {
                     let provider = provider
                         .as_ref()
-                        .and_then(|name| self.indexes.get(name))
+                        .and_then(|name| self.host_indexes(name))
                         .context("durable QoS requires a registered index provider")?;
                     anyhow::ensure!(
-                        !provider.provider.is_volatile(),
+                        !provider.is_volatile(),
                         "durable QoS cannot use volatile indexes"
                     );
                     let scope = format!("qos/{}/{instance}/{graph}", instance.len());
                     let component =
                         managed_resource_component_id(instance, graph, &specification.id)?;
-                    let indexes = provider.provider.create_indexes(&scope, &component).await?;
+                    let indexes = provider.create_indexes(&scope, &component).await?;
                     QosChannel::persistent_with_recovery(
                         definition,
                         indexes,
@@ -707,10 +984,7 @@ impl ManagementResourceResolver for HostManagementResources {
             Recipe::Configuration { secrets } => ResourceHandle::new(
                 ResourceRole::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(
-                    HostConfigurationResolver {
-                        secrets: self.secrets.clone(),
-                        local: secrets,
-                    },
+                    HostConfigurationResolver { local: secrets },
                 ))),
             ),
         };
@@ -737,7 +1011,6 @@ mod tests {
         let resolver = HostManagementResources::new(
             &crate::PluginRegistry::new(),
             Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-            None,
         )?;
         let definition = QosChannelDefinition {
             stream: StreamId::try_new("source/out")?,
@@ -806,7 +1079,6 @@ mod tests {
         let resolver = HostManagementResources::new(
             &crate::PluginRegistry::new(),
             Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-            None,
         )?
         .with_index_provider(
             "disk",
@@ -971,7 +1243,6 @@ mod tests {
         let resolver = HostManagementResources::new(
             &crate::PluginRegistry::new(),
             Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-            None,
         )?
         .with_index_provider(
             "disk",
@@ -1063,7 +1334,6 @@ mod tests {
         let resolver = HostManagementResources::new(
             &crate::PluginRegistry::new(),
             Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-            None,
         )?;
         let checkpoint = |id: &str| -> Result<ResourceSpecification> {
             Ok(ResourceSpecification {
@@ -1227,7 +1497,6 @@ mod tests {
         let resolver = HostManagementResources::new(
             &crate::PluginRegistry::new(),
             Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-            None,
         )?;
         let specification = ResourceSpecification {
             id: ResourceId::try_new("results")?,
