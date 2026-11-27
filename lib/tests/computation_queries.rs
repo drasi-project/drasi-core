@@ -516,6 +516,83 @@ async fn real_cypher_query_runs_inside_computation_graph_with_typed_add_update_d
     assert_eq!(replay.len(), 3);
 }
 
+/// An in-place update applies at the pause boundary even when the query's
+/// processing already ended: the graph pauses it before applying.
+#[tokio::test(flavor = "current_thread")]
+async fn an_exhausted_plugin_query_is_updated_in_place() {
+    let definition = definition("MATCH (n:Person) RETURN n.name AS name");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let mut graph = plugin_query::add(
+        ComputationGraph::builder("query-graph")
+            .bind_stream(endpoint("source", "out"), stream("source/out"))
+            .fixture_source(Box::new(source(vec![person("Alice", false, 1000)]))),
+        ComponentName::try_new("query").unwrap(),
+        &definition,
+        plugin_query::Bindings::default(),
+    )
+    .unwrap()
+    .fixture_sink(Box::new(sink("sink", events.clone())))
+    .connect(
+        EdgeDefinition::new(endpoint("source", "out"), endpoint("query", "in")),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    )
+    .connect(
+        EdgeDefinition::new(endpoint("query", "out"), endpoint("sink", "in")),
+        Box::new(BoundedPipeConfig { capacity: 1 }),
+    )
+    .build()
+    .unwrap();
+    let run = graph.run().unwrap();
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        let revision = control.desired_snapshot().revision;
+        assert_eq!(
+            control
+                .start_components(revision, GraphSelection::All)
+                .await
+                .unwrap()
+                .summary,
+            OperationSummary::Completed
+        );
+        control
+            .subscribe_observed()
+            .wait_for(|state| state.components[&id("query")].exhausted)
+            .await
+            .unwrap();
+        let mut desired = control
+            .desired_snapshot()
+            .select(GraphSelection::Exact(vec![id("query")]))
+            .unwrap()
+            .components
+            .remove(0);
+        let ComponentConstruction::Factory(specification) = &mut desired.construction else {
+            panic!("factory query");
+        };
+        specification.configuration.insert(
+            Arc::from("outbox_capacity"),
+            ConfigurationValue::Literal(serde_json::json!(16)),
+        );
+        let generation = control.observed().components[&id("query")].generation;
+        let preview = control
+            .preview(revision, vec![DesiredMutation::UpdateComponent(desired)])
+            .await
+            .unwrap();
+        let report = control
+            .reconcile(preview, TopologyBindings::default())
+            .await
+            .unwrap();
+        assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
+        assert_eq!(
+            control.observed().components[&id("query")].generation,
+            generation,
+            "an in-place update keeps the object"
+        );
+        assert_eq!(events.lock().unwrap().len(), 1);
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+}
+
 async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &str)>) {
     let removed = SourceChange::Delete {
         metadata: ElementMetadata {

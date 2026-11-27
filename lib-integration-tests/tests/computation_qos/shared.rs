@@ -1171,7 +1171,6 @@ async fn shared_graph_reconciliation_replaces_producers_and_preserves_owner() ->
 }
 
 #[tokio::test]
-#[ignore = "query plugin gap: replacing a running plugin query fails with 'native update requires its declared pause/stop boundary'"]
 async fn shared_graph_reconciliation_replaces_query_producers_and_preserves_owner() -> Result<()> {
     reconciliation_replaces_producers_and_preserves_owner(&[
         SharedProducer::Query(false),

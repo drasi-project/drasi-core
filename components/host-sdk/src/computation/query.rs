@@ -306,7 +306,13 @@ impl QueryConstructor for NativeQueryConstructor {
             add_execution(&mut configuration, &construction.execution)?;
             let resource = super::NativeProcessingResource::new(construction.provider.clone())
                 .with_publication(construction.options.publication);
-            let replacement = construction.replacement && construction.update_directive.is_none();
+            // A reconstruction that preserves the query's data is a plain
+            // replacement over the same state, not a reset or rebootstrap.
+            let directive = construction
+                .update_directive
+                .as_ref()
+                .filter(|directive| directive.plan.data != ComponentUpdateData::Preserve);
+            let replacement = construction.replacement && directive.is_none();
             let mut component = self.factory.create_processing_component(
                 construction.definition.id.clone(),
                 configuration,
@@ -319,10 +325,7 @@ impl QueryConstructor for NativeQueryConstructor {
                 super::factory::ProcessingCreation {
                     owner: construction.source_progress.clone(),
                     replacement,
-                    update_directive: construction
-                        .update_directive
-                        .as_ref()
-                        .map(super::factory::update_directive),
+                    update_directive: directive.map(super::factory::update_directive),
                 },
             )?;
             // The graph checks the instance against the query factory's declaration.

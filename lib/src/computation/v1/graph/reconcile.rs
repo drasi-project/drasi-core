@@ -989,13 +989,19 @@ pub(super) fn preview_with_updates(
                     component: id.clone(),
                     source,
                 };
-                let live = graph
-                    .ids
-                    .get(id)
-                    .map(|index| graph.components[*index].assess_update(current, proposed))
-                    .transpose()
-                    .map_err(validation)?
-                    .flatten();
+                // An explicit replacement of an unchanged recipe is planned by
+                // the factory; the live object would assess it as a no-op.
+                let live = if forced.contains(id) && !definition_changed {
+                    None
+                } else {
+                    graph
+                        .ids
+                        .get(id)
+                        .map(|index| graph.components[*index].assess_update(current, proposed))
+                        .transpose()
+                        .map_err(validation)?
+                        .flatten()
+                };
                 match live {
                     Some(assessment) => assessment.plan().ok_or_else(|| {
                         validation(anyhow::anyhow!(

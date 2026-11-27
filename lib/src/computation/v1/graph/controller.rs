@@ -5255,6 +5255,23 @@ impl Operations {
                             if !lease.initialized || lease.disposal_started {
                                 return Err(topology("component update requires an initialized, retained object"));
                             }
+                            // The quiescing cut pauses running processing. An active
+                            // component whose processing already ended was never paused,
+                            // so pause it to establish the in-place boundary.
+                            if update.plan.mode == crate::computation::v1::ComponentUpdateMode::InPlace
+                                && lease.attempted
+                                && !lease.processing_paused
+                            {
+                                lease.processing_paused = true;
+                                lease.slot.processing_ready.store(false, std::sync::atomic::Ordering::Release);
+                                let pause = crate::computation::v1::PauseContext::new(
+                                    hooks.scope("pause", HookScopes::after(activation_timeout)),
+                                );
+                                tokio::time::timeout_at(construction_deadline, lease.component.pause(&pause))
+                                    .await
+                                    .map_err(|_| work_identity.interrupted("pause for update timeout"))?
+                                    .map_err(|source| component_error(&node, "pause for update", source))?;
+                            }
                             tokio::time::timeout_at(construction_deadline, observation.run(apply_component_update(&mut lease, &node, &hooks, construction_deadline, update, context)))
                                 .await
                                 .map_err(|_| work_identity.interrupted("update timeout"))??;
