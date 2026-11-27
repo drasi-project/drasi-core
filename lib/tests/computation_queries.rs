@@ -593,17 +593,40 @@ async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &
     let graph = builder.fixture_source(Box::new(input)).build();
     if let Some((kind, expected)) = fault {
         // A plugin query binds its committed-input owner when it is created,
-        // so a binding fault is rejected by the graph build or by its start.
+        // so a binding fault is rejected by the graph build or, once the
+        // queries exist, by the producer's activation.
         let error = match graph {
             Ok(mut graph) => {
-                match tokio::time::timeout(Duration::from_secs(15), graph.start().unwrap()).await {
-                    Ok(Err(error)) => error,
+                let run = graph.start().unwrap();
+                let control = run.control();
+                let (result, failure) = tokio::join!(run, async {
+                    let failure = tokio::time::timeout(Duration::from_secs(15), async {
+                        loop {
+                            if let Some(failure) = control
+                                .observed()
+                                .components
+                                .get(&id("source"))
+                                .and_then(|source| source.failure.clone())
+                            {
+                                assert!(!control.observed().components[&id("source")].started);
+                                return failure.cause.to_string();
+                            }
+                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        }
+                    })
+                    .await;
+                    control.cancel();
+                    failure
+                });
+                match (result, failure) {
+                    (Err(GraphError::Cancelled), Ok(failure)) => failure,
+                    (Err(error), _) if !matches!(error, GraphError::Cancelled) => error.to_string(),
                     other => panic!("accepted invalid consumer progress: {kind}: {other:?}"),
                 }
             }
-            Err(error) => error,
+            Err(error) => error.to_string(),
         };
-        assert!(error.to_string().contains(expected), "{kind}: {error}");
+        assert!(error.contains(expected), "{kind}: {error}");
         return;
     }
     let mut graph = graph.unwrap();
@@ -703,7 +726,6 @@ async fn consumer_progress_requires_every_actual_owner_in_the_producer_graph() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "query plugin gap: a factory-created query's committed-input owner is not checked against the producer's consumer progress, so an impostor owner is accepted"]
 async fn consumer_progress_rejects_an_impostor_committed_input_owner() {
     source_fanout_to_real_queries_and_multiple_sinks(Some((
         "impostor",
