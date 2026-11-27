@@ -481,12 +481,29 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
         Ok(())
     }
     .await;
-    let cleanup = core.shutdown().await;
-    if let Err(error) = &cleanup {
-        eprintln!("native Stockroom cleanup failed: {error:#}");
-    }
+    let outcome = core.shutdown_with_outcome().await;
     work?;
-    cleanup?;
+    ensure!(
+        outcome.completion == drasi_lib::ShutdownCompletion::Complete,
+        "Stockroom cleanup did not complete: {:?}",
+        outcome.result
+    );
+    match outcome.result {
+        // A graceful stop delivers retained output before it stops. The stage
+        // handler never finishes, so the stop reports its missed deadline;
+        // cleanup still completes and the journal keeps the unhandled alert.
+        Err(error) if stage => {
+            let error = anyhow::Error::from(error);
+            ensure!(
+                error.chain().any(|cause| cause
+                    .downcast_ref::<GraphError>()
+                    .is_some_and(|cause| matches!(cause, GraphError::ReconciliationTimeout))),
+                "unexpected stage cleanup failure: {error:#}"
+            );
+            println!("stopped with one alert still in flight");
+        }
+        result => result?,
+    }
     Ok(())
 }
 
@@ -507,7 +524,6 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     #[tokio::test(flavor = "current_thread")]
-    #[ignore = "query plugin gap: with the stage sink's handler pending, instance shutdown misses the reconciliation deadline"]
     async fn retained_output_survives_reconstruction() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         super::run(directory.path(), true).await?;
