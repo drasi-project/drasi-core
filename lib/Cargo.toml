@@ -57,6 +57,11 @@ name = "computation_instance"
 [[example]]
 name = "computation_runtime"
 
+# The RocksDB index provider is part of the computation-rocksdb-tests wiring.
+[[example]]
+name = "stockroom_native_persistent"
+required-features = ["computation-rocksdb-tests"]
+
 [dependencies]
 drasi-core-types = { workspace = true }
 drasi-computation-contracts = { workspace = true, features = ["metrics-facade", "tracing-context"] }

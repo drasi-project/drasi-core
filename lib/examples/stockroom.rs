@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Source/reaction API and direct-graph comparison example.
+//! Application source/reaction API and direct-graph comparison example.
 //! The native-only developer book uses docs/developer-guide/stockroom instead.
 //! Run with `cargo run -p drasi-lib --example stockroom -- basic`
 //! or `-- graph`. Both modes check the same inventory changes.
@@ -14,48 +14,59 @@ use drasi_core::{
     computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
-use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-use drasi_lib::{
-    channels::{QueryResult, ResultDiff},
-    computation::v1::*,
-    DrasiLib, Query,
-};
-use drasi_reaction_application::ApplicationReaction;
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
+use drasi_lib::{computation::v1::*, DrasiLib, Query};
+use std::{collections::HashMap, num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
+/// The current query rows, keyed by row identity.
 #[derive(Default)]
-struct ResultView(std::collections::BTreeMap<u64, serde_json::Value>);
+struct ResultView(HashMap<RecordId, serde_json::Value>);
 
 impl ResultView {
-    fn apply(&mut self, result: &QueryResult) {
-        for diff in &result.results {
-            match diff {
-                ResultDiff::Add {
-                    row_signature,
-                    data,
-                } => {
-                    self.0.insert(*row_signature, data.clone());
+    fn apply(&mut self, envelope: &ChangeEnvelope) -> anyhow::Result<()> {
+        for operation in envelope.changes().operations() {
+            match operation {
+                ChangeOperation::Added { after, .. } | ChangeOperation::Updated { after, .. } => {
+                    let row = QueryChangeCodec::decode_row(after)?;
+                    self.0.insert(
+                        after.identity().clone(),
+                        QueryChangeCodec::row_values_to_json(&row.values),
+                    );
                 }
-                ResultDiff::Update {
-                    row_signature,
-                    after,
-                    ..
+                ChangeOperation::Deleted { identity, .. } => {
+                    self.0.remove(identity.identity());
                 }
-                | ResultDiff::Aggregation {
-                    row_signature,
-                    after,
-                    ..
-                } => {
-                    self.0.insert(*row_signature, after.clone());
-                }
-                ResultDiff::Delete { row_signature, .. } => {
-                    self.0.remove(row_signature);
-                }
-                ResultDiff::Noop => {}
             }
         }
+        Ok(())
     }
+}
+
+/// Describe a query output's operations for display.
+fn describe(envelope: &ChangeEnvelope) -> anyhow::Result<Vec<String>> {
+    envelope
+        .changes()
+        .operations()
+        .iter()
+        .map(|operation| {
+            Ok(match operation {
+                ChangeOperation::Added { after, .. } => format!(
+                    "added {}",
+                    QueryChangeCodec::row_values_to_json(
+                        &QueryChangeCodec::decode_row(after)?.values
+                    )
+                ),
+                ChangeOperation::Updated { after, .. } => format!(
+                    "updated {}",
+                    QueryChangeCodec::row_values_to_json(
+                        &QueryChangeCodec::decode_row(after)?.values
+                    )
+                ),
+                ChangeOperation::Deleted { .. } => "deleted".to_owned(),
+            })
+        })
+        .collect()
 }
 
 const LOW_STOCK: &str = "
@@ -71,11 +82,19 @@ fn properties(quantity: i64) -> drasi_core::models::ElementPropertyMap {
         .build()
 }
 
-async fn next_result(receiver: &mut mpsc::Receiver<QueryResult>) -> anyhow::Result<QueryResult> {
-    tokio::time::timeout(Duration::from_secs(5), receiver.recv())
-        .await
-        .context("query produced no result within five seconds")?
-        .context("result stream closed")
+/// The next query output that carries row changes.
+async fn next_result(
+    receiver: &mut mpsc::Receiver<InputEnvelope>,
+) -> anyhow::Result<ChangeEnvelope> {
+    loop {
+        let input = tokio::time::timeout(Duration::from_secs(5), receiver.recv())
+            .await
+            .context("query produced no result within five seconds")?
+            .context("result stream closed")?;
+        if !input.envelope.changes().operations().is_empty() {
+            return Ok(input.envelope);
+        }
+    }
 }
 
 fn check_rows(actual: &[serde_json::Value], quantity: Option<i64>) -> anyhow::Result<()> {
@@ -106,16 +125,12 @@ fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
 }
 
 async fn basic() -> anyhow::Result<()> {
-    let (reaction, output) = ApplicationReaction::new(
-        component_id(759).clone(),
-        vec![drasi_computation_contracts::ComponentReference::by_name(
-            drasi_core_types::ComponentName::try_new("low-stock").expect("fixture component name"),
-        )],
-    );
-    let mut receiver = output
-        .take_receiver()
-        .await
-        .context("alerts receiver was already taken")?;
+    let (reaction, mut receiver) = ApplicationReaction::channel(
+        component_id(759),
+        QueryChangeCodec::schema().descriptor().clone(),
+        NonZeroUsize::new(8).expect("8 is nonzero"),
+    )?;
+    let reaction_input = reaction.input();
     let core = DrasiLib::builder()
         .with_query_factory(query_factory()?)
         .with_allow_external_component_ids(true)
@@ -151,9 +166,21 @@ async fn basic() -> anyhow::Result<()> {
         .build()?,
     )
     .await?;
-    core.add_reaction(
-        drasi_core_types::ComponentName::try_new("alerts").expect("fixture component name"),
-        reaction,
+    let query_id = core
+        .component_by_name(&ComponentName::try_new("low-stock")?)?
+        .id()
+        .clone();
+    core.add_components(
+        ComponentBatch::builder()
+            .sink(ComponentName::try_new("alerts")?, Box::new(reaction))
+            .connect(
+                EdgeDefinition::new(
+                    Endpoint::new(query_id, PortId::try_new("out")?),
+                    reaction_input,
+                ),
+                Box::new(BoundedPipeConfig { capacity: 8 }),
+            )
+            .build()?,
     )
     .await?;
 
@@ -173,9 +200,9 @@ async fn basic() -> anyhow::Result<()> {
             .send_node_insert("bolts", vec!["Product"], properties(3))
             .await?;
         let added = next_result(&mut receiver).await?;
-        view.apply(&added);
+        view.apply(&added)?;
         check_rows(&view.0.values().cloned().collect::<Vec<_>>(), Some(3))?;
-        println!("basic: added {:?}", added.results);
+        println!("basic: {:?}", describe(&added)?);
         check_rows(
             &core
                 .get_query_results_by_name(
@@ -190,9 +217,9 @@ async fn basic() -> anyhow::Result<()> {
             .send_node_update("bolts", vec!["Product"], properties(2))
             .await?;
         let updated = next_result(&mut receiver).await?;
-        view.apply(&updated);
+        view.apply(&updated)?;
         check_rows(&view.0.values().cloned().collect::<Vec<_>>(), Some(2))?;
-        println!("basic: updated {:?}", updated.results);
+        println!("basic: {:?}", describe(&updated)?);
         check_rows(
             &core
                 .get_query_results_by_name(
@@ -205,9 +232,9 @@ async fn basic() -> anyhow::Result<()> {
 
         input.send_delete("bolts", vec!["Product"]).await?;
         let deleted = next_result(&mut receiver).await?;
-        view.apply(&deleted);
+        view.apply(&deleted)?;
         check_rows(&view.0.values().cloned().collect::<Vec<_>>(), None)?;
-        println!("basic: deleted {:?}", deleted.results);
+        println!("basic: {:?}", describe(&deleted)?);
         check_rows(
             &core
                 .get_query_results_by_name(
@@ -343,7 +370,7 @@ impl Transformer for Audit {
 
 struct Alerts {
     descriptor: ComponentDescriptor,
-    sender: mpsc::Sender<QueryResult>,
+    sender: mpsc::Sender<InputEnvelope>,
 }
 
 #[async_trait]
@@ -364,7 +391,7 @@ impl EnvelopeSink for Alerts {
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.sender
-            .send(QueryChangeCodec::to_legacy_result(&input.envelope)?)
+            .send(input)
             .await
             .context("application stopped receiving alerts")
     }
@@ -501,7 +528,7 @@ async fn graph() -> anyhow::Result<()> {
         ] {
             input.send(change).await?;
             let result = next_result(&mut receiver).await?;
-            println!("graph: {label} {:?}", result.results);
+            println!("graph: {label} {:?}", describe(&result)?);
             check_rows(
                 &core
                     .get_query_results_by_name(
@@ -529,47 +556,8 @@ async fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn result_view_keeps_distinct_identities_and_handles_aggregation() {
-        use drasi_lib::channels::{QueryResult, ResultDiff};
-        let mut view = super::ResultView::default();
-        let mut result = QueryResult::new(
-            super::component_id(1),
-            1,
-            std::time::SystemTime::now().into(),
-            vec![
-                ResultDiff::Add {
-                    row_signature: 1,
-                    data: serde_json::json!({"total": 3}),
-                },
-                ResultDiff::Add {
-                    row_signature: 2,
-                    data: serde_json::json!({"total": 3}),
-                },
-            ],
-            Default::default(),
-        );
-        view.apply(&result);
-        assert_eq!(view.0.len(), 2);
-        result.results = vec![
-            ResultDiff::Aggregation {
-                row_signature: 1,
-                before: Some(serde_json::json!({"total": 3})),
-                after: serde_json::json!({"total": 2}),
-            },
-            ResultDiff::Delete {
-                row_signature: 2,
-                data: serde_json::json!({"total": 3}),
-            },
-            ResultDiff::Noop,
-        ];
-        view.apply(&result);
-        assert_eq!(view.0.len(), 1);
-        assert_eq!(view.0[&1], serde_json::json!({"total": 2}));
-    }
-
     #[tokio::test]
-    async fn ordinary_stockroom() -> anyhow::Result<()> {
+    async fn application_stockroom() -> anyhow::Result<()> {
         super::basic().await
     }
 

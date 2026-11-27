@@ -17,7 +17,9 @@ use drasi_core::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_index_rocksdb::{
+    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, Mutex};
@@ -235,13 +237,14 @@ impl EnvelopeSink for Alerts {
 
 async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     std::fs::create_dir_all(directory)?;
-    let provider = LegacyIndexProviderAdapter::scoped(
-        Arc::new(
-            RocksDbIndexProvider::new(directory, false, false)
-                .with_memory_budget_bytes(128 << 20)?,
+    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+        directory,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(128 << 20)?,
         ),
-        INSTANCE,
-    )?;
+    ));
     // guide:persistent-channels
     let incoming = QosChannel::persistent_with_recovery(
         channel_definition("inventory/out", "low-stock")?,
@@ -350,7 +353,10 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
             StreamId::try_new("low-stock/out")?,
         );
     for (name, handle) in [
-        ("indexes", provider.resource()),
+        (
+            "indexes",
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
+        ),
         ("input-journal", incoming.resource()),
         ("output-journal", outgoing.resource()),
     ] {

@@ -19,16 +19,43 @@ use drasi_core::{
     computation::{ComputationIndexProvider, InMemoryComputationProvider},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
+use drasi_lib::application::{ApplicationReaction, ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::{
-    channels::{QueryResult, ResultDiff},
     computation::v1::*,
     config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
     DrasiLib, Query,
 };
-use drasi_reaction_application::ApplicationReaction;
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
+
+/// One query output: the producing query and its changed rows (`None` for a
+/// deleted row).
+struct QueryOutput {
+    query_id: ComponentId,
+    rows: Vec<Option<Value>>,
+}
+
+impl QueryOutput {
+    fn decode(envelope: &ChangeEnvelope) -> Result<Self> {
+        Ok(Self {
+            query_id: QueryChangeCodec::metadata(envelope)?.query_id,
+            rows: envelope
+                .changes()
+                .operations()
+                .iter()
+                .map(|operation| match operation {
+                    ChangeOperation::Added { after, .. }
+                    | ChangeOperation::Updated { after, .. } => {
+                        Ok(Some(QueryChangeCodec::row_values_to_json(
+                            &QueryChangeCodec::decode_row(after)?.values,
+                        )))
+                    }
+                    ChangeOperation::Deleted { .. } => Ok(None),
+                })
+                .collect::<Result<_>>()?,
+        })
+    }
+}
 
 const KEYS: usize = 64;
 const WARMUP: usize = 2_048;
@@ -185,7 +212,7 @@ fn change(sequence: usize, payload: &str, join: bool) -> SourceChange {
 async fn exercise(
     options: &Options,
     input: Input,
-    mut output: mpsc::Receiver<QueryResult>,
+    mut output: mpsc::Receiver<QueryOutput>,
 ) -> Result<Value> {
     let payload = "x".repeat(options.payload_bytes);
     if options.workload == "join" {
@@ -217,7 +244,7 @@ async fn exercise(
                 tokio::select! {
                     result = &mut seed => break result,
                     result = output.recv() => {
-                        ensure!(result.context("output closed during join setup")?.results.is_empty(), "unmatched reference produced a result");
+                        ensure!(result.context("output closed during join setup")?.rows.is_empty(), "unmatched reference produced a result");
                     }
                 }
             }
@@ -270,18 +297,15 @@ async fn exercise(
                     .find(|index| query_component_id(*index) == result.query_id)
                     .context("unexpected query ID")?;
                 ensure!(query < options.queries, "unexpected query index");
-                if options.workload == "join" && result.results.is_empty() {
+                if options.workload == "join" && result.rows.is_empty() {
                     continue;
                 }
                 returned += 1;
                 let position = positions[query];
                 ensure!(position < batch, "duplicate output for {}", result.query_id);
-                let row = match result.results.as_slice() {
-                    [ResultDiff::Add { data, .. }] => data,
-                    [ResultDiff::Update { after, .. } | ResultDiff::Aggregation { after, .. }] => {
-                        after
-                    }
-                    results => anyhow::bail!("expected exactly one changed row, got {results:?}"),
+                let row = match result.rows.as_slice() {
+                    [Some(row)] => row,
+                    rows => anyhow::bail!("expected exactly one changed row, got {rows:?}"),
                 };
                 ensure!(
                     row["value"].as_f64() == Some(expected[position] as f64),
@@ -346,14 +370,21 @@ fn query_plugin() -> Result<Arc<drasi_host_sdk::computation::NativePlugin>> {
 
 async fn ordinary(options: &Options) -> Result<Value> {
     let ids: Vec<_> = (0..options.queries).map(query_name).collect();
-    let (reaction, output) = ApplicationReaction::new(
+    let (output, receiver) = mpsc::channel(options.window * options.queries);
+    let reaction = ApplicationReaction::callback(
         component_id(311),
-        ids.iter()
-            .cloned()
-            .map(drasi_lib::config::ComponentReference::by_name)
-            .collect(),
-    );
-    let receiver = output.take_receiver().await.context("output receiver")?;
+        QueryChangeCodec::schema().descriptor().clone(),
+        move |input| {
+            let output = output.clone();
+            async move {
+                output
+                    .send(QueryOutput::decode(&input.envelope)?)
+                    .await
+                    .context("output receiver closed")
+            }
+        },
+    )?;
+    let reaction_input = reaction.input();
     let core = DrasiLib::builder()
         .with_query_factory(query_plugin()?.query_factory()?)
         .with_allow_external_component_ids(true)
@@ -380,11 +411,21 @@ async fn ordinary(options: &Options) -> Result<Value> {
     for index in 0..options.queries {
         core.add_query(options.query_config(index)?).await?;
     }
-    core.add_reaction(
-        drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
-        reaction,
-    )
-    .await?;
+    let mut reaction_batch =
+        ComponentBatch::builder().sink(ComponentName::try_new("output")?, Box::new(reaction));
+    for name in &ids {
+        let query_id = core.component_by_name(name)?.id().clone();
+        reaction_batch = reaction_batch.connect(
+            EdgeDefinition::new(
+                Endpoint::new(query_id, PortId::try_new("out")?),
+                reaction_input.clone(),
+            ),
+            Box::new(BoundedPipeConfig {
+                capacity: options.window,
+            }),
+        );
+    }
+    core.add_components(reaction_batch.build()?).await?;
     core.start().await?;
     let measured = exercise(options, Input::Ordinary(input), receiver).await;
     let stop = Instant::now();
@@ -402,7 +443,7 @@ struct NativeSource {
 
 struct NativeSink {
     descriptor: ComponentDescriptor,
-    output: mpsc::Sender<QueryResult>,
+    output: mpsc::Sender<QueryOutput>,
 }
 
 macro_rules! component {
@@ -449,7 +490,7 @@ impl EnvelopeSink for NativeSink {
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.output
-            .send(QueryChangeCodec::to_legacy_result(&input.envelope)?)
+            .send(QueryOutput::decode(&input.envelope)?)
             .await
             .context("output receiver closed")
     }

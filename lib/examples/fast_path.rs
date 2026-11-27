@@ -23,13 +23,14 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_lib::{
-    application::ApplicationSource,
-    channels::ResultDiff,
-    computation::v1::{ComponentBatch, ComponentFactory, ComponentName, StreamId},
+    application::{ApplicationReaction, ApplicationSource},
+    computation::v1::{
+        BoundedPipeConfig, ChangeOperation, ComponentBatch, ComponentFactory, ComponentName,
+        EdgeDefinition, Endpoint, PortId, QueryChangeCodec, StreamId,
+    },
     config::ComponentId,
     DrasiLib, Query,
 };
-use drasi_reaction_application::ApplicationReaction;
 
 struct MeasuredSystem;
 static MEASURING: AtomicBool = AtomicBool::new(false);
@@ -124,13 +125,12 @@ async fn main() -> Result<()> {
         (1..=10_000_000).contains(&events) && (1..=64).contains(&window) && args.next().is_none(),
         "expected event count 1..10000000 and window 1..64"
     );
-    let (reaction, output) = ApplicationReaction::new(
-        component_id(311).clone(),
-        vec![drasi_computation_contracts::ComponentReference::by_name(
-            drasi_core_types::ComponentName::try_new("projection").expect("fixture component name"),
-        )],
-    );
-    let mut receiver = output.take_receiver().await.context("output receiver")?;
+    let (reaction, mut receiver) = ApplicationReaction::channel(
+        component_id(311),
+        QueryChangeCodec::schema().descriptor().clone(),
+        std::num::NonZeroUsize::new(64).context("output capacity")?,
+    )?;
+    let reaction_input = reaction.input();
     let core = DrasiLib::builder()
         .with_query_factory(query_factory()?)
         .with_allow_external_component_ids(true)
@@ -166,9 +166,21 @@ async fn main() -> Result<()> {
         .build()?,
     )
     .await?;
-    core.add_reaction(
-        drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
-        reaction,
+    let query_id = core
+        .component_by_name(&ComponentName::try_new("projection")?)?
+        .id()
+        .clone();
+    core.add_components(
+        ComponentBatch::builder()
+            .sink(ComponentName::try_new("output")?, Box::new(reaction))
+            .connect(
+                EdgeDefinition::new(
+                    Endpoint::new(query_id, PortId::try_new("out")?),
+                    reaction_input,
+                ),
+                Box::new(BoundedPipeConfig { capacity: 64 }),
+            )
+            .build()?,
     )
     .await?;
     core.start().await?;
@@ -197,10 +209,14 @@ async fn main() -> Result<()> {
                 let result = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
                     .await?
                     .context("output closed")?;
-                let row = match result.results.as_slice() {
-                    [ResultDiff::Add { data, .. }] => data,
-                    [ResultDiff::Update { after, .. }] => after,
-                    _ => anyhow::bail!("expected one projection result: {:?}", result.results),
+                let row = match result.envelope.changes().operations() {
+                    [ChangeOperation::Added { after, .. }
+                    | ChangeOperation::Updated { after, .. }] => {
+                        QueryChangeCodec::row_values_to_json(
+                            &QueryChangeCodec::decode_row(after)?.values,
+                        )
+                    }
+                    operations => anyhow::bail!("expected one projection result: {operations:?}"),
                 };
                 ensure!(
                     row["value"].as_u64() == Some(first + offset as u64),
