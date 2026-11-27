@@ -55,7 +55,7 @@ async fn indexes(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
         .first()
         .context("RocksDB index provider factory")?
         .clone();
-    Ok(entry
+    entry
         .create(&IndexProviderRequest {
             request: ProviderCreateRequest {
                 implementation: entry.metadata().implementation.clone(),
@@ -69,7 +69,7 @@ async fn indexes(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
             },
             storage_root: Some(root.into()),
         })
-        .await?)
+        .await
 }
 
 /// A durable journal that keeps only its two newest records.
