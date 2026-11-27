@@ -116,6 +116,9 @@ async fn logs(State(state): State<DashboardState>) -> Json<Vec<Value>> {
         components.push((ComponentLogType::Sink, format!("{source}-output")));
     }
     for (kind, component) in components {
+        let Ok(component) = super::id(&component) else {
+            continue;
+        };
         let key = ComponentLogKey::new(super::INSTANCE, kind, component);
         for message in state.logging.registry().get_history_by_key(&key).await {
             let trace = message

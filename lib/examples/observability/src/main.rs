@@ -56,8 +56,10 @@ fn port(name: &str, default: u16) -> Result<u16> {
     Ok(value)
 }
 
+/// A stable component UUID for one of the demo's fixed component names.
 fn id(name: &str) -> Result<ComponentId> {
-    Ok(ComponentId::try_new(name)?)
+    let namespace = ComponentId::try_new("00000000-0000-0000-0000-000000000000")?;
+    Ok(ComponentId::derive_owned(&namespace, name)?)
 }
 
 fn endpoint(component: &str, name: &str) -> Result<Endpoint> {
@@ -385,7 +387,7 @@ async fn run(
             let callback_logging = logging.clone();
             let component = output.clone();
             let reaction = ApplicationReaction::callback(
-                output.clone(),
+                id(&output)?,
                 QueryChangeCodec::schema().descriptor().clone(),
                 move |input| {
                     let observation = observation.clone();
@@ -436,7 +438,7 @@ async fn run(
                                     .identity
                                     .component_id()
                                     .context("handling log has no component identity")?
-                                    .as_str(),
+                                    .clone(),
                                 ComponentLogType::Sink,
                             );
                             message.metadata = Some(LogMetadata {
@@ -491,6 +493,7 @@ async fn run(
     }
     let core = DrasiLib::builder()
         .with_id(INSTANCE)
+        .with_allow_external_component_ids(true)
         .with_component_logging(logging.clone())
         .with_telemetry(
             TelemetryOptions::new(settings)
@@ -572,11 +575,18 @@ mod tests {
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     };
 
+    fn scope() -> OperationScope {
+        OperationScope::new("test", "component", 1, None, CancellationToken::new())
+    }
+
     #[tokio::test]
     async fn demo_transformer_doubles_values_and_preserves_input_context() -> Result<()> {
         let mut transformer = arithmetic_factory()?
             .create_component(id(TRANSFORMER)?, arithmetic_configuration()?)?;
-        transformer.start().await?;
+        transformer
+            .initialize(&InitializeContext::new(scope()))
+            .await?;
+        transformer.start(&StartContext::new(scope())).await?;
         let input_context = ExecutionContext::from_w3c_headers(
             Some(b"00-11111111111111111111111111111111-2222222222222222-01"),
             None,
@@ -622,7 +632,9 @@ mod tests {
             anyhow::bail!("arithmetic transformer did not preserve the insert");
         };
         assert_eq!(properties.get("value"), Some(&ElementValue::Integer(14)));
-        transformer.stop().await?;
+        transformer
+            .stop(&StopContext::new(scope(), StopMode::Drain))
+            .await?;
         Ok(())
     }
 }

@@ -671,6 +671,7 @@ dependencies = [
  "bytes",
  "drasi-computation-contracts",
  "drasi-computation-plugin-abi",
+ "drasi-core",
  "drasi-core-types",
  "futures-core",
  "futures-util",
@@ -738,6 +739,28 @@ dependencies = [
  "drasi-core-types",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "drasi-computation-transformer-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-query-common",
+ "imbl",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -937,6 +960,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-middleware"
+version = "0.5.11"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "drasi-core-types",
+ "hex",
+ "jsonpath-rust",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "urlencoding",
+]
+
+[[package]]
 name = "drasi-plugin-sdk"
 version = "0.11.3"
 dependencies = [
@@ -1067,6 +1106,7 @@ dependencies = [
  "drasi-computation-source-http",
  "drasi-computation-source-postgres",
  "drasi-computation-transformer-arithmetic",
+ "drasi-computation-transformer-query",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-http-common",
@@ -1744,6 +1784,21 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "jsonpath-rust"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19d8fe85bd70ff715f31ce8c739194b423d79811a19602115d611a3ec85d6200"
+dependencies = [
+ "lazy_static",
+ "once_cell",
+ "pest",
+ "pest_derive",
+ "regex",
+ "serde_json",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
