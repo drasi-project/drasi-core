@@ -14,6 +14,32 @@ fn validate_plan(plan: ComponentUpdatePlan) -> Result<()> {
     Ok(())
 }
 
+/// How long update planning waits for an in-flight creation attempt to settle.
+const CREATION_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A creation attempt in flight settles as Created, Blocked or failed. A
+/// declaration that ends Blocked takes its change directly, while a created
+/// component needs an accepted update, so plan against the settled state rather
+/// than the transient one. An attempt that outlasts the bound is planned as is.
+async fn settle_creation(control: &GraphControl, components: &BTreeSet<ComponentId>) {
+    if components.is_empty() {
+        return;
+    }
+    let mut observed = control.subscribe_observed();
+    let _ = tokio::time::timeout(
+        CREATION_SETTLE,
+        observed.wait_for(|state| {
+            components.iter().all(|id| {
+                state
+                    .components
+                    .get(id)
+                    .is_none_or(|node| node.realization != RealizationState::Creating)
+            })
+        }),
+    )
+    .await;
+}
+
 fn operation_id(request: &str, component: &ComponentId) -> String {
     let mut digest = Sha256::new();
     digest.update(b"drasi/component-update/1\0");
@@ -411,6 +437,7 @@ impl Driver {
         drained: Option<&RecoveryTransitionRequired>,
     ) -> Result<Vec<AcceptedComponentUpdate>> {
         let control = self.graph.get().await?.control();
+        settle_creation(&control, &self.changed_components(desired)).await;
         let publication = control.registry_snapshot();
         let resource_users =
             self.assess_resource_updates(desired, &control, &publication, drained)?;
@@ -690,6 +717,38 @@ impl Driver {
         }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));
         Ok(updates)
+    }
+
+    /// Components whose saved definition this request changes.
+    fn changed_components(&self, desired: &DesiredInstance) -> BTreeSet<ComponentId> {
+        let current = &self.current.desired;
+        let ordinary = desired.ordinary.iter().filter_map(|proposed| {
+            current
+                .ordinary
+                .iter()
+                .find(|record| record.id == proposed.id)
+                .filter(|record| *record != proposed)
+                .map(|_| proposed.id.clone())
+        });
+        let queries = desired.queries.iter().filter_map(|proposed| {
+            current
+                .queries
+                .iter()
+                .find(|record| record.id == proposed.id)
+                .filter(|record| *record != proposed)
+                .map(|_| proposed.id.clone())
+        });
+        let components = desired.topology.components.iter().filter_map(|proposed| {
+            let id = proposed.descriptor.id();
+            current
+                .topology
+                .components
+                .iter()
+                .find(|component| component.descriptor.id() == id)
+                .filter(|component| *component != proposed)
+                .map(|_| id.clone())
+        });
+        ordinary.chain(queries).chain(components).collect()
     }
 
     fn validate_live_update(

@@ -624,10 +624,16 @@ async fn native_query_reconfiguration() -> Result<()> {
             )
             .await?;
         assert_eq!(app.source.observed()?.generation, source_generation);
-        assert_eq!(
-            app.source.observed()?.lifecycle,
-            ComponentLifecycle::Running
-        );
+        // The retained source can still be finishing its reactivation after
+        // the removal returns; it keeps its generation.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while app.source.observed()?.lifecycle != ComponentLifecycle::Running {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert_eq!(app.source.observed()?.generation, source_generation);
         app.input
             .send_node_insert(
                 "after-removal",
