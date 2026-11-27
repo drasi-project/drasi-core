@@ -476,9 +476,12 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
     config.configuration_store = Some(ConfigurationStorage {
         key_file: format!("{root}/key").into(),
     });
-    config.indexes.insert(
+    config.providers.insert(
         "persistent".into(),
-        drasi_instance_host::config::IndexStorage::Rocksdb,
+        drasi_host_sdk::management::ProviderSelector::new(
+            drasi_index_rocksdb::computation::ROCKSDB_INDEXES,
+            1,
+        ),
     );
     bridge(
         &mut config,

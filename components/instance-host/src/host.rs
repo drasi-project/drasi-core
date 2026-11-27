@@ -36,7 +36,7 @@ use tokio::{sync::mpsc, task::JoinSet};
 use uuid::Uuid;
 
 use crate::{
-    config::{HostConfig, IndexStorage, StopStage, MAX_MANIFEST_BYTES},
+    config::{HostConfig, StopStage, MAX_MANIFEST_BYTES},
     platform,
     protocol::{
         self, ControlCommand, ControlReply, ControlRequest, ControlResponse, Credentials,
@@ -693,6 +693,55 @@ async fn run_inner(
     anyhow::bail!("host operation owner exited without successful shutdown")
 }
 
+/// Host resources with the manifest's provider instances. RocksDB indexes are
+/// statically linked and share the host's memory budget; secret stores and
+/// identity providers come from the allowlisted plugins already registered.
+/// Secret stores are constructed first, since other providers may
+/// reference them by name.
+pub(crate) async fn provider_resources(
+    config: &HostConfig,
+    plugins: &mut PluginRegistry,
+    middleware: drasi_core::middleware::MiddlewareTypeRegistry,
+) -> Result<HostManagementResources> {
+    // RocksDB indexes are statically linked and share the host's budget.
+    if config
+        .providers
+        .values()
+        .any(|selector| selector.kind == drasi_index_rocksdb::computation::ROCKSDB_INDEXES)
+    {
+        let budget = drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
+            config.runtime.index_memory_bytes,
+        )?;
+        plugins.register_computation_plugin(NativePlugin::from_definition(
+            drasi_index_rocksdb::computation::plugin_with(budget)?,
+        )?)?;
+    }
+    let mut resources = HostManagementResources::new(plugins, Arc::new(middleware))?
+        .with_storage_root(config.state_dir.join("indexes"));
+    // Secret stores first: other providers may reference them by name.
+    let registry = plugins.provider_registry()?;
+    let mut providers = Vec::new();
+    for (name, selector) in &config.providers {
+        let category = registry
+            .lookup(&selector.kind, selector.version.as_deref())
+            .with_context(|| format!("provider instance {name}"))?
+            .metadata()
+            .category;
+        providers.push((
+            category != drasi_host_sdk::computation::ProviderCategory::SecretStore,
+            name,
+            selector,
+        ));
+    }
+    providers.sort_by_key(|(later, _, _)| *later);
+    for (_, name, selector) in providers {
+        resources = resources
+            .with_provider_instance(name, selector.clone())
+            .await?;
+    }
+    Ok(resources)
+}
+
 async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     let mut plugins = PluginRegistry::new();
     for plugin in &shared.config.plugins {
@@ -735,31 +784,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     middleware.register(Arc::new(
         drasi_middleware::relabel::RelabelMiddlewareFactory::new(),
     ));
-    let mut resources = HostManagementResources::new(&plugins, Arc::new(middleware), None)?;
-    if !shared.config.indexes.is_empty() {
-        let budget = drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
-            shared.config.runtime.index_memory_bytes,
-        )?;
-        for (name, provider) in &shared.config.indexes {
-            match provider {
-                IndexStorage::Rocksdb => {
-                    resources = resources.with_index_provider(
-                        name,
-                        Arc::new(
-                            drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
-                                shared.config.state_dir.join("indexes").join(name),
-                                drasi_index_rocksdb::RocksIndexOptions::new(
-                                    false,
-                                    false,
-                                    budget.clone(),
-                                ),
-                            ),
-                        ),
-                    )?;
-                }
-            }
-        }
-    }
+    let resources = provider_resources(&shared.config, &mut plugins, middleware).await?;
     let resources = Arc::new(InstanceResources::new(Arc::new(resources)));
     *shared.resources.write().unwrap_or_else(|e| e.into_inner()) = Some(resources.clone());
     let mut builder = DrasiLib::builder()
@@ -1213,3 +1238,7 @@ pub(crate) fn main_entry() -> Result<()> {
     runtime.shutdown_timeout(Duration::from_secs(2));
     result
 }
+
+#[cfg(test)]
+#[path = "provider_tests.rs"]
+mod provider_tests;

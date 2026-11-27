@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+/// The only accepted manifest version.
+pub const MANIFEST_VERSION: u32 = 2;
+/// At most this many named provider instances.
+pub const MAX_PROVIDERS: usize = 32;
 pub const MAX_HIERARCHY_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,12 +35,6 @@ pub struct NativePlugin {
 pub struct ConfigurationStorage {
     /// An external, owner-only file containing exactly 32 raw key bytes.
     pub key_file: PathBuf,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum IndexStorage {
-    Rocksdb,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,8 +161,16 @@ pub struct HostConfig {
     pub runtime: RuntimeBudget,
     #[serde(default)]
     pub configuration_store: Option<ConfigurationStorage>,
+    /// Named host provider instances (secret stores, identity providers and
+    /// index providers), constructed before the graph. Secret stores are
+    /// constructed first; others may reference them by name. File-backed
+    /// index providers store data under `state_dir/indexes/<name>`.
     #[serde(default)]
-    pub indexes: BTreeMap<String, IndexStorage>,
+    pub providers: BTreeMap<String, drasi_host_sdk::management::ProviderSelector>,
+    /// Version 1 named index storage. Refused with a clear error; use
+    /// `providers` in a version 2 manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexes: Option<serde_json::Value>,
     /// Required for graphs containing inter-instance data endpoints.
     #[serde(default)]
     pub stop_stages: Vec<StopStage>,
@@ -173,14 +179,15 @@ pub struct HostConfig {
 impl HostConfig {
     pub fn empty(instance_id: impl Into<String>, state_dir: impl Into<PathBuf>) -> Self {
         Self {
-            version: 1,
+            version: MANIFEST_VERSION,
             instance_id: instance_id.into(),
             state_dir: state_dir.into(),
             plugins: Vec::new(),
             desired: DesiredInstance::default(),
             runtime: RuntimeBudget::default(),
             configuration_store: None,
-            indexes: BTreeMap::new(),
+            providers: BTreeMap::new(),
+            indexes: None,
             stop_stages: Vec::new(),
         }
     }
@@ -207,7 +214,17 @@ impl HostConfig {
             depth <= MAX_HIERARCHY_DEPTH,
             "instance hierarchy is too deep"
         );
-        ensure!(self.version == 1, "unsupported host manifest version");
+        ensure!(
+            self.indexes.is_none(),
+            "version 1 `indexes` are no longer supported: declare index providers in a \
+             version 2 manifest's `providers`, for example \
+             {{\"local\": {{\"kind\": \"drasi.rocksdb/indexes\", \"configurationVersion\": 1}}}}"
+        );
+        ensure!(
+            self.version == MANIFEST_VERSION,
+            "unsupported host manifest version {}; version {MANIFEST_VERSION} is required",
+            self.version
+        );
         validate_name(&self.instance_id)?;
         validate_path(&self.state_dir)?;
         ensure!(
@@ -237,9 +254,16 @@ impl HostConfig {
         if let Some(store) = &self.configuration_store {
             validate_path(&store.key_file)?;
         }
-        ensure!(self.indexes.len() <= 32, "index-provider budget exceeded");
-        for name in self.indexes.keys() {
+        ensure!(
+            self.providers.len() <= MAX_PROVIDERS,
+            "provider budget exceeded"
+        );
+        for name in self.providers.keys() {
             validate_name(name)?;
+            ensure!(
+                name != drasi_host_sdk::management::ENVIRONMENT_RESOLVER,
+                "provider name {name} is reserved"
+            );
         }
         let children = self.child_configs()?;
         ensure!(
