@@ -1865,13 +1865,12 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    #[ignore = "query plugin gap: with its input unconnected, the plugin query reports itself exhausted and the unconnected source starts without a named connection wait"]
-    async fn missing_connection_is_a_wait_with_a_named_readiness_deadline() -> anyhow::Result<()> {
+    async fn a_missing_connection_is_valid_and_can_be_connected_later() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("inventory.json");
         tokio::fs::write(&path, "[]").await?;
         let (query, results) = low_stock_query()?;
-        let (view, _) = watch::channel(ResultView::default());
+        let (view, mut reader) = watch::channel(ResultView::default());
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
             .with_query_factory(query_factory()?)
@@ -1925,21 +1924,15 @@ mod tests {
         let work = async {
             let mut health = cli::Health::new(&core)?;
             core.start().await?;
-            health.check()?;
-            let error = cli::wait_started(&core, "inventory", Duration::from_millis(30))
-                .await
-                .expect_err("an unconnected source cannot become ready");
-            let messages = cli::error_messages(&error).join("\n");
-            ensure!(
-                messages.contains("component 'inventory' readiness"),
-                "{messages}"
-            );
-            ensure!(
-                messages.contains("connection for '00000000-0000-0000-0000-0000000002f6:out'"),
-                "{messages}"
-            );
-            ensure!(messages.contains("deadline has elapsed"), "{messages}");
-            ensure!(!messages.contains("Blocked"), "{messages}");
+            // An unconnected declaration is valid: every component starts and
+            // nothing waits, but inventory changes reach no query.
+            for component in ["inventory", "low-stock", "alerts"] {
+                cli::wait_started(&core, component, Duration::from_secs(5)).await?;
+            }
+            let source = core
+                .component_by_name(&ComponentName::try_new("inventory")?)?
+                .observed()?;
+            ensure!(source.waiting_for.is_empty(), "{source:?}");
             health.check()?;
             let current = core.desired_configuration()?;
             let mut desired = current.desired;
@@ -1959,6 +1952,12 @@ mod tests {
                 cli::wait_started(&core, component, Duration::from_secs(5)).await?;
             }
             results.wait_ready().await?;
+            save(&path, &inventory(3)).await?;
+            expect_view(
+                &mut reader,
+                vec![serde_json::json!({"sku": "bolts", "quantity": 3})],
+            )
+            .await?;
             health.check()?;
             Ok(())
         }

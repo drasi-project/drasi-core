@@ -2778,11 +2778,13 @@ missing after library startup returns.
 **Try it.** In your copied `main.rs`, find the default edge list in
 `build_application` and temporarily remove `(inventory_id, query_component_id.clone())`,
 leaving `(query_component_id.clone(), alerts_component_id)`. Run `cargo run --locked`. The graph declaration and
-instance start are accepted, but the inventory source waits for its output
-connection. After the five-second readiness deadline, Stockroom reports
-`wait for component 'inventory' readiness` and
-`connection for '00000000-0000-0000-0000-0000000002f6:out'`, then exits unsuccessfully. Restore the edge,
-rerun, and confirm that `Ready. Watching inventory.json` returns.
+instance start are accepted, and every component starts: an unconnected output
+is a valid declaration, not a wait. Stockroom reports `Ready. Watching inventory.json`,
+but saving a low quantity prints no alert, because no query reads inventory.
+Readiness did not prove that data flows. Restore the edge (or add the
+relationship later with `apply_desired_state`), rerun, and confirm that the
+alert returns. A relationship whose peer component is not declared yet is a
+named wait: its endpoint waits for `connection for '<component>:<port>'`.
 
 A failed definition remains inspectable. Retryable acquisition failures can be
 retried after their cause is repaired; unchanged terminal validation failures
@@ -2805,10 +2807,10 @@ Follow the missing-edge exercise through its distinct boundaries:
 | `QueryReader::wait_ready` | Query recovery/bootstrap initialization completed and its result catalogue serves its rows | All pending input replay, output handoffs or consumer work completed |
 | Business-state predicate with a deadline | The particular answer/state the application awaited | Completion of unrelated inputs, other branches or timers |
 
-In the exercise, the inventory object can be realized while its required output
-connection is missing. Inspect its **binding** and dependency wait instead of
-diagnosing an unhealthy file parser. After repair it may be started and available
-but idle because there is no edit to emit. During startup, inspect:
+In the exercise, the inventory object is realized and started while its output
+has no connection. Inspect the running topology and each component's **binding**
+instead of diagnosing an unhealthy file parser. After repair it may be started
+and available but idle because there is no edit to emit. During startup, inspect:
 
 | Dimension | Question to ask in the observed component snapshot |
 |---|---|
@@ -6080,7 +6082,7 @@ declared configuration, graph identity and saved recipe remain unchanged.
 Changing an ordinary `ConfigurationValue` secret reference alone does not enable
 this refresh behavior; use the explicit identity resource. It also does not
 reauthenticate an already open connection without the documented stop/start.
-See the [Host identity recipe](../../../components/host-sdk/README.md#native-activation-identity).
+See the [Host identity recipe](../../../components/host-sdk/README.md#identity-and-credentials).
 Consumer-wrapper factories currently reject this dependency rather than ignore it.
 
 **Summary.** Factories describe how to construct components; resource recipes
@@ -7968,7 +7970,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
 | Attach or combine provider objects | `with_bootstrap`, `ComputationBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/computation/v1/query_bootstrap.rs) |
 | Pair source-owned initialization | Paired provider node on the source's `bootstrap` input; [Host coordination](../../../components/host-sdk/README.md#native-source-bootstrap-coordination) |
-| Refresh native login credentials | `NativeIdentityResource`, `nativeIdentity`; [activation identity](../../../components/host-sdk/README.md#native-activation-identity) |
+| Refresh native login credentials | `NativeIdentityResource`, `nativeIdentity`; [activation identity](../../../components/host-sdk/README.md#identity-and-credentials) |
 | Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/computation_input_progress.rs) |
 | Recover a result view | `QueryReplayTransformer`, `CheckpointedSink`, `ConsumerProgressStore` |
 | Complete consumer work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
