@@ -15,6 +15,7 @@ mod bootstrap;
 mod bootstrap_consumer;
 mod bootstrap_coordination;
 mod bootstrap_node;
+mod component_state;
 #[cfg(feature = "test-support")]
 pub mod conformance;
 mod consumer;

@@ -428,7 +428,21 @@ impl QosChannel {
         sequence: u64,
         message: &EnvelopeMessage,
     ) -> Result<AdmissionReceipt, PipeError> {
-        self.admit_validated(session, sequence, message, |_| Ok(()))
+        self.admit_validated(session, sequence, message, &[], |_| Ok(()))
+            .await
+    }
+
+    /// [`Self::admit_message`] that also commits component state mutations in
+    /// the same transaction as the input. A retained retry returns the
+    /// original receipt without applying `state` again.
+    pub async fn admit_message_with_state(
+        &self,
+        session: &ProducerSession,
+        sequence: u64,
+        message: &EnvelopeMessage,
+        state: &[crate::computation::v1::StateMutation],
+    ) -> Result<AdmissionReceipt, PipeError> {
+        self.admit_validated(session, sequence, message, state, |_| Ok(()))
             .await
     }
 
@@ -437,13 +451,14 @@ impl QosChannel {
         session: &ProducerSession,
         sequence: u64,
         message: &EnvelopeMessage,
+        state_mutations: &[crate::computation::v1::StateMutation],
         validate: impl FnOnce(&ChangeEnvelope) -> anyhow::Result<()> + Send,
     ) -> Result<AdmissionReceipt, PipeError> {
         let state = self
             .state
             .try_lock()
             .map_err(|_| AdmissionRejection::Busy)?;
-        self.admit_locked(state, session, sequence, message, validate)
+        self.admit_locked(state, session, sequence, message, state_mutations, validate)
             .await
     }
 
@@ -470,9 +485,12 @@ impl QosChannel {
         session: &ProducerSession,
         sequence: u64,
         message: &EnvelopeMessage,
+        state_mutations: &[crate::computation::v1::StateMutation],
         validate: impl FnOnce(&ChangeEnvelope) -> anyhow::Result<()> + Send,
     ) -> Result<AdmissionReceipt, PipeError> {
         let input = &message.envelope;
+        drasi_computation_contracts::component_state::validate_mutations(state_mutations)
+            .map_err(|error| PipeError::Backend(error.into()))?;
         self.check()?;
         let storage = self
             .storage()?
@@ -569,8 +587,12 @@ impl QosChannel {
             producer.receipts.pop_first();
         }
         let _wake = WakeOnDrop(&self.changed);
-        self.persist(&metadata, Some((position, &envelope, retain_from)))
-            .await?;
+        self.persist_with_state(
+            &metadata,
+            Some((position, &envelope, retain_from)),
+            state_mutations,
+        )
+        .await?;
         state.append_committed(
             position,
             EnvelopeMessage::new(envelope, message.execution_context.clone()),

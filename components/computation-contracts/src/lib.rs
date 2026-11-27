@@ -15,6 +15,7 @@ mod bootstrap_session;
 pub mod codec;
 mod component_data;
 mod component_reference;
+pub mod component_state;
 mod component_update;
 mod configuration_constraint;
 mod consumer_progress;

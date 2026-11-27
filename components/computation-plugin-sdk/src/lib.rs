@@ -27,6 +27,7 @@ pub mod bootstrap;
 pub mod bootstrap_coordination;
 mod bounded_bootstrap;
 mod component;
+pub mod component_state;
 pub mod configuration;
 pub mod consumer;
 pub mod consumer_progress;
@@ -81,6 +82,7 @@ pub use component::{
     NativeDurableOutput, NativeInputBindings, NativeManagement, NativeService, NativeSink,
     NativeSource, NativeTransformer,
 };
+pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};
 pub use configuration::{ConfigDefinition, ConfigDetails, ConfigOption};
 pub use consumer::{ConsumerMode, NativeConsumer, NativeTransactionalConsumer};
 pub use consumer_progress::NativeConsumerProgress;

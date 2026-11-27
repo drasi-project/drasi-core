@@ -135,6 +135,9 @@ pub struct NativeServices {
     pub identity: Option<Arc<super::IdentityResource>>,
     pub processing: Option<Arc<super::NativeProcessingResource>>,
     pub source_bootstrap: Option<Arc<super::NativeSourceBootstrapResource>>,
+    /// Durable component state. A source with admission and no explicit
+    /// state keeps its state with its admission journal.
+    pub state: Option<drasi_lib::computation::v1::ComponentState>,
 }
 
 /// The bound services of one construction after the Host prepared them.
@@ -153,6 +156,7 @@ struct Bindings {
         Option<drasi_lib::computation::v1::OutputCatalogue>,
     )>,
     consumer: bool,
+    state: Option<drasi_lib::computation::v1::ComponentState>,
 }
 
 impl NativeFactory {
@@ -783,6 +787,7 @@ impl NativeFactory {
                     .source_bootstrap
                     .map(|coordinator| (coordinator, false, None)),
                 consumer: false,
+                state: services.state,
             },
         )
     }
@@ -1080,8 +1085,26 @@ impl NativeFactory {
             processing,
             source_bootstrap,
             consumer,
+            state,
         } = bindings;
         let services = &self.metadata.capabilities.services;
+        anyhow::ensure!(
+            state.is_none() || services.component_state,
+            "native factory does not declare component state"
+        );
+        // A declared state service of an admitted source lives with its journal.
+        let state = match (state, &admission) {
+            (Some(state), _) => Some(state),
+            (None, Some(admission))
+                if services.component_state && admission.identity().persistent() =>
+            {
+                Some(admission.component_state()?)
+            }
+            _ => None,
+        };
+        let state = state
+            .map(super::component_state::ComponentStateBinding::new)
+            .transpose()?;
         // The declared capabilities of the bindings this construction holds,
         // for the plugin's describer: an admission channel's producer
         // identity and a processing provider's durability.
@@ -1255,6 +1278,7 @@ impl NativeFactory {
             .map(|progress| progress.binding.table());
         let snapshots_table = output_snapshots.as_ref().map(|binding| binding.table());
         let credentials_table = credentials.as_ref().map(|binding| binding.table());
+        let state_table = state.as_ref().map(|binding| binding.table());
         let create =
             |processing: *const abi::processing::ProcessingV1,
              coordinator: *const abi::bootstrap_coordination::BootstrapCoordinatorHandle,
@@ -1271,6 +1295,7 @@ impl NativeFactory {
                     processing,
                     coordinator,
                     credentials: pointer(&credentials_table),
+                    state: pointer(&state_table),
                     consumer: u32::from(consumer),
                     ..abi::services::ServiceBindingsV1::none()
                 };
@@ -1350,6 +1375,7 @@ impl NativeFactory {
         let component = component
             .with_identity(activation_identity)
             .with_credentials(credentials)
+            .with_component_state(state)
             .with_source_coordinator(source_coordinator)
             .with_processing(processing)
             .with_output_snapshots(output_snapshots)
@@ -1486,6 +1512,7 @@ impl ComponentFactory for NativeFactory {
                         "consumer" => services.consumer.is_some(),
                         "output_snapshots" => services.output_snapshot_reads,
                         "identity" => services.activation_credentials || services.credentials,
+                        "state" => services.component_state,
                         "processing" => self.metadata.capabilities.indexed_processing,
                         _ => false,
                     },
@@ -1736,6 +1763,29 @@ impl ComponentFactory for NativeFactory {
             },
         );
         request.update_directive = directive;
+        let state = if bound("state") {
+            let provider = context
+                .resources::<drasi_lib::computation::v1::QueryIndexProviderResource>("state")
+                .map_err(ComponentCreationError::terminal)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| {
+                    ComponentCreationError::terminal(anyhow::anyhow!(
+                        "missing native component state storage"
+                    ))
+                })?;
+            Some(
+                drasi_lib::computation::v1::ComponentState::open(
+                    provider.0.as_ref(),
+                    context.graph_id.as_ref(),
+                    &context.component_id,
+                )
+                .await
+                .map_err(ComponentCreationError::retryable)?,
+            )
+        } else {
+            None
+        };
         let bindings = Bindings {
             admission,
             source_progress,
@@ -1747,6 +1797,7 @@ impl ComponentFactory for NativeFactory {
             source_bootstrap: source_bootstrap
                 .map(|coordinator| (coordinator, true, Some(running))),
             consumer: false,
+            state,
         };
         if self.consumer_mode().is_some() {
             let resource = context

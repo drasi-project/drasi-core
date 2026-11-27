@@ -91,6 +91,10 @@ pub struct AdmitRequest<'a> {
     /// Waits for graph activation, mailbox and journal capacity instead of
     /// answering `Busy` or `CapacityExhausted` (see [`NativeAdmission::admit_wait`]).
     pub wait: bool,
+    /// Component state mutations committed with the input
+    /// (see [`NativeAdmission::admit_with_state`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state: Vec<drasi_computation_contracts::component_state::StateMutation>,
 }
 
 /// Admission operations one bound capability may have outstanding at once.
@@ -333,7 +337,53 @@ impl NativeAdmission {
         sequence: u64,
         input: &drasi_computation_contracts::EnvelopeMessage,
     ) -> Result<AdmissionReceipt, AdmissionError> {
-        self.admit_request(session, sequence, input, false).await
+        self.admit_request(session, sequence, input, false, Vec::new())
+            .await
+    }
+
+    /// Admits one envelope and commits the component's state mutations in
+    /// the same transaction, failing fast like [`Self::admit`]. The state
+    /// service must be bound (`HostServices::component_state`). A retained
+    /// retry returns the original receipt without applying `state` again.
+    pub async fn admit_with_state(
+        &self,
+        session: &ProducerSession,
+        sequence: u64,
+        input: &ChangeEnvelope,
+        state: Vec<drasi_computation_contracts::component_state::StateMutation>,
+    ) -> Result<AdmissionReceipt, AdmissionError> {
+        self.admit_request(
+            session,
+            sequence,
+            &drasi_computation_contracts::EnvelopeMessage::new(
+                input.clone(),
+                crate::telemetry::ExecutionContext::current(),
+            ),
+            false,
+            state,
+        )
+        .await
+    }
+
+    /// [`Self::admit_with_state`] with the back-pressure of [`Self::admit_wait`].
+    pub async fn admit_wait_with_state(
+        &self,
+        session: &ProducerSession,
+        sequence: u64,
+        input: &ChangeEnvelope,
+        state: Vec<drasi_computation_contracts::component_state::StateMutation>,
+    ) -> Result<AdmissionReceipt, AdmissionError> {
+        self.admit_request(
+            session,
+            sequence,
+            &drasi_computation_contracts::EnvelopeMessage::new(
+                input.clone(),
+                crate::telemetry::ExecutionContext::current(),
+            ),
+            true,
+            state,
+        )
+        .await
     }
 
     /// Admits one envelope together with its execution context with
@@ -344,7 +394,8 @@ impl NativeAdmission {
         sequence: u64,
         input: &drasi_computation_contracts::EnvelopeMessage,
     ) -> Result<AdmissionReceipt, AdmissionError> {
-        self.admit_request(session, sequence, input, true).await
+        self.admit_request(session, sequence, input, true, Vec::new())
+            .await
     }
 
     async fn admit_request(
@@ -353,13 +404,17 @@ impl NativeAdmission {
         sequence: u64,
         input: &drasi_computation_contracts::EnvelopeMessage,
         wait: bool,
+        state: Vec<drasi_computation_contracts::component_state::StateMutation>,
     ) -> Result<AdmissionReceipt, AdmissionError> {
+        drasi_computation_contracts::component_state::validate_mutations(&state)
+            .map_err(invalid)?;
         let envelope = self.codec.encode(&input.envelope).map_err(invalid)?;
         let payload = encode(&AdmitRequest {
             session: session.clone(),
             sequence,
             envelope: envelope.into(),
             wait,
+            state,
         })?;
         let operation = crate::telemetry::ExecutionContext::current();
         let contextual = !input.execution_context.is_empty() || !operation.is_empty();

@@ -27,6 +27,7 @@ mod recovery;
 mod replay;
 mod retirement;
 mod shared;
+mod state;
 pub use admission::{
     AdmissionOptions, AdmissionReceipt, AdmissionRejection, ProducerSession, ProducerStatus,
 };
@@ -1273,6 +1274,17 @@ impl QosChannel {
         metadata: &Metadata,
         append: Option<(u64, &ChangeEnvelope, u64)>,
     ) -> Result<(), PipeError> {
+        self.persist_with_state(metadata, append, &[]).await
+    }
+
+    /// Commits metadata, an optional appended record and component state
+    /// mutations in one transaction.
+    async fn persist_with_state(
+        &self,
+        metadata: &Metadata,
+        append: Option<(u64, &ChangeEnvelope, u64)>,
+        state: &[super::StateMutation],
+    ) -> Result<(), PipeError> {
         let Some(store) = self.storage()? else {
             return Ok(());
         };
@@ -1300,6 +1312,20 @@ impl QosChannel {
         let result = store
             .transaction
             .run(async {
+                // A refused state commit stages nothing, so it is checked first.
+                if let Err(error) = super::component_state::stage_state(
+                    store
+                        .transaction
+                        .resources()
+                        .indexes()
+                        .element_index
+                        .as_ref(),
+                    state,
+                )
+                .await?
+                {
+                    return Ok(Err(error));
+                }
                 if let Some((position, bytes, floor)) = &record {
                     store
                         .transaction
@@ -1316,9 +1342,16 @@ impl QosChannel {
                     .expect("validated transaction")
                     .stage_checkpoint(&store.checkpoint_key(), metadata.head, Some(&bytes))
                     .await?;
-                Ok(())
+                Ok(Ok(()))
             })
             .await;
+        let result = match result {
+            Ok(Err(refused)) => {
+                return Err(PipeError::Backend(refused.into()));
+            }
+            Ok(Ok(())) => Ok(()),
+            Err(error) => Err(error),
+        };
         result.map_err(|error| {
             if !store.transaction.recovery_required() {
                 PipeError::Backend(error.into())

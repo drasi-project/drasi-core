@@ -168,6 +168,8 @@ pub struct ServiceBindings {
     pub processing: Option<crate::NativeProcessing>,
     /// On-demand credentials from the bound identity resource.
     pub credentials: Option<crate::identity::CredentialService>,
+    /// Durable component state.
+    pub state: Option<crate::ComponentStateService>,
 }
 
 impl ServiceBindings {
@@ -199,6 +201,10 @@ impl ServiceBindings {
         self.credentials = Some(credentials);
         self
     }
+    pub fn with_state(mut self, state: crate::ComponentStateService) -> Self {
+        self.state = Some(state);
+        self
+    }
     /// The declared services this binding set uses.
     fn check(
         &self,
@@ -220,6 +226,10 @@ impl ServiceBindings {
         anyhow::ensure!(
             self.credentials.is_none() || services.credentials,
             "native factory does not declare on-demand credentials"
+        );
+        anyhow::ensure!(
+            self.state.is_none() || services.component_state,
+            "native factory does not declare component state"
         );
         anyhow::ensure!(
             self.consumer_progress.is_some() == services.consumer_progress,
@@ -1638,6 +1648,9 @@ unsafe extern "C" fn create_component(
                     .then(|| unsafe {
                         crate::identity::CredentialService::from_borrowed(bindings.credentials)
                     })
+                    .transpose()?,
+                state: (!bindings.state.is_null())
+                    .then(|| unsafe { crate::ComponentStateService::from_borrowed(bindings.state) })
                     .transpose()?,
             };
             services.check(declared, metadata.capabilities.indexed_processing)?;

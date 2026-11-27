@@ -206,6 +206,7 @@ async fn apply(
             let scope = drasi_lib::observability::ExecutionScope::capture()
                 .with_context(frame.contexts.operation);
             let session = &request.session;
+            let state = request.state;
             response(
                 scope
                     .scope(async {
@@ -213,11 +214,21 @@ async fn apply(
                             // Same back-pressure as the context-free path below.
                             admission.wait_active().await?;
                             admission
-                                .admit_message_wait(session, request.sequence, &message)
+                                .admit_message_wait_with_state(
+                                    session,
+                                    request.sequence,
+                                    &message,
+                                    state,
+                                )
                                 .await
                         } else {
                             admission
-                                .admit_message(session, request.sequence, &message)
+                                .admit_message_with_state(
+                                    session,
+                                    request.sequence,
+                                    &message,
+                                    state,
+                                )
                                 .await
                         }
                     })
@@ -241,19 +252,30 @@ async fn apply(
                 .decode(&request.envelope)
                 .map_err(anyhow::Error::from)?;
             let session = &request.session;
+            let message = drasi_lib::computation::v1::EnvelopeMessage::new(
+                envelope,
+                drasi_lib::observability::ExecutionContext::current(),
+            );
             response(if request.wait {
                 // Back-pressure: wait for the bound mailbox, then for mailbox and
                 // journal capacity. Both waits are side-effect free until submission.
                 match admission.wait_active().await {
                     Ok(()) => {
                         admission
-                            .admit_wait(session, request.sequence, &envelope)
+                            .admit_message_wait_with_state(
+                                session,
+                                request.sequence,
+                                &message,
+                                request.state,
+                            )
                             .await
                     }
                     Err(error) => Err(error),
                 }
             } else {
-                admission.admit(session, request.sequence, &envelope).await
+                admission
+                    .admit_message_with_state(session, request.sequence, &message, request.state)
+                    .await
             })
         }
         _ => Err(Failure::protocol("unknown admission request")),

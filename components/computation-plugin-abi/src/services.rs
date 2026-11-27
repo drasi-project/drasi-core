@@ -31,6 +31,9 @@ pub struct ServiceBindingsV1 {
     /// On-demand credentials from the component's bound identity resource,
     /// present when the factory declares the service and an identity is bound.
     pub credentials: *const identity::HostCredentialsV1,
+    /// Durable component state, present when the factory declares the service
+    /// and the Host has storage for it.
+    pub state: *const component_state::ComponentStateV1,
     /// Nonzero when the Host-owned consumer delivery service is bound.
     pub consumer: u32,
     pub reserved: u32,
@@ -48,6 +51,7 @@ impl ServiceBindingsV1 {
             processing: ptr::null(),
             coordinator: ptr::null(),
             credentials: ptr::null(),
+            state: ptr::null(),
             consumer: 0,
             reserved: 0,
         }
@@ -55,7 +59,8 @@ impl ServiceBindingsV1 {
 }
 
 /// Host-owned source admission. An ADMIT request carries `wait`
-/// (back-pressure instead of `Busy`/`CapacityExhausted`).
+/// (back-pressure instead of `Busy`/`CapacityExhausted`) and may carry
+/// component state mutations committed with the admitted input.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SourceAdmissionV1 {
@@ -88,7 +93,7 @@ mod tests {
     #[test]
     fn one_binding_table_carries_every_service() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 7 * pointer);
+        assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 8 * pointer);
         assert_eq!(size_of::<SourceAdmissionV1>(), 16 + 6 * pointer);
         assert_eq!(size_of::<PluginVTable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<FactoryVTable>(), 16 + 4 * pointer);
@@ -99,6 +104,7 @@ mod tests {
             none.admission.is_null()
                 && none.processing.is_null()
                 && none.credentials.is_null()
+                && none.state.is_null()
                 && none.consumer == 0
         );
         assert_eq!(ABI_VERSION, "0.1.0");

@@ -514,6 +514,10 @@ pub struct HostServices {
     /// a bounded context during an activation (`ServiceBindings::credentials`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub credentials: bool,
+    /// Durable component-scoped key-value state
+    /// (`ServiceBindings::state`); sources and sinks only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub component_state: bool,
 }
 
 impl HostServices {
@@ -550,6 +554,10 @@ impl HostServices {
         anyhow::ensure!(
             !self.sink_batching || role == ComponentRole::Sink,
             "host-owned batching requires a native sink"
+        );
+        anyhow::ensure!(
+            !self.component_state || matches!(role, ComponentRole::Source | ComponentRole::Sink),
+            "component state requires a native source or sink"
         );
         // Contradictions: each pair names two owners of the same fact.
         anyhow::ensure!(

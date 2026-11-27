@@ -711,6 +711,8 @@ pub struct NativeComponentProxy {
     /// On-demand credentials, open from START until STOP completes and
     /// during an erasing DISPOSE.
     credentials: Option<super::identity::CredentialBinding>,
+    /// Durable component state; erased after an erasing DISPOSE succeeds.
+    component_state: Option<super::component_state::ComponentStateBinding>,
     stop: tokio::sync::Mutex<StopState>,
     disposal: tokio::sync::Mutex<RetirementState>,
     update: tokio::sync::Mutex<Option<updates::UpdateState>>,
@@ -1089,6 +1091,7 @@ impl NativeComponentProxy {
             input_bindings: Vec::new(),
             identity: None,
             credentials: None,
+            component_state: None,
             stop: tokio::sync::Mutex::new(StopState::default()),
             disposal: tokio::sync::Mutex::new(RetirementState::default()),
             update: tokio::sync::Mutex::new(None),
@@ -1224,6 +1227,13 @@ impl NativeComponentProxy {
         credentials: Option<super::identity::CredentialBinding>,
     ) -> Self {
         self.credentials = credentials;
+        self
+    }
+    pub(super) fn with_component_state(
+        mut self,
+        state: Option<super::component_state::ComponentStateBinding>,
+    ) -> Self {
+        self.component_state = state;
         self
     }
     pub(super) fn with_output_snapshots(
@@ -2316,7 +2326,13 @@ impl ComputationComponent for NativeComponentProxy {
                     processing.open().await?;
                 }
             }
-            self.run_dispose(&request).await
+            self.run_dispose(&request).await?;
+            // The plugin may read its state while erasing; the Host removes it
+            // after, idempotently on a retried disposal.
+            if let Some(binding) = &self.component_state {
+                binding.erase().await?;
+            }
+            Ok(())
         }
         .await;
         if let Some(binding) = &self.credentials {

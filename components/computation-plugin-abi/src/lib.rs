@@ -86,6 +86,7 @@ pub mod activation_credentials;
 pub mod batching;
 pub mod bootstrap;
 pub mod bootstrap_coordination;
+pub mod component_state;
 pub mod configuration;
 pub mod consumer;
 pub mod consumer_progress;

@@ -706,6 +706,12 @@ Changing admission settings or the channel definition on reopen is rejected
 until explicit transition policies exist. Raw `publish` cannot bypass sessions
 to append new input on an admission-enabled channel.
 
+A source keeps its own durable key-value state in the same journal storage
+(`SourceAdmission::component_state`, the plugin `component_state` service), and
+`SourceAdmission::admit_with_state` commits state mutations in the same
+transaction as the admitted input. A retained retry returns the original
+receipt without applying the state again.
+
 Fast channels do not enable this service: they create no producer ledger, hash
 no payloads and gain no admission worker. Existing metadata without admission
 keeps its prior serialized shape.

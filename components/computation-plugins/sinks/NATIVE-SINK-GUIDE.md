@@ -24,8 +24,12 @@ what is different for sinks.
 
 A sink declares its Host services once, in `Capabilities::services`:
 `consumer` (the `Consumer/External` or transactional profile below),
-`sink_batching` (Host-collected batches), `output_snapshot_reads` and
-`activation_credentials` (with `Factory::activation_credentials`). Every bound
+`sink_batching` (Host-collected batches), `output_snapshot_reads`,
+`activation_credentials` (with `Factory::activation_credentials`) and
+`component_state` (durable key-value state kept by the Host in a `state`
+index-provider resource, erased by the Host on an erasing disposal; use it for
+application data such as remote task IDs, not for delivery progress, which
+the Host owns). Every bound
 service reaches `Factory::create` together in `ServiceBindings`. A consumer
 cannot also declare Host-owned batching; any other combination may be
 declared and bound together.

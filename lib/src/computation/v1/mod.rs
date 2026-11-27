@@ -238,6 +238,7 @@ mod control;
 pub use control::*;
 mod entities;
 pub use entities::*;
+mod component_state;
 mod consumer_recovery;
 mod delivery;
 pub use delivery::*;
@@ -360,6 +361,7 @@ pub use bounded_pipe::*;
 pub use broadcast_pipe::*;
 pub use codec::*;
 pub use component::*;
+pub use component_state::*;
 pub use composite_bootstrap::{
     CompositeBootstrapProvider, MAX_COMPOSITE_BOOTSTRAP_PROVIDERS,
     MAX_COMPOSITE_BOOTSTRAP_WATERMARKS,

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use crate::computation::v1::StateMutation;
 use tokio::sync::{mpsc, oneshot, Notify};
 
 const PENDING_REQUESTS: usize = 16;
@@ -18,6 +19,7 @@ enum Request {
         session: ProducerSession,
         sequence: u64,
         input: EnvelopeMessage,
+        state: Vec<StateMutation>,
         operation_context: ExecutionContext,
         wait: bool,
         reply: Reply<AdmissionReceipt>,
@@ -197,6 +199,12 @@ impl SourceAdmission {
         }))
     }
 
+    /// This source's component state, kept in the admission journal's storage
+    /// so that [`Self::admit_with_state`] commits it with admitted input.
+    pub fn component_state(&self) -> anyhow::Result<crate::computation::v1::ComponentState> {
+        crate::computation::v1::ComponentState::admission(self.channel.clone())
+    }
+
     /// Permanently delete the bound journal (see [`QosChannel::erase`]). The
     /// graph calls this when it erases a source whose admission journal is a
     /// graph-owned resource.
@@ -326,6 +334,39 @@ impl SourceAdmission {
         sequence: u64,
         input: &EnvelopeMessage,
     ) -> Result<AdmissionReceipt, PipeError> {
+        self.admit_message_with_state(session, sequence, input, Vec::new())
+            .await
+    }
+
+    /// [`Self::admit`] that commits the source's component state mutations in
+    /// the same transaction as the input (see [`crate::computation::v1::ComponentState`]).
+    /// A retained retry returns the original receipt without applying `state`
+    /// again.
+    pub async fn admit_with_state(
+        &self,
+        session: &ProducerSession,
+        sequence: u64,
+        input: &ChangeEnvelope,
+        state: Vec<StateMutation>,
+    ) -> Result<AdmissionReceipt, PipeError> {
+        self.admit_message_with_state(
+            session,
+            sequence,
+            &EnvelopeMessage::new(input.clone(), ExecutionContext::current()),
+            state,
+        )
+        .await
+    }
+
+    pub async fn admit_message_with_state(
+        &self,
+        session: &ProducerSession,
+        sequence: u64,
+        input: &EnvelopeMessage,
+        state: Vec<StateMutation>,
+    ) -> Result<AdmissionReceipt, PipeError> {
+        drasi_computation_contracts::component_state::validate_mutations(&state)
+            .map_err(|error| PipeError::Backend(error.into()))?;
         let input = self.timed_input(input)?;
         self.submit(
             |reply| {
@@ -339,6 +380,7 @@ impl SourceAdmission {
                     session: session.clone(),
                     sequence,
                     input,
+                    state,
                     operation_context: ExecutionContext::current(),
                     wait: false,
                     reply,
@@ -399,6 +441,21 @@ impl SourceAdmission {
         sequence: u64,
         input: &EnvelopeMessage,
     ) -> Result<AdmissionReceipt, PipeError> {
+        self.admit_message_wait_with_state(session, sequence, input, Vec::new())
+            .await
+    }
+
+    /// [`Self::admit_message_wait`] with component state mutations committed
+    /// in the same transaction as the input.
+    pub async fn admit_message_wait_with_state(
+        &self,
+        session: &ProducerSession,
+        sequence: u64,
+        input: &EnvelopeMessage,
+        state: Vec<StateMutation>,
+    ) -> Result<AdmissionReceipt, PipeError> {
+        drasi_computation_contracts::component_state::validate_mutations(&state)
+            .map_err(|error| PipeError::Backend(error.into()))?;
         self.channel.check()?;
         self.channel
             .storage()?
@@ -434,6 +491,7 @@ impl SourceAdmission {
                 session: session.clone(),
                 sequence,
                 input: input.clone(),
+                state: state.clone(),
                 operation_context: operation_context.clone(),
                 wait: true,
                 reply,
@@ -752,6 +810,7 @@ impl AdmissionLease {
                 session,
                 sequence,
                 mut input,
+                state: state_mutations,
                 operation_context,
                 wait,
                 mut reply,
@@ -823,12 +882,25 @@ impl AdmissionLease {
                             match state {
                                 Some(state) => {
                                     channel
-                                        .admit_locked(state, &session, sequence, &input, validate)
+                                        .admit_locked(
+                                            state,
+                                            &session,
+                                            sequence,
+                                            &input,
+                                            &state_mutations,
+                                            validate,
+                                        )
                                         .await
                                 }
                                 None => {
                                     channel
-                                        .admit_validated(&session, sequence, &input, validate)
+                                        .admit_validated(
+                                            &session,
+                                            sequence,
+                                            &input,
+                                            &state_mutations,
+                                            validate,
+                                        )
                                         .await
                                 }
                             }

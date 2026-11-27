@@ -1,0 +1,206 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! A sink plugin's durable component state, kept by the Host in an index
+//! provider: it survives reconstruction over the same storage (a process
+//! restart), refuses commits beyond its bounds without applying them, and an
+//! erasing disposal removes it.
+
+#[path = "common/hooks.rs"]
+mod hooks;
+
+use anyhow::{Context, Result};
+use async_trait::async_trait;
+use drasi_computation_plugin_sdk::{self as sdk};
+use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
+use drasi_host_sdk::computation::{NativeComponentProxy, NativePlugin, NativeServices};
+use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_lib::computation::v1::*;
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
+
+const SINK_ID: &str = "4f1b2c3d-5e6f-5a7b-8c9d-0e1f2a3b4c5d";
+const GRAPH: &str = "component-state";
+
+/// The counter value each handled input read before it committed the next.
+fn observed() -> &'static Mutex<Vec<u64>> {
+    static OBSERVED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    &OBSERVED
+}
+
+struct Factory;
+impl sdk::Factory for Factory {
+    fn configuration_details(&self) -> sdk::ConfigDetails {
+        sdk::ConfigDetails::default()
+    }
+    fn describe(&self, _request: &sdk::wire::DescribeRequest) -> Result<sdk::ComponentDescription> {
+        Ok(sdk::ComponentDescription::undeclared())
+    }
+    fn metadata(&self) -> sdk::FactoryMetadata {
+        sdk::FactoryMetadata {
+            implementation: ImplementationIdentity::try_new("probe/stateful-sink", "1")
+                .expect("test implementation"),
+            role: ComponentRole::Sink,
+            configuration_version: 1,
+            configuration: sdk::ConfigSchema::default(),
+            ports: vec![PortDescriptor::new(
+                PortId::try_new("in").expect("test port"),
+                PortDirection::Input,
+                GraphChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+            completion: Some(SinkCompletion::Handled),
+            capabilities: sdk::Capabilities {
+                erases_owned_state: true,
+                services: sdk::HostServices {
+                    component_state: true,
+                    ..Default::default()
+                },
+                ..sdk::Capabilities::default()
+            },
+        }
+    }
+    fn create(
+        &self,
+        request: &sdk::CreateRequest,
+        _: sdk::ControlSender,
+        services: sdk::ServiceBindings,
+    ) -> Result<sdk::CreatedComponent> {
+        Ok(sdk::Component::Sink(Box::new(Sink {
+            descriptor: self.metadata().descriptor(request.id.clone())?,
+            state: services.state.context("component state is bound")?,
+        }))
+        .into())
+    }
+}
+
+struct Sink {
+    descriptor: ComponentDescriptor,
+    state: sdk::ComponentStateService,
+}
+#[async_trait]
+impl sdk::NativeComponent for Sink {
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    fn configuration(&self) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({}))
+    }
+    sdk::passive_lifecycle!();
+}
+#[async_trait]
+impl sdk::NativeSink for Sink {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+    async fn handle(&mut self, _input: InputEnvelope) -> Result<()> {
+        let count = match self.state.get("handled").await? {
+            Some(bytes) => u64::from_be_bytes(bytes.as_slice().try_into()?),
+            None => 0,
+        };
+        observed().lock().expect("observed lock").push(count);
+        // A commit beyond the bounds is refused whole: the counter stays.
+        let refused = self
+            .state
+            .commit(vec![
+                sdk::StateMutation::put("handled", (count + 1).to_be_bytes().to_vec()),
+                sdk::StateMutation::put("", Vec::new()),
+            ])
+            .await;
+        anyhow::ensure!(refused.is_err(), "an invalid key must refuse the commit");
+        self.state
+            .commit(vec![sdk::StateMutation::put(
+                "handled",
+                (count + 1).to_be_bytes().to_vec(),
+            )])
+            .await?;
+        Ok(())
+    }
+}
+
+fn provider(directory: &Path) -> RocksDbComputationProvider {
+    RocksDbComputationProvider::new(
+        directory,
+        RocksIndexOptions::new(false, false, Default::default()),
+    )
+}
+
+fn input(sequence: u64) -> Result<InputEnvelope> {
+    Ok(InputEnvelope {
+        execution_context: Default::default(),
+        port: PortId::try_new("in")?,
+        envelope: GraphChangeCodec::encode_change(
+            SourceChange::Insert {
+                element: Element::Node {
+                    metadata: ElementMetadata {
+                        reference: ElementReference::new(SINK_ID, &format!("e{sequence}")),
+                        labels: Arc::from([Arc::from("Item")]),
+                        effective_from: sequence,
+                    },
+                    properties: Default::default(),
+                },
+            },
+            StreamId::try_new("source/out")?,
+            sequence,
+            None,
+        )?,
+    })
+}
+
+async fn sink(plugin: &NativePlugin, directory: &Path) -> Result<NativeComponentProxy> {
+    let id = ComponentId::try_new(SINK_ID)?;
+    let state = ComponentState::open(&provider(directory), GRAPH, &id).await?;
+    let mut sink = plugin.factories()[0].create_component_with_services(
+        id,
+        serde_json::json!({}),
+        sdk::Scope {
+            instance_id: GRAPH.into(),
+            graph_id: GRAPH.into(),
+            generation: 1,
+        },
+        NativeServices {
+            state: Some(state),
+            ..Default::default()
+        },
+    )?;
+    sink.initialize(&hooks::initialize_ctx()).await?;
+    sink.start(&hooks::start_ctx()).await?;
+    Ok(sink)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sink_state_survives_reconstruction_and_an_erasing_disposal_removes_it() -> Result<()> {
+    let plugin = NativePlugin::from_definition(sdk::PluginDefinition::new(
+        "probe/component-state",
+        "1",
+        vec![Arc::new(Factory)],
+        vec![GraphChangeCodec::schema()],
+    )?)?;
+    let directory = tempfile::tempdir()?;
+    for (sequence, erase) in [(1, false), (2, false), (3, true)] {
+        let mut sink = sink(&plugin, directory.path()).await?;
+        sink.handle(input(sequence)?).await?;
+        sink.stop(&hooks::stop_ctx()).await?;
+        let context = if erase {
+            hooks::erase_ctx()
+        } else {
+            hooks::dispose_ctx()
+        };
+        sink.dispose(&context).await?;
+    }
+    assert_eq!(
+        *observed().lock().expect("observed lock"),
+        [0, 1, 2],
+        "the counter persisted"
+    );
+    let id = ComponentId::try_new(SINK_ID)?;
+    let reopened = ComponentState::open(&provider(directory.path()), GRAPH, &id).await?;
+    assert!(
+        reopened.keys().await?.is_empty(),
+        "erasure removed the state"
+    );
+    reopened.shutdown().await?;
+    Ok(())
+}

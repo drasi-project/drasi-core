@@ -47,6 +47,16 @@ A source whose only work is network admission refuses new input while paused
 - Only contradictory declarations are refused: single-owner with
   consumer-group progress, admission with a progress owner, coordination
   without exactly one progress mode.
+- Keep resume or deduplication state that is not a replay position (seen IDs,
+  TTL schedules, poll times) in the Host's durable component state: declare
+  `component_state` and use `ServiceBindings::state` (`get`, `keys`, atomic
+  `commit` within the bounds of `component_state`). With durable admission
+  the state lives with the admission journal; commit it with the input it
+  describes (`NativeAdmission::admit_with_state`/`admit_wait_with_state`), so
+  state and input never diverge after a crash. Without admission, bind a
+  `state` index-provider resource. Restore state at Start. The Host erases it
+  on an erasing disposal; Stop and restart keep it. Replay positions belong in
+  committed consumer progress, not in component state.
 
 ## Management
 
