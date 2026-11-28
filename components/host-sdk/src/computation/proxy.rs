@@ -98,7 +98,7 @@ impl PluginReply {
             self.contexts
                 .as_ref()
                 .is_none_or(|contexts| contexts.len() == count),
-            "native output context count mismatch"
+            "output context count mismatch"
         );
         Ok(())
     }
@@ -109,7 +109,7 @@ impl PluginReply {
             Some(contexts) => contexts
                 .get(index)
                 .cloned()
-                .ok_or_else(|| anyhow::anyhow!("native output context index out of range")),
+                .ok_or_else(|| anyhow::anyhow!("output context index out of range")),
             None => Ok(if self.timing_unavailable {
                 ExecutionContext::default().with_handled_branch(
                     drasi_lib::observability::HandledBranchContext::Unavailable(
@@ -217,7 +217,7 @@ mod failure_tests {
         ] {
             let error = operation_failure(Failure {
                 code,
-                message: "retained native cause".into(),
+                message: "retained cause".into(),
                 retryable,
                 data: None,
                 delivery: None,
@@ -235,11 +235,11 @@ mod failure_tests {
                 .find_map(|source| source.downcast_ref::<Failure>())
                 .unwrap();
             assert_eq!(source.code, code);
-            assert_eq!(source.message, "retained native cause");
+            assert_eq!(source.message, "retained cause");
             assert_eq!(
                 error.chain().any(|cause| cause.is::<ComponentPanic>()),
                 code == abi::status::PANICKED,
-                "only native PANICKED marks the generation as damaged"
+                "only PANICKED marks the generation as damaged"
             );
         }
     }
@@ -283,7 +283,7 @@ impl RemoteComponent {
                 && table.configuration.is_some()
                 && table.bind_control.is_some()
                 && table.begin.is_some(),
-            "incomplete native component table"
+            "incomplete component table"
         );
         Ok(Self {
             raw,
@@ -395,7 +395,7 @@ impl RemoteComponent {
         self.ensure_open(code)?;
         anyhow::ensure!(
             input.len() <= abi::MAX_MESSAGE_BYTES,
-            "native operation input exceeds size limit"
+            "operation input exceeds size limit"
         );
         let mut operation = abi::OperationHandle::null();
         unsafe {
@@ -435,7 +435,7 @@ impl RemoteComponent {
     ) -> anyhow::Result<PluginOperation> {
         anyhow::ensure!(
             input.len() <= abi::MAX_MESSAGE_BYTES,
-            "native operation input exceeds size limit"
+            "operation input exceeds size limit"
         );
         let current = ExecutionContext::current();
         let has_timing = current.handled_branch().is_some()
@@ -454,7 +454,7 @@ impl RemoteComponent {
             let mut resolver = self
                 .timing_resolver
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native timing resolver poisoned"))?;
+                .map_err(|_| anyhow::anyhow!("timing resolver poisoned"))?;
             if let Some(fresh) = fresh_timing {
                 *resolver = Some(fresh);
                 self.has_timing_resolver.store(true, Ordering::Release);
@@ -491,7 +491,7 @@ impl RemoteComponent {
             });
         }
         if has_timing && !self.timing_gap_reported.swap(true, Ordering::AcqRel) {
-            log::warn!("Native component lacks a valid timing transport for this operation; propagation coverage is unavailable (terminal host handling remains observable)");
+            log::warn!("Component lacks a valid timing transport for this operation; propagation coverage is unavailable (terminal host handling remains observable)");
         }
         let current = current.without_handled_branch();
         let stripped = has_timing.then(|| {
@@ -510,7 +510,7 @@ impl RemoteComponent {
             || contexts.iter().any(|context| !context.is_empty());
         anyhow::ensure!(
             !requested || extension.is_some(),
-            "native execution context transport is unsupported"
+            "execution context transport is unsupported"
         );
         let encoded = requested
             .then(|| telemetry_transport::encode_request(&current, contexts, input))
@@ -610,19 +610,13 @@ impl RemoteComponent {
             () = cancellation.cancelled() => return Err(LifecycleError::cancelled().into()),
         };
         reply.check_contexts(0)?;
-        anyhow::ensure!(
-            reply.is_empty(),
-            "native unit operation returned unexpected data"
-        );
+        anyhow::ensure!(reply.is_empty(), "unit operation returned unexpected data");
         Ok(())
     }
     pub(super) async fn unit(&self, code: u32, input: &[u8]) -> anyhow::Result<()> {
         let reply = self.call(code, input).await?;
         reply.check_contexts(0)?;
-        anyhow::ensure!(
-            reply.is_empty(),
-            "native unit operation returned unexpected data"
-        );
+        anyhow::ensure!(reply.is_empty(), "unit operation returned unexpected data");
         Ok(())
     }
     async fn unit_inputs(
@@ -633,10 +627,7 @@ impl RemoteComponent {
     ) -> anyhow::Result<()> {
         let reply = self.call_inputs(code, input, contexts).await?;
         reply.check_contexts(0)?;
-        anyhow::ensure!(
-            reply.is_empty(),
-            "native unit operation returned unexpected data"
-        );
+        anyhow::ensure!(reply.is_empty(), "unit operation returned unexpected data");
         Ok(())
     }
     fn revoke_control(&self) {
@@ -1000,7 +991,7 @@ impl PluginComponentProxy {
             (actual.descriptor == descriptor
                 || actual.descriptor == metadata.data_descriptor(request.id.clone())?)
                 && actual.capabilities == metadata.capabilities,
-            "constructed native component changed its descriptor/capabilities"
+            "constructed component changed its descriptor/capabilities"
         );
         anyhow::ensure!(
             actual
@@ -1008,7 +999,7 @@ impl PluginComponentProxy {
                 .keys()
                 .collect::<std::collections::BTreeSet<_>>()
                 == metadata.capabilities.output_queries.iter().collect(),
-            "constructed native component changed its query read declarations"
+            "constructed component changed its query read declarations"
         );
         metadata.configuration.validate(&inner.configuration()?)?;
         if let Some(progress) = &mut bindings.progress {
@@ -1021,7 +1012,7 @@ impl PluginComponentProxy {
                 drasi_plugin_sdk::progress::decode(&bytes)?;
             anyhow::ensure!(
                 recovery.version == abi::recovery::VERSION,
-                "unsupported native source recovery declaration"
+                "unsupported source recovery declaration"
             );
             progress.retention = recovery.retention;
         }
@@ -1035,7 +1026,7 @@ impl PluginComponentProxy {
                 drasi_plugin_sdk::consumer_progress::decode(&bytes)?;
             anyhow::ensure!(
                 recovery.version == abi::consumer_progress::VERSION,
-                "unsupported native consumer progress declaration"
+                "unsupported consumer progress declaration"
             );
             progress.retention = recovery.retention;
             let mut raw = abi::consumer_progress::InputPositionPolicyV1::null();
@@ -1048,7 +1039,7 @@ impl PluginComponentProxy {
             progress.position_policy = unsafe { super::input_position::from_borrowed(raw)? };
             anyhow::ensure!(
                 progress.position_policy.is_some() == recovery.position_policy,
-                "native producer changed its declared input position policy"
+                "producer changed its declared input position policy"
             );
         }
         Ok(Self {
@@ -1138,9 +1129,7 @@ impl PluginComponentProxy {
             .metadata
             .capabilities
             .bootstrap_input()
-            .ok_or_else(|| {
-                anyhow::anyhow!("native transformer does not declare provider bootstrap")
-            })?;
+            .ok_or_else(|| anyhow::anyhow!("transformer does not declare provider bootstrap"))?;
         self.bootstrap = Some(Box::new(super::bootstrap_consumer::BootstrapBinding::new(
             resource,
             input.clone(),
@@ -1275,8 +1264,8 @@ impl PluginComponentProxy {
         if !self.metadata.capabilities.management {
             return Ok(self);
         }
-        let extension = extension
-            .context("native component declares management without the negotiated extension")?;
+        let extension =
+            extension.context("component declares management without the negotiated extension")?;
         extension
             .header
             .validate::<abi::management::PluginManagementV1>()?;
@@ -1285,7 +1274,7 @@ impl PluginComponentProxy {
                 && extension.reserved == 0
                 && extension.assess.is_some()
                 && extension.apply.is_some(),
-            "invalid native management extension"
+            "invalid management extension"
         );
         self.management = Some(extension);
         Ok(self)
@@ -1345,7 +1334,7 @@ impl PluginComponentProxy {
                 && extension.reserved == 0
                 && extension.policy.is_some()
                 && self.metadata.role == ComponentRole::Sink,
-            "invalid native sink batching extension"
+            "invalid sink batching extension"
         );
         self.batching = Some(extension);
         self.batching()?;
@@ -1370,7 +1359,7 @@ impl PluginComponentProxy {
         let api = self
             .query_api
             .as_ref()
-            .context("native component does not expose a query read capability")?;
+            .context("component does not expose a query read capability")?;
         self.query_api = Some(api.with_graph_result_catalog(catalog, mode, capacity)?);
         Ok(())
     }
@@ -1381,7 +1370,7 @@ impl PluginComponentProxy {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.activated && !self.pending && self.query_construction.is_none(),
-            "ordinary query resources must bind once before activation"
+            "configured query resources must bind once before activation"
         );
         self.query_bootstrap = construction.bootstrap.clone();
         if let Some(clock) = &construction.scheduling {
@@ -1393,7 +1382,7 @@ impl PluginComponentProxy {
         let api = self
             .query_api
             .as_ref()
-            .context("native query has no query reader")?;
+            .context("query has no query reader")?;
         if let Some(counter) = &construction.transport_sequence {
             self.processing
                 .as_ref()
@@ -1497,7 +1486,7 @@ impl PluginComponentProxy {
             return match processing.close().await {
                 Ok(()) => Err(error),
                 Err(cleanup) => Err(drasi_lib::error::OperationFailures::new(
-                    "native processing preparation and cleanup failed",
+                    "processing preparation and cleanup failed",
                     vec![error, cleanup],
                 )
                 .into()),
@@ -1535,7 +1524,7 @@ impl PluginComponentProxy {
         let result: wire::OutputBatch<'_> = wire::decode(&reply)?;
         anyhow::ensure!(
             result.query_observation.is_none() || self.metadata.capabilities.query_observations,
-            "native component returned undeclared query observations"
+            "component returned undeclared query observations"
         );
         let observation = result
             .query_observation
@@ -1543,7 +1532,7 @@ impl PluginComponentProxy {
             .transpose()?;
         anyhow::ensure!(
             !result.pending || self.metadata.capabilities.continuations,
-            "native component returned undeclared continuation work"
+            "component returned undeclared continuation work"
         );
         reply.check_contexts(result.outputs.len())?;
         let total = result.outputs.len();
@@ -1598,11 +1587,11 @@ impl PluginComponentProxy {
         );
         anyhow::ensure!(
             self.metadata.capabilities.transactional,
-            "native component is not a transaction participant"
+            "component is not a transaction participant"
         );
         anyhow::ensure!(
             !self.metadata.capabilities.input_binding_updates,
-            "native transaction steps cannot receive graph input-binding updates"
+            "transaction steps cannot receive graph input-binding updates"
         );
         let schema = |direction| -> anyhow::Result<Arc<Schema>> {
             let port = self
@@ -1610,12 +1599,12 @@ impl PluginComponentProxy {
                 .ports()
                 .iter()
                 .find(|port| port.direction() == direction)
-                .ok_or_else(|| anyhow::anyhow!("missing native transaction port"))?;
+                .ok_or_else(|| anyhow::anyhow!("missing transaction port"))?;
             self.schemas
                 .iter()
                 .find(|schema| schema.descriptor() == port.schema())
                 .cloned()
-                .ok_or_else(|| anyhow::anyhow!("missing native transaction schema"))
+                .ok_or_else(|| anyhow::anyhow!("missing transaction schema"))
         };
         let input = schema(PortDirection::Input)?;
         let output = schema(PortDirection::Output)?;
@@ -1633,7 +1622,7 @@ impl PluginComponentProxy {
 /// every other control message to the native component.
 struct BootstrapControl {
     bootstrap: Arc<dyn ControlHandler>,
-    native: Option<Arc<dyn ControlHandler>>,
+    handler: Option<Arc<dyn ControlHandler>>,
 }
 
 #[async_trait]
@@ -1649,8 +1638,8 @@ impl ControlHandler for BootstrapControl {
         ) {
             return self.bootstrap.on_message(message, control).await;
         }
-        match &self.native {
-            Some(native) => native.on_message(message, control).await,
+        match &self.handler {
+            Some(handler) => handler.on_message(message, control).await,
             None => Ok(()),
         }
     }
@@ -1803,7 +1792,7 @@ impl ComputationComponent for PluginComponentProxy {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.metadata.capabilities.input_binding_updates,
-            "native component does not support input-binding updates"
+            "component does not support input-binding updates"
         );
         self.inner
             .unit(abi::operation::BIND_INPUTS, &wire::encode(&bindings)?)
@@ -1862,7 +1851,7 @@ impl ComputationComponent for PluginComponentProxy {
         Some(Arc::new(PluginWorkerFailures(self.inner.clone())))
     }
     fn control_handler(&self) -> Option<Arc<dyn ControlHandler>> {
-        let native = self
+        let handler = self
             .metadata
             .capabilities
             .control
@@ -1870,9 +1859,9 @@ impl ComputationComponent for PluginComponentProxy {
         let bootstrap = match (&self.bootstrap_relay, &self.snapshot_server) {
             (Some(relay), _) => relay.clone() as Arc<dyn ControlHandler>,
             (None, Some(server)) => server.clone() as Arc<dyn ControlHandler>,
-            (None, None) => return native,
+            (None, None) => return handler,
         };
-        Some(Arc::new(BootstrapControl { bootstrap, native }))
+        Some(Arc::new(BootstrapControl { bootstrap, handler }))
     }
     fn requires_readiness_confirmation(&self) -> bool {
         self.metadata.capabilities.readiness
@@ -1928,7 +1917,7 @@ impl ComputationComponent for PluginComponentProxy {
                 .get_mut()
                 .as_ref()
                 .is_none_or(updates::UpdateState::permits_activation),
-            "native component cannot start with an unfinished or damaging update"
+            "component cannot start with an unfinished or damaging update"
         );
         if self.inner.stopping.load(Ordering::Acquire)
             || self.inner.retiring.load(Ordering::Acquire)
@@ -1954,14 +1943,14 @@ impl ComputationComponent for PluginComponentProxy {
                 || self.metadata.capabilities.bootstrap_optional
                 || unconnected
                 || self.bootstrap.is_some(),
-            "native bootstrap consumer requires a bound provider"
+            "bootstrap consumer requires a bound provider"
         );
         anyhow::ensure!(
             !self
                 .bootstrap
                 .as_ref()
                 .is_some_and(|binding| binding.needs_cleanup()),
-            "native bootstrap requires successful cleanup before restarting"
+            "bootstrap requires successful cleanup before restarting"
         );
         if self.metadata.capabilities.durable_bootstrap.is_some()
             || self.metadata.capabilities.bootstrap_optional
@@ -1991,7 +1980,7 @@ impl ComputationComponent for PluginComponentProxy {
                 .inner
                 .control
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native control binding poisoned"))?;
+                .map_err(|_| anyhow::anyhow!("control binding poisoned"))?;
             if let Some(error) = &binding.error {
                 return Err(operation_failure(error.clone()));
             }
@@ -2107,7 +2096,7 @@ impl ComputationComponent for PluginComponentProxy {
                     .committed_input_progress
                     .is_some())
         {
-            let error = result.expect_err("native initialization failed");
+            let error = result.expect_err("initialization failed");
             let scope = context.scope();
             let cleanup = StopContext::new(
                 OperationScope::new(
@@ -2122,7 +2111,7 @@ impl ComputationComponent for PluginComponentProxy {
             return match self.stop(&cleanup).await {
                 Ok(()) => Err(error),
                 Err(cleanup) => Err(drasi_lib::error::OperationFailures::new(
-                    "native startup and owned initialization cleanup failed",
+                    "startup and owned initialization cleanup failed",
                     vec![error, cleanup],
                 )
                 .into()),
@@ -2138,7 +2127,7 @@ impl ComputationComponent for PluginComponentProxy {
             if let Some(processing) = &mut self.processing {
                 if let Err(cleanup) = processing.close().await {
                     return Err(drasi_lib::error::OperationFailures::new(
-                        "native startup and indexed processing cleanup failed",
+                        "startup and indexed processing cleanup failed",
                         vec![result.expect_err("startup failed"), cleanup],
                     )
                     .into());
@@ -2222,7 +2211,7 @@ impl ComputationComponent for PluginComponentProxy {
             self.stop.get_mut().operation.take();
             anyhow::ensure!(
                 result.map_err(lifecycle_failure)?.is_empty(),
-                "native unit operation returned unexpected data"
+                "unit operation returned unexpected data"
             );
             self.stop.get_mut().completed = true;
         }
@@ -2244,7 +2233,7 @@ impl ComputationComponent for PluginComponentProxy {
         self.inner
             .timing_resolver
             .lock()
-            .map_err(|_| anyhow::anyhow!("native timing resolver poisoned"))?
+            .map_err(|_| anyhow::anyhow!("timing resolver poisoned"))?
             .take();
         self.inner
             .has_timing_resolver
@@ -2267,11 +2256,11 @@ impl ComputationComponent for PluginComponentProxy {
         let erase = context.erases_owned_state();
         anyhow::ensure!(
             !erase || self.metadata.capabilities.erases_owned_state,
-            "native component does not support permanent state removal"
+            "component does not support permanent state removal"
         );
         anyhow::ensure!(
             self.stop.get_mut().cleanup_complete && !self.inner.stopping.load(Ordering::Acquire),
-            "native disposal requires successfully stopped work"
+            "disposal requires successfully stopped work"
         );
         self.inner
             .cancel_operations_except(Some(abi::operation::DISPOSE));
@@ -2339,7 +2328,7 @@ impl ComputationComponent for PluginComponentProxy {
             (Ok(()), Ok(())) => Ok(()),
             (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
             (Err(error), Err(cleanup)) => Err(drasi_lib::error::OperationFailures::new(
-                "native state erasure and processing cleanup failed",
+                "state erasure and processing cleanup failed",
                 vec![error, cleanup],
             )
             .into()),
@@ -2369,7 +2358,7 @@ impl PluginComponentProxy {
         state.operation.take();
         anyhow::ensure!(
             result.map_err(lifecycle_failure)?.is_empty(),
-            "native disposal returned unexpected data"
+            "disposal returned unexpected data"
         );
         state.completed = true;
         if let Some(source) = self
@@ -2463,7 +2452,7 @@ impl Transformer for PluginComponentProxy {
             None => {
                 anyhow::ensure!(
                     bindings.destinations().is_empty(),
-                    "native transformer does not track durable output destinations"
+                    "transformer does not track durable output destinations"
                 );
             }
         }
@@ -2607,7 +2596,7 @@ impl EnvelopeSink for PluginComponentProxy {
             .collect::<Vec<_>>();
         let policy = self
             .batching()?
-            .ok_or_else(|| anyhow::anyhow!("native batching is disabled"))?;
+            .ok_or_else(|| anyhow::anyhow!("batching is disabled"))?;
         policy.validate_inputs(&inputs)?;
         let batch = inputs
             .iter()
@@ -2640,7 +2629,7 @@ impl EnvelopeSink for PluginComponentProxy {
         }
     }
     fn completion(&self) -> SinkCompletion {
-        self.metadata.completion.expect("native sink role")
+        self.metadata.completion.expect("sink role")
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let scope = drasi_lib::observability::ExecutionScope::for_input(&input.execution_context);
@@ -2679,7 +2668,7 @@ impl SnapshotConsumer for PluginComponentProxy {
                 .capabilities
                 .snapshot_inputs
                 .contains(&input.port),
-            "native sink input {} does not support snapshot replacement",
+            "sink input {} does not support snapshot replacement",
             input.port
         );
         self.inner
@@ -2812,16 +2801,16 @@ impl TransactionalTransformer for PluginTransactionalProxy {
     ) -> anyhow::Result<ChangeEnvelope> {
         anyhow::ensure!(
             context.step_id() == self.component.descriptor.id(),
-            "native transaction step identity mismatch"
+            "transaction step identity mismatch"
         );
         anyhow::ensure!(
             input.changes().schema() == self.input.descriptor(),
-            "native transaction input schema mismatch"
+            "transaction input schema mismatch"
         );
         let output = super::transaction::run(&self.component, input, context).await?;
         anyhow::ensure!(
             output.changes().schema() == self.output.descriptor(),
-            "native transaction output schema mismatch"
+            "transaction output schema mismatch"
         );
         Ok(output)
     }

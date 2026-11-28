@@ -27,7 +27,7 @@ fn fixture_id(name: &str) -> ComponentId {
         "liar" => 8,
         "another-component" => 9,
         "bad" => 10,
-        "native" => 11,
+        "plugin" => 11,
         "flaky" => 12,
         "mismatch" => 13,
         "inventory" => 14,
@@ -953,7 +953,7 @@ async fn external_replacement_is_rejected_before_retiring_the_current_output() {
     let fixture = started_fixture(1, 1).await;
     let control = fixture.core.computation_control().unwrap();
     let catalogue = fixture.core.output_catalogue().unwrap();
-    let current = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let current = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
 
     let desired = control.desired_snapshot();
     let replacement = desired
@@ -962,7 +962,7 @@ async fn external_replacement_is_rejected_before_retiring_the_current_output() {
         .components
         .remove(0);
     let ComponentConstruction::External { .. } = &replacement.construction else {
-        panic!("native external source")
+        panic!("external source")
     };
     let error = control
         .preview(
@@ -1201,9 +1201,9 @@ async fn started_fixture_with(epoch: u128, value: i64, registration: Registratio
             .await
             .unwrap(),
     );
-    let state = Shared::new("native", epoch, 8);
+    let state = Shared::new("plugin", epoch, 8);
     state.apply("a", value);
-    let source = fixture_source("native", &state, registration, "out");
+    let source = fixture_source("plugin", &state, registration, "out");
     let snapshot_provider = source
         .readers
         .ports()
@@ -1289,7 +1289,7 @@ async fn graph_state_changes_retire_pending_reads_without_a_registry_update() {
     let control = fixture.core.computation_control().unwrap();
     let (state, changes) = tokio::sync::watch::channel(GraphState::Running);
     let catalogue = OutputCatalogue::from_publications(control.subscribe_registry(), changes);
-    let output = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let output = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     let pending = pending_snapshot(&fixture, &output).await;
     state.send_replace(GraphState::CleanupRequired);
     assert_retired(bounded(pending).await.unwrap());
@@ -1299,7 +1299,7 @@ async fn graph_state_changes_retire_pending_reads_without_a_registry_update() {
             .core
             .output_catalogue()
             .unwrap()
-            .resolve(&endpoint("native", "out"))
+            .resolve(&endpoint("plugin", "out"))
             .unwrap()
             .snapshot()
             .await
@@ -1315,12 +1315,12 @@ async fn graph_state_changes_retire_pending_reads_without_a_registry_update() {
 async fn stop_and_restart_retire_existing_handles_and_pending_reads() {
     let fixture = started_fixture(1, 1).await;
     let catalogue = fixture.core.output_catalogue().unwrap();
-    let old = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let old = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     assert_eq!(old.snapshot().await.unwrap().records().len(), 1);
 
     let pending = pending_snapshot(&fixture, &old).await;
     bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
@@ -1330,12 +1330,12 @@ async fn stop_and_restart_retire_existing_handles_and_pending_reads() {
     assert_retired(old.committed_head().await);
 
     bounded(fixture.core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
     assert_retired(old.snapshot().await);
-    let current = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let current = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     assert_eq!(current.snapshot().await.unwrap().records().len(), 1);
     fixture.core.shutdown().await.unwrap();
 }
@@ -1352,7 +1352,7 @@ async fn absent_capabilities_are_retired_with_their_generation_not_reported_abse
     )
     .await;
     let catalogue = fixture.core.output_catalogue().unwrap();
-    let handle = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let handle = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     assert!(matches!(
         handle.snapshot().await,
         Err(OutputReadError::Absent { .. })
@@ -1363,7 +1363,7 @@ async fn absent_capabilities_are_retired_with_their_generation_not_reported_abse
     ));
 
     bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
@@ -1376,12 +1376,12 @@ async fn absent_capabilities_are_retired_with_their_generation_not_reported_abse
     );
     assert_retired(handle.catch_up().await);
     bounded(fixture.core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
     assert_retired(handle.snapshot().await);
-    let current = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let current = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     assert!(matches!(
         current.snapshot().await,
         Err(OutputReadError::Absent { .. })
@@ -1393,7 +1393,7 @@ async fn absent_capabilities_are_retired_with_their_generation_not_reported_abse
 async fn replacement_never_serves_the_replacements_data_through_an_old_handle() {
     let fixture = started_fixture(1, 1).await;
     let catalogue = fixture.core.output_catalogue().unwrap();
-    let old = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let old = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     let old_epoch = old.snapshot().await.unwrap().cursor().epoch();
 
     let report = bounded(apply_graph_topology(&fixture.core, |topology| {
@@ -1404,12 +1404,12 @@ async fn replacement_never_serves_the_replacements_data_through_an_old_handle() 
     assert!(report.applied && report.error.is_none(), "{report:?}");
     assert_retired(old.snapshot().await);
     assert!(fixture.snapshot_provider.upgrade().is_none());
-    let successor = Shared::new("native", 2, 8);
+    let successor = Shared::new("plugin", 2, 8);
     successor.apply("a", 1);
     successor.apply("b", 2);
     let replacement = add_source(
         &fixture.core,
-        fixture_source("native", &successor, BOTH, "out"),
+        fixture_source("plugin", &successor, BOTH, "out"),
     )
     .await;
     bounded(replacement.start()).await.unwrap();
@@ -1417,7 +1417,7 @@ async fn replacement_never_serves_the_replacements_data_through_an_old_handle() 
     assert_retired(old.snapshot().await);
     assert_retired(old.replay_after(&old_cursor(&old_epoch)).await);
     assert!(fixture.snapshot_provider.upgrade().is_none());
-    let current = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let current = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     let snapshot = current.snapshot().await.unwrap();
     assert_eq!(snapshot.records().len(), 2);
     assert_ne!(snapshot.cursor().epoch(), old_epoch);
@@ -1429,8 +1429,8 @@ fn old_cursor(epoch: &uuid::Uuid) -> OutputCursor {
         GraphProducerIdentity::for_epoch(
             "output-tests".into(),
             "output-tests".into(),
-            fixture_id("native"),
-            StreamId::try_new("native/out").unwrap(),
+            fixture_id("plugin"),
+            StreamId::try_new("plugin/out").unwrap(),
             *epoch,
             false,
         )
@@ -1444,7 +1444,7 @@ fn old_cursor(epoch: &uuid::Uuid) -> OutputCursor {
 async fn removal_and_shutdown_retire_handles_and_release_providers() {
     let fixture = started_fixture(1, 1).await;
     let catalogue = fixture.core.output_catalogue().unwrap();
-    let old = catalogue.resolve(&endpoint("native", "out")).unwrap();
+    let old = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
     let pending = pending_snapshot(&fixture, &old).await;
 
     let report = bounded(apply_graph_topology(&fixture.core, |topology| {
@@ -1457,7 +1457,7 @@ async fn removal_and_shutdown_retire_handles_and_release_providers() {
     assert_retired(old.snapshot().await);
     assert!(fixture.snapshot_provider.upgrade().is_none());
     assert!(matches!(
-        catalogue.resolve(&endpoint("native", "out")),
+        catalogue.resolve(&endpoint("plugin", "out")),
         Err(OutputReadError::UnknownOutput(_))
     ));
     fixture.core.shutdown().await.unwrap();
@@ -1467,7 +1467,7 @@ async fn removal_and_shutdown_retire_handles_and_release_providers() {
         .core
         .output_catalogue()
         .unwrap()
-        .resolve(&endpoint("native", "out"))
+        .resolve(&endpoint("plugin", "out"))
         .unwrap();
     let pending = pending_snapshot(&fixture, &handle).await;
     bounded(fixture.core.shutdown()).await.unwrap();

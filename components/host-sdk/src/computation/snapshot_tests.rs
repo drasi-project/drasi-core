@@ -205,7 +205,7 @@ impl SnapshotConsumer for Sink {
 
 fn plugin(claim: Claim) -> anyhow::Result<Arc<PluginLibrary>> {
     PluginLibrary::from_definition(sdk::PluginDefinition::new(
-        "native-snapshot-test",
+        "plugin-snapshot-test",
         "1",
         vec![Arc::new(Factory(claim))],
         vec![GraphChangeCodec::schema()],

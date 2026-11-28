@@ -124,7 +124,7 @@ fn grouping_element_reference_and_compound_values_share_the_contract() {
     let other = element("other", 1);
     assert_ne!(
         before, after,
-        "ordinary Element equality includes mutable values"
+        "plain Element equality includes mutable values"
     );
     assert_contract(&before, &after, true);
     assert_contract(&before, &other, false);

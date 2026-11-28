@@ -67,7 +67,7 @@ const COMPONENTS: &[(&str, u128)] = &[
     ("expand", 11),
     ("decode", 12),
     ("parse", 13),
-    ("ordinary", 14),
+    ("plain", 14),
     ("query", 15),
     ("rows", 16),
     ("second-container", 17),
@@ -1277,20 +1277,17 @@ async fn construction_rejects_empty_duplicate_unregistered_and_non_atomic_defini
 async fn participating_implementation_remains_usable_as_a_plain_transformer() {
     let probe = Arc::new(Probe::default());
     let factory = ArithmeticFactory(probe.clone());
-    let mut ordinary = factory
-        .create(&step("ordinary", json!({"add":2})))
+    let mut plain = factory
+        .create(&step("plain", json!({"add":2})))
         .expect("construct");
-    ordinary
+    plain
         .start(&lifecycle_contexts::start())
         .await
         .expect("start");
-    let output = ordinary.transform(input(1, 3)).await.expect("standalone");
+    let output = plain.transform(input(1, 3)).await.expect("standalone");
     assert_eq!(values(&output[0].envelope, "value"), [5]);
     assert_eq!(probe.standalone_calls.load(Ordering::SeqCst), 1);
-    ordinary
-        .stop(&lifecycle_contexts::stop())
-        .await
-        .expect("stop");
+    plain.stop(&lifecycle_contexts::stop()).await.expect("stop");
 }
 
 struct FiniteSource {

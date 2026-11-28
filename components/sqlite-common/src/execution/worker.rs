@@ -249,12 +249,12 @@ fn run_init_sql(connection: &Connection, sql: &str) -> Result<()> {
     }));
     let result = connection
         .execute_batch(sql)
-        .context("native SQLite initSql failed");
+        .context("SQLite initSql failed");
     connection.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
     result?;
     anyhow::ensure!(
         connection.is_autocommit(),
-        "native SQLite initSql left a transaction open"
+        "SQLite initSql left a transaction open"
     );
     Ok(())
 }
@@ -319,7 +319,7 @@ impl Database {
             )?;
             anyhow::ensure!(
                 !file.is_empty(),
-                "native SQLite replay requires an actual persistent database file"
+                "SQLite replay requires an actual persistent database file"
             );
             connection.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=FULL; BEGIN EXCLUSIVE; COMMIT;")?;
             if let Some(sql) = &options.init_sql {
@@ -331,7 +331,7 @@ impl Database {
                     connection.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
                 anyhow::ensure!(
                     mode.eq_ignore_ascii_case("wal"),
-                    "native SQLite could not enable WAL mode (journal_mode is {mode})"
+                    "SQLite could not enable WAL mode (journal_mode is {mode})"
                 );
             }
             if let Some(sql) = &options.init_sql {
@@ -343,7 +343,7 @@ impl Database {
             )?;
             anyhow::ensure!(
                 !has_journal,
-                "native SQLite cannot disable replay on a journal-owned database"
+                "SQLite cannot disable replay on a journal-owned database"
             );
         }
         let capture = Arc::new(Mutex::new(Capture {
@@ -490,7 +490,7 @@ impl Database {
                         }
                     }
                     Ok(_) => {}
-                    Err(error) => log::error!("Native SQLite capture poisoned: {error}"),
+                    Err(error) => log::error!("SQLite capture poisoned: {error}"),
                 }
             },
         ));
@@ -795,7 +795,7 @@ impl Database {
             // table must not take a reserved journal name.
             anyhow::ensure!(
                 self.reserved.borrow().as_ref() == Some(&self.reserved_objects()?),
-                "native SQLite DDL cannot create or rename __drasi_ objects"
+                "SQLite DDL cannot create or rename __drasi_ objects"
             );
         }
         let schema = if identity != self.identity {
@@ -806,7 +806,7 @@ impl Database {
                     anyhow::ensure!(connection.execute(
                         "UPDATE __drasi_journal_state_v1 SET source_schema=?1 WHERE singleton=1 AND source_schema=?2",
                         rusqlite::params![encoded, journal.schema],
-                    )? == 1, "native SQLite stored capture identity changed unexpectedly");
+                    )? == 1, "SQLite stored capture identity changed unexpectedly");
                     Ok(())
                 })?;
             }
@@ -1005,15 +1005,15 @@ fn scoped(
         let command = runtime.block_on(async {
             tokio::select! {
                 biased;
-                _ = abort.wait_for(|aborted| *aborted) => anyhow::bail!("native SQLite transaction aborted by Stop"),
-                _ = stop.wait_for(|stopped| *stopped), if !drain => anyhow::bail!("native SQLite transaction stopped"),
-                _ = tokio::time::sleep_until(deadline) => anyhow::bail!("native SQLite transaction deadline exceeded"),
-                command = commands.recv() => command.context("native SQLite transaction abandoned"),
+                _ = abort.wait_for(|aborted| *aborted) => anyhow::bail!("SQLite transaction aborted by Stop"),
+                _ = stop.wait_for(|stopped| *stopped), if !drain => anyhow::bail!("SQLite transaction stopped"),
+                _ = tokio::time::sleep_until(deadline) => anyhow::bail!("SQLite transaction deadline exceeded"),
+                command = commands.recv() => command.context("SQLite transaction abandoned"),
             }
         })?;
         anyhow::ensure!(
             !database.connection.is_autocommit(),
-            "native SQLite transaction was rolled back"
+            "SQLite transaction was rolled back"
         );
         match command {
             TransactionCommand::Execute {
@@ -1075,7 +1075,7 @@ pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
     })?;
     anyhow::ensure!(
         journal.head == 0 && journal.retired == 0,
-        "native SQLite cannot replace an initialized source with a fresh snapshot"
+        "SQLite cannot replace an initialized source with a fresh snapshot"
     );
     if !snapshot_rows(
         &database,
@@ -1095,7 +1095,7 @@ pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
 fn validate_snapshot_owner(owner: &SourceProgressSnapshot, generation: u64) -> Result<()> {
     anyhow::ensure!(
         owner.recovered && owner.failure.is_none() && owner.reset_generation == generation,
-        "native SQLite snapshot consumer is failed, reset or not recovered"
+        "SQLite snapshot consumer is failed, reset or not recovered"
     );
     Ok(())
 }
@@ -1145,7 +1145,7 @@ fn snapshot_rows(
                 anyhow::ensure!(
                     bincode::serialized_size(&change)?
                         <= database.config.transactions.max_bytes.get() as u64,
-                    "native SQLite snapshot row exceeds byte limit"
+                    "SQLite snapshot row exceeds byte limit"
                 );
                 ordinal = ordinal
                     .checked_add(1)
@@ -1174,7 +1174,7 @@ fn snapshot_rows(
                                 },
                             }
                         }
-                    }).await.context("native SQLite snapshot deadline exceeded")?
+                    }).await.context("SQLite snapshot deadline exceeded")?
                     })?;
                 if !sent {
                     return Ok(std::ops::ControlFlow::Break(()));
@@ -1407,7 +1407,7 @@ pub fn run(
                 },
                 changed = async {
                     match &mut updates {
-                        Some(progress) => progress.changed().await.context("native SQLite consumer progress closed"),
+                        Some(progress) => progress.changed().await.context("SQLite consumer progress closed"),
                         None => std::future::pending().await,
                     }
                 } => Wake::Progress(changed),
@@ -1453,11 +1453,9 @@ pub fn run(
                 continue;
             }
             Wake::Output(result) => {
-                result.context("native SQLite output closed")?.send(
-                    pending
-                        .take()
-                        .context("native SQLite pending output missing")?,
-                );
+                result
+                    .context("SQLite output closed")?
+                    .send(pending.take().context("SQLite pending output missing")?);
                 continue;
             }
             Wake::Command(Some(command)) => command,
@@ -1497,7 +1495,7 @@ pub fn run(
                     let table = capture
                         .tables
                         .get(&table)
-                        .context("native SQLite table is not captured by this source")?;
+                        .context("SQLite table is not captured by this source")?;
                     Ok(match table.rowid_alias {
                         Some(alias) => vec![alias.into()],
                         None => table.keys.clone(),
@@ -1568,9 +1566,7 @@ pub fn run(
                 if !matches!(result, Ok(true)) {
                     if database.fenced {
                         let failure = Failure(Arc::new(
-                            result
-                                .err()
-                                .context("native SQLite commit outcome is uncertain")?,
+                            result.err().context("SQLite commit outcome is uncertain")?,
                         ));
                         let _ = completed.send(Err(failure.clone().into()));
                         return Err(failure.into());
@@ -1578,7 +1574,7 @@ pub fn run(
                     if let Err(cleanup) = database.rollback() {
                         let error = match result {
                             Err(error) => drasi_contracts::OperationFailures::new(
-                                "native SQLite rollback failed",
+                                "SQLite rollback failed",
                                 vec![error, cleanup],
                             )
                             .into(),
@@ -1590,7 +1586,7 @@ pub fn run(
                     }
                 }
                 if let Err(Err(error)) = completed.send(result.map(|_| ())) {
-                    log::warn!("Native SQLite transaction failed after its caller left: {error:#}");
+                    log::warn!("SQLite transaction failed after its caller left: {error:#}");
                 }
                 pending = output;
             }
@@ -1611,6 +1607,6 @@ fn next_sequence(sequence: &AtomicU64) -> Result<u64> {
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
             value.checked_add(1)
         })
-        .map_err(|_| anyhow::anyhow!("native SQLite sequence exhausted"))?
+        .map_err(|_| anyhow::anyhow!("SQLite sequence exhausted"))?
         + 1)
 }

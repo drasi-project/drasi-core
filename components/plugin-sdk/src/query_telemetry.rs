@@ -115,7 +115,7 @@ fn finish_observation(
     result: QueryObservationResult,
 ) -> Result<()> {
     Arc::get_mut(&mut observation)
-        .ok_or_else(|| TelemetryError::Invalid("native query observation is still entered".into()))?
+        .ok_or_else(|| TelemetryError::Invalid("query observation is still entered".into()))?
         .finish(result)
 }
 
@@ -195,9 +195,7 @@ impl QueryScope {
         let thread = thread::current().id();
         if entries.threads.contains(&thread) {
             // Entered beneath another query scope; nesting would interleave them.
-            return Err(TelemetryError::Invalid(
-                "native query observation is busy".into(),
-            ));
+            return Err(TelemetryError::Invalid("query observation is busy".into()));
         }
         if entries.finish.is_some() {
             return Err(TelemetryError::Retired);
@@ -221,16 +219,13 @@ impl QueryScope {
                 entries.deferred_finish()
             }
             Err(_) => {
-                log::error!(
-                    "Leaving native query observation: {}",
-                    TelemetryError::Poisoned
-                );
+                log::error!("Leaving query observation: {}", TelemetryError::Poisoned);
                 None
             }
         };
         if let Some((observation, result)) = deferred {
             if let Err(error) = finish_observation(observation, result) {
-                log::error!("Finishing native query observation after scoped work: {error}");
+                log::error!("Finishing query observation after scoped work: {error}");
             }
         }
     }
@@ -293,7 +288,7 @@ impl QueryObservationGuard {
 impl Drop for QueryObservationGuard {
     fn drop(&mut self) {
         if let Err(error) = self.finish(QueryObservationOutcome::Cancelled, None) {
-            log::error!("Cancelling native query observation: {error}");
+            log::error!("Cancelling query observation: {error}");
         }
     }
 }
@@ -330,7 +325,7 @@ impl<F> Drop for QueryScopedFuture<F> {
     fn drop(&mut self) {
         let scope = self.scope.clone();
         if let Err(error) = scope.in_scope(|| drop(self.future.take())) {
-            log::error!("Entering native query scope for future cancellation: {error}");
+            log::error!("Entering query scope for future cancellation: {error}");
         }
     }
 }
@@ -395,7 +390,7 @@ where
 impl<F> Drop for WorkFuture<F> {
     fn drop(&mut self) {
         if let Err(error) = self.scope.in_scope(|| drop(self.future.take())) {
-            log::error!("Entering native processing work cancellation scope: {error}");
+            log::error!("Entering processing work cancellation scope: {error}");
         }
     }
 }

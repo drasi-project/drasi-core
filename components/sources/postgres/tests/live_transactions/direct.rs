@@ -117,36 +117,36 @@ impl ComputationComponent for PostgresTransactionSource {
         Ok(value)
     }
     async fn start(&mut self, context: &StartContext) -> Result<()> {
-        let mut native = plugin_lifecycle::StartContext::new(context.scope().clone(), None);
-        Ok(self.inner.start(&mut native).await?)
+        let mut plugin = plugin_lifecycle::StartContext::new(context.scope().clone(), None);
+        Ok(self.inner.start(&mut plugin).await?)
     }
     async fn stop(&mut self, context: &StopContext) -> Result<()> {
-        let native = plugin_lifecycle::StopContext::new(context.scope().clone(), context.mode());
-        Ok(self.inner.stop(&native).await?)
+        let plugin = plugin_lifecycle::StopContext::new(context.scope().clone(), context.mode());
+        Ok(self.inner.stop(&plugin).await?)
     }
     async fn initialize(&mut self, context: &InitializeContext) -> Result<()> {
-        let native = plugin_lifecycle::InitializeContext::new(context.scope().clone());
-        Ok(self.inner.initialize(&native).await?)
+        let plugin = plugin_lifecycle::InitializeContext::new(context.scope().clone());
+        Ok(self.inner.initialize(&plugin).await?)
     }
     /// The native source pauses at a transaction boundary while feedback
     /// keeps the replication connection alive.
     async fn pause(&mut self, context: &PauseContext) -> Result<()> {
-        let native = plugin_lifecycle::PauseContext::new(context.scope().clone());
-        Ok(self.inner.pause(&native).await?)
+        let plugin = plugin_lifecycle::PauseContext::new(context.scope().clone());
+        Ok(self.inner.pause(&plugin).await?)
     }
     async fn resume(&mut self, context: &ResumeContext) -> Result<()> {
-        let native = plugin_lifecycle::ResumeContext::new(context.scope().clone());
-        Ok(self.inner.resume(&native).await?)
+        let plugin = plugin_lifecycle::ResumeContext::new(context.scope().clone());
+        Ok(self.inner.resume(&plugin).await?)
     }
     /// Erasing disposal drops the managed slots this source owns.
     async fn dispose(&mut self, context: &DisposeContext) -> Result<()> {
-        let native = plugin_lifecycle::DisposeContext::new(
+        let plugin = plugin_lifecycle::DisposeContext::new(
             context.scope().clone(),
             context.reason(),
             context.intent(),
             context.attempt(),
         )?;
-        Ok(self.inner.dispose(&native).await?)
+        Ok(self.inner.dispose(&plugin).await?)
     }
 }
 

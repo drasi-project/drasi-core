@@ -322,10 +322,10 @@ impl EnvelopeSource for Source {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         match self.input.recv().await {
             Some(Event::Output(output)) => Ok(Some(output)),
-            Some(Event::Panic) => panic!("native processing panic"),
+            Some(Event::Panic) => panic!("processing panic"),
             Some(Event::AbiPanic) => Err(ComponentOperationError::new(
                 FailureDisposition::Retryable,
-                ComponentPanic::new(std::io::Error::other("retained native ABI panic")),
+                ComponentPanic::new(std::io::Error::other("retained ABI panic")),
             )
             .into()),
             None => Ok(None),
@@ -345,7 +345,7 @@ struct PanickingHandler;
 impl ControlHandler for PanickingHandler {
     async fn on_message(&self, message: PeerMessage, _: ComponentControl) -> anyhow::Result<()> {
         if matches!(message.notification, ControlNotification::Custom { .. }) {
-            panic!("native control panic");
+            panic!("control panic");
         }
         Ok(())
     }
@@ -1197,7 +1197,7 @@ struct DestructorService {
 }
 impl Drop for DestructorService {
     fn drop(&mut self) {
-        assert!(!self.panic_drop, "native destructor panic");
+        assert!(!self.panic_drop, "destructor panic");
     }
 }
 #[async_trait]
@@ -1360,7 +1360,7 @@ fn cpu_work_is_parallel_with_external_watchdog() {
             child.kill().unwrap();
             child.wait().unwrap();
             panic!(
-                "native CPU work was serialized; external watchdog terminated the probe\n{}",
+                "CPU work was serialized; external watchdog terminated the probe\n{}",
                 std::fs::read_to_string(output.path()).unwrap()
             );
         }

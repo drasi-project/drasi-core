@@ -57,7 +57,7 @@ impl Drop for HeldInput {
         if let Some((host, token)) = self.ownership {
             let status = unsafe { (host.release)(host.context, token) };
             if status != OK {
-                eprintln!("Native timing fixture release failed: {status}");
+                eprintln!("Timing fixture release failed: {status}");
             }
             unsafe { (host.release_context)(host.context) };
         }

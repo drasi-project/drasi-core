@@ -149,10 +149,10 @@ impl MySqlDecoder {
             } else {
                 std::str::from_utf8(column.name_ref())?
             };
-            anyhow::ensure!(!name.is_empty(), "native MySQL requires full column names");
+            anyhow::ensure!(!name.is_empty(), "MySQL requires full column names");
             let value = row
                 .as_ref(index)
-                .context("native MySQL requires complete row images")?;
+                .context("MySQL requires complete row images")?;
             let catalog = columns.map(|columns| &columns[index]);
             let hint = catalog.filter(|_| positional);
             let binary = hint.map_or(column.character_set() == 63, |column| {
@@ -214,10 +214,7 @@ impl MySqlDecoder {
             }
             properties.insert(name, value);
         }
-        anyhow::ensure!(
-            parts.len() == keys.len(),
-            "native MySQL key columns are missing"
-        );
+        anyhow::ensure!(parts.len() == keys.len(), "MySQL key columns are missing");
         let identity = crate::keys::transaction_element_id(database, name, &parts)?;
         Ok(Element::Node {
             metadata: ElementMetadata {

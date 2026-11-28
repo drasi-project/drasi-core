@@ -12,13 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The SQLite REST routes, shared by the legacy source and the native source.
+//! The SQLite REST routes of the SQLite source.
 //!
-//! [`run_rest_api`] keeps the legacy behaviour: no authentication, every row
-//! returned by `GET /api/tables/{table}`. [`router`] builds the same routes
-//! with [`RestOptions`]: bearer authentication, a body-size limit, a request
-//! deadline, a pause gate (503 with `Retry-After`), paging and the optional
-//! authenticated `/api/sql` route. The caller owns the listener and its
+//! [`router`] builds the routes with [`RestOptions`]: bearer authentication,
+//! a body-size limit, a request deadline, a pause gate (503 with
+//! `Retry-After`), paging and the optional authenticated `/api/sql` route. The caller owns the listener and its
 //! connection limits.
 
 use anyhow::{anyhow, Result};
@@ -120,28 +118,6 @@ pub struct RestOptions {
     pub retry_after_secs: u64,
 }
 
-impl RestOptions {
-    /// The legacy route set: unauthenticated, unpaged, no SQL route.
-    pub fn legacy(
-        tables: Option<Vec<String>>,
-        table_keys: Vec<TableKeyConfig>,
-        stopping: watch::Receiver<bool>,
-    ) -> Self {
-        Self {
-            tables,
-            table_keys,
-            authorize: None,
-            max_body_bytes: 2 * 1024 * 1024,
-            request_timeout: None,
-            paused: None,
-            stopping,
-            page_limit: None,
-            sql_api: false,
-            retry_after_secs: 1,
-        }
-    }
-}
-
 #[derive(Clone)]
 struct RestApiState {
     handle: Arc<dyn SqliteRestClient>,
@@ -197,26 +173,6 @@ pub enum SqlRequest {
 struct Page {
     limit: Option<usize>,
     offset: Option<usize>,
-}
-
-/// The legacy entry point: unauthenticated routes served with axum until
-/// `shutdown_rx` becomes true.
-pub async fn run_rest_api(
-    listener: tokio::net::TcpListener,
-    handle: impl SqliteRestClient + 'static,
-    tables: Option<Vec<String>>,
-    table_keys: Vec<TableKeyConfig>,
-    mut shutdown_rx: watch::Receiver<bool>,
-) -> std::io::Result<()> {
-    let router = router(
-        handle,
-        RestOptions::legacy(tables, table_keys, shutdown_rx.clone()),
-    );
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
-            let _ = shutdown_rx.wait_for(|stopped| *stopped).await;
-        })
-        .await
 }
 
 /// The SQLite routes with `options` applied.

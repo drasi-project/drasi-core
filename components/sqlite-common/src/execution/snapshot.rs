@@ -107,10 +107,10 @@ impl Shared {
 impl Drop for Shared {
     fn drop(&mut self) {
         if let Err(error) = self.cancel() {
-            log::error!("Native SQLite snapshot cancellation failed: {error:#}");
+            log::error!("SQLite snapshot cancellation failed: {error:#}");
         }
         if self.worker.get_mut().is_some() {
-            log::warn!("Native SQLite snapshot dropped without awaited cleanup");
+            log::warn!("SQLite snapshot dropped without awaited cleanup");
         }
     }
 }
@@ -186,7 +186,7 @@ impl SqliteSnapshot {
             .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?;
         anyhow::ensure!(
             !binding.active && binding.client.as_ref().and_then(Weak::upgrade).is_none(),
-            "native SQLite snapshot still belongs to another active client owner"
+            "SQLite snapshot still belongs to another active client owner"
         );
         binding.client = Some(Arc::downgrade(owner));
         Ok(())
@@ -201,7 +201,7 @@ impl SqliteSnapshot {
             handover.completed
                 && progress.bootstrap_complete
                 && journal::checkpoint(progress, &self.source, handover.epoch)?.is_some(),
-            "native SQLite initialization has no completed owner position"
+            "SQLite initialization has no completed owner position"
         );
         Ok(handover.epoch)
     }
@@ -278,7 +278,7 @@ impl SnapshotReader {
             .shared
             .join()
             .await?
-            .context("native SQLite snapshot did not complete")?;
+            .context("SQLite snapshot did not complete")?;
         *self
             .shared
             .handover
@@ -326,7 +326,7 @@ impl SqliteSnapshot {
                             &self.progress,
                             true
                         )?,
-                "native SQLite snapshot binding changed"
+                "SQLite snapshot binding changed"
             );
             let checkpoint = journal::checkpoint(&progress, &self.source, handover.epoch)?;
             anyhow::ensure!(
@@ -340,7 +340,7 @@ impl SqliteSnapshot {
                     && !progress
                         .checkpoints
                         .contains_key(&SourceProgressKey::Source(self.source.clone())),
-                "native SQLite handover ownership state is missing"
+                "SQLite handover ownership state is missing"
             );
         }
         let mut binding = self
@@ -455,7 +455,7 @@ impl SqliteSnapshot {
             let _owner = (client, owned_run);
             let result = worker::snapshot(work);
             if let Err(error) = &result {
-                log::error!("Native SQLite snapshot failed: {error:#}");
+                log::error!("SQLite snapshot failed: {error:#}");
             }
             result
         })
@@ -472,7 +472,7 @@ impl SqliteSnapshot {
             .shared
             .current()?
             .context("SQLite snapshot handover is missing")?;
-        anyhow::ensure!(handover.completed, "native SQLite snapshot is incomplete");
+        anyhow::ensure!(handover.completed, "SQLite snapshot is incomplete");
         Ok(vec![BootstrapWatermark {
             producer: None,
             stream: self.stream.clone(),
@@ -487,7 +487,7 @@ impl SqliteSnapshot {
             .shared
             .current()?
             .context("SQLite snapshot handover is missing")?;
-        anyhow::ensure!(handover.completed, "native SQLite snapshot is incomplete");
+        anyhow::ensure!(handover.completed, "SQLite snapshot is incomplete");
         Ok(Some(Bytes::from(serde_json::to_vec(&handover)?)))
     }
 

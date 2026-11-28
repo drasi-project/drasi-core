@@ -110,7 +110,7 @@ impl Lease {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, LeaseState>, Failure> {
         self.state.lock().map_err(|_| {
             self.poisoned.store(true, Ordering::Release);
-            Failure::failed("native output follow lease state is poisoned; the lease is fenced")
+            Failure::failed("output follow lease state is poisoned; the lease is fenced")
         })
     }
 
@@ -174,7 +174,7 @@ impl Lease {
             Slot::Closed => return Poll::Ready(Err(retired())),
             _ => {
                 return Poll::Ready(Err(Failure::protocol(
-                    "native output follow lease was already opened",
+                    "output follow lease was already opened",
                 )))
             }
         };
@@ -273,7 +273,7 @@ impl Lease {
         let Some(index) = state.produced.checked_add(1) else {
             return Self::fail(
                 state,
-                Outcome::Failed("native output follow item index is exhausted".into()),
+                Outcome::Failed("output follow item index is exhausted".into()),
             );
         };
         state.produced = index;
@@ -315,7 +315,7 @@ impl Lease {
         if matches!(state.slot, Slot::Opening(_)) {
             return Poll::Ready(Err(Failure::new(
                 abi::status::INVALID_ARGUMENT,
-                "native output follow lease has not been opened",
+                "output follow lease has not been opened",
             )));
         }
         if matches!(state.slot, Slot::Idle(_)) {
@@ -367,7 +367,7 @@ unsafe extern "C" fn open(
         let binding = instance.output_reads.as_ref().ok_or_else(|| {
             Failure::new(
                 abi::status::UNSUPPORTED,
-                "native component registered no output follow providers",
+                "component registered no output follow providers",
             )
         })?;
         let port = std::str::from_utf8(unsafe { transport::borrowed_bytes(port, 256)? })
@@ -383,7 +383,7 @@ unsafe extern "C" fn open(
             .ok_or_else(|| {
                 Failure::new(
                     abi::status::INVALID_ARGUMENT,
-                    format!("unknown native output port {port}"),
+                    format!("unknown output port {port}"),
                 )
             })?;
         let provider = binding
@@ -395,7 +395,7 @@ unsafe extern "C" fn open(
             .ok_or_else(|| {
                 Failure::new(
                     abi::status::UNSUPPORTED,
-                    format!("native output {port} has no snapshot-follow provider"),
+                    format!("output {port} has no snapshot-follow provider"),
                 )
             })?;
         unsafe {
@@ -446,7 +446,7 @@ unsafe extern "C" fn begin(
             binding.lease_count.fetch_sub(1, Ordering::AcqRel);
             return Err(Failure::new(
                 abi::status::BUSY,
-                "too many native output follow leases are active",
+                "too many output follow leases are active",
             ));
         }
         let opening: OpenFuture = {
@@ -471,7 +471,7 @@ unsafe extern "C" fn begin(
         {
             let mut leases = binding.leases.lock().map_err(|_| {
                 binding.damaged.quarantine();
-                Failure::failed("native output follow lease registry is poisoned")
+                Failure::failed("output follow lease registry is poisoned")
             })?;
             leases.retain(|lease| lease.strong_count() > 0);
             leases.push(Arc::downgrade(&lease));
@@ -501,7 +501,7 @@ unsafe extern "C" fn begin(
                         Ok(result) => result?,
                         Err(_) => {
                             opening.close();
-                            return Err(Failure::failed("native output follow open timed out"));
+                            return Err(Failure::failed("output follow open timed out"));
                         }
                     },
                 };
@@ -559,7 +559,7 @@ unsafe fn lease_request(
         }
         if lease.poisoned.load(Ordering::Acquire) {
             return Err(Failure::failed(
-                "native output follow lease state is poisoned; the lease is fenced",
+                "output follow lease state is poisoned; the lease is fenced",
             ));
         }
         let input =
@@ -575,7 +575,7 @@ unsafe fn lease_request(
         if lease.active_next.swap(true, Ordering::AcqRel) {
             return Err(Failure::new(
                 abi::status::BUSY,
-                "native output follow already has an active next",
+                "output follow already has an active next",
             ));
         }
         let active = NextGuard(lease.clone());

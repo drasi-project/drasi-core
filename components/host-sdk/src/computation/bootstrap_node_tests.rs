@@ -247,7 +247,7 @@ pub(crate) async fn run(
         )
         .build()?;
     let core = drasi_lib::DrasiLib::builder()
-        .with_id("native-bootstrap")
+        .with_id("plugin-bootstrap")
         .with_allow_external_component_ids(true)
         .with_query_factory(query_factory())
         .with_components(batch)

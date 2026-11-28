@@ -65,7 +65,7 @@ use drasi_lib::computation::v1::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const INSTANCE: &str = "native-storedproc-crash";
+const INSTANCE: &str = "plugin-storedproc-crash";
 const CASE: &str = "DRASI_STOREDPROC_CRASH_CASE";
 const PERSISTENT: &str = "0f6b8f39-6a55-4a43-9f3a-6d1c3b2e7a10";
 const TEMPLATE: &str =
@@ -216,7 +216,7 @@ fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
             .parent()
             .context("test executable directory")?
             .parent()
-            .context("native library directory")?
+            .context("library directory")?
             .join("plugins"),
     };
     let name = match kind {
@@ -428,9 +428,9 @@ impl Postgres {
                 "--publish",
                 "127.0.0.1::5432",
                 "--env",
-                "POSTGRES_PASSWORD=native-test",
+                "POSTGRES_PASSWORD=plugin-test",
                 "--label",
-                "drasi.qualification=native-storedproc-crash",
+                "drasi.qualification=plugin-storedproc-crash",
                 "postgres:16-alpine",
             ])
             .kill_on_drop(true)
@@ -609,11 +609,11 @@ impl Destination {
         let mut configuration = match self {
             Self::MySql(database) => json!({
                 "host": "127.0.0.1", "sslMode": "disable", "port": database.port,
-                "database": "test", "user": "root", "password": "native-test",
+                "database": "test", "user": "root", "password": "plugin-test",
             }),
             Self::Postgres(database) => json!({
                 "host": "127.0.0.1", "sslMode": "disable", "port": database.port,
-                "database": "postgres", "user": "postgres", "password": "native-test",
+                "database": "postgres", "user": "postgres", "password": "plugin-test",
             }),
         };
         configuration["outputs"] = json!({case_alias: {"component": producer, "port": "out"}});
@@ -807,13 +807,13 @@ async fn matrix(kind: Kind) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and the rebuilt native MySQL stored-procedure library"]
+#[ignore = "requires Podman and the rebuilt MySQL stored-procedure library"]
 async fn storedproc_crash_mysql() -> Result<()> {
     matrix(Kind::MySql).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and the rebuilt native PostgreSQL stored-procedure library"]
+#[ignore = "requires Podman and the rebuilt PostgreSQL stored-procedure library"]
 async fn storedproc_crash_postgres() -> Result<()> {
     matrix(Kind::Postgres).await
 }

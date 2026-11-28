@@ -294,7 +294,7 @@ fn load_plugin(name: &str) -> Result<Arc<PluginLibrary>> {
             .parent()
             .context("test executable directory")?
             .parent()
-            .context("native library directory")?
+            .context("library directory")?
             .join("plugins"),
     };
     computation::load(directory.join(format!(
@@ -316,7 +316,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
     let feedback = database.sql(
         "SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name='composition'",
     )?;
-    let native = plugins(dynamic)?;
+    let libraries = plugins(dynamic)?;
     let owner = Arc::new(QuerySourceProgress::new(
         ComponentBatch::GRAPH_ID,
         id("joined"),
@@ -354,12 +354,12 @@ async fn exercise(dynamic: bool) -> Result<()> {
         let scope = drasi_plugin_sdk::Scope {
             instance_id: INSTANCE.into(), graph_id: ComponentBatch::GRAPH_ID.into(), generation: 1,
         };
-        let pg_factory = native[1].bootstrap_factories().iter()
+        let pg_factory = libraries[1].bootstrap_factories().iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.postgres/shared-row-bootstrap")
             .context("configured PG bootstrap")?;
         // The paired provider is opened by the shared source's coordinator,
         // from the source's own configuration, as the graph pairs them.
-        let pg_source = native[0].factories().iter()
+        let pg_source = libraries[0].factories().iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.postgres/shared-changes")
             .context("configured PG source")?;
         let coordinator = pg_source.create_source_bootstrap(
@@ -373,7 +373,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         let pg = pg_factory.create_paired_query_provider(id("joined"), json!({}),
             scope.clone(), owner.clone(), coordinator, None)?;
         let query_scope = scope.clone();
-        let prices = native[3].bootstrap_factories().iter()
+        let prices = libraries[3].bootstrap_factories().iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.network/http-bootstrap")
             .context("HTTP bootstrap")?.create_provider(id("joined"), json!({
                 "outputCapacity":1,
@@ -409,7 +409,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
             .and_then(|readers| readers.snapshot())
             .cloned()
             .context("query result snapshot reader")?;
-        let pg_source = native[0].factories().iter()
+        let pg_source = libraries[0].factories().iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.postgres/shared-changes")
             .context("shared PG source")?.clone();
         let mut literal = database.flat(json!({"stream":stream("stocks"),"persistent":false}));
@@ -420,9 +420,9 @@ async fn exercise(dynamic: bool) -> Result<()> {
         });
         specification.dependencies.insert("consumer_progress".into(), vec![resource("consumers")]);
         let price_port = StdListener::bind("127.0.0.1:0")?.local_addr()?.port();
-        let price_factory = native[2].factories().iter()
+        let price_factory = libraries[2].factories().iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.network/http-source")
-            .context("native price source")?.clone();
+            .context("price source")?.clone();
         let mut builder = ComponentBatch::builder();
         for (name, role, handle) in [
             ("settings",ResourceRole::SecretStore,ResourceHandle::new(ResourceRole::SecretStore,
@@ -545,7 +545,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native PostgreSQL/HTTP libraries"]
+#[ignore = "requires Podman and rebuilt PostgreSQL/HTTP libraries"]
 async fn postgres_http_composition_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         exercise(dynamic).await?;
@@ -554,7 +554,7 @@ async fn postgres_http_composition_current_thread_static_and_dynamic() -> Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native PostgreSQL/HTTP libraries"]
+#[ignore = "requires Podman and rebuilt PostgreSQL/HTTP libraries"]
 async fn postgres_http_composition_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         exercise(dynamic).await?;
@@ -563,7 +563,7 @@ async fn postgres_http_composition_multi_thread_static_and_dynamic() -> Result<(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and the rebuilt native PostgreSQL bootstrap library"]
+#[ignore = "requires Podman and the rebuilt PostgreSQL bootstrap library"]
 async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber() -> Result<()> {
     // No live driver or progress owner: the only way to read this port is
     // through its explicitly attached PostgreSQL provider.
@@ -595,7 +595,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         while let Some(batch) = read.next_batch().await? {
             for change in GraphChangeCodec::decode_changes(&batch)? {
                 let SourceChange::Insert { element } = change else {
-                    anyhow::bail!("expected an ordinary row addition");
+                    anyhow::bail!("expected a plain row addition");
                 };
                 assert_eq!(
                     element.get_reference().namespace.as_ref(),

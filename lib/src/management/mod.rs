@@ -61,7 +61,7 @@ pub const DESIRED_INSTANCE_VERSION: u32 = 3;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
     "unsupported desired instance version {}; this release reads version {DESIRED_INSTANCE_VERSION}. \
-     Configuration written by earlier releases, including legacy source and reaction records, \
+     Configuration written by earlier releases, including their source and reaction records, \
      is not migrated: use fresh configuration and state without deleting the old data",
     found.map_or_else(|| "(missing)".to_owned(), |version| version.to_string())
 )]
@@ -578,7 +578,7 @@ mod tests {
     fn records_written_before_the_current_format_are_refused_by_version() {
         let mut record = serde_json::to_value(DesiredInstance::default()).unwrap();
         record["version"] = 2.into();
-        record["ordinary"] = serde_json::json!([{
+        record["plain"] = serde_json::json!([{
             "id": "00000000-0000-0000-0000-000000000001",
             "name": "orders",
             "autoStart": true,
@@ -620,7 +620,7 @@ mod tests {
             current
         );
         let mut unknown = serde_json::to_value(&current).unwrap();
-        unknown["ordinary"] = serde_json::json!([]);
+        unknown["plain"] = serde_json::json!([]);
         assert!(serde_json::from_value::<DesiredInstance>(unknown)
             .unwrap_err()
             .to_string()

@@ -503,7 +503,7 @@ mod tests {
     // ========================================================================
 
     #[tokio::test]
-    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
+    #[ignore = "start_source_by_name cannot activate the fixture graph source; port the start/stop phases to graph lifecycle calls"]
     async fn test_multi_component_full_lifecycle_events() {
         let core = create_test_core().await;
         let mut event_rx = core.subscribe_all_component_events();

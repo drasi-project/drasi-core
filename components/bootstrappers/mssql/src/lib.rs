@@ -290,10 +290,10 @@ mod tests {
             .create(&request(value())?, &BootstrapSession::default(), None)
             .is_err());
         for field in ["source", "stream"] {
-            let mut legacy = value();
-            legacy[field] = serde_json::json!(SOURCE_ID);
+            let mut retired = value();
+            retired[field] = serde_json::json!(SOURCE_ID);
             assert!(
-                MsSqlReadOnlySnapshotFactory.describe(&legacy).is_err(),
+                MsSqlReadOnlySnapshotFactory.describe(&retired).is_err(),
                 "{field} comes from the graph relation"
             );
         }
@@ -340,9 +340,9 @@ mod tests {
             Configuration::from_value(&nested).is_err(),
             "nested keys are camelCase too"
         );
-        let mut legacy = value();
-        legacy["settings"] = serde_json::json!({"connection": {}});
-        assert!(Configuration::from_value(&legacy).is_err());
+        let mut retired = value();
+        retired["settings"] = serde_json::json!({"connection": {}});
+        assert!(Configuration::from_value(&retired).is_err());
         let mut unknown = value();
         unknown["pasword"] = serde_json::json!("x");
         assert!(Configuration::from_value(&unknown).is_err());

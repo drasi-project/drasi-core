@@ -90,9 +90,7 @@ impl HostOutputSnapshots {
             || raw.release.is_none()
             || raw.open.is_none()
         {
-            return Err(Failure::protocol(
-                "incomplete native output-snapshot capability",
-            ));
+            return Err(Failure::protocol("incomplete output-snapshot capability"));
         }
         unsafe { raw.retain.expect("validated")(raw.context) };
         Ok(Self(Arc::new(RetainedSnapshots(raw))))
@@ -185,9 +183,7 @@ impl Reader {
     unsafe fn new(raw: OutputSnapshotHandle) -> Result<Self, Failure> {
         let table = unsafe { checked_table(raw.vtable)? };
         if raw.state.is_null() || table.release.is_none() || table.request.is_none() {
-            return Err(Failure::protocol(
-                "incomplete native output-snapshot reader",
-            ));
+            return Err(Failure::protocol("incomplete output-snapshot reader"));
         }
         Ok(Self(raw))
     }

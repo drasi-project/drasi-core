@@ -1864,10 +1864,10 @@ mod tests {
         let mysql = jobs
             .iter()
             .find(|job| job.package == "drasi-host-sdk" && job.test == "mysql_components")
-            .expect("native MySQL component test should be discovered");
+            .expect("MySQL component test should be discovered");
         assert!(
             mysql.extra.contains("plugins"),
-            "native MySQL component tests need cdylib plugins, extra={}",
+            "MySQL component tests need cdylib plugins, extra={}",
             mysql.extra
         );
     }
@@ -1963,12 +1963,12 @@ mod tests {
 
     #[test]
     fn explicit_computation_plugin_metadata_is_independent_of_crate_names() {
-        let mut native = package("drasi-custom-native-fixture", false, vec![]);
-        native.features.insert("dynamic-plugin".into(), vec![]);
-        native.metadata = serde_json::json!({
+        let mut custom = package("drasi-custom-plugin-fixture", false, vec![]);
+        custom.features.insert("dynamic-plugin".into(), vec![]);
+        custom.metadata = serde_json::json!({
             "drasi-plugin": {"abi-family":"computation", "abi-version":"1.0.0", "kind":"fixture"}
         });
-        let info = dynamic_plugin_info(native).unwrap().expect("native plugin");
+        let info = dynamic_plugin_info(custom).unwrap().expect("plugin");
         assert_eq!(info.plugin_type, "computation");
         assert_eq!(info.kind, "fixture");
         assert_eq!(info.abi_version, "1.0.0");
@@ -1989,10 +1989,10 @@ mod tests {
             serde_json::json!({"abi-family":"computation", "abi-version":"1.0.0", "kind":"../fixture"}),
             serde_json::json!({"abi-family":"computation", "kind":"fixture"}),
         ] {
-            let mut native = package("drasi-custom-native-fixture", false, vec![]);
-            native.features.insert("dynamic-plugin".into(), vec![]);
-            native.metadata = serde_json::json!({"drasi-plugin":metadata});
-            assert!(dynamic_plugin_info(native).is_err());
+            let mut custom = package("drasi-custom-plugin-fixture", false, vec![]);
+            custom.features.insert("dynamic-plugin".into(), vec![]);
+            custom.metadata = serde_json::json!({"drasi-plugin":metadata});
+            assert!(dynamic_plugin_info(custom).is_err());
         }
     }
 

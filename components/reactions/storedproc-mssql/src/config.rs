@@ -311,7 +311,7 @@ impl MsSqlStoredProcConfig {
             host_name_in_certificate: self.host_name_in_certificate.as_deref(),
             command_timeout: self.command_timeout(),
             connect_timeout: self.connect_timeout(),
-            application_name: "drasi-native-storedproc-mssql",
+            application_name: "drasi-plugin-storedproc-mssql",
         }
     }
 }

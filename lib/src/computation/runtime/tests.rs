@@ -106,7 +106,7 @@ struct PluginServiceFactory {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("injected native creation failure")]
+#[error("injected creation failure")]
 struct PluginCreationFailure;
 
 #[async_trait]
@@ -1243,7 +1243,7 @@ async fn apply_graph_topology(
     edit(&mut current.desired.topology);
     core.apply_desired_state(
         current.revision,
-        format!("native-test-{}", current.revision),
+        format!("plugin-test-{}", current.revision),
         current.desired,
     )
     .await?;
@@ -2445,7 +2445,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
     let starts = Arc::new(AtomicUsize::new(0));
     let factory = Arc::new(PluginServiceFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/native-service", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test/plugin-service", "1").unwrap(),
             role: ComponentRole::Service,
             configuration_version: 1,
             configuration: ConfigurationSchema {
@@ -2459,8 +2459,8 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
         index_providers: Vec::new(),
     });
     for (id, component_id, fail) in [
-        ("native-ready", crate::test_helpers::component_id(1), false),
-        ("native-failed", crate::test_helpers::component_id(2), true),
+        ("plugin-ready", crate::test_helpers::component_id(1), false),
+        ("plugin-failed", crate::test_helpers::component_id(2), true),
     ] {
         let spec = ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(component_id, vec![]).unwrap(),
@@ -2488,7 +2488,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
     let unconnected = core
         .add_computation_component(
             ComponentAddition::new(
-                ComponentName::try_new("native-unconnected").unwrap(),
+                ComponentName::try_new("plugin-unconnected").unwrap(),
                 ConstructedComponent::source(Box::new(UnboundPluginSource {
                     descriptor: ComponentDescriptor::try_new(
                         crate::test_helpers::component_id(780),
@@ -2514,11 +2514,8 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
     .expect("an unused output or a failed sibling must not leave startup waiting")
     .unwrap_err();
     let message = format!("{error:#}");
-    assert!(!message.contains("native-unconnected"), "{message}");
-    assert!(
-        message.contains("injected native creation failure"),
-        "{message}"
-    );
+    assert!(!message.contains("plugin-unconnected"), "{message}");
+    assert!(message.contains("injected creation failure"), "{message}");
     let failures = error
         .downcast_ref::<crate::error::OperationFailures>()
         .unwrap();
@@ -3240,7 +3237,7 @@ async fn service_logs_use_the_standard_instance_and_component_keys() {
         drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     );
     let core = builder()
-        .with_id("native-log-parity")
+        .with_id("plugin-log-parity")
         .with_component_fixture(source)
         .build()
         .await
@@ -3265,7 +3262,7 @@ async fn service_logs_use_the_standard_instance_and_component_keys() {
         }
     })
     .await
-    .expect("native source logs must use the normal source log subscription");
+    .expect("source logs must use the normal source log subscription");
     core.shutdown().await.unwrap();
 }
 
@@ -3410,7 +3407,7 @@ async fn quiescing_a_query_pauses_its_independently_driven_graph() {
         tokio::time::timeout(Duration::from_millis(30), output.recv())
             .await
             .is_err(),
-        "a quiesced ordinary query must not keep evaluating on its nested driver"
+        "a quiesced configured query must not keep evaluating on its nested driver"
     );
     query.start().await.unwrap();
     let instance = core.computation_runtime.query(query.id()).await.unwrap();

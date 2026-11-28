@@ -54,7 +54,7 @@ fn library(package: &str) -> Result<PathBuf> {
         ));
     anyhow::ensure!(
         path.is_file(),
-        "missing native plugin at {}; run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
+        "missing plugin at {}; run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
         path.display()
     );
     Ok(path)
@@ -125,7 +125,7 @@ struct CaptureProbe {
 
 impl CaptureProbe {
     fn new() -> Result<Self> {
-        let root = workspace().join("target/native-computation-tests");
+        let root = workspace().join("target/plugin-computation-tests");
         std::fs::create_dir_all(&root)?;
         let directory = tempfile::Builder::new()
             .prefix("conformance-")

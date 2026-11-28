@@ -88,16 +88,14 @@ impl ControlSender {
             || table.release.is_none()
             || table.send.is_none()
         {
-            return Err(Failure::protocol(
-                "incomplete native control callback table",
-            ));
+            return Err(Failure::protocol("incomplete control callback table"));
         }
         unsafe { table.retain.expect("validated")(table.context) };
         let next = Arc::new(RetainedControl(table));
         let old = self
             .0
             .lock()
-            .map_err(|_| Failure::failed("native control binding poisoned"))?
+            .map_err(|_| Failure::failed("control binding poisoned"))?
             .replace(next);
         drop(old);
         Ok(())
@@ -110,7 +108,7 @@ impl ControlSender {
         let binding = self
             .0
             .lock()
-            .map_err(|_| Failure::failed("native control binding poisoned"))?
+            .map_err(|_| Failure::failed("control binding poisoned"))?
             .clone()
             .ok_or_else(Failure::closed)?;
         let bytes = wire::encode(&SendControl {
@@ -119,7 +117,7 @@ impl ControlSender {
         })?;
         anyhow::ensure!(
             bytes.len() <= abi::MAX_METADATA_BYTES,
-            "native control message too large"
+            "control message too large"
         );
         unsafe {
             take_status(binding.0.send.expect("validated")(

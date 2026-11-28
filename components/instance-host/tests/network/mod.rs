@@ -506,7 +506,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         json!({"path":format!("{root}/results")}),
     )?;
     for plugin in &mut config.plugins {
-        let filename = plugin.path.file_name().context("native plugin filename")?;
+        let filename = plugin.path.file_name().context("plugin filename")?;
         plugin.path = Path::new("/build/debug")
             .join(filename)
             .with_extension("so");
@@ -818,7 +818,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
                 };
                 assert_eq!(metadata.reference.namespace.as_ref(), "plant/input");
                 let ElementValue::Integer(value) =
-                    properties.get("value").context("native result")?
+                    properties.get("value").context("result")?
                 else {
                     anyhow::bail!("result is not an integer");
                 };
@@ -828,7 +828,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         assert_eq!(
             values,
             (10..22).collect::<Vec<i64>>(),
-            "lost receipt/reconnect duplicated or skipped real native results"
+            "lost receipt/reconnect duplicated or skipped real results"
         );
         peer.start(&config)?;
         let reopened = peer.wait(|status| {

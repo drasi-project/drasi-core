@@ -556,15 +556,15 @@ impl Running {
     async fn join(&mut self, budget: Duration) -> LifecycleResult {
         match join_owned_worker_gracefully(self.listener.get_mut(), budget).await {
             Ok(WorkerCompletion::Completed(result)) => {
-                result.context("native listener failed")?;
+                result.context("listener failed")?;
                 Ok(())
             }
             Ok(WorkerCompletion::Absent | WorkerCompletion::Cancelled) => Ok(()),
             Err(error @ WorkerCleanupError::TimedOut { .. }) => Err(LifecycleError::retryable(
-                anyhow::Error::new(error).context("native listener is still draining"),
+                anyhow::Error::new(error).context("listener is still draining"),
             )),
             Err(error) => Err(anyhow::Error::new(error)
-                .context("native listener task failed")
+                .context("listener task failed")
                 .into()),
         }
     }
@@ -607,7 +607,7 @@ impl SourceRuntime {
                 anyhow::ensure!(
                     service.identity().stream() == &config.stream
                         && service.identity().component_id() == descriptor.id(),
-                    "native source identity or stream does not match its admission channel"
+                    "source identity or stream does not match its admission channel"
                 );
                 AdmissionMode::Durable(service)
             }
@@ -615,10 +615,10 @@ impl SourceRuntime {
                 sequence: Arc::new(Mutex::new(0)),
                 identity: GraphProducerIdentity::volatile(
                     scope
-                        .map_or("native-standalone", |scope| scope.instance_id.as_str())
+                        .map_or("plugin-standalone", |scope| scope.instance_id.as_str())
                         .into(),
                     scope
-                        .map_or("native-standalone", |scope| scope.graph_id.as_str())
+                        .map_or("plugin-standalone", |scope| scope.graph_id.as_str())
                         .into(),
                     descriptor.id().clone(),
                     config.stream.clone(),
@@ -764,13 +764,11 @@ impl SourceRuntime {
         Work: Future<Output = Result<()>> + Send + 'static,
     {
         if self.running.is_some() {
-            return Err(
-                anyhow::anyhow!("native source is already started or still needs cleanup").into(),
-            );
+            return Err(anyhow::anyhow!("source is already started or still needs cleanup").into());
         }
         self.discarded.clear();
         if ports.is_empty() {
-            return Err(anyhow::anyhow!("a native source needs at least one listener").into());
+            return Err(anyhow::anyhow!("a source needs at least one listener").into());
         }
         let ip = self.config.ip()?;
         let mut listeners = Vec::with_capacity(ports.len());
@@ -782,7 +780,7 @@ impl SourceRuntime {
                 _ = cancellation.cancelled() => return Err(LifecycleError::cancelled()),
                 _ = sleep_until(deadline) => return Err(LifecycleError::retryable(anyhow::anyhow!("listener bind did not complete before the start deadline"))),
                 listener = TcpListener::bind(address) => listener
-                    .with_context(|| format!("bind native source to {address}"))?,
+                    .with_context(|| format!("bind source to {address}"))?,
             };
             let address = listener
                 .local_addr()
@@ -846,7 +844,7 @@ impl SourceRuntime {
                 .await
                 .map_err(|panic| {
                     anyhow::anyhow!(
-                        "native listener panicked: {}",
+                        "listener panicked: {}",
                         panic
                             .downcast_ref::<String>()
                             .map(String::as_str)
@@ -857,7 +855,7 @@ impl SourceRuntime {
                 .and_then(|result| result);
             if !stopped.is_cancelled() {
                 let mut reason = match &result {
-                    Ok(()) => "native listener ended unexpectedly".to_owned(),
+                    Ok(()) => "listener ended unexpectedly".to_owned(),
                     Err(error) => format!("{error:#}"),
                 };
                 crate::diag!(
@@ -889,7 +887,7 @@ impl SourceRuntime {
         let running = self
             .running
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("native source is not running"))?;
+            .ok_or_else(|| anyhow::anyhow!("source is not running"))?;
         running
             .ingress
             .pause_admission(cancellation, deadline)
@@ -900,7 +898,7 @@ impl SourceRuntime {
         let running = self
             .running
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("native source is not running"))?;
+            .ok_or_else(|| anyhow::anyhow!("source is not running"))?;
         running.ingress.resume_admission();
         Ok(())
     }
@@ -912,10 +910,7 @@ impl SourceRuntime {
     }
 
     pub async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
-        let running = self
-            .running
-            .as_mut()
-            .context("native source has not started")?;
+        let running = self.running.as_mut().context("source has not started")?;
         let receiver = running
             .receiver
             .as_mut()
@@ -924,13 +919,13 @@ impl SourceRuntime {
             biased;
             _ = running.shutdown.cancelled() => {
                 running.join(Duration::MAX).await.map_err(LifecycleError::into_source)?;
-                anyhow::bail!("native source listener closed");
+                anyhow::bail!("source listener closed");
             }
             envelope = receive_volatile(receiver, &mut running.adaptive) => match envelope {
                 Some(envelope) => Ok(Some(envelope)),
                 None => {
                     running.join(Duration::MAX).await.map_err(LifecycleError::into_source)?;
-                    anyhow::bail!("native ingress closed unexpectedly");
+                    anyhow::bail!("ingress closed unexpectedly");
                 }
             },
         }
@@ -1202,7 +1197,7 @@ mod tests {
             .start_listeners(&token(), None, &[0, port], |_, _| async { Ok(()) })
             .await
             .expect_err("second port is occupied");
-        assert!(format!("{:#}", error.source_error()).contains("bind native source"));
+        assert!(format!("{:#}", error.source_error()).contains("bind source"));
         assert!(!runtime.is_running());
         runtime
             .start_listeners(&token(), None, &[], |_, _| async { Ok(()) })

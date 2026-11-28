@@ -118,8 +118,7 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
         .with_id("configuration-owner")
         .with_query(
             Query::cypher(
-                drasi_core_types::ComponentName::try_new("ordinary")
-                    .expect("fixture component name"),
+                drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
             )
             .query("RETURN 1")
             .auto_start(false)
@@ -136,11 +135,11 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
         .await
         .expect("registered fixture factory");
     let handle = core
-        .create_computation_component(factory.definition("native", "private-property-value"))
+        .create_computation_component(factory.definition("plugin", "private-property-value"))
         .await
-        .expect("native declaration");
-    handle.wait_created().await.expect("native creation");
-    handle.start().await.expect("native start");
+        .expect("declaration");
+    handle.wait_created().await.expect("creation");
+    handle.start().await.expect("start");
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
         .await
         .expect("service is holding its processing lease");
@@ -190,11 +189,11 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
     assert_eq!(snapshot.version, 2);
     assert_eq!(snapshot.instance.instance_id, "configuration-owner");
     assert_eq!(snapshot.instance.queries[0].config.query, "RETURN 1");
-    let root = snapshot.graph_components.as_ref().expect("native root");
+    let root = snapshot.graph_components.as_ref().expect("root");
     assert_eq!(
         root.topology.components.len(),
         2,
-        "ordinary components are not duplicated"
+        "configured components are not duplicated"
     );
     assert_eq!(
         values(root, handle.id()),
@@ -218,7 +217,7 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
             .find(|node| node.descriptor.id() == handle.id())
             .unwrap()
             .name,
-        drasi_lib::ComponentName::try_new("native").expect("fixture component name")
+        drasi_lib::ComponentName::try_new("plugin").expect("fixture component name")
     );
     assert_eq!(
         reads.load(Ordering::SeqCst),
@@ -521,7 +520,7 @@ async fn builtin_config_getters_preserve_definitions_and_do_not_include_processi
 #[test]
 fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resources() {
     let resource = ResourceId::try_new("indexes").unwrap();
-    let recipe = json!({"kind":"rocksdbIndexes","path":"data/native"});
+    let recipe = json!({"kind":"rocksdbIndexes","path":"data/plugin"});
     let graph = ComputationGraph::builder("resource-config")
         .service(
             drasi_lib::ComponentName::try_new("service").expect("fixture component name"),

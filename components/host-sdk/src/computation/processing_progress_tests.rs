@@ -137,7 +137,7 @@ async fn indexed_processing_progress_requires_prepared_input_to_be_staged() -> a
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(directory.path())?,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -199,7 +199,7 @@ async fn indexed_processing_bootstrap_reset_is_atomic_and_preserves_intent() -> 
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(directory.path())?,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -327,7 +327,7 @@ async fn indexed_processing_bootstrap_state_uses_its_actual_atomic_owner() -> an
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(directory.path())?,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -421,7 +421,7 @@ async fn publication_case() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(directory.path())?,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -605,7 +605,7 @@ async fn indexed_processing_progress_rejects_reserved_writes_and_oversized_posit
         let directory = tempfile::tempdir()?;
         let mut binding = ProcessingBinding::new(
             super::super::consumer_tests::provider(directory.path())?,
-            "native-consumer".into(),
+            "plugin-consumer".into(),
             ComponentId::try_new(super::PROCESSOR)?,
         )
         .with_committed_input_progress(Some(PortId::try_new("in")?))?;

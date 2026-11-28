@@ -50,7 +50,7 @@ async fn graph_mode(
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == source_name)
-        .context("native ordinary-row factory")?
+        .context("plain-row factory")?
         .clone();
     let sink_factory = plugins[2]
         .factories()
@@ -59,7 +59,7 @@ async fn graph_mode(
             factory.metadata().implementation.name.as_ref()
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
-        .context("native procedure factory")?
+        .context("procedure factory")?
         .clone();
     let mut source = source_specification(
         &source_factory,
@@ -154,7 +154,7 @@ async fn graph_mode(
                             drasi_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
                         }
                 })
-                .context("native standalone snapshot")?;
+                .context("standalone snapshot")?;
             let mut configuration = bootstrap_configuration(settings);
             if !labels.is_empty() {
                 anyhow::ensure!(
@@ -219,7 +219,7 @@ async fn finish(graph: Graph, database: &mut Database, proof: Result<()>) -> Res
     ).await;
     let removed = database.cleanup();
     combine(
-        "native MySQL legacy capability proof",
+        "MySQL 5.7 capability proof",
         [proof, stopped, sessions, removed],
     )
 }
@@ -320,7 +320,7 @@ async fn positional_live(dynamic: bool, gtid: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn positional_live_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for gtid in [false, true] {
@@ -331,7 +331,7 @@ async fn positional_live_current_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn positional_live_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for gtid in [false, true] {
@@ -510,7 +510,7 @@ async fn positional_checkpoint_catalog_fence(dynamic: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn positional_catalog_fences_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         positional_historical_catalog_fence(dynamic).await?;
@@ -520,7 +520,7 @@ async fn positional_catalog_fences_current_thread_static_and_dynamic() -> Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn positional_catalog_fences_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         positional_historical_catalog_fence(dynamic).await?;
@@ -530,13 +530,13 @@ async fn positional_catalog_fences_multi_thread_static_and_dynamic() -> Result<(
 }
 
 async fn mysql57_roles(dynamic: bool) -> Result<()> {
-    let mut legacy = Database::start(false, true).await?;
+    let mut mysql57 = Database::start(false, true).await?;
     let mut replication = Database::new().await?;
-    legacy.initialize().await?;
-    legacy
+    mysql57.initialize().await?;
+    mysql57
         .sql("SET NAMES utf8mb4; UPDATE items SET value=CONVERT(0x636166C3A9 USING utf8mb4) WHERE id=1")
         .await?;
-    legacy
+    mysql57
         .sql(
             "CREATE USER snapshot_reader@'%' IDENTIFIED BY 'snapshot-only'; \
         GRANT SELECT ON test.items TO snapshot_reader@'%'",
@@ -552,11 +552,11 @@ async fn mysql57_roles(dynamic: bool) -> Result<()> {
         settings["startFrom"] = json!("end");
         settings
     };
-    let mut snapshot = standalone(legacy.source_settings());
+    let mut snapshot = standalone(mysql57.source_settings());
     snapshot["user"] = json!("snapshot_reader");
     snapshot["password"] = json!("snapshot-only");
     let mut graph = graph(
-        &legacy,
+        &mysql57,
         &plugins,
         standalone(replication.source_settings()),
         Some((snapshot, Vec::new())),
@@ -564,7 +564,7 @@ async fn mysql57_roles(dynamic: bool) -> Result<()> {
     )
     .await?;
     let proof = async {
-        assert!(legacy.sql("SELECT VERSION()").await?.starts_with("5.7."));
+        assert!(mysql57.sql("SELECT VERSION()").await?.starts_with("5.7."));
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
         for result in &graph.rows {
             assert_eq!(rows(result)?, [json!({"id":1,"value":"caf\u{e9}"})]);
@@ -582,11 +582,11 @@ async fn mysql57_roles(dynamic: bool) -> Result<()> {
             next(output).await?;
             next(output).await?;
         }
-        legacy
+        mysql57
             .expect_count("SELECT COUNT(*) FROM audit", "4")
             .await?;
         assert_eq!(
-            legacy
+            mysql57
                 .sql("SELECT query_id,id,value FROM effects ORDER BY query_id,id")
                 .await?,
             "left\t1\tlive\nleft\t2\tsecond\nright\t1\tlive\nright\t2\tsecond"
@@ -595,11 +595,11 @@ async fn mysql57_roles(dynamic: bool) -> Result<()> {
         for output in &mut graph.outputs {
             next(output).await?;
         }
-        legacy
+        mysql57
             .expect_count("SELECT COUNT(*) FROM audit", "6")
             .await?;
         assert_eq!(
-            legacy
+            mysql57
                 .sql("SELECT COUNT(*) FROM effects WHERE id=2")
                 .await?,
             "0"
@@ -607,7 +607,7 @@ async fn mysql57_roles(dynamic: bool) -> Result<()> {
         Ok(())
     }
     .await;
-    let graph_cleanup = finish(graph, &mut legacy, proof).await;
+    let graph_cleanup = finish(graph, &mut mysql57, proof).await;
     let sessions = replication.expect_count(
         "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()",
         "0",
@@ -620,7 +620,7 @@ async fn mysql57_roles(dynamic: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn mysql57_roles_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         mysql57_roles(dynamic).await?;
@@ -629,7 +629,7 @@ async fn mysql57_roles_current_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn mysql57_roles_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         mysql57_roles(dynamic).await?;
@@ -1063,7 +1063,7 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn configured_start_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for gtid in [false, true] {
@@ -1073,7 +1073,7 @@ async fn configured_start_current_thread_static_and_dynamic() -> Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn configured_start_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for gtid in [false, true] {
@@ -1083,7 +1083,7 @@ async fn configured_start_multi_thread_static_and_dynamic() -> Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn standalone_manual_keys_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         manual_keys(dynamic, false).await?;
@@ -1091,7 +1091,7 @@ async fn standalone_manual_keys_current_thread_static_and_dynamic() -> Result<()
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn standalone_manual_keys_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         manual_keys(dynamic, false).await?;
@@ -1100,7 +1100,7 @@ async fn standalone_manual_keys_multi_thread_static_and_dynamic() -> Result<()> 
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn coordinated_manual_keys_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         manual_keys(dynamic, true).await?;
@@ -1108,7 +1108,7 @@ async fn coordinated_manual_keys_current_thread_static_and_dynamic() -> Result<(
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn coordinated_manual_keys_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         manual_keys(dynamic, true).await?;
@@ -1117,7 +1117,7 @@ async fn coordinated_manual_keys_multi_thread_static_and_dynamic() -> Result<()>
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn database_selection_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         database_wide(dynamic).await?;
@@ -1126,7 +1126,7 @@ async fn database_selection_current_thread_static_and_dynamic() -> Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn database_selection_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         database_wide(dynamic).await?;
@@ -1136,7 +1136,7 @@ async fn database_selection_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn standalone_cleanup_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         snapshot_cleanup(dynamic).await?;
@@ -1144,7 +1144,7 @@ async fn standalone_cleanup_current_thread_static_and_dynamic() -> Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn standalone_cleanup_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         snapshot_cleanup(dynamic).await?;

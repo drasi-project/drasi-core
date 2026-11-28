@@ -171,7 +171,7 @@ impl QueryTestControl {
                 "query",
                 OperationSubject::Control("query test"),
                 "drain",
-                "timed out waiting for the native query output frontier",
+                "timed out waiting for the query output frontier",
             )
         })?
     }

@@ -100,22 +100,19 @@ pub fn validate_selection(tables: &[String], table_keys: &[TableKeyConfig]) -> R
     };
     anyhow::ensure!(
         tables.iter().all(|table| valid_table(table)),
-        "invalid native SQLite table name"
+        "invalid SQLite table name"
     );
     let unique: BTreeSet<_> = tables.iter().collect();
-    anyhow::ensure!(
-        unique.len() == tables.len(),
-        "duplicate native SQLite table"
-    );
+    anyhow::ensure!(unique.len() == tables.len(), "duplicate SQLite table");
     let mut keyed_tables = BTreeSet::new();
     for key in table_keys {
         anyhow::ensure!(
             valid_table(&key.table) && keyed_tables.insert(key.table.clone()),
-            "invalid or duplicate native SQLite key table"
+            "invalid or duplicate SQLite key table"
         );
         anyhow::ensure!(
             tables.is_empty() || tables.contains(&key.table),
-            "native SQLite key configuration names an unselected table"
+            "SQLite key configuration names an unselected table"
         );
         let mut columns = BTreeSet::new();
         anyhow::ensure!(
@@ -125,7 +122,7 @@ pub fn validate_selection(tables: &[String], table_keys: &[TableKeyConfig]) -> R
                         && !column.contains('\0')
                         && columns.insert(column.to_ascii_lowercase())
                 }),
-            "native SQLite key columns must be nonempty, distinct identifiers"
+            "SQLite key columns must be nonempty, distinct identifiers"
         );
     }
     Ok(())
@@ -158,10 +155,7 @@ pub fn read_table_schemas(
         if kind == "view" {
             continue;
         }
-        anyhow::ensure!(
-            kind == "table",
-            "native SQLite capture requires ordinary tables"
-        );
+        anyhow::ensure!(kind == "table", "SQLite capture requires regular tables");
         let mut foreign_keys =
             connection.prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")?;
         let mut targets = foreign_keys.query([&name])?;
@@ -171,7 +165,7 @@ pub fn read_table_schemas(
                     .get::<_, String>(0)?
                     .to_ascii_lowercase()
                     .starts_with("__drasi_"),
-                "native SQLite application tables cannot reference journal tables"
+                "SQLite application tables cannot reference journal tables"
             );
         }
         let mut info = connection
@@ -187,7 +181,7 @@ pub fn read_table_schemas(
             let hidden: i64 = column.get(2)?;
             anyhow::ensure!(
                 hidden == 0,
-                "native SQLite capture does not support generated/hidden columns"
+                "SQLite capture does not support generated/hidden columns"
             );
             bytes = bytes
                 .checked_add(name.len() + column_name.len())
@@ -209,9 +203,7 @@ pub fn read_table_schemas(
                         .find(|column| column.eq_ignore_ascii_case(key))
                         .cloned()
                         .with_context(|| {
-                            format!(
-                                "native SQLite key column '{key}' is missing from table '{name}'"
-                            )
+                            format!("SQLite key column '{key}' is missing from table '{name}'")
                         })
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -221,7 +213,7 @@ pub fn read_table_schemas(
                 ["_rowid_", "rowid", "oid"].into_iter()
                     .find(|alias| table.columns.iter().all(|column| !column.eq_ignore_ascii_case(alias)))
                     .with_context(|| format!(
-                        "native SQLite table '{name}' shadows every rowid alias; configure explicit key columns"
+                        "SQLite table '{name}' shadows every rowid alias; configure explicit key columns"
                     ))?,
             );
         }
@@ -263,7 +255,7 @@ pub fn row_element<'a>(
     );
     anyhow::ensure!(
         !table.keys.is_empty() || table.rowid_alias.is_some(),
-        "native SQLite row identity is unavailable"
+        "SQLite row identity is unavailable"
     );
     let mut properties = ElementPropertyMap::new();
     let mut keys = BTreeMap::new();
@@ -278,7 +270,7 @@ pub fn row_element<'a>(
         };
         let value = value_to_json(raw)?;
         if table.keys.contains(name) {
-            anyhow::ensure!(!value.is_null(), "native SQLite element key cannot be null");
+            anyhow::ensure!(!value.is_null(), "SQLite element key cannot be null");
             keys.insert(name, (kind, value.clone()));
         }
         properties.insert(name, (&value).into());
@@ -286,10 +278,7 @@ pub fn row_element<'a>(
     let id = if table.rowid_alias.is_some() {
         format!(
             "sqlite:rowid:v1:{}",
-            serde_json::to_string(&(
-                table_name,
-                rowid.context("native SQLite rowid is unavailable")?,
-            ))?
+            serde_json::to_string(&(table_name, rowid.context("SQLite rowid is unavailable")?,))?
         )
     } else {
         format!("sqlite:v1:{}", serde_json::to_string(&(table_name, keys))?)

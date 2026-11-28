@@ -171,11 +171,11 @@ pub fn progress(mode: Mode, persistent: bool) -> MySqlProgress {
 fn status_sink(id: &drasi_contracts::ComponentId) -> StatusSink {
     let id = id.clone();
     Arc::new(move |status| match status {
-        SourceStatus::Ready => log::info!("Native MySQL source {id} is streaming"),
+        SourceStatus::Ready => log::info!("MySQL source {id} is streaming"),
         SourceStatus::Reconnecting(error) => {
-            log::warn!("Native MySQL source {id} is reconnecting: {error}")
+            log::warn!("MySQL source {id} is reconnecting: {error}")
         }
-        SourceStatus::Failed(error) => log::error!("Native MySQL source {id} failed: {error}"),
+        SourceStatus::Failed(error) => log::error!("MySQL source {id} failed: {error}"),
     })
 }
 

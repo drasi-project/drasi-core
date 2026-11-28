@@ -55,7 +55,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         ));
     anyhow::ensure!(
         path.is_file(),
-        "missing native plugin at {}; run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
+        "missing plugin at {}; run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
         path.display()
     );
     computation::load(&path).with_context(|| format!("load {}", path.display()))

@@ -92,9 +92,9 @@ mod tests {
         labels["labels"] = json!(["items"]);
         let config = BootstrapConfig::from_value(&labels).unwrap();
         assert_eq!(config.labels, ["items"]);
-        let mut legacy = base();
-        legacy["settings"] = json!({});
-        assert!(BootstrapConfig::from_value(&legacy).is_err());
+        let mut retired = base();
+        retired["settings"] = json!({});
+        assert!(BootstrapConfig::from_value(&retired).is_err());
         for field in ["source", "stream", "retention"] {
             let mut foreign = base();
             foreign[field] = json!("x");

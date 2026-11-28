@@ -49,7 +49,7 @@ const SCOPE: &str = "query-input-ports";
 
 fn component(id: &str) -> ComponentId {
     fixture_support::component_id(match id {
-        "native" => 1,
+        "plugin" => 1,
         "audit-sink" => 2,
         "data-sink" => 3,
         other => panic!("missing explicit fixture component ID for {other}"),
@@ -439,7 +439,7 @@ fn primary(port_id: &str) -> PortPrimaries {
 /// Install `native` with an `audit` consumer and a `data` consumer: every
 /// declared output of the source stays connected, as the architecture requires.
 async fn install(primaries: PortPrimaries) -> Installed {
-    let fixture = Fixture::new("native");
+    let fixture = Fixture::new("plugin");
     fixture.seed("audit", "a1", 10);
     fixture.seed("data", "i1", 1);
     fixture.seed("data", "i2", 2);
@@ -448,7 +448,7 @@ async fn install(primaries: PortPrimaries) -> Installed {
     let factory = SourceFactory::new(fixture.clone(), primaries);
     let specification = factory.specification();
     let mut batch = ComponentBatch::builder().component(
-        ComponentName::try_new("native").expect("fixture name"),
+        ComponentName::try_new("plugin").expect("fixture name"),
         specification,
         factory,
     );
@@ -466,9 +466,9 @@ async fn install(primaries: PortPrimaries) -> Installed {
                     received: received.clone(),
                 }),
             )
-            .bind_stream(endpoint("native", name), stream("native", name))
+            .bind_stream(endpoint("plugin", name), stream("plugin", name))
             .connect(
-                EdgeDefinition::new(endpoint("native", name), endpoint(&sink, "in")),
+                EdgeDefinition::new(endpoint("plugin", name), endpoint(&sink, "in")),
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             );
     }
@@ -490,9 +490,9 @@ async fn install(primaries: PortPrimaries) -> Installed {
         .expect("declared topology");
     assert!(status.applied && status.error.is_none(), "{status:?}");
     core.component_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     )
-    .expect("native source")
+    .expect("source")
     .wait_created()
     .await
     .expect("source construction");
@@ -506,7 +506,7 @@ async fn install(primaries: PortPrimaries) -> Installed {
 
 impl Installed {
     async fn start_components(&self) {
-        for id in ["audit-sink", "data-sink", "native"] {
+        for id in ["audit-sink", "data-sink", "plugin"] {
             let name =
                 drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
             self.core
@@ -680,7 +680,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 "Item",
             )
             .from_input_by_name(
-                drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
             )
             .build()
             .expect("valid query"),
@@ -690,7 +690,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 "Audit",
             )
             .from_input_by_name(
-                drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
             )
             .build()
             .expect("valid query"),
@@ -700,7 +700,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 "Audit",
             )
             .from_input_port_by_name(
-                drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
             .build()
@@ -711,7 +711,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 "Item",
             )
             .from_input_port_by_name(
-                drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
             .build()
@@ -722,7 +722,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 "Item",
             )
             .from_input_port_by_name(
-                drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+                drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
             )
             .with_result_label("DataItem")
@@ -759,7 +759,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                     &drasi_core_types::ComponentName::try_new(name)
                         .expect("fixture component name"),
                 ),
-                [(component("native"), port(selected))],
+                [(component("plugin"), port(selected))],
                 "{name}"
             );
         }
@@ -862,7 +862,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             .expect("sink receives its own output");
             let received = received.lock().unwrap();
             assert_eq!(received.len(), 1, "{name}");
-            assert_eq!(received[0].system().stream(), &stream("native", name));
+            assert_eq!(received[0].system().stream(), &stream("plugin", name));
             assert_eq!(
                 received[0].changes().schema(),
                 GraphChangeCodec::schema().descriptor()
@@ -887,7 +887,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                     "Item",
                 )
                 .from_input_by_name(
-                    drasi_core_types::ComponentName::try_new("native")
+                    drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                 )
                 .build()
@@ -911,7 +911,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                     "Item",
                 )
                 .from_input_port_by_name(
-                    drasi_core_types::ComponentName::try_new("native")
+                    drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                     drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
                 )
@@ -933,7 +933,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
             installed.upstream(
                 &drasi_core_types::ComponentName::try_new("named").expect("fixture component name")
             ),
-            [(component("native"), port("data"))]
+            [(component("plugin"), port("data"))]
         );
         installed
             .wait_for(
@@ -959,7 +959,7 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         let installed = install(primary("data")).await;
         installed
             .core
-            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").from_input_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name")).build().expect("valid query"))
+            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").from_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build().expect("valid query"))
             .await
             .expect("add upstream query")
             .wait_created().await.expect("query construction");
@@ -971,13 +971,13 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         for (config, needle) in [
             (
                 query(drasi_core_types::ComponentName::try_new("unknown").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name"), drasi_contracts::PortId::try_new("missing").expect("fixture PortId"))
+                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("missing").expect("fixture PortId"))
                     .build().expect("valid query"),
                 r#"no Output port PortId("missing") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
                 query(drasi_core_types::ComponentName::try_new("source-input").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
+                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
                     .build().expect("valid query"),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
@@ -1013,13 +1013,38 @@ async fn untimed_input_is_processed_after_the_snapshot() {
         let installed = install(primary("data")).await;
         installed
             .core
-            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("untimed").expect("fixture component name"), "Item").from_input_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name")).build().expect("valid query"))
+            .add_query_with_handle(
+                query(
+                    drasi_core_types::ComponentName::try_new("untimed")
+                        .expect("fixture component name"),
+                    "Item",
+                )
+                .from_input_by_name(
+                    drasi_core_types::ComponentName::try_new("plugin")
+                        .expect("fixture component name"),
+                )
+                .build()
+                .expect("valid query"),
+            )
             .await
             .expect("add query")
-            .wait_created().await.expect("query construction");
+            .wait_created()
+            .await
+            .expect("query construction");
         installed.start_components().await;
-        installed.start_query(&drasi_core_types::ComponentName::try_new("untimed").expect("fixture component name")).await;
-        installed.wait_for(&drasi_core_types::ComponentName::try_new("untimed").expect("fixture component name"), &[1, 2]).await;
+        installed
+            .start_query(
+                &drasi_core_types::ComponentName::try_new("untimed")
+                    .expect("fixture component name"),
+            )
+            .await;
+        installed
+            .wait_for(
+                &drasi_core_types::ComponentName::try_new("untimed")
+                    .expect("fixture component name"),
+                &[1, 2],
+            )
+            .await;
 
         installed.fixture.send_untimed("data", "i3", 3).await;
 
@@ -1033,31 +1058,49 @@ async fn untimed_input_is_processed_after_the_snapshot() {
         assert!(
             delivered.is_ok(),
             "the untimed envelope was never delivered; failures: {:?}",
-            installed.failures(&["native", "data-sink", "untimed"])
+            installed.failures(&["plugin", "data-sink", "untimed"])
         );
         {
             let received = installed.data_received.lock().unwrap();
             assert_eq!(received.len(), 1);
             assert_eq!(received[0].system().timestamp(), None);
         }
-        let failures = installed.failures(&["native", "data-sink", "untimed"]);
+        let failures = installed.failures(&["plugin", "data-sink", "untimed"]);
         assert!(
             failures.iter().all(|(_, failure)| failure.is_none()),
             "a component failed on untimed input: {failures:?}"
         );
 
         let processed = tokio::time::timeout(Duration::from_secs(5), async {
-            while installed.values(&drasi_core_types::ComponentName::try_new("untimed").expect("fixture component name")).await != [1, 2, 3] {
+            while installed
+                .values(
+                    &drasi_core_types::ComponentName::try_new("untimed")
+                        .expect("fixture component name"),
+                )
+                .await
+                != [1, 2, 3]
+            {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await;
         assert!(
             processed.is_ok(),
-            "the query did not process untimed native input: it has {:?}, status {:?}, failures {:?}",
-            installed.values(&drasi_core_types::ComponentName::try_new("untimed").expect("fixture component name")).await,
-            installed.core.get_query_status_by_name(&drasi_core_types::ComponentName::try_new("untimed").expect("fixture component name")).await,
-            installed.failures(&["native", "untimed"])
+            "the query did not process untimed input: it has {:?}, status {:?}, failures {:?}",
+            installed
+                .values(
+                    &drasi_core_types::ComponentName::try_new("untimed")
+                        .expect("fixture component name")
+                )
+                .await,
+            installed
+                .core
+                .get_query_status_by_name(
+                    &drasi_core_types::ComponentName::try_new("untimed")
+                        .expect("fixture component name")
+                )
+                .await,
+            installed.failures(&["plugin", "untimed"])
         );
         installed.core.shutdown().await.expect("shutdown");
     })

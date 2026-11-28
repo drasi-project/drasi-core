@@ -26,7 +26,7 @@ use std::{
 use tokio::sync::{mpsc, Notify};
 
 #[derive(Debug, thiserror::Error)]
-#[error("invalid native component state")]
+#[error("invalid component state")]
 struct TerminalFailure;
 
 enum Event {
@@ -137,7 +137,7 @@ impl EnvelopeSink for Sink {
 async fn step<T>(phase: &str, work: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(2), work)
         .await
-        .unwrap_or_else(|_| panic!("native failure scenario stalled during {phase}"))
+        .unwrap_or_else(|_| panic!("failure scenario stalled during {phase}"))
 }
 
 async fn scenario(invalid_emission: bool) {

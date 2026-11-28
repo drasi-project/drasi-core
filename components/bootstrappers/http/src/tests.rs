@@ -87,11 +87,11 @@ fn namespace_comes_from_the_graph_relation_not_configuration() -> Result<()> {
     HttpBootstrapFactory
         .metadata()
         .validate_description(&description)?;
-    let mut legacy = configuration();
-    legacy["source"] = json!(SOURCE_ID);
-    legacy["stream"] = json!("events/out");
+    let mut retired = configuration();
+    retired["source"] = json!(SOURCE_ID);
+    retired["stream"] = json!("events/out");
     assert!(
-        HttpBootstrapFactory.describe(&legacy).is_err(),
+        HttpBootstrapFactory.describe(&retired).is_err(),
         "a configured source namespace is refused"
     );
     let request = request()?;

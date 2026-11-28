@@ -30,7 +30,7 @@ pub const IMPLEMENTATION: &str = "fixture/worker-failure-sink";
 
 pub fn plugin() -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
-        "fixture/native-worker-failure",
+        "fixture/plugin-worker-failure",
         "1",
         vec![Arc::new(Factory)],
         vec![GraphChangeCodec::schema()],

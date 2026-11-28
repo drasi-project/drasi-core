@@ -42,7 +42,7 @@ pub(crate) fn decode_create_request(bytes: &[u8]) -> anyhow::Result<crate::Creat
         return Ok(bound.request);
     }
     crate::wire::decode_update_creation(bytes)
-        .map_err(|error| anyhow::anyhow!("invalid native component creation request: {error:#}"))
+        .map_err(|error| anyhow::anyhow!("invalid component creation request: {error:#}"))
 }
 
 pub use crate::abi::activation_credentials::{

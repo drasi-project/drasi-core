@@ -165,7 +165,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         .factories()
         .iter()
         .find(|f| f.metadata().implementation.name.as_ref() == kind)
-        .context("native middleware factory")?;
+        .context("middleware factory")?;
     let mapper_id = ComponentId::try_new("1b255488-31b6-4f6f-b4da-86d027967a03")?;
     let mut mapper_configuration = json!({"stream":"mapper/out", "middleware":[
         {"name":"rename","kind":"relabel","config":{"labelMappings":{"Result":"Mapped"}}}

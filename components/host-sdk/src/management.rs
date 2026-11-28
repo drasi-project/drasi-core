@@ -250,7 +250,7 @@ impl ConsumerDeliveryConfig {
         anyhow::ensure!(
             specification.role == ResourceRole::IndexBackend
                 && specification.ownership == ResourceOwnership::Graph,
-            "native consumer requires a graph-owned index-backend declaration"
+            "consumer requires a graph-owned index-backend declaration"
         );
         self.options().validate()
     }
@@ -271,11 +271,11 @@ impl ConsumerDeliveryConfig {
         let dependency = dependencies
             .values()
             .next()
-            .context("missing native consumer indexes")?;
+            .context("missing consumer indexes")?;
         let provider = dependency.get::<QueryIndexProviderResource>()?.0.clone();
         anyhow::ensure!(
             provider.transaction_group().is_none(),
-            "native consumer requires its own progress transaction, not a producer's shared group"
+            "consumer requires its own progress transaction, not a producer's shared group"
         );
         Ok(ResourceHandle::new(
             ResourceRole::IndexBackend,
@@ -299,7 +299,7 @@ impl ConsumerDeliveryConfig {
                 && dependencies
                     .values()
                     .all(|role| *role == ResourceRole::IndexBackend),
-            "native consumer requires exactly one index-provider dependency"
+            "consumer requires exactly one index-provider dependency"
         );
         Ok(())
     }
@@ -923,13 +923,13 @@ impl ManagementResourceResolver for HostManagementResources {
             }
             Recipe::SharedQos(_) => unreachable!("shared QoS resolved with dependencies"),
             Recipe::ConsumerDelivery(_) => {
-                unreachable!("native consumer resolved with dependencies")
+                unreachable!("consumer resolved with dependencies")
             }
             Recipe::SourceTimeMergeStorage(_) => {
                 unreachable!("time merge storage resolved with dependencies")
             }
             Recipe::OutputSnapshots(_) => {
-                unreachable!("native output snapshots resolved separately")
+                unreachable!("output snapshots resolved separately")
             }
             Recipe::ConsumerProgress(_) => {
                 unreachable!("consumer progress resolved with dependencies")

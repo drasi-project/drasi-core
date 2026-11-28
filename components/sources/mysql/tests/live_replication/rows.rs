@@ -150,7 +150,7 @@ impl EnvelopeSink for Procedures {
 /// The delivery scope of a directly driven procedure sink.
 fn procedure_scope(component: ComponentId) -> DeliveryScope {
     DeliveryScope::new(
-        "native-mysql-rows".into(),
+        "plugin-mysql-rows".into(),
         ComponentBatch::GRAPH_ID.into(),
         component,
     )
@@ -371,7 +371,7 @@ async fn memory_rows() -> Result<()> {
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_query_factory(plugin_query_factory()?)
-        .with_id("native-mysql-rows")
+        .with_id("plugin-mysql-rows")
         .with_components(builder.build()?)
         .build()
         .await?;

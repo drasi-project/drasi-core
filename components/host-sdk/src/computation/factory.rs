@@ -172,7 +172,7 @@ impl PluginComponentFactory {
                 && table.create.is_some()
                 && table.assess.is_some()
                 && table.release.is_some(),
-            "incomplete native factory table"
+            "incomplete factory table"
         );
         let services = &metadata.capabilities.services;
         anyhow::ensure!(
@@ -182,7 +182,7 @@ impl PluginComponentFactory {
                 && extensions.batching.is_some() == services.sink_batching
                 && extensions.coordination.is_some() == services.bootstrap_coordination
                 && extensions.activation_credentials.is_some() == services.activation_credentials,
-            "native factory services do not match their extension tables"
+            "factory services do not match their extension tables"
         );
         // Every resource dependency comes from the factory's declaration.
         let mut descriptor = runtime_descriptor(&metadata);
@@ -333,10 +333,7 @@ impl PluginComponentFactory {
                     &mut supported,
                 ))?
             };
-            anyhow::ensure!(
-                supported <= 1,
-                "invalid native query instrumentation capability"
-            );
+            anyhow::ensure!(supported <= 1, "invalid query instrumentation capability");
             if supported == 1 {
                 anyhow::ensure!(
                     self.metadata.role == ComponentRole::Transformer
@@ -357,7 +354,7 @@ impl PluginComponentFactory {
     ) -> anyhow::Result<drasi_contracts::ComponentUpdatePlan> {
         anyhow::ensure!(
             !self.metadata.capabilities.update_modes.is_empty(),
-            "native factory does not support managed updates"
+            "factory does not support managed updates"
         );
         anyhow::ensure!(
             request.current.id == request.proposed.id,
@@ -366,13 +363,13 @@ impl PluginComponentFactory {
         anyhow::ensure!(
             request.proposed.implementation == self.metadata.implementation
                 && request.proposed.configuration_version == self.metadata.configuration_version,
-            "native update targets a different factory or configuration version"
+            "update targets a different factory or configuration version"
         );
         self.validate_configuration(&request.proposed.configuration)?;
         let payload = serde_json::to_vec(request)?;
         anyhow::ensure!(
             payload.len() <= abi::MAX_MESSAGE_BYTES,
-            "native update request exceeds size limit"
+            "update request exceeds size limit"
         );
         let table = unsafe { checked_table(self.raw.vtable)? };
         let response = unsafe {
@@ -385,18 +382,18 @@ impl PluginComponentFactory {
         };
         anyhow::ensure!(
             response.len() <= abi::MAX_MESSAGE_BYTES,
-            "native update plan exceeds size limit"
+            "update plan exceeds size limit"
         );
         let assessment: Assessment = serde_json::from_slice(&response)?;
         let plan = match assessment {
             Assessment::Unsupported { reason } => {
-                anyhow::bail!("native factory reports the update as unsupported: {reason}")
+                anyhow::bail!("factory reports the update as unsupported: {reason}")
             }
             supported => supported.plan().expect("supported assessment"),
         };
         anyhow::ensure!(
             self.metadata.capabilities.update_modes.contains(&plan.mode),
-            "native factory returned an undeclared update mode"
+            "factory returned an undeclared update mode"
         );
         Ok(plan)
     }
@@ -479,7 +476,7 @@ impl PluginComponentFactory {
         let extension = self
             .extensions
             .coordination
-            .ok_or_else(|| anyhow::anyhow!("native factory has no source bootstrap coordinator"))?;
+            .ok_or_else(|| anyhow::anyhow!("factory has no source bootstrap coordinator"))?;
         anyhow::ensure!(
             matches!(&progress, super::PluginSourceBootstrapProgress::Shared(_))
                 == self.metadata.capabilities.services.consumer_progress,
@@ -573,7 +570,7 @@ impl PluginComponentFactory {
         })?;
         anyhow::ensure!(
             payload.len() <= abi::MAX_METADATA_BYTES,
-            "native describe request exceeds size limit"
+            "describe request exceeds size limit"
         );
         let table = unsafe { checked_table(self.raw.vtable)? };
         let response = unsafe {
@@ -586,17 +583,17 @@ impl PluginComponentFactory {
         };
         anyhow::ensure!(
             response.len() <= abi::MAX_METADATA_BYTES,
-            "native description exceeds size limit"
+            "description exceeds size limit"
         );
         let description: drasi_lib::computation::v1::ComponentDescription =
             serde_json::from_slice(&response)?;
         let description = self.with_bootstrap_facts(description, descriptor)?;
         description
             .validate(descriptor)
-            .map_err(|reason| anyhow::anyhow!("invalid native description: {reason}"))?;
+            .map_err(|reason| anyhow::anyhow!("invalid description: {reason}"))?;
         anyhow::ensure!(
             self.consumer_mode().is_none() || description.has_keyed_inputs(),
-            "native consumer {} must declare the delivery guarantee of its identity-keyed inputs",
+            "consumer {} must declare the delivery guarantee of its identity-keyed inputs",
             self.metadata.implementation.name
         );
         Ok(description)
@@ -619,16 +616,16 @@ impl PluginComponentFactory {
                 port,
                 PortDescription::BootstrapInput(_) | PortDescription::BootstrapOutput(_)
             )),
-            "native plugins do not declare bootstrap port facts; the host owns those ports"
+            "plugins do not declare bootstrap port facts; the host owns those ports"
         );
         anyhow::ensure!(
             (description.coordination.is_none() && description.element_identity.is_none())
                 || self.metadata.role == ComponentRole::Source,
-            "only a native source declares bootstrap coordination or element identity"
+            "only a source declares bootstrap coordination or element identity"
         );
         anyhow::ensure!(
             description.coordination.is_none() || self.supports_source_bootstrap(),
-            "native source declares bootstrap coordination without a coordinator"
+            "source declares bootstrap coordination without a coordinator"
         );
         let capabilities = &self.metadata.capabilities;
         let input = match self.metadata.role {
@@ -689,10 +686,10 @@ impl PluginComponentFactory {
         let scope = request
             .scope
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("native consumer requires its construction scope"))?;
+            .ok_or_else(|| anyhow::anyhow!("consumer requires its construction scope"))?;
         let mode = self
             .consumer_mode()
-            .ok_or_else(|| anyhow::anyhow!("native factory has no consumer service"))?;
+            .ok_or_else(|| anyhow::anyhow!("factory has no consumer service"))?;
         let extension = self
             .extensions
             .consumer
@@ -707,7 +704,7 @@ impl PluginComponentFactory {
         let actual: drasi_plugin_sdk::consumer::FactoryConsumer = wire::decode(&response)?;
         anyhow::ensure!(
             actual.version == abi::consumer::VERSION && actual.mode == Some(mode),
-            "native consumer changed its declared mode"
+            "consumer changed its declared mode"
         );
         super::PluginConsumerProxy::new(
             component,
@@ -1085,7 +1082,7 @@ impl PluginComponentFactory {
         let services = &self.metadata.capabilities.services;
         anyhow::ensure!(
             state.is_none() || services.component_state,
-            "native factory does not declare component state"
+            "factory does not declare component state"
         );
         // A declared state service of an admitted source lives with its journal.
         let state = match (state, &admission) {
@@ -1119,7 +1116,7 @@ impl PluginComponentFactory {
         }
         anyhow::ensure!(
             request.inputs.is_empty() || self.metadata.capabilities.binds_inputs,
-            "native factory does not bind inputs"
+            "factory does not bind inputs"
         );
         for (name, bound, declared) in [
             (
@@ -1153,7 +1150,7 @@ impl PluginComponentFactory {
                 self.supports_input_progress(),
             ),
         ] {
-            anyhow::ensure!(!bound || declared, "native factory does not declare {name}");
+            anyhow::ensure!(!bound || declared, "factory does not declare {name}");
         }
         for (name, bound, required) in [
             ("consumer delivery", consumer, services.consumer.is_some()),
@@ -1170,7 +1167,7 @@ impl PluginComponentFactory {
         ] {
             anyhow::ensure!(
                 bound == required,
-                "native factory requires exactly its declared {name} binding"
+                "factory requires exactly its declared {name} binding"
             );
         }
         if let Some(owner) = &input_progress {
@@ -1180,7 +1177,7 @@ impl PluginComponentFactory {
                         .scope
                         .as_ref()
                         .is_some_and(|scope| scope.graph_id == owner.graph_id()),
-                "native input progress belongs to a different graph or component"
+                "input progress belongs to a different graph or component"
             );
         }
         let consumer_progress = consumer_progress
@@ -1191,7 +1188,7 @@ impl PluginComponentFactory {
                             .scope
                             .as_ref()
                             .is_some_and(|scope| scope.graph_id == owner.graph_id()),
-                    "native consumer progress belongs to a different graph or producer"
+                    "consumer progress belongs to a different graph or producer"
                 );
                 Ok(BoundConsumerProgress {
                     binding: super::consumer_progress::ConsumerProgressBinding::new(&owner)?,
@@ -1230,7 +1227,7 @@ impl PluginComponentFactory {
         let execution_scope = drasi_lib::observability::ExecutionScope::capture();
         if execution_scope.transport_required() && self.telemetry.is_none() {
             return Err(drasi_lib::observability::TelemetryError::Unsupported(
-                "native execution context transport",
+                "execution context transport",
             )
             .into());
         }
@@ -1241,7 +1238,7 @@ impl PluginComponentFactory {
         } else {
             anyhow::ensure!(
                 execution_scope.context().is_empty(),
-                "native construction context transport is unsupported"
+                "construction context transport is unsupported"
             );
             bytes
         };
@@ -1441,14 +1438,14 @@ impl ComponentFactory for PluginComponentFactory {
         self.validate(proposed)?;
         anyhow::ensure!(
             !self.metadata.capabilities.binds_inputs,
-            "native update planning requires the factory's actual input bindings"
+            "update planning requires the factory's actual input bindings"
         );
         anyhow::ensure!(
             current.descriptor == proposed.descriptor
                 && current.role == proposed.role
                 && current.completion == proposed.completion
                 && current.dependencies == proposed.dependencies,
-            "native configuration updates cannot change ports, role or resource bindings"
+            "configuration updates cannot change ports, role or resource bindings"
         );
         let request = |specification: &ComponentSpecification| -> anyhow::Result<CreateRequest> {
             Ok(CreateRequest {
@@ -1473,12 +1470,12 @@ impl ComponentFactory for PluginComponentFactory {
                 && specification.configuration_version == self.metadata.configuration_version
                 && specification.role == self.metadata.role
                 && specification.completion == self.metadata.completion,
-            "native factory implementation, version, role or completion mismatch"
+            "factory implementation, version, role or completion mismatch"
         );
         if specification.dependencies.contains_key("catalog") {
             if self.supports_query_authoring() {
                 anyhow::bail!(
-                    "native query implementation '{}' does not bind a query result catalog; \
+                    "query implementation '{}' does not bind a query result catalog; \
                      declare the query with implementation '{}' to use a 'catalog' dependency",
                     self.metadata.implementation.name,
                     super::query::continuous_query_implementation(&self.metadata.implementation)?
@@ -1486,7 +1483,7 @@ impl ComponentFactory for PluginComponentFactory {
                 );
             }
             anyhow::bail!(
-                "native implementation '{}' does not accept a query result catalog",
+                "implementation '{}' does not accept a query result catalog",
                 self.metadata.implementation.name
             );
         }
@@ -1509,7 +1506,7 @@ impl ComponentFactory for PluginComponentFactory {
                         "processing" => self.metadata.capabilities.indexed_processing,
                         _ => false,
                     },
-                "native resource binding '{name}' names a service the factory does not declare"
+                "resource binding '{name}' names a service the factory does not declare"
             );
         }
         for (name, required) in [
@@ -1523,7 +1520,7 @@ impl ComponentFactory for PluginComponentFactory {
                         .dependencies
                         .get(name)
                         .is_some_and(|ids| ids.len() == 1),
-                "native factory requires one '{name}' resource"
+                "factory requires one '{name}' resource"
             );
         }
         let port_overrides = match specification.configuration.get(PORT_FORMATS_KEY) {
@@ -1537,7 +1534,7 @@ impl ComponentFactory for PluginComponentFactory {
                     .metadata
                     .for_port_overrides(port_overrides)?
                     .descriptor(specification.descriptor.id().clone())?,
-            "native specification descriptor mismatch"
+            "specification descriptor mismatch"
         );
         if let Ok(configuration) = literal_configuration(specification) {
             self.validate_configuration(&configuration)?;
@@ -1551,7 +1548,7 @@ impl ComponentFactory for PluginComponentFactory {
         if context.telemetry().policy().distributed_tracing_required() && self.telemetry.is_none() {
             return Err(ComponentCreationError::terminal(
                 drasi_lib::observability::TelemetryError::Unsupported(
-                    "native execution context transport",
+                    "execution context transport",
                 ),
             ));
         }
@@ -1575,7 +1572,7 @@ impl ComponentFactory for PluginComponentFactory {
                     || owner.component_id() == &context.component_id
             }) {
                 return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                    "native progress belongs to another graph or to the source itself"
+                    "progress belongs to another graph or to the source itself"
                 )));
             }
             owner
@@ -1605,7 +1602,8 @@ impl ComponentFactory for PluginComponentFactory {
                     || admission.identity().construction_scope() != context.instance_id.as_ref()
                 {
                     return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                        "native admission binding belongs to another component or construction scope")));
+                        "admission binding belongs to another component or construction scope"
+                    )));
                 }
                 Some(admission)
             } else {
@@ -1643,7 +1641,7 @@ impl ComponentFactory for PluginComponentFactory {
                     .next()
                     .ok_or_else(|| {
                         ComponentCreationError::terminal(anyhow::anyhow!(
-                            "missing native consumer progress resource"
+                            "missing consumer progress resource"
                         ))
                     })?,
             )
@@ -1667,7 +1665,7 @@ impl ComponentFactory for PluginComponentFactory {
                 .next()
                 .ok_or_else(|| {
                     ComponentCreationError::terminal(anyhow::anyhow!(
-                        "missing native indexed processing resource"
+                        "missing indexed processing resource"
                     ))
                 })?;
             Some(
@@ -1734,7 +1732,7 @@ impl ComponentFactory for PluginComponentFactory {
                             .map(|coordination| &coordination.protocol);
                         anyhow::ensure!(
                             declared == Some(coordinator.protocol()),
-                            "native source coordinator implements {} but the source declares {:?}",
+                            "source coordinator implements {} but the source declares {:?}",
                             coordinator.protocol(),
                             declared
                         );
@@ -1764,7 +1762,7 @@ impl ComponentFactory for PluginComponentFactory {
                 .next()
                 .ok_or_else(|| {
                     ComponentCreationError::terminal(anyhow::anyhow!(
-                        "missing native component state storage"
+                        "missing component state storage"
                     ))
                 })?;
             Some(
@@ -1799,7 +1797,7 @@ impl ComponentFactory for PluginComponentFactory {
                 .pop()
                 .ok_or_else(|| {
                     ComponentCreationError::terminal(anyhow::anyhow!(
-                        "missing native consumer delivery resource"
+                        "missing consumer delivery resource"
                     ))
                 })?;
             let proxy = self
@@ -1850,7 +1848,7 @@ impl ComponentFactory for PluginComponentFactory {
             ComponentRole::Service => ConstructedComponent::service(Box::new(proxy)),
             ComponentRole::BootstrapProvider => {
                 return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                    "native bootstrap provider components are not supported by the plugin ABI"
+                    "bootstrap provider components are not supported by the plugin ABI"
                 )))
             }
         })
@@ -1866,7 +1864,7 @@ pub(super) fn literal_configuration(
         .map(|(name, value)| {
             let Some(value) = value.literal() else {
                 anyhow::bail!(
-                    "native update assessment requires literal configuration; unresolved references cannot be assessed"
+                    "update assessment requires literal configuration; unresolved references cannot be assessed"
                 );
             };
             Ok((name.to_string(), value))
@@ -1895,12 +1893,12 @@ impl TransactionalTransformerFactory for PluginComponentFactory {
     ) -> anyhow::Result<Box<dyn TransactionalTransformer>> {
         anyhow::ensure!(
             self.metadata.capabilities.transactional,
-            "native factory did not opt into transaction participation"
+            "factory did not opt into transaction participation"
         );
         anyhow::ensure!(
             definition.implementation == self.metadata.implementation
                 && definition.configuration_version == self.metadata.configuration_version,
-            "native transaction implementation/configuration version mismatch"
+            "transaction implementation/configuration version mismatch"
         );
         Ok(Box::new(
             self.create_component(definition.id.clone(), definition.configuration.clone())?

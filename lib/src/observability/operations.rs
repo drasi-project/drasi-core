@@ -1329,7 +1329,7 @@ impl OperationObservation {
                 Ok(())
             }) {
                 if error != TelemetryError::Retired {
-                    log::error!("Updating native query telemetry: {error}");
+                    log::error!("Updating query telemetry: {error}");
                 }
             }
         } else {

@@ -679,7 +679,7 @@ fn query_change_set_ids_include_typed_result_content() {
     assert_ne!(
         typed_date.change_set().id(),
         json_equivalent_string.change_set().id(),
-        "typed values that share a legacy JSON representation must remain distinct"
+        "typed values that share a JSON representation must remain distinct"
     );
 }
 

@@ -549,7 +549,7 @@ impl DrasiLibBuilder {
         crate::computation::runtime::build(
             runtime_config,
             crate::computation::runtime::InitialDeclarations {
-                native: batches,
+                graph_batches: batches,
                 graph_factories: self.component_batch_factories,
             },
             crate::observability::RuntimeObservability {

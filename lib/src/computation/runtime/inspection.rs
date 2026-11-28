@@ -228,7 +228,7 @@ impl Runtime {
                     .and_then(|node| node.descriptor.plugin_identity())
                     .map(|plugin| plugin.id.to_string())
             })
-            .unwrap_or_else(|| "native".into());
+            .unwrap_or_else(|| "plugin".into());
         Ok((implementation, properties))
     }
 
@@ -267,7 +267,7 @@ impl Runtime {
                 publication.desired.lifecycle_policies[component].auto_start,
             )
         } else {
-            anyhow::bail!("Query '{id}' exists but does not expose ordinary query configuration in its current construction state");
+            anyhow::bail!("Query '{id}' exists but does not expose its query configuration in its current construction state");
         };
         anyhow::ensure!(
             &config.id == id,

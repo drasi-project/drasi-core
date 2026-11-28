@@ -96,11 +96,11 @@ async fn future_notifications_ignore_data_checkpoints_with_colliding_source_id_m
 }
 
 async fn run_future_notification_dedup(runtime: &str) {
-    for source_id in ["ordinary-source", "__future_queue__"] {
+    for source_id in ["plain-source", "__future_queue__"] {
         let source_name =
             drasi_core::ComponentName::try_new(source_id).expect("fixture component name");
         let source_component_id =
-            drasi_core::ComponentId::try_new(if source_id == "ordinary-source" {
+            drasi_core::ComponentId::try_new(if source_id == "plain-source" {
                 "00000000-0000-0000-0000-000000000140"
             } else {
                 "00000000-0000-0000-0000-000000000142"

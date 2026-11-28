@@ -778,7 +778,7 @@ pub fn create_sink(
         .component
     {
         Component::Sink(sink) => Ok(sink),
-        _ => anyhow::bail!("factory did not create an ordinary sink"),
+        _ => anyhow::bail!("factory did not create a plain sink"),
     }
 }
 

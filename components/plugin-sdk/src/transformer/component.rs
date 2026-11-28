@@ -66,10 +66,10 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
         let scope = request.scope.as_ref();
         let output = Arc::new(TransformerOutput::new(
             scope
-                .map_or("native-standalone", |scope| scope.instance_id.as_str())
+                .map_or("plugin-standalone", |scope| scope.instance_id.as_str())
                 .into(),
             scope
-                .map_or("native-standalone", |scope| scope.graph_id.as_str())
+                .map_or("plugin-standalone", |scope| scope.graph_id.as_str())
                 .into(),
             request.id.clone(),
             settings.stream.clone(),

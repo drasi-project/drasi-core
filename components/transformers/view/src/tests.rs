@@ -448,10 +448,10 @@ async fn changed_keys_retract_old_identity_and_identity_only_delete_needs_no_map
         ]
     );
 
-    let ordinary = input(&[deletion("input", 3)], 3)?;
+    let plain = input(&[deletion("input", 3)], 3)?;
     let reference = GraphChangeCodec::element_reference(&ElementReference::new("source", "input"))?;
     let changes = ChangeSet::try_new(
-        ordinary.envelope.changes().id().clone(),
+        plain.envelope.changes().id().clone(),
         GraphChangeCodec::schema().descriptor().clone(),
         vec![ChangeOperation::Deleted {
             ordinal: 0,
@@ -459,14 +459,14 @@ async fn changed_keys_retract_old_identity_and_identity_only_delete_needs_no_map
             before: None,
         }],
     )?;
-    let mut system = ordinary.envelope.system().as_ref().clone();
+    let mut system = plain.envelope.system().as_ref().clone();
     system =
         system.with_timestamp(DateTime::<Utc>::from_timestamp_millis(3).context("valid time")?);
     let outputs = view
         .transform(InputEnvelope {
             execution_context: Default::default(),
-            port: ordinary.port,
-            envelope: ChangeEnvelope::new(ordinary.envelope.id().clone(), changes, system),
+            port: plain.port,
+            envelope: ChangeEnvelope::new(plain.envelope.id().clone(), changes, system),
         })
         .await?;
     assert_eq!(outputs.len(), 1);

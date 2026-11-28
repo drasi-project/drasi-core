@@ -388,7 +388,7 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         ..described()
     });
     assert!(
-        error.contains("source progress requires a native source"),
+        error.contains("source progress requires a source"),
         "{error}"
     );
     let error = refusal(durable(crate::HostServices {

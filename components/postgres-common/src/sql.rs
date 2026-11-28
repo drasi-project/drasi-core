@@ -326,28 +326,28 @@ mod tests {
         for (operation, (name, before, after, key)) in
             plain.changes().operations().iter().zip(expected)
         {
-            let native = build_typed_render_input(&plain, operation, query_output)?;
+            let typed = build_typed_render_input(&plain, operation, query_output)?;
             let with_annotations = build_typed_render_input(&annotated, operation, query_output)?;
-            assert_eq!(native.context, with_annotations.context);
-            assert_eq!(native.alias, "q");
+            assert_eq!(typed.context, with_annotations.context);
+            assert_eq!(typed.alias, "q");
             assert_eq!(
-                native.context["output"],
+                typed.context["output"],
                 json!({"alias": "q", "component": QUERY_COMPONENT_ID, "port": "out"})
             );
-            assert!(native.context.get("producer").is_none());
-            assert_eq!(native.context["operation"], name);
-            assert_eq!(native.context["identity"]["id"], key);
+            assert!(typed.context.get("producer").is_none());
+            assert_eq!(typed.context["operation"], name);
+            assert_eq!(typed.context["identity"]["id"], key);
             assert_eq!(
-                native.context["identity"]["namespace"],
+                typed.context["identity"]["namespace"],
                 "test/postgres-common-sql/query/out"
             );
             // An unknown before image is absent, never a null row.
-            assert_eq!(native.context["before"]["value"], json!(before));
-            assert_eq!(native.context["after"]["value"], json!(after));
-            assert_eq!(native.context.get("before").is_some(), before.is_some());
-            assert!(native.context.get("row_signature").is_none());
-            assert_eq!(native.context["element"]["kind"], "node");
-            assert_eq!(native.context["element"]["labels"][0], "Result");
+            assert_eq!(typed.context["before"]["value"], json!(before));
+            assert_eq!(typed.context["after"]["value"], json!(after));
+            assert_eq!(typed.context.get("before").is_some(), before.is_some());
+            assert!(typed.context.get("row_signature").is_none());
+            assert_eq!(typed.context["element"]["kind"], "node");
+            assert_eq!(typed.context["element"]["labels"][0], "Result");
         }
         Ok(())
     }

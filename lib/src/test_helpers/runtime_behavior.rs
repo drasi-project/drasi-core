@@ -89,8 +89,8 @@ async fn pipeline(
 
     {
         use crate::computation::{runtime::GraphQuery, v1::*};
-        let native = query.as_any().downcast_ref::<GraphQuery>().unwrap();
-        let snapshot = native.inspector().snapshot();
+        let graph_query = query.as_any().downcast_ref::<GraphQuery>().unwrap();
+        let snapshot = graph_query.inspector().snapshot();
         let id = assigned_id(&core, "query");
         let specification = &snapshot.desired.specifications[&id];
         assert_eq!(specification.role, ComponentRole::Transformer);

@@ -1038,7 +1038,7 @@ mod tests {
         drop(replacement);
         assert!(
             CommittedProgressPublication::for_reader(reader).is_err(),
-            "ordinary construction cannot adopt initialized progress"
+            "configured construction cannot adopt initialized progress"
         );
         Ok(())
     }

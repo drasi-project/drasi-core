@@ -378,7 +378,7 @@ impl Runtime {
         let waiting = super::query_assembly::bind_inputs(&mut config, &publication);
         anyhow::ensure!(
             waiting.is_empty(),
-            "native query replacement requires resolved input names"
+            "query replacement requires resolved input names"
         );
         self.query_observation_at(&publication, id)?;
         if self

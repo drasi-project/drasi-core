@@ -436,7 +436,7 @@ pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> anyhow::Result<T> {
 pub fn validate_state(bytes: &[u8]) -> anyhow::Result<()> {
     anyhow::ensure!(
         !bytes.is_empty() && bytes.len() <= MAX_STATE_BYTES,
-        "native bootstrap state must contain 1..={MAX_STATE_BYTES} bytes"
+        "bootstrap state must contain 1..={MAX_STATE_BYTES} bytes"
     );
     Ok(())
 }
@@ -542,7 +542,7 @@ pub struct SnapshotStarted {
 pub fn validate_watermarks(values: &[Watermark]) -> anyhow::Result<()> {
     anyhow::ensure!(
         values.len() <= MAX_WATERMARKS,
-        "native bootstrap watermark limit exceeded"
+        "bootstrap watermark limit exceeded"
     );
     let mut keys = std::collections::BTreeSet::new();
     for value in values {
@@ -629,7 +629,7 @@ impl Instance {
                 (Some(expected), Some(actual)) => expected.same_owner(&actual),
                 _ => false,
             },
-            "native bootstrap changed its recovery reader"
+            "bootstrap changed its recovery reader"
         );
         Ok(())
     }
@@ -645,7 +645,7 @@ impl Instance {
         slot.generation = slot
             .generation
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("native bootstrap generation exhausted"))?;
+            .ok_or_else(|| anyhow::anyhow!("bootstrap generation exhausted"))?;
         let stream = slot.stream.take();
         let waker = slot.waker.take();
         drop(slot);
@@ -665,7 +665,7 @@ impl Instance {
             code == STOP
                 || (!self.cleanup_required.load(Ordering::Acquire)
                     && !self.damaged.load(Ordering::Acquire)),
-            "native bootstrap requires successful cleanup before reuse"
+            "bootstrap requires successful cleanup before reuse"
         );
         match code {
             PREPARE => {
@@ -724,11 +724,11 @@ impl Instance {
                 let mut slot = self
                     .stream
                     .lock()
-                    .map_err(|_| anyhow::anyhow!("native bootstrap stream poisoned"))?;
+                    .map_err(|_| anyhow::anyhow!("bootstrap stream poisoned"))?;
                 slot.generation = slot
                     .generation
                     .checked_add(1)
-                    .ok_or_else(|| anyhow::anyhow!("native bootstrap generation exhausted"))?;
+                    .ok_or_else(|| anyhow::anyhow!("bootstrap generation exhausted"))?;
                 let response = encode(&SnapshotStarted {
                     generation: slot.generation,
                     watermarks,
@@ -742,18 +742,14 @@ impl Instance {
                     let mut stream = match self.stream.lock() {
                         Ok(stream) => stream,
                         Err(_) => {
-                            return Poll::Ready(Err(anyhow::anyhow!(
-                                "native bootstrap stream poisoned"
-                            )))
+                            return Poll::Ready(Err(anyhow::anyhow!("bootstrap stream poisoned")))
                         }
                     };
                     if generation == 0 || generation != stream.generation {
                         return Poll::Ready(Err(Failure::closed().into()));
                     }
                     let Some(value) = stream.stream.as_mut() else {
-                        return Poll::Ready(Err(anyhow::anyhow!(
-                            "no active native bootstrap stream"
-                        )));
+                        return Poll::Ready(Err(anyhow::anyhow!("no active bootstrap stream")));
                     };
                     match value.as_mut().poll_next(cx) {
                         Poll::Pending => {
@@ -813,7 +809,7 @@ impl Instance {
                 self.cleanup_required.store(false, Ordering::Release);
                 encode(&())
             }
-            _ => anyhow::bail!("unsupported native bootstrap operation"),
+            _ => anyhow::bail!("unsupported bootstrap operation"),
         }
     }
 }
@@ -876,7 +872,7 @@ pub(crate) fn export_provider(
 }
 unsafe fn instance<'a>(state: *mut c_void) -> Result<&'a Arc<Instance>, Failure> {
     if state.is_null() {
-        return Err(Failure::protocol("null native bootstrap handle"));
+        return Err(Failure::protocol("null bootstrap handle"));
     }
     Ok(unsafe { &*state.cast::<Arc<Instance>>() })
 }
@@ -922,7 +918,7 @@ unsafe extern "C" fn begin(
             let slot = instance
                 .stream
                 .lock()
-                .map_err(|_| Failure::failed("native bootstrap stream poisoned"))?;
+                .map_err(|_| Failure::failed("bootstrap stream poisoned"))?;
             if generation == 0 || generation != slot.generation || slot.stream.is_none() {
                 return Err(Failure::closed());
             }
@@ -930,12 +926,7 @@ unsafe extern "C" fn begin(
         instance
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| {
-                Failure::new(
-                    abi::status::BUSY,
-                    "native bootstrap operation already active",
-                )
-            })?;
+            .map_err(|_| Failure::new(abi::status::BUSY, "bootstrap operation already active"))?;
         let mut guard = OperationGuard {
             instance,
             completed: false,

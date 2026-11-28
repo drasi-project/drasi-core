@@ -96,7 +96,7 @@ impl ConfigField {
                     .constraint
                     .as_ref()
                     .is_none_or(|constraint| constraint.accepts(value)),
-            "native configuration field {path} has an incompatible type"
+            "configuration field {path} has an incompatible type"
         );
         if let (Some(properties), Some(object)) = (&self.properties, value.as_object()) {
             properties.check_object(path, object)?;
@@ -270,7 +270,7 @@ impl ConfigSchema {
     pub fn validate(&self, configuration: &Value) -> anyhow::Result<()> {
         let object = configuration
             .as_object()
-            .ok_or_else(|| anyhow::anyhow!("native component configuration must be an object"))?;
+            .ok_or_else(|| anyhow::anyhow!("component configuration must be an object"))?;
         for name in object.keys() {
             drasi_contracts::validate_identifier("configuration field", name)?;
         }
@@ -292,7 +292,7 @@ impl ConfigSchema {
         for (name, field) in &self.fields {
             anyhow::ensure!(
                 !field.required || object.contains_key(name),
-                "missing native configuration field {}",
+                "missing configuration field {}",
                 member(name)
             );
         }
@@ -318,7 +318,7 @@ impl ConfigSchema {
                 Some(field) => field.check(&member(name), value)?,
                 None => anyhow::ensure!(
                     self.allow_additional,
-                    "unknown native configuration field {}",
+                    "unknown configuration field {}",
                     member(name)
                 ),
             }
@@ -533,32 +533,32 @@ impl HostServices {
         let c = &metadata.capabilities;
         anyhow::ensure!(
             !self.source_progress || role == ComponentRole::Source,
-            "source progress requires a native source"
+            "source progress requires a source"
         );
         anyhow::ensure!(
             !self.consumer_progress
                 || matches!(role, ComponentRole::Source | ComponentRole::Transformer),
-            "consumer progress requires a native source or transformer"
+            "consumer progress requires a source or transformer"
         );
         anyhow::ensure!(
             !self.source_admission || (role == ComponentRole::Source && outputs == 1),
-            "source admission requires a single-output native source"
+            "source admission requires a single-output source"
         );
         anyhow::ensure!(
             !self.output_snapshot_reads
                 || matches!(role, ComponentRole::Sink | ComponentRole::Transformer),
-            "output snapshot reads require a native sink or transformer"
+            "output snapshot reads require a sink or transformer"
         );
         if let Some(mode) = self.consumer {
             mode.validate_factory(metadata)?;
         }
         anyhow::ensure!(
             !self.sink_batching || role == ComponentRole::Sink,
-            "host-owned batching requires a native sink"
+            "host-owned batching requires a sink"
         );
         anyhow::ensure!(
             !self.component_state || matches!(role, ComponentRole::Source | ComponentRole::Sink),
-            "component state requires a native source or sink"
+            "component state requires a source or sink"
         );
         // Contradictions: each pair names two owners of the same fact.
         anyhow::ensure!(
@@ -873,11 +873,11 @@ impl FactoryMetadata {
         self.implementation.validate()?;
         anyhow::ensure!(
             self.implementation.plugin.as_ref() == Some(plugin),
-            "native factory plugin provenance does not match its manifest"
+            "factory plugin provenance does not match its manifest"
         );
         anyhow::ensure!(
             self.configuration_version > 0,
-            "invalid native configuration version"
+            "invalid configuration version"
         );
         self.configuration.validate_definition()?;
         self.descriptor(ComponentId::try_new(
@@ -887,7 +887,7 @@ impl FactoryMetadata {
             self.ports
                 .iter()
                 .all(|port| port.kind() == drasi_contracts::PortKind::Data),
-            "native factories do not declare bootstrap ports; the host adds them"
+            "factories do not declare bootstrap ports; the host adds them"
         );
         let inputs = self
             .ports
@@ -904,7 +904,7 @@ impl FactoryMetadata {
                 // Plugins publish bootstrap providers as bootstrap factories.
                 ComponentRole::BootstrapProvider => false,
             },
-            "unsupported native role or incompatible ports"
+            "unsupported role or incompatible ports"
         );
         if let Some(kind) = self.capabilities.semantic_kind {
             anyhow::ensure!(
@@ -918,7 +918,7 @@ impl FactoryMetadata {
                             | ComponentSemanticKind::Sink
                     ) | (ComponentRole::Sink, ComponentSemanticKind::Reaction)
                 ) || kind == ComponentSemanticKind::from(self.role),
-                "native factory declares semantic kind {kind:?} that its {:?} role cannot carry",
+                "factory declares semantic kind {kind:?} that its {:?} role cannot carry",
                 self.role
             );
         }
@@ -926,17 +926,17 @@ impl FactoryMetadata {
             anyhow::ensure!(
                 outputs > 0
                     && (self.role != ComponentRole::Source || progress == OutputProgress::Origin),
-                "native factory declares invalid output progress for its role"
+                "factory declares invalid output progress for its role"
             );
         }
         anyhow::ensure!(
             (self.role == ComponentRole::Sink) == self.completion.is_some(),
-            "only native sinks must declare a completion boundary"
+            "only sinks must declare a completion boundary"
         );
         for port in &self.ports {
             anyhow::ensure!(
                 schemas.iter().any(|schema| schema == port.schema()),
-                "native port {} uses an undeclared or conflicting schema",
+                "port {} uses an undeclared or conflicting schema",
                 port.id()
             );
             if let Some(completion) = self.completion {
@@ -947,35 +947,32 @@ impl FactoryMetadata {
         let c = &self.capabilities;
         anyhow::ensure!(
             !c.readiness || c.control,
-            "native readiness requires the control interface"
+            "readiness requires the control interface"
         );
         anyhow::ensure!(
             !c.binds_inputs
                 || matches!(self.role, ComponentRole::Sink | ComponentRole::Transformer),
-            "binding inputs requires a native sink or transformer"
+            "binding inputs requires a sink or transformer"
         );
         anyhow::ensure!(
             !c.input_binding_updates
                 || matches!(self.role, ComponentRole::Sink | ComponentRole::Transformer),
-            "input-binding updates require a native sink or transformer"
+            "input-binding updates require a sink or transformer"
         );
         let mut update_modes = BTreeSet::new();
         for mode in &c.update_modes {
-            anyhow::ensure!(
-                update_modes.insert(mode),
-                "duplicate native update mode {mode:?}"
-            );
+            anyhow::ensure!(update_modes.insert(mode), "duplicate update mode {mode:?}");
         }
         anyhow::ensure!(
             c.management
                 == c.update_modes
                     .iter()
                     .any(|mode| *mode != ComponentUpdateMode::Recreate),
-            "native management must be declared exactly with a Pause or Stop update boundary"
+            "management must be declared exactly with a Pause or Stop update boundary"
         );
         anyhow::ensure!(
             !c.indexed_processing || (self.role == ComponentRole::Transformer && !c.transactional),
-            "native indexed processing requires a non-participant transformer"
+            "indexed processing requires a non-participant transformer"
         );
         anyhow::ensure!(
             !c.volatile_processing
@@ -1021,7 +1018,7 @@ impl FactoryMetadata {
             .filter(|port| port.is_some())
             .count()
                 <= 1,
-            "a native transformer declares at most one bootstrap input profile"
+            "a transformer declares at most one bootstrap input profile"
         );
         if let Some(input) = c
             .quiescent_bootstrap
@@ -1052,26 +1049,31 @@ impl FactoryMetadata {
         );
         anyhow::ensure!(
             c.snapshot_inputs.is_empty() || self.role == ComponentRole::Sink,
-            "snapshot capability requires a native sink"
+            "snapshot capability requires a sink"
         );
         let mut snapshot_inputs = BTreeSet::new();
         for port in &c.snapshot_inputs {
             anyhow::ensure!(
                 snapshot_inputs.insert(port),
-                "duplicate native snapshot input {port}"
+                "duplicate snapshot input {port}"
             );
             anyhow::ensure!(
                 self.ports
                     .iter()
                     .any(|p| p.id() == port && p.direction() == PortDirection::Input),
-                "native snapshot input {port} is not a declared input port"
+                "snapshot input {port} is not a declared input port"
             );
         }
         for (output, input) in &c.output_projections {
             anyhow::ensure!(
-                self.ports.iter().any(|p| p.id() == output && p.direction() == PortDirection::Output)
-                    && self.ports.iter().any(|p| p.id() == input && p.direction() == PortDirection::Input),
-                "native state projection {output} must name a data output and a data input ({input})"
+                self.ports
+                    .iter()
+                    .any(|p| p.id() == output && p.direction() == PortDirection::Output)
+                    && self
+                        .ports
+                        .iter()
+                        .any(|p| p.id() == input && p.direction() == PortDirection::Input),
+                "state projection {output} must name a data output and a data input ({input})"
             );
         }
         for (kind, ports) in [
@@ -1082,15 +1084,12 @@ impl FactoryMetadata {
         ] {
             let mut declared = BTreeSet::new();
             for port in ports {
-                anyhow::ensure!(
-                    declared.insert(port),
-                    "duplicate native output {kind} port {port}"
-                );
+                anyhow::ensure!(declared.insert(port), "duplicate output {kind} port {port}");
                 anyhow::ensure!(
                     self.ports
                         .iter()
                         .any(|p| p.id() == port && p.direction() == PortDirection::Output),
-                    "native output {kind} port {port} is not a declared output port"
+                    "output {kind} port {port} is not a declared output port"
                 );
             }
         }
@@ -1144,22 +1143,22 @@ impl FactoryMetadata {
             descriptor.id() == id
                 && data == self.ports
                 && (bootstrap.is_empty() || bootstrap == self.bootstrap_ports()?),
-            "native component descriptor differs from its factory contract"
+            "component descriptor differs from its factory contract"
         );
         anyhow::ensure!(
             descriptor.plugin_identity().is_none()
                 || descriptor.plugin_identity() == self.implementation.plugin.as_ref(),
-            "native component changed plugin identity"
+            "component changed plugin identity"
         );
         anyhow::ensure!(
             descriptor.semantic_kind().is_none()
                 || descriptor.semantic_kind() == Some(self.semantic_kind()),
-            "native component claims unsupported semantic role"
+            "component claims unsupported semantic role"
         );
         anyhow::ensure!(
             descriptor.output_progress().is_none()
                 || descriptor.output_progress() == self.capabilities.output_progress,
-            "native component claims unsupported output progress"
+            "component claims unsupported output progress"
         );
         Ok(())
     }
@@ -1181,7 +1180,7 @@ impl PluginMetadata {
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             accepts_abi_version(&self.abi_version) && self.wire_version == abi::WIRE_VERSION,
-            "unsupported native plugin ABI or wire format"
+            "unsupported plugin ABI or wire format"
         );
         drasi_contracts::validate_identifier("plugin", &self.plugin.id)?;
         drasi_contracts::validate_identifier("plugin version", &self.plugin.version)?;
@@ -1189,7 +1188,7 @@ impl PluginMetadata {
         for schema in &self.schemas {
             anyhow::ensure!(
                 schema_ids.insert((schema.id(), schema.version().value())),
-                "duplicate native schema identity/version"
+                "duplicate schema identity/version"
             );
         }
         let mut factories = BTreeSet::new();
@@ -1197,7 +1196,7 @@ impl PluginMetadata {
             factory.validate(&self.plugin, &self.schemas)?;
             anyhow::ensure!(
                 factories.insert(&factory.implementation),
-                "duplicate native factory"
+                "duplicate factory"
             );
         }
         Ok(())

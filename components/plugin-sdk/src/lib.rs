@@ -142,7 +142,7 @@ macro_rules! export_computation_plugin {
                         .and_then($crate::ExportedPlugin::new)
                         .map_err(|error| format!("{error:#}"))
                 }))
-                .unwrap_or_else(|_| Err("native plugin definition panicked".into()))
+                .unwrap_or_else(|_| Err("plugin definition panicked".into()))
             })
         }
         #[no_mangle]
@@ -193,7 +193,7 @@ macro_rules! export_computation_plugin {
         ) -> *const $crate::abi::telemetry::PluginTelemetryV2 {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Err(error) = $crate::telemetry_bridge::initialize_plugin_logging() {
-                    eprintln!("native telemetry initialization failed: {error}");
+                    eprintln!("telemetry initialization failed: {error}");
                     return std::ptr::null();
                 }
                 match __drasi_computation_export() {

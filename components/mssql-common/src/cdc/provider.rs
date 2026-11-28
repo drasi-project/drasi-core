@@ -176,7 +176,7 @@ impl SnapshotProvider {
             .map(|progress| markers::marker_prefix(progress.graph_id(), self.source.as_str()));
         self.settings
             .connection()
-            .warn_about_transport("Native SQL Server bootstrap");
+            .warn_about_transport("SQL Server bootstrap");
         let (run, rows) = super::start_snapshot(
             self.settings.clone(),
             (self.credentials)()?,

@@ -246,7 +246,7 @@ impl PluginInfo {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.version == abi::info::VERSION,
-            "unsupported native plugin information version {}",
+            "unsupported plugin information version {}",
             self.version
         );
         if let Some(presentation) = &self.presentation {
@@ -324,7 +324,7 @@ impl PluginInfo {
         let bytes = serde_json::to_vec(self)?;
         ensure!(
             bytes.len() <= abi::MAX_METADATA_BYTES,
-            "native plugin information exceeds size limit"
+            "plugin information exceeds size limit"
         );
         Ok(bytes)
     }
@@ -333,7 +333,7 @@ impl PluginInfo {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() <= abi::MAX_METADATA_BYTES,
-            "native plugin information exceeds size limit"
+            "plugin information exceeds size limit"
         );
         let info: Self = serde_json::from_slice(bytes)
             .map_err(|error| anyhow::anyhow!("invalid plugin information: {error}"))?;

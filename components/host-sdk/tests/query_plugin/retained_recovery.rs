@@ -278,7 +278,7 @@ async fn retained_consumers() -> Result<()> {
                 .query_snapshot()
                 .await
                 .is_err(),
-            "ordinary stopped reads must remain fenced"
+            "plain stopped reads must remain fenced"
         );
         assert!(tokio::time::timeout(Duration::from_millis(10), &mut wait)
             .await

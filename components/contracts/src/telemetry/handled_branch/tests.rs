@@ -225,9 +225,9 @@ fn retirement_foreign_tokens_and_double_release_are_explicit() {
     let origin = one.start().unwrap();
     let token = origin.token().unwrap();
     assert!(two.acquire(token).is_err());
-    let native = one.retain_token(token).unwrap();
-    one.release_token(native).unwrap();
-    assert!(one.release_token(native).is_err());
+    let plugin = one.retain_token(token).unwrap();
+    one.release_token(plugin).unwrap();
+    assert!(one.release_token(plugin).is_err());
     one.prepare(token, &key(1, "sink"), 1).unwrap();
     one.retire().unwrap();
     assert!(matches!(one.acquire(token), Err(TelemetryError::Retired)));

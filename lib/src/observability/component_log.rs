@@ -990,7 +990,7 @@ mod tests {
                     .expect("fixture UUID"),
                 category.clone(),
             );
-            let legacy = ComponentTypeLogMessage {
+            let component_type_message = ComponentTypeLogMessage {
                 timestamp: message.timestamp,
                 level: message.level,
                 message: message.message.clone(),
@@ -1000,25 +1000,29 @@ mod tests {
             };
             assert_eq!(
                 serde_json::to_vec(&message).unwrap(),
-                serde_json::to_vec(&legacy).unwrap()
+                serde_json::to_vec(&component_type_message).unwrap()
             );
             assert_eq!(
                 rmp_serde::to_vec(&message).unwrap(),
-                rmp_serde::to_vec(&legacy).unwrap()
+                rmp_serde::to_vec(&component_type_message).unwrap()
             );
             assert_eq!(
                 rmp_serde::to_vec_named(&message).unwrap(),
-                rmp_serde::to_vec_named(&legacy).unwrap()
+                rmp_serde::to_vec_named(&component_type_message).unwrap()
             );
             assert_eq!(
                 bincode::serialize(&message).unwrap(),
-                bincode::serialize(&legacy).unwrap()
+                bincode::serialize(&component_type_message).unwrap()
             );
             let decoded: ComponentTypeLogMessage =
                 rmp_serde::from_slice(&rmp_serde::to_vec_named(&message).unwrap()).unwrap();
-            assert_eq!(decoded.component_type, legacy.component_type);
+            assert_eq!(
+                decoded.component_type,
+                component_type_message.component_type
+            );
             let decoded: LogMessage =
-                rmp_serde::from_slice(&rmp_serde::to_vec(&legacy).unwrap()).unwrap();
+                rmp_serde::from_slice(&rmp_serde::to_vec(&component_type_message).unwrap())
+                    .unwrap();
             assert_eq!(decoded.component_type, message.component_type);
         }
     }

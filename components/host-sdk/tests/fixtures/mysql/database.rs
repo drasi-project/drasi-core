@@ -54,9 +54,9 @@ impl Database {
             .map(PathBuf::from)
             .or_else(|| {
                 std::env::var_os("CARGO_TARGET_DIR")
-                    .map(|path| PathBuf::from(path).join("native-mysql-fixtures"))
+                    .map(|path| PathBuf::from(path).join("plugin-mysql-fixtures"))
             })
-            .unwrap_or_else(|| std::env::temp_dir().join("drasi-native-mysql-fixtures"))
+            .unwrap_or_else(|| std::env::temp_dir().join("drasi-plugin-mysql-fixtures"))
     }
     pub(crate) async fn new() -> Result<Self> {
         Self::with_gtid(false).await
@@ -80,11 +80,11 @@ impl Database {
                 "--publish",
                 "127.0.0.1::3306",
                 "--env",
-                "MYSQL_ROOT_PASSWORD=native-test",
+                "MYSQL_ROOT_PASSWORD=plugin-test",
                 "--env",
                 "MYSQL_DATABASE=test",
                 "--label",
-                "drasi.qualification=native-mysql-family",
+                "drasi.qualification=plugin-mysql-family",
             ])
             .args(if mysql57 {
                 &["--platform", "linux/amd64", "mysql:5.7.44"][..]
@@ -212,7 +212,7 @@ impl Database {
         let value = values.first().context("owned MySQL container inspection")?;
         anyhow::ensure!(
             value["Id"].as_str() == Some(self.container.as_str())
-                && value["Config"]["Labels"]["drasi.qualification"] == "native-mysql-family",
+                && value["Config"]["Labels"]["drasi.qualification"] == "plugin-mysql-family",
             "MySQL fixture ownership changed; refusing cleanup"
         );
         let mounts = value["Mounts"].as_array().context("MySQL volume mounts")?;
@@ -242,7 +242,7 @@ impl Database {
         std::fs::create_dir_all(&directory)?;
         self.record = Some(directory.join(format!("{}.json", self.container)));
         self.ownership = Some(json!({
-            "container":self.container,"label":"native-mysql-family",
+            "container":self.container,"label":"plugin-mysql-family",
             "image":value["ImageName"],"mounts":mounts,"volumes":self.volumes,"removed":false
         }));
         self.write_record(false)
@@ -321,7 +321,7 @@ impl Database {
     /// coordinated bootstrap providers; untracked users remove it.
     pub(crate) fn source_settings(&self) -> Value {
         json!({
-            "host":"127.0.0.1","port":self.port,"database":"test","user":"root","password":"native-test",
+            "host":"127.0.0.1","port":self.port,"database":"test","user":"root","password":"plugin-test",
             "sslMode":"disabled","serverId":811,"heartbeatIntervalMs":100,
             "tables":["items"],"startFrom":"snapshot","snapshotLockTimeoutMs":5000,"retention":"server",
             "maxTransactionChanges":64,"maxTransactionBytes":1048576,"maxTransactionDurationMs":10000,
@@ -330,7 +330,7 @@ impl Database {
     }
     pub(crate) fn sink_settings(&self) -> Value {
         json!({
-            "host":"127.0.0.1","sslMode":"disable","port":self.port,"database":"test","user":"root","password":"native-test",
+            "host":"127.0.0.1","sslMode":"disable","port":self.port,"database":"test","user":"root","password":"plugin-test",
             "outputs":{"left":{"component":fixture_id("left"),"port":"out"},"right":{"component":fixture_id("right"),"port":"out"}},
             "defaultTemplate":{
                 "added":{"template":"CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{param after.value}})"},

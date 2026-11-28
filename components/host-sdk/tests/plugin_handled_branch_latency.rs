@@ -15,7 +15,7 @@ async fn real_retained_input_and_reply_preserve_source_to_sink_duration() -> any
     );
     let plugin = drasi_host_sdk::computation::load(path)?;
     let transformer = plugin.factories()[0]
-        .create_component(pipeline::component("native"), serde_json::json!({}))?;
+        .create_component(pipeline::component("plugin"), serde_json::json!({}))?;
     pipeline::transformer_pipeline(Box::new(transformer), true).await;
     Ok(())
 }
@@ -30,7 +30,7 @@ async fn v2_only_transformer_delivers_data_without_fabricated_metrics_only_conti
     );
     let plugin = drasi_host_sdk::computation::load(path)?;
     let transformer = plugin.factories()[0]
-        .create_component(pipeline::component("native"), serde_json::json!({}))?;
+        .create_component(pipeline::component("plugin"), serde_json::json!({}))?;
     pipeline::transformer_pipeline(Box::new(transformer), false).await;
     Ok(())
 }

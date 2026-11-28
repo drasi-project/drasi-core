@@ -119,7 +119,7 @@ impl MySqlConnectionConfig {
                 && [&self.host, &self.database, &self.user, &self.password]
                     .iter()
                     .all(|value| !value.contains('\0')),
-            "invalid native MySQL connection settings"
+            "invalid MySQL connection settings"
         );
         anyhow::ensure!(
             max_bytes >= 256 && max_bytes <= u32::MAX as usize,
@@ -268,7 +268,7 @@ impl MySqlConfig {
                 .iter()
                 .all(|table| settings::validate_identifier("table", table).is_ok())
                 && self.tables.iter().collect::<BTreeSet<_>>().len() == self.tables.len(),
-            "native MySQL requires distinct valid table names"
+            "MySQL requires distinct valid table names"
         );
         anyhow::ensure!(
             self.reconnect_budget_ms <= settings::MAX_RECONNECT_BUDGET_MS,

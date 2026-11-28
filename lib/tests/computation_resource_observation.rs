@@ -107,7 +107,7 @@ fn binding(name: &str, handle: ResourceHandle) -> (ResourceSpecification, Resour
 
 struct PluginBinding(Arc<usize>);
 
-fn native(provider: &Arc<usize>) -> ResourceHandle {
+fn provider_handle(provider: &Arc<usize>) -> ResourceHandle {
     ResourceHandle::new(
         ResourceRole::StateStore,
         Arc::new(PluginBinding(provider.clone())),
@@ -188,7 +188,8 @@ async fn shared_reports_coalesce_before_publication_and_replace_complete_snapsho
                 name,
                 vec![binding(
                     "store",
-                    native(&provider).with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
+                    provider_handle(&provider)
+                        .with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
                 )],
             );
         }
@@ -210,7 +211,7 @@ async fn shared_reports_coalesce_before_publication_and_replace_complete_snapsho
         report(
             &control,
             "first",
-            vec![binding("store", native(&replacement))],
+            vec![binding("store", provider_handle(&replacement))],
         );
         let desired = published(&control, desired.revision.0 + 1).await;
         assert_eq!(desired.resources.len(), 2);
@@ -254,7 +255,7 @@ async fn shared_identity_requires_the_same_role_and_concrete_binding_interface()
         report(
             &control,
             "store",
-            vec![binding("provider", native(&provider))],
+            vec![binding("provider", provider_handle(&provider))],
         );
         report(
             &control,
@@ -452,7 +453,7 @@ async fn observing_an_owned_instance_preserves_its_binding_and_cleanup_responsib
         report(
             &control,
             "component",
-            vec![binding("store", native(&provider))],
+            vec![binding("store", provider_handle(&provider))],
         );
         let desired = published(&control, revision + 1).await;
         assert_eq!(desired.resources.len(), 1);
@@ -488,7 +489,8 @@ async fn explicit_rebinding_still_requires_a_new_binding_not_a_new_shared_provid
     let provider = Arc::new(7usize);
     let old_cleanup = Arc::new(AtomicUsize::new(0));
     let new_cleanup = Arc::new(AtomicUsize::new(0));
-    let original = native(&provider).with_cleanup(Arc::new(CountCleanup(old_cleanup.clone())));
+    let original =
+        provider_handle(&provider).with_cleanup(Arc::new(CountCleanup(old_cleanup.clone())));
     let id = resource("owned-store");
     let mut graph = ComputationGraph::builder("explicit-rebinding")
         .fixture_service(Box::new(Idle(descriptor("component"))))
@@ -523,7 +525,7 @@ async fn explicit_rebinding_still_requires_a_new_binding_not_a_new_shared_provid
         let mut bindings = TopologyBindings::default();
         bindings.resources.insert(
             id.clone(),
-            native(&provider).with_cleanup(Arc::new(CountCleanup(new_cleanup.clone()))),
+            provider_handle(&provider).with_cleanup(Arc::new(CountCleanup(new_cleanup.clone()))),
         );
         assert!(
             control
@@ -565,7 +567,8 @@ async fn verify_declared_resource_names_do_not_transfer_ownership() {
                 .unwrap()
                 .provide_resource(
                     id.clone(),
-                    native(&provider).with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
+                    provider_handle(&provider)
+                        .with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
                 )
                 .unwrap()
                 .build()
@@ -578,7 +581,7 @@ async fn verify_declared_resource_names_do_not_transfer_ownership() {
                 report(
                     &control,
                     "observer",
-                    vec![binding("store", native(&provider))],
+                    vec![binding("store", provider_handle(&provider))],
                 );
                 let desired = published(&control, revision + 1).await;
                 assert_eq!(
@@ -654,7 +657,7 @@ async fn explicitly_rebound_observation_becomes_a_declared_resource() {
         report(
             &control,
             "observer",
-            vec![binding("store", native(&provider))],
+            vec![binding("store", provider_handle(&provider))],
         );
         let desired = published(&control, revision + 1).await;
         let id = desired.component_resources[&component("observer")]
@@ -684,7 +687,7 @@ async fn explicitly_rebound_observation_becomes_a_declared_resource() {
         );
         bindings.resources.insert(
             id.clone(),
-            native(&provider).with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
+            provider_handle(&provider).with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
         );
         assert!(
             control
@@ -722,20 +725,20 @@ async fn invalid_reports_reject_ownership_transfer_roles_duplicates_and_obsolete
         assert!(matches!(
             report(vec![(
                 owned,
-                native(&provider).with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
+                provider_handle(&provider).with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
             )]),
             Err(GraphError::Topology { reason }) if reason.contains("cleanup ownership")
         ));
         let wrong_role =
             specification("store", ResourceRole::Identity, ResourceOwnership::Borrowed);
         assert!(matches!(
-            report(vec![(wrong_role, native(&provider))]),
+            report(vec![(wrong_role, provider_handle(&provider))]),
             Err(GraphError::Topology { .. })
         ));
         assert!(matches!(
             report(vec![
-                binding("duplicate", native(&provider)),
-                binding("duplicate", native(&provider)),
+                binding("duplicate", provider_handle(&provider)),
+                binding("duplicate", provider_handle(&provider)),
             ]),
             Err(GraphError::Topology { .. })
         ));
@@ -753,7 +756,7 @@ async fn invalid_reports_reject_ownership_transfer_roles_duplicates_and_obsolete
         }
         assert_eq!(control.desired_snapshot().revision.0, revision);
         assert!(control.desired_snapshot().resources.is_empty());
-        report(vec![binding("store", native(&provider))]).unwrap();
+        report(vec![binding("store", provider_handle(&provider))]).unwrap();
         assert_eq!(published(&control, revision + 1).await.resources.len(), 1);
         control.cancel();
     });
@@ -777,7 +780,7 @@ async fn queued_reports_cannot_restore_retired_links_or_provenance_on_a_reused_c
         report(
             &control,
             "component",
-            vec![binding("store", native(&provider))],
+            vec![binding("store", provider_handle(&provider))],
         );
         published(&control, revision + 1).await;
         let preview = control
@@ -796,7 +799,7 @@ async fn queued_reports_cannot_restore_retired_links_or_provenance_on_a_reused_c
             .observe_resources(
                 old.id(),
                 old.generation(),
-                vec![binding("late", native(&provider))],
+                vec![binding("late", provider_handle(&provider))],
             )
             .unwrap();
         control
@@ -828,7 +831,7 @@ async fn queued_reports_cannot_restore_retired_links_or_provenance_on_a_reused_c
         report(
             &control,
             "component",
-            vec![binding("store", native(&provider))],
+            vec![binding("store", provider_handle(&provider))],
         );
         assert_eq!(published(&control, revision + 1).await.resources.len(), 1);
         control.cancel();

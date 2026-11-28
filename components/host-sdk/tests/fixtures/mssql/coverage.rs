@@ -76,7 +76,7 @@ impl Harness {
         indexes: Arc<dyn ComputationIndexProvider>,
         companion: bool,
     ) -> Result<Self> {
-        let native = plugins(dynamic)?;
+        let plugin = plugins(dynamic)?;
         let owners = ["a", "b"]
             .into_iter()
             .map(|name| {
@@ -86,7 +86,7 @@ impl Harness {
                 )?))
             })
             .collect::<Result<Vec<_>>>()?;
-        let bootstrap = native[1]
+        let bootstrap = plugin[1]
             .bootstrap_factories()
             .iter()
             .find(|factory| {
@@ -166,7 +166,7 @@ impl Harness {
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 );
         }
-        let factory = native[0].factories()[0].clone();
+        let factory = plugin[0].factories()[0].clone();
         let (mut specification, secrets) = crate::source_specification(&factory, &settings)?;
         specification
             .dependencies

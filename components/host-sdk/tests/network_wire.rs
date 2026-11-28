@@ -261,7 +261,7 @@ fn input() -> Result<InputEnvelope> {
             None,
             &ComponentId::try_new(QUERY_ID)?,
             SystemMetadata::new(StreamId::try_new("q/out")?, 42),
-            &ResultNodeProjector::try_new("test/native-network-wire/q/out", None)?,
+            &ResultNodeProjector::try_new("test/plugin-network-wire/q/out", None)?,
             &results,
             QueryOutputMetadata {
                 query_id: drasi_core_types::ComponentId::try_new(QUERY_ID).expect("fixture UUID"),
@@ -384,7 +384,7 @@ fn query_output_is_plain_graph_data_without_query_annotations() -> Result<()> {
         assert_eq!(body["element"], json!({"kind":"node","labels":["Result"]}));
         assert_eq!(
             body["identity"]["namespace"],
-            "test/native-network-wire/q/out"
+            "test/plugin-network-wire/q/out"
         );
         for stale in [
             "queryId",
@@ -590,7 +590,7 @@ fn sse_sends_truthful_changes_for_every_producer_kind() -> Result<()> {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
         envelope: QueryChangeCodec::progress_envelope(
-            &ResultNodeProjector::try_new("test/native-network-wire/q/out", None)?,
+            &ResultNodeProjector::try_new("test/plugin-network-wire/q/out", None)?,
             &drasi_core_types::ComponentId::try_new(QUERY_ID).expect("fixture UUID"),
             42,
             1,

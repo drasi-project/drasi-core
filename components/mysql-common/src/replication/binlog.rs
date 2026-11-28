@@ -790,7 +790,7 @@ impl Binlog {
                         rows.num_columns() == table.columns_count()
                             && rows.columns_before_image().is_none_or(|mask| mask.all())
                             && rows.columns_after_image().is_none_or(|mask| mask.all()),
-                        "native MySQL requires full before/after row images"
+                        "MySQL requires full before/after row images"
                     );
                     let columns = self
                         .tables
@@ -1050,7 +1050,7 @@ fn frame(format: &FormatDescriptionEvent<'_>, raw: &[u8], limit: usize) -> Resul
         .context("missing MySQL checksum algorithm")?;
     anyhow::ensure!(
         algorithm == BinlogChecksumAlg::BINLOG_CHECKSUM_ALG_CRC32,
-        "native MySQL requires CRC32 binlog checksums"
+        "MySQL requires CRC32 binlog checksums"
     );
     anyhow::ensure!(
         event.checksum().map(u32::from_le_bytes) == Some(event.calc_checksum(algorithm)),
@@ -1140,7 +1140,7 @@ fn validate_table_bytes(mut input: &[u8], require_names: bool) -> Result<()> {
     }
     anyhow::ensure!(
         !require_names || seen[4],
-        "native MySQL requires full column names"
+        "MySQL requires full column names"
     );
     Ok(())
 }

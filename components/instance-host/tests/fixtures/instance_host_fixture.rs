@@ -174,7 +174,7 @@ impl Service {
         }
         ensure!(
             self.configuration.mode != "start-error",
-            "deliberate native initialization failure"
+            "deliberate initialization failure"
         );
         Ok(())
     }

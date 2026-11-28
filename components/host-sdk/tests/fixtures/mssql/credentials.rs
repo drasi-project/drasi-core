@@ -9,8 +9,8 @@ use super::*;
 /// factory), so provider credentials and Entra ID tokens cannot reach this
 /// sink until the Host supports them; this test records that refusal.
 async fn public_binding(dynamic: bool) -> Result<()> {
-    let native = plugins(dynamic)?;
-    let factory = &native[2].factories()[0];
+    let plugin = plugins(dynamic)?;
+    let factory = &plugin[2].factories()[0];
     let sink_id = ComponentId::try_new("00000000-0000-0000-0000-000000000121")?;
     let output_id = ComponentId::try_new("00000000-0000-0000-0000-000000000081")?;
     ensure!(

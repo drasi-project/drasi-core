@@ -38,7 +38,7 @@ pub(crate) enum AuthoringOperation {
     },
     Initial {
         queries: Vec<crate::config::QueryConfig>,
-        native: Vec<Arc<crate::computation::instance::PendingComponents>>,
+        graph_batches: Vec<Arc<crate::computation::instance::PendingComponents>>,
         graph_factories: Vec<crate::computation::components::ComponentBatchDeclaration>,
     },
     Edit {

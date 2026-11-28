@@ -2209,7 +2209,7 @@ async fn unversioned_outbox_namespaces_are_rejected_without_rewriting() {
             &path,
             ["outbox"],
         )
-        .expect("existing native database");
+        .expect("existing database");
         let cf = db.cf_handle("outbox").expect("outbox column");
         for (id, sequence, data) in [
             (QUERY, 7u64, b"envelope".as_slice()),
@@ -2243,13 +2243,13 @@ async fn unversioned_outbox_namespaces_are_rejected_without_rewriting() {
     let before = snapshot();
     assert!(
         !before.is_empty(),
-        "legacy fixture must contain durable bytes"
+        "core fixture must contain durable bytes"
     );
     let Err(error) = provider(temp.path())
         .create_indexes(graph, &query_id())
         .await
     else {
-        panic!("unversioned native storage must be rejected");
+        panic!("unversioned storage must be rejected");
     };
     assert!(error.to_string().contains("unversioned RocksDB storage"));
     assert_eq!(
@@ -2263,13 +2263,13 @@ async fn unversioned_outbox_namespaces_are_rejected_without_rewriting() {
 #[tokio::test]
 async fn computation_and_core_queries_with_same_id_use_separate_persistent_storage() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let legacy = RocksDbIndexProvider::new(temp.path(), false, false)
+    let core_provider = RocksDbIndexProvider::new(temp.path(), false, false)
         .create_indexes(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000336")
                 .expect("fixture UUID"),
         )
         .await
-        .expect("legacy provider");
+        .expect("core provider");
     let fixture = fixture(
         temp.path(),
         "graph",
@@ -2284,19 +2284,19 @@ async fn computation_and_core_queries_with_same_id_use_separate_persistent_stora
         })
         .await
         .expect("graph commit");
-    assert!(legacy
+    assert!(core_provider
         .checkpoint_store
-        .expect("legacy checkpoint")
+        .expect("core checkpoint")
         .read_checkpoint(&drasi_core_types::CheckpointKey::Source(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID")
         ))
         .await
-        .expect("legacy read")
+        .expect("core read")
         .is_none());
-    assert!(legacy
+    assert!(core_provider
         .outbox_writer
-        .expect("legacy outbox")
+        .expect("core outbox")
         .read_from(
             &drasi_core_types::OutputPartition::Component(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000336")
@@ -2305,7 +2305,7 @@ async fn computation_and_core_queries_with_same_id_use_separate_persistent_stora
             0
         )
         .await
-        .expect("legacy output")
+        .expect("core output")
         .is_empty());
     let default_scope = drasi_core_types::StorageScope::default();
     let computation_scope = drasi_core_types::StorageScope::new("computation")

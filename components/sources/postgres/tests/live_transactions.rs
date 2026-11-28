@@ -301,7 +301,7 @@ fn lsn(value: &str) -> u64 {
         | u64::from_str_radix(low, 16).expect("low LSN")
 }
 fn progress() -> Arc<QuerySourceProgress> {
-    Arc::new(QuerySourceProgress::new("native-postgres", component_id(46)).expect("progress"))
+    Arc::new(QuerySourceProgress::new("plugin-postgres", component_id(46)).expect("progress"))
 }
 /// The query plugin's `QueryConfig` authoring factory.
 pub(crate) fn plugin_query_factory() -> Result<Arc<dyn ComponentFactory>> {
@@ -959,8 +959,8 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                     component_id(77).to_string(),
                     &settings_value,
                     drasi_plugin_sdk::Scope {
-                        instance_id: "native-postgres".into(),
-                        graph_id: "native-postgres".into(),
+                        instance_id: "plugin-postgres".into(),
+                        graph_id: "plugin-postgres".into(),
                         generation: 1,
                     },
                     progress.clone(),
@@ -984,7 +984,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             QueryChangeCodec::schema().descriptor().clone(),
             size(1),
         )?;
-        let graph = ComputationGraph::builder("native-postgres")
+        let graph = ComputationGraph::builder("plugin-postgres")
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new("query")
                     .expect("query component name"),

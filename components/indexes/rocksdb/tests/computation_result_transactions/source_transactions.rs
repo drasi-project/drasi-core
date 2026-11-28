@@ -160,19 +160,19 @@ async fn source_transaction_retains_final_rows_and_leaves_plain_batches_unchange
         1
     );
 
-    let ordinary = fixture(
+    let plain = fixture(
         directory.path(),
-        "ordinary",
+        "plain",
         "MATCH (n:Person) RETURN n.name AS name",
     )
     .await;
-    let original = ordinary
+    let original = plain
         .query
-        .process_source_changes_with_result_hook(repeated_row(), &ordinary.transaction, |_| async {
+        .process_source_changes_with_result_hook(repeated_row(), &plain.transaction, |_| async {
             Ok(())
         })
         .await
-        .expect("ordinary batch");
+        .expect("plain batch");
     assert_eq!(
         original.len(),
         5,
@@ -195,7 +195,7 @@ async fn source_transaction_retains_final_rows_and_leaves_plain_batches_unchange
     assert_eq!(before["name"], VariableValue::String("final".into()));
     assert_eq!(after["name"], VariableValue::String("replacement".into()));
     grouped.query.shutdown().await.expect("grouped cleanup");
-    ordinary.query.shutdown().await.expect("ordinary cleanup");
+    plain.query.shutdown().await.expect("plain cleanup");
 }
 
 #[tokio::test]

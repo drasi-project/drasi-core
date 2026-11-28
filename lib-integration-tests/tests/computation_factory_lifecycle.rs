@@ -407,14 +407,14 @@ impl EnvelopeSink for RecordingReaction {
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let sequence = QueryChangeCodec::query_sequence(&input.envelope)?;
-        let legacy = QueryChangeCodec::to_query_result(&input.envelope)?;
+        let query_result = QueryChangeCodec::to_query_result(&input.envelope)?;
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)?;
         serde_json::to_writer(
             &mut file,
-            &json!({"sequence":sequence,"diffs":legacy.results}),
+            &json!({"sequence":sequence,"diffs":query_result.results}),
         )?;
         writeln!(file)?;
         file.sync_all()?;

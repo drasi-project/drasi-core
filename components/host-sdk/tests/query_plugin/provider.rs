@@ -6,7 +6,7 @@ use drasi_host_sdk::computation::{PluginBootstrapProxy, PluginBootstrapResource}
 use drasi_plugin_sdk::Scope;
 use std::path::Path;
 
-const INSTANCE: &str = "native-middleware-bootstrap";
+const INSTANCE: &str = "plugin-middleware-bootstrap";
 
 #[path = "middleware_bootstrap.rs"]
 mod middleware;

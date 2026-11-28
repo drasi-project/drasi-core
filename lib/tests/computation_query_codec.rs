@@ -220,15 +220,15 @@ fn query_envelopes_preserve_order_aggregation_flags_and_json_projection() {
     assert!(*default_before);
     assert!(!default_after);
     assert_eq!(grouping_keys, &["value"]);
-    let legacy = QueryChangeCodec::to_query_result(&envelope).expect("legacy projection");
+    let query_result = QueryChangeCodec::to_query_result(&envelope).expect("JSON projection");
     assert_eq!(
-        legacy.query_id,
+        query_result.query_id,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
             .expect("fixture UUID")
     );
-    assert_eq!(legacy.sequence, 7);
+    assert_eq!(query_result.sequence, 7);
     assert!(matches!(
-        legacy.results.as_slice(),
+        query_result.results.as_slice(),
         [
             ResultDiff::Add { .. },
             ResultDiff::Update { .. },
@@ -327,8 +327,8 @@ fn direct_network_row_projection_matches_the_existing_result_json_contract() {
         )
         .expect("encode")
         .expect("output");
-        let legacy = QueryChangeCodec::to_query_result(&envelope).expect("legacy projection");
-        let [ResultDiff::Add { data, .. }] = legacy.results.as_slice() else {
+        let query_result = QueryChangeCodec::to_query_result(&envelope).expect("JSON projection");
+        let [ResultDiff::Add { data, .. }] = query_result.results.as_slice() else {
             panic!("expected one added row");
         };
         assert_eq!(&QueryChangeCodec::row_values_to_json(&values), data);

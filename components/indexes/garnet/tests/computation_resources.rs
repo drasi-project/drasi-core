@@ -246,17 +246,17 @@ async fn graph_indexes_checkpoint_and_output_commit_and_roll_back_together() {
             .expect("reopened rows"),
         [(8, b"live".to_vec())]
     );
-    let legacy = GarnetIndexProvider::new(redis.url(), None, false)
+    let core_provider = GarnetIndexProvider::new(redis.url(), None, false)
         .create_indexes(&query_id)
         .await
-        .expect("normal legacy resources");
+        .expect("normal core-provider resources");
     assert_eq!(
-        legacy
+        core_provider
             .checkpoint_store
-            .expect("legacy checkpoint")
+            .expect("core checkpoint")
             .read_result_sequence(&output)
             .await
-            .expect("unmodified legacy partition"),
+            .expect("unmodified core partition"),
         None
     );
     let session = SessionGuard::begin(reopened.indexes().session_control.clone())

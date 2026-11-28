@@ -96,7 +96,7 @@ async fn limited_account_cleanup_uses_its_own_session_attributes() -> Result<()>
     let server = Some(server_id(control.as_mut().unwrap()).await?);
     let mut sessions = vec![connect(&settings.connection, 1 << 20, settings.timeout()).await?];
     let marker = sessions[0].session_marker.as_ref().unwrap();
-    let lock = format!("native-test-{marker}");
+    let lock = format!("plugin-test-{marker}");
     sessions[0]
         .query(&format!("SELECT GET_LOCK('{lock}',0)"))
         .await?;

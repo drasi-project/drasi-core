@@ -216,11 +216,11 @@ impl<F> Drop for RunFuture<'_, F> {
         match observation {
             Ok(Some(observation)) => {
                 if let Err(error) = observation.in_scope(&mut || drop(future.take())) {
-                    log::error!("Cannot restore native query context during cleanup: {error}");
+                    log::error!("Cannot restore query context during cleanup: {error}");
                 }
             }
             Ok(None) => {}
-            Err(error) => log::error!("Cannot read native query cleanup context: {error}"),
+            Err(error) => log::error!("Cannot read query cleanup context: {error}"),
         }
         drop(future);
     }

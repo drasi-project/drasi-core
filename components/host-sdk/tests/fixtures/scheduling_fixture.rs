@@ -27,7 +27,7 @@ const EMISSION: &str = "delay/emission";
 
 pub fn plugin() -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
-        "fixture/native-scheduling",
+        "fixture/plugin-scheduling",
         "1",
         vec![Arc::new(Factory)],
         vec![GraphChangeCodec::schema()],

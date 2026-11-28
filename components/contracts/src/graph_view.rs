@@ -57,7 +57,7 @@ pub enum GraphViewError {
     Graph(Box<GraphCodecError>),
     #[error("graph scheduling control is not data and is not supported by this consumer")]
     Control,
-    #[error("query snapshot and progress frames are recovery controls, not ordinary graph data")]
+    #[error("query snapshot and progress frames are recovery controls, not plain graph data")]
     RecoveryFrame,
     #[error("graph change {ordinal} uses unsupported record images: {detail}")]
     Unsupported { ordinal: u64, detail: &'static str },

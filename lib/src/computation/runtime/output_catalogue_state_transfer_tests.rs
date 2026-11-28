@@ -48,7 +48,7 @@ async fn one_shot_ends_at_40_and_only_follow_receives_41_and_42() {
         .core
         .output_catalogue()
         .unwrap()
-        .resolve(&endpoint("native", "out"))
+        .resolve(&endpoint("plugin", "out"))
         .unwrap();
     for i in 2..=40 {
         fixture.state.apply(&format!("key-{i}"), i);
@@ -167,7 +167,7 @@ async fn failed_and_cancelled_transfers_release_the_lease_and_never_complete() {
         .core
         .output_catalogue()
         .unwrap()
-        .resolve(&endpoint("native", "out"))
+        .resolve(&endpoint("plugin", "out"))
         .unwrap();
     // Leave exactly one slot. Any leaked fourth lease blocks the next request.
     let mut held = Vec::new();

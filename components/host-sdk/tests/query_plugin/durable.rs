@@ -23,7 +23,7 @@ mod non_atomic;
 #[path = "non_atomic_store.rs"]
 mod non_atomic_store;
 #[path = "factory_integration.rs"]
-mod ordinary;
+mod plain;
 #[path = "durable_progress.rs"]
 mod progress;
 #[path = "retained_recovery.rs"]
@@ -38,7 +38,7 @@ mod snapshots;
 const QUERY: &str = "MATCH (n:Item) RETURN sum(n.value) AS total";
 const COMPONENT: &str = "durable-query";
 const COMPONENT_ID: &str = "3283a204-e18e-5bf6-8246-51c299f70b09";
-const GRAPH: &str = "native-query-durability";
+const GRAPH: &str = "plugin-query-durability";
 const CRASH_ROOT: &str = "DRASI_QUERY_PLUGIN_DURABILITY_ROOT";
 
 fn component_id() -> Result<ComponentId> {

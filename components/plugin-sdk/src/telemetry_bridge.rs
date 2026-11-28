@@ -87,31 +87,31 @@ impl Client {
         let config = frame.config;
         anyhow::ensure!(
             !config.plugin_query_observations_required || query.is_some(),
-            "required native query observation callbacks are unavailable"
+            "required query observation callbacks are unavailable"
         );
         let context = frame.context.map(ExecutionContext::new).unwrap_or_default();
         anyhow::ensure!(
             !config.tracing || host.capabilities & abi::telemetry::SPANS != 0,
-            "native spans requested without a host collector"
+            "spans requested without a host collector"
         );
         anyhow::ensure!(
             !config.metrics || host.capabilities & abi::telemetry::METRICS != 0,
-            "native metrics requested without callbacks"
+            "metrics requested without callbacks"
         );
         let traces = config
             .trace_directives
             .parse::<Targets>()
             .map_err(|error| {
-                anyhow::anyhow!("native trace filters require target/level directives: {error}")
+                anyhow::anyhow!("trace filters require target/level directives: {error}")
             })?;
         let logs = config.log_directives.parse::<Targets>().map_err(|error| {
-            anyhow::anyhow!("native log filters require target/level directives: {error}")
+            anyhow::anyhow!("log filters require target/level directives: {error}")
         })?;
         BINDINGS
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 (value < MAX_PLUGIN_BINDINGS).then_some(value + 1)
             })
-            .map_err(|_| anyhow::anyhow!("native telemetry binding capacity exhausted"))?;
+            .map_err(|_| anyhow::anyhow!("telemetry binding capacity exhausted"))?;
         let slot = BindingSlot;
         unsafe { (host.retain.expect("validated"))(host.context) };
         Ok((
@@ -173,7 +173,7 @@ impl PluginTelemetryBackend for Client {
     fn for_plugin(&self, kind: &str) -> Result<PluginTelemetry> {
         if kind != self.0.config.plugin_kind {
             return Err(TelemetryError::Invalid(
-                "native telemetry cannot override its plugin kind".into(),
+                "telemetry cannot override its plugin kind".into(),
             ));
         }
         Ok(PluginTelemetry::new(Arc::new(self.clone())))
@@ -205,7 +205,7 @@ impl PluginTelemetryBackend for Client {
             .host
             .0
             .register_metric
-            .ok_or(TelemetryError::Unsupported("native metric registration"))?;
+            .ok_or(TelemetryError::Unsupported("metric registration"))?;
         let reply = unsafe {
             transport::take_reply(callback(
                 self.0.host.0.context,
@@ -214,14 +214,12 @@ impl PluginTelemetryBackend for Client {
         }
         .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
         if reply.len() > 32 {
-            return Err(TelemetryError::Invalid(
-                "oversized native metric handle".into(),
-            ));
+            return Err(TelemetryError::Invalid("oversized metric handle".into()));
         }
         let handle: Option<PluginMetricHandle> =
             wire::decode(&reply).map_err(|error| TelemetryError::Invalid(error.to_string()))?;
         if handle.is_some_and(|handle| handle.0 == 0) {
-            return Err(TelemetryError::Invalid("zero native metric handle".into()));
+            return Err(TelemetryError::Invalid("zero metric handle".into()));
         }
         Ok(handle)
     }
@@ -232,7 +230,7 @@ impl PluginTelemetryBackend for Client {
             .host
             .0
             .update_metric
-            .ok_or(TelemetryError::Unsupported("native metric update"))?;
+            .ok_or(TelemetryError::Unsupported("metric update"))?;
         unsafe {
             transport::take_status(callback(
                 self.0.host.0.context,

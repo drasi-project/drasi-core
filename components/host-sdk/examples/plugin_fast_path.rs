@@ -135,10 +135,10 @@ impl EnvelopeSink for Output {
             element: Element::Node { properties, .. },
         }] = changes.as_slice()
         else {
-            anyhow::bail!("unexpected native output");
+            anyhow::bail!("unexpected output");
         };
         let Some(ElementValue::Integer(value)) = properties.get("value") else {
-            anyhow::bail!("native output has no integer value");
+            anyhow::bail!("output has no integer value");
         };
         self.values.send(u64::try_from(*value)?).await?;
         Ok(())
@@ -186,7 +186,7 @@ async fn main() -> Result<()> {
         .find(|factory| {
             factory.metadata().implementation.name.as_ref() == "drasi.standard/arithmetic"
         })
-        .context("missing native arithmetic factory")?
+        .context("missing arithmetic factory")?
         .clone();
     let (send, values) = mpsc::channel(64);
     let (output, mut receive) = mpsc::channel(64);
@@ -199,8 +199,8 @@ async fn main() -> Result<()> {
             }),
         )
         .component(
-            name("native")?,
-            factory.specification(id("native")?, json!({"stream":"native/out","add":1}))?,
+            name("plugin")?,
+            factory.specification(id("plugin")?, json!({"stream":"plugin/out","add":1}))?,
             factory,
         )
         .sink(
@@ -211,18 +211,18 @@ async fn main() -> Result<()> {
             }),
         )
         .bind_stream(endpoint("input", "out")?, StreamId::try_new("input/out")?)
-        .bind_stream(endpoint("native", "out")?, StreamId::try_new("native/out")?)
+        .bind_stream(endpoint("plugin", "out")?, StreamId::try_new("plugin/out")?)
         .connect(
-            EdgeDefinition::new(endpoint("input", "out")?, endpoint("native", "in")?),
+            EdgeDefinition::new(endpoint("input", "out")?, endpoint("plugin", "in")?),
             Box::new(BoundedPipeConfig { capacity: 64 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint("native", "out")?, endpoint("output", "in")?),
+            EdgeDefinition::new(endpoint("plugin", "out")?, endpoint("output", "in")?),
             Box::new(BoundedPipeConfig { capacity: 64 }),
         )
         .build_components()?;
     let core = DrasiLib::builder()
-        .with_id("native-fast-path")
+        .with_id("plugin-fast-path")
         .build()
         .await?;
     core.add_components(batch).await?;
@@ -251,8 +251,8 @@ async fn main() -> Result<()> {
             for (offset, sent) in starts.iter().enumerate() {
                 let value = tokio::time::timeout(Duration::from_secs(10), receive.recv())
                     .await?
-                    .context("native output closed")?;
-                ensure!(value == first + offset as u64 + 1, "native output mismatch");
+                    .context("output closed")?;
+                ensure!(value == first + offset as u64 + 1, "output mismatch");
                 if measured {
                     latencies.push(sent.elapsed().as_nanos() as u64);
                 }

@@ -426,7 +426,7 @@ impl PluginComponent for SseSink {
                 "SSE listener bind did not complete before the start deadline"
             ))),
             listener = TcpListener::bind(address) => listener
-                .with_context(|| format!("bind native SSE listener to {address}"))?,
+                .with_context(|| format!("bind SSE listener to {address}"))?,
         };
         let address = listener
             .local_addr()
@@ -548,7 +548,7 @@ impl PluginComponent for SseSink {
             Ok(_) => Ok(()),
             Err(error @ WorkerCleanupError::TimedOut { .. }) => {
                 return Err(LifecycleError::retryable(
-                    anyhow::Error::new(error).context("native SSE listener is still draining"),
+                    anyhow::Error::new(error).context("SSE listener is still draining"),
                 ));
             }
             // The SDK reported the panic to the graph when it happened.
@@ -561,7 +561,7 @@ impl PluginComponent for SseSink {
                 Ok(())
             }
             Err(error) => Err(anyhow::Error::new(error)
-                .context("native SSE listener task failed")
+                .context("SSE listener task failed")
                 .into()),
         };
         self.running = None;

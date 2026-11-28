@@ -148,8 +148,8 @@ fn settings(database: &Database, template: &str) -> Value {
     settings
 }
 
-fn factory(native: &[Arc<PluginLibrary>]) -> Result<Arc<computation::PluginComponentFactory>> {
-    native[2]
+fn factory(plugin: &[Arc<PluginLibrary>]) -> Result<Arc<computation::PluginComponentFactory>> {
+    plugin[2]
         .factories()
         .iter()
         .find(|factory| {
@@ -157,7 +157,7 @@ fn factory(native: &[Arc<PluginLibrary>]) -> Result<Arc<computation::PluginCompo
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
         .cloned()
-        .context("native procedure sink")
+        .context("procedure sink")
 }
 
 fn owner(component: &str) -> String {
@@ -197,7 +197,7 @@ pub(crate) async fn procedure_lifecycle(
                 tokio::select! {
                     result = &mut pending => {
                         result?;
-                        anyhow::bail!("held native procedure completed before cancellation");
+                        anyhow::bail!("held procedure completed before cancellation");
                     }
                     _ = tokio::time::sleep(Duration::from_millis(10)) => {
                         if database.sql("SELECT COUNT(*) FROM information_schema.PROCESSLIST \
@@ -577,7 +577,7 @@ fn volatile_input(incarnation: &str, sequence: u64, id: i64, value: &str) -> Res
         None,
         &query,
         SystemMetadata::new(stream(&format!("{query}/out")), sequence),
-        &ResultNodeProjector::try_new("test/native-mysql-volatile/out", None)?,
+        &ResultNodeProjector::try_new("test/plugin-mysql-volatile/out", None)?,
         &[QueryPartEvaluationContext::Adding {
             after: [
                 ("id".into(), VariableValue::Integer(id.into())),
@@ -885,8 +885,8 @@ async fn graph_refuses_volatile_queries(
 pub(crate) async fn proofs(dynamic: bool) -> Result<()> {
     let mut database = Database::new().await?;
     database.initialize().await?;
-    let native = libraries(dynamic)?;
-    let factory = factory(&native)?;
+    let plugin = libraries(dynamic)?;
+    let factory = factory(&plugin)?;
     let proof = async {
         procedure_lifecycle(&database, &factory).await?;
         large_input(&database, &factory).await?;
@@ -908,8 +908,5 @@ pub(crate) async fn proofs(dynamic: bool) -> Result<()> {
         )
         .await;
     let removed = database.cleanup();
-    combine(
-        "native MySQL stored-procedure proofs",
-        [proof, sessions, removed],
-    )
+    combine("MySQL stored-procedure proofs", [proof, sessions, removed])
 }

@@ -145,18 +145,18 @@ async fn subscription_and_restart() -> Result<()> {
                 .query_manager()
                 .get_query_instance_by_name(&component_name()?)
                 .await?;
-            let mut ordinary = query
+            let mut plain = query
                 .subscribe(
                     drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000033f")
                         .expect("fixture UUID"),
                 )
                 .await?;
-            assert_eq!(ordinary.as_of_sequence, 3);
+            assert_eq!(plain.as_of_sequence, 3);
             update(&graph, 4).await?;
-            let result = tokio::time::timeout(DEADLINE, ordinary.receiver.recv()).await??;
+            let result = tokio::time::timeout(DEADLINE, plain.receiver.recv()).await??;
             assert_result(&result, 4);
             next(&mut second, 4).await?;
-            drop(ordinary);
+            drop(plain);
             graph.core.shutdown().await?;
             assert!(tokio::time::timeout(DEADLINE, second.next())
                 .await?
@@ -324,7 +324,7 @@ async fn subscription_during_bootstrap() -> Result<()> {
         tokio::pin!(subscribing);
         assert!(
             tokio::time::timeout(Duration::from_millis(30), &mut subscribing).await.is_err(),
-            "subscription must wait for bootstrap rather than expose partial rows or fail an inactive native read"
+            "subscription must wait for bootstrap rather than expose partial rows or fail an inactive read"
         );
         gate.release();
         starting.await?;

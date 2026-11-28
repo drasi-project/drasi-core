@@ -25,7 +25,7 @@ use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, Mutex};
 
 const GRAPH: &str = "__drasi_lib_runtime__";
-const INSTANCE: &str = "stockroom-native-persistent";
+const INSTANCE: &str = "stockroom-plugin-persistent";
 
 fn size(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("example capacities are nonzero")

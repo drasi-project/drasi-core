@@ -288,7 +288,7 @@ impl PluginLibrary {
         let mut factories = Vec::new();
         for (index, metadata) in manifest.factories.iter().enumerate() {
             let mut handle = abi::FactoryHandle::null();
-            let index = u32::try_from(index).context("too many native factories")?;
+            let index = u32::try_from(index).context("too many factories")?;
             unsafe {
                 take_status(plugin.table().factory.expect("validated")(
                     plugin.raw.state,
@@ -344,7 +344,7 @@ impl PluginLibrary {
                         metadata.implementation.name.clone(),
                         metadata.implementation.version.clone()
                     )),
-                    "duplicate native bootstrap factory"
+                    "duplicate bootstrap factory"
                 );
                 let index = u32::try_from(index)?;
                 let pairing = if let Some(extension) = coordination {
@@ -374,7 +374,7 @@ impl PluginLibrary {
         }
         anyhow::ensure!(
             !factories.is_empty() || !bootstrap_factories.is_empty() || !providers.is_empty(),
-            "native plugin has no component or bootstrap factories and no provider factories"
+            "plugin has no component or bootstrap factories and no provider factories"
         );
         let plugin = Self {
             metadata: manifest,
@@ -468,18 +468,17 @@ struct Extensions {
 /// Load a native library. Accepted and rejected native candidates are pinned once
 /// identified; user code/OS loader initializers are trusted in-process code.
 pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Arc<PluginLibrary>> {
-    try_load(path)?.ok_or_else(|| {
-        anyhow::anyhow!("library does not export the native computation plugin family")
-    })
+    try_load(path)?
+        .ok_or_else(|| anyhow::anyhow!("library does not export the computation plugin family"))
 }
 
 /// None means neither native symbol exists. A partial/malformed native family
 /// returns Err and must never be interpreted as a legacy plugin registration.
 pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
-    let library =
-        Arc::new(unsafe { Library::new(path.as_ref()) }.with_context(|| {
-            format!("load native plugin candidate {}", path.as_ref().display())
-        })?);
+    let library = Arc::new(
+        unsafe { Library::new(path.as_ref()) }
+            .with_context(|| format!("load plugin candidate {}", path.as_ref().display()))?,
+    );
     try_load_library(library)
 }
 
@@ -597,9 +596,8 @@ pub(crate) fn try_load_library(
         super::logging::install(install)?;
     }
     let metadata =
-        metadata.ok_or_else(|| anyhow::anyhow!("native computation metadata symbol is missing"))?;
-    let entry =
-        entry.ok_or_else(|| anyhow::anyhow!("native computation entry symbol is missing"))?;
+        metadata.ok_or_else(|| anyhow::anyhow!("computation metadata symbol is missing"))?;
+    let entry = entry.ok_or_else(|| anyhow::anyhow!("computation entry symbol is missing"))?;
     Ok(Some(unsafe {
         PluginLibrary::from_entry_points_with(
             metadata,
@@ -644,12 +642,12 @@ unsafe fn read_metadata(metadata: *const abi::Metadata) -> anyhow::Result<Plugin
     let target = std::str::from_utf8(unsafe { borrowed_bytes(metadata.target, 4096)? })?;
     anyhow::ensure!(
         target == TARGET,
-        "native plugin target mismatch: expected {TARGET}, got {target}"
+        "plugin target mismatch: expected {TARGET}, got {target}"
     );
     let manifest: PluginMetadata = serde_json::from_slice(unsafe {
         borrowed_bytes(metadata.manifest, abi::MAX_METADATA_BYTES)?
     })
-    .context("invalid native computation plugin metadata")?;
+    .context("invalid computation plugin metadata")?;
     manifest.validate()?;
     Ok(manifest)
 }
@@ -704,13 +702,13 @@ unsafe fn read_configuration(
     let metadata = unsafe { checked_table(entry)? };
     anyhow::ensure!(
         metadata.version == abi::configuration::VERSION && metadata.reserved == 0,
-        "incompatible native configuration-description extension"
+        "incompatible configuration-description extension"
     );
     let details: drasi_plugin_sdk::configuration::ConfigurationMetadata =
         serde_json::from_slice(unsafe {
             borrowed_bytes(metadata.manifest, abi::MAX_METADATA_BYTES)?
         })
-        .context("invalid native configuration descriptions")?;
+        .context("invalid configuration descriptions")?;
     details.validate(manifest)?;
     Ok(details
         .factories
@@ -748,7 +746,7 @@ unsafe fn read_bootstrap(
                     && table.factories.is_some()
                     && table.describe.is_some()
                     && table.create.is_some(),
-                "incompatible or incomplete native bootstrap extension"
+                "incompatible or incomplete bootstrap extension"
             );
             Ok(table)
         })
@@ -769,7 +767,7 @@ unsafe fn read_telemetry_v2(
                     && table.begin.is_some()
                     && table.begin_consumer.is_some()
                     && table.with_scope.is_some(),
-                "incompatible or incomplete native shared telemetry extension"
+                "incompatible or incomplete shared telemetry extension"
             );
             Ok(table)
         })
@@ -788,7 +786,7 @@ unsafe fn read_telemetry(
                     && table.reserved == 0
                     && table.begin.is_some()
                     && table.begin_consumer.is_some(),
-                "incompatible or incomplete native telemetry context extension"
+                "incompatible or incomplete telemetry context extension"
             );
             Ok(table)
         })
@@ -932,14 +930,14 @@ unsafe fn read_batching(
                 table.version == abi::batching::VERSION
                     && table.reserved == 0
                     && table.policy.is_some(),
-                "incompatible or incomplete native batching extension"
+                "incompatible or incomplete batching extension"
             );
             Ok(table)
         })
         .transpose()?;
     anyhow::ensure!(
         table.is_some() || !declares(manifest, |services| services.sink_batching),
-        "native factory declares Host-owned batching without its extension"
+        "factory declares Host-owned batching without its extension"
     );
     Ok(table)
 }
@@ -957,14 +955,14 @@ unsafe fn read_consumer_progress(
                     && table.reserved == 0
                     && table.inspect.is_some()
                     && table.position_policy.is_some(),
-                "incompatible or incomplete native consumer progress extension"
+                "incompatible or incomplete consumer progress extension"
             );
             Ok(table)
         })
         .transpose()?;
     anyhow::ensure!(
         table.is_some() || !declares(manifest, |services| services.consumer_progress),
-        "native factory declares consumer progress without its extension"
+        "factory declares consumer progress without its extension"
     );
     Ok(table)
 }
@@ -980,7 +978,7 @@ unsafe fn read_source_schema(
                     && table.reserved == 0
                     && table.supported.is_some()
                     && table.begin.is_some(),
-                "incompatible or incomplete native source-schema extension"
+                "incompatible or incomplete source-schema extension"
             );
             Ok(table)
         })
@@ -999,7 +997,7 @@ unsafe fn read_output_reads(
                 table.version == abi::output_reads::VERSION
                     && table.reserved == 0
                     && table.open.is_some(),
-                "incompatible or incomplete native output-reads extension"
+                "incompatible or incomplete output-reads extension"
             );
             Ok(table)
         })
@@ -1010,7 +1008,7 @@ unsafe fn read_output_reads(
                 .factories
                 .iter()
                 .any(|factory| factory.capabilities.declares_output_reads()),
-        "native factory declares output reads without the negotiated extension"
+        "factory declares output reads without the negotiated extension"
     );
     Ok(table)
 }
@@ -1027,7 +1025,7 @@ unsafe fn read_output_follow(
                 table.version == abi::output_follow::VERSION
                     && table.reserved == 0
                     && table.open.is_some(),
-                "incompatible or incomplete native output-follow extension"
+                "incompatible or incomplete output-follow extension"
             );
             Ok(table)
         })
@@ -1038,7 +1036,7 @@ unsafe fn read_output_follow(
                 .factories
                 .iter()
                 .any(|factory| factory.capabilities.declares_output_follows()),
-        "native factory declares output follows without the negotiated extension"
+        "factory declares output follows without the negotiated extension"
     );
     Ok(table)
 }
@@ -1056,7 +1054,7 @@ unsafe fn read_management(
                     && table.reserved == 0
                     && table.assess.is_some()
                     && table.apply.is_some(),
-                "incompatible or incomplete native management extension"
+                "incompatible or incomplete management extension"
             );
             Ok(table)
         })
@@ -1067,7 +1065,7 @@ unsafe fn read_management(
                 .factories
                 .iter()
                 .any(|factory| factory.capabilities.management),
-        "native factory declares management without the negotiated extension"
+        "factory declares management without the negotiated extension"
     );
     Ok(table)
 }
@@ -1084,14 +1082,14 @@ unsafe fn read_activation_credentials(
                 table.version == abi::activation_credentials::VERSION
                     && table.reserved == 0
                     && table.context.is_some(),
-                "incompatible or incomplete native activation-credentials extension"
+                "incompatible or incomplete activation-credentials extension"
             );
             Ok(table)
         })
         .transpose()?;
     anyhow::ensure!(
         table.is_some() || !declares(manifest, |services| services.activation_credentials),
-        "native factory declares activation credentials without its extension"
+        "factory declares activation credentials without its extension"
     );
     Ok(table)
 }
@@ -1110,14 +1108,14 @@ unsafe fn read_bootstrap_coordination(
                     && table.bootstrap_factory.is_some()
                     && table.create.is_some()
                     && table.create_bootstrap.is_some(),
-                "incompatible or incomplete native bootstrap coordination extension"
+                "incompatible or incomplete bootstrap coordination extension"
             );
             Ok(table)
         })
         .transpose()?;
     anyhow::ensure!(
         table.is_some() || !declares(manifest, |services| services.bootstrap_coordination),
-        "native factory declares bootstrap coordination without its extension"
+        "factory declares bootstrap coordination without its extension"
     );
     Ok(table)
 }
@@ -1134,14 +1132,14 @@ unsafe fn read_recovery(
                 table.version == abi::recovery::VERSION
                     && table.reserved == 0
                     && table.inspect.is_some(),
-                "incompatible or incomplete native recovery extension"
+                "incompatible or incomplete recovery extension"
             );
             Ok(table)
         })
         .transpose()?;
     anyhow::ensure!(
         table.is_some() || !declares(manifest, |services| services.source_progress),
-        "native factory declares source progress without its extension"
+        "factory declares source progress without its extension"
     );
     Ok(table)
 }
@@ -1160,14 +1158,14 @@ unsafe fn read_consumer(
                     && table.inspect.is_some()
                     && table.begin.is_some()
                     && table.end_batch.is_some(),
-                "incompatible or incomplete native consumer extension"
+                "incompatible or incomplete consumer extension"
             );
             Ok(table)
         })
         .transpose()?;
     anyhow::ensure!(
         table.is_some() || !declares(manifest, |services| services.consumer.is_some()),
-        "native factory declares a Host-owned consumer without its extension"
+        "factory declares a Host-owned consumer without its extension"
     );
     Ok(table)
 }
@@ -1277,9 +1275,9 @@ pub(crate) fn try_read_metadata(
         return Ok(None);
     }
     std::mem::forget(library);
-    anyhow::ensure!(has_entry, "native computation entry symbol is missing");
+    anyhow::ensure!(has_entry, "computation entry symbol is missing");
     let metadata =
-        metadata.ok_or_else(|| anyhow::anyhow!("native computation metadata symbol is missing"))?;
+        metadata.ok_or_else(|| anyhow::anyhow!("computation metadata symbol is missing"))?;
     let manifest = unsafe { read_metadata(metadata())? };
     unsafe { read_telemetry(telemetry.map(|entry| entry()))? };
     let telemetry_v2 = unsafe { read_telemetry_v2(telemetry_v2.map(|entry| entry()))? };
@@ -1305,7 +1303,7 @@ pub(crate) fn try_read_metadata(
     let providers = unsafe { super::providers::read_table(providers.map(|entry| entry()))? };
     anyhow::ensure!(
         !manifest.factories.is_empty() || bootstrap.is_some() || providers.is_some(),
-        "native plugin has no component factories, bootstrap or providers extension"
+        "plugin has no component factories, bootstrap or providers extension"
     );
     Ok(Some((manifest, info)))
 }
@@ -1328,7 +1326,7 @@ impl PluginOwner {
                 && table.release.is_some()
                 && table.factory.is_some()
                 && table.validate_record.is_some(),
-            "incomplete native plugin table"
+            "incomplete plugin table"
         );
         Ok(Self { raw })
     }
@@ -1357,7 +1355,7 @@ impl RemoteValidator {
             };
             Ok(())
         };
-        execute().map_err(|error| RecordValidationError::new("native-schema", error.to_string()))
+        execute().map_err(|error| RecordValidationError::new("plugin-schema", error.to_string()))
     }
 }
 impl RecordValidator for RemoteValidator {
@@ -1456,7 +1454,7 @@ mod activation_credentials_tests {
                 )
             };
             assert!(result.is_err(), "variant {variant}");
-            assert!(!entered.get(), "malformed extension entered native code");
+            assert!(!entered.get(), "malformed extension entered code");
         }
         Ok(())
     }

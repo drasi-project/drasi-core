@@ -51,7 +51,7 @@ fn specification(id: &str, role: ResourceRole) -> ResourceSpecification {
 #[test]
 fn version_one_index_manifests_are_refused_with_a_clear_error() -> Result<()> {
     let manifest = serde_json::json!({
-        "version": 1, "instance_id": "legacy", "state_dir": "/private/legacy",
+        "version": 1, "instance_id": "retired", "state_dir": "/private/retired",
         "indexes": {"local": {"kind": "rocksdb"}}
     });
     let config: HostConfig = serde_json::from_value(manifest)?;

@@ -21,20 +21,20 @@ fn query_output() -> Endpoint {
 async fn instance(reaction: ApplicationReaction) -> (DrasiLib, ApplicationSourceHandle) {
     tokio::time::timeout(Duration::from_secs(10), build_instance(reaction))
         .await
-        .expect("native reaction registration and startup must complete")
+        .expect("reaction registration and startup must complete")
 }
 
 async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, ApplicationSourceHandle) {
     let source_id =
         ComponentId::try_new("6bdd092c-a72d-57ed-b567-7023f22e60ad").expect("source ID");
     let core = lib_integration_tests::query_builder()
-        .with_id("native-application-query")
+        .with_id("plugin-application-query")
         .build()
         .await
         .expect("library");
     let stream = StreamId::try_new(format!("{source_id}/out")).expect("source stream");
     let (source, source_handle) = ApplicationSource::channel(
-        "native-application-query",
+        "plugin-application-query",
         ComponentBatch::GRAPH_ID,
         source_id.clone(),
         stream.clone(),
@@ -73,7 +73,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
             config.with_assigned_id(query_output().component)
         })
         .build()
-        .expect("native query batch");
+        .expect("query batch");
     core.add_components(pipeline).await.expect("query addition");
     let addition = ComponentBatch::builder()
         .sink(

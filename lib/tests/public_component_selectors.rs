@@ -161,13 +161,13 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
     let core = core().await?;
     core.start().await?;
 
-    let ordinary = add_source(
+    let plain = add_source(
         &core,
-        &drasi_core_types::ComponentName::try_new("ordinary").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
     )
     .await?;
-    ordinary.wait_created().await?;
-    let uuid_looking_name = ordinary.id().to_string();
+    plain.wait_created().await?;
+    let uuid_looking_name = plain.id().to_string();
     let uuid_looking_name =
         drasi_core_types::ComponentName::try_new(uuid_looking_name).expect("UUID-shaped name");
     let uuid_named = add_source(&core, &uuid_looking_name).await?;
@@ -175,7 +175,7 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
 
     assert_eq!(
         core.get_source_status_by_name(
-            &drasi_core_types::ComponentName::try_new("ordinary").expect("fixture component name")
+            &drasi_core_types::ComponentName::try_new("plain").expect("fixture component name")
         )
         .await?,
         ComponentStatus::Added
@@ -187,19 +187,19 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
         ComponentStatus::Running
     );
     assert_eq!(
-        core.get_source_status_by_id(ordinary.id()).await?,
+        core.get_source_status_by_id(plain.id()).await?,
         ComponentStatus::Added
     );
 
-    core.start_source_by_id(ordinary.id()).await?;
-    ordinary.wait_started().await?;
+    core.start_source_by_id(plain.id()).await?;
+    plain.wait_started().await?;
     assert_eq!(
         core.get_source_info_by_name(
-            &drasi_core_types::ComponentName::try_new("ordinary").expect("fixture component name")
+            &drasi_core_types::ComponentName::try_new("plain").expect("fixture component name")
         )
         .await?
         .name,
-        drasi_core_types::ComponentName::try_new("ordinary").expect("fixture component name")
+        drasi_core_types::ComponentName::try_new("plain").expect("fixture component name")
     );
     assert_eq!(
         core.get_source_info_by_id(uuid_named.id()).await?.name,
@@ -207,7 +207,7 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
     );
     assert!(core
         .get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("ordinary").expect("fixture component name")
+            &drasi_core_types::ComponentName::try_new("plain").expect("fixture component name")
         )
         .await?
         .is_none());
@@ -217,14 +217,14 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
         .is_none());
     drop(
         core.get_source_events_by_name(
-            &drasi_core_types::ComponentName::try_new("ordinary").expect("fixture component name"),
+            &drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
         )
         .await?,
     );
     drop(core.get_source_events_by_id(uuid_named.id()).await?);
     drop(
         core.subscribe_source_logs_by_name(
-            &drasi_core_types::ComponentName::try_new("ordinary").expect("fixture component name"),
+            &drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
         )
         .await?,
     );
@@ -237,8 +237,7 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
             )
             .query("MATCH (n) RETURN n")
             .from_input_by_name(
-                drasi_core_types::ComponentName::try_new("ordinary")
-                    .expect("fixture component name"),
+                drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
             )
             .enable_bootstrap(false)
             .auto_start(false)

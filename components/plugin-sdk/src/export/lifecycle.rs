@@ -115,7 +115,7 @@ impl StateAdministration {
     pub(super) fn state(&self) -> Result<MutexGuard<'_, Lifecycle>, Failure> {
         self.lifecycle
             .lock()
-            .map_err(|_| Failure::protocol("native lifecycle lock is poisoned"))
+            .map_err(|_| Failure::protocol("lifecycle lock is poisoned"))
     }
 
     /// True acknowledges an already completed transition without repeating hooks.
@@ -143,28 +143,28 @@ impl StateAdministration {
             };
         }
         if state.update.is_some() && !matches!(code, APPLY | STOP | DISPOSE) {
-            return Err(Failure::failed("native component has an incomplete update"));
+            return Err(Failure::failed("component has an incomplete update"));
         }
         match code {
             INITIALIZE => match state.initialization {
                 Initialization::Complete => return Ok(true),
-                Initialization::Incomplete => return Err(Failure::failed(
-                    "native initialization did not complete; dispose and construct a new object",
-                )),
+                Initialization::Incomplete => {
+                    return Err(Failure::failed(
+                        "initialization did not complete; dispose and construct a new object",
+                    ))
+                }
                 Initialization::New => state.initialization = Initialization::Incomplete,
             },
             START => {
                 if state.initialization != Initialization::Complete {
                     return Err(Failure::failed(
-                        "native component requires successful initialization",
+                        "component requires successful initialization",
                     ));
                 }
                 match state.activation {
                     Activation::Started => {
                         if matches!(state.processing, Processing::Pausing | Processing::Resuming) {
-                            return Err(Failure::failed(
-                                "native processing transition has not completed",
-                            ));
+                            return Err(Failure::failed("processing transition has not completed"));
                         }
                         return Ok(true);
                     }
@@ -174,7 +174,7 @@ impl StateAdministration {
                     }
                     Activation::Starting | Activation::Stopping => {
                         return Err(Failure::failed(
-                            "native component requires successful cleanup before restart",
+                            "component requires successful cleanup before restart",
                         ))
                     }
                 }
@@ -195,7 +195,7 @@ impl StateAdministration {
                 if let Some(fixed) = state.dispose {
                     if fixed != intent {
                         return Err(Failure::protocol(
-                            "native DISPOSE retry changed its reason or state intent",
+                            "DISPOSE retry changed its reason or state intent",
                         ));
                     }
                 }
@@ -204,14 +204,14 @@ impl StateAdministration {
                 }
                 if state.activation != Activation::Stopped {
                     return Err(Failure::failed(
-                        "native disposal requires successful activation cleanup",
+                        "disposal requires successful activation cleanup",
                     ));
                 }
                 if state.initialization == Initialization::Incomplete
                     && request.intent != StateIntent::Preserve
                 {
                     return Err(Failure::failed(
-                        "native disposal after incomplete initialization must preserve state",
+                        "disposal after incomplete initialization must preserve state",
                     ));
                 }
                 state.dispose = Some(intent);
@@ -222,9 +222,7 @@ impl StateAdministration {
                 if state.activation != Activation::Started
                     || instance.bootstrapping.load(Ordering::Acquire)
                 {
-                    return Err(Failure::failed(
-                        "native pause requires an activated component",
-                    ));
+                    return Err(Failure::failed("pause requires an activated component"));
                 }
                 match state.processing {
                     Processing::Paused => return Ok(true),
@@ -232,7 +230,7 @@ impl StateAdministration {
                         state.processing = Processing::Pausing
                     }
                     Processing::Resuming => {
-                        return Err(Failure::failed("native resume must complete or be stopped"));
+                        return Err(Failure::failed("resume must complete or be stopped"));
                     }
                 }
             }
@@ -240,9 +238,7 @@ impl StateAdministration {
                 if state.activation != Activation::Started
                     || instance.bootstrapping.load(Ordering::Acquire)
                 {
-                    return Err(Failure::failed(
-                        "native resume requires an activated component",
-                    ));
+                    return Err(Failure::failed("resume requires an activated component"));
                 }
                 match state.processing {
                     Processing::Running => return Ok(true),
@@ -250,7 +246,7 @@ impl StateAdministration {
                         state.processing = Processing::Resuming
                     }
                     Processing::Pausing => {
-                        return Err(Failure::failed("native pause has not completed"));
+                        return Err(Failure::failed("pause has not completed"));
                     }
                 }
             }
@@ -267,13 +263,11 @@ impl StateAdministration {
                     .is_some_and(|applied| applied.operation_id == update.operation_id)
                 {
                     return Err(Failure::protocol(
-                        "native update operation identity was reused for a different intent",
+                        "update operation identity was reused for a different intent",
                     ));
                 }
                 if state.initialization != Initialization::Complete {
-                    return Err(Failure::failed(
-                        "native update requires successful initialization",
-                    ));
+                    return Err(Failure::failed("update requires successful initialization"));
                 }
                 let boundary = match update.plan.mode {
                     ComponentUpdateMode::InPlace => {
@@ -286,19 +280,19 @@ impl StateAdministration {
                 };
                 if !boundary {
                     return Err(Failure::failed(
-                        "native update requires its declared pause/stop boundary",
+                        "update requires its declared pause/stop boundary",
                     ));
                 }
                 if let Some(pending) = &state.update {
                     if pending.request != update {
                         return Err(Failure::failed(
-                            "native component has a different incomplete update",
+                            "component has a different incomplete update",
                         ));
                     }
                 } else {
                     if !matches_current_description(&update.request.current, &state) {
                         return Err(Failure::protocol(
-                            "native update current request does not match this object's identity or configuration",
+                            "update current request does not match this object's identity or configuration",
                         ));
                     }
                     state.update = Some(PendingUpdate {
@@ -309,7 +303,7 @@ impl StateAdministration {
             }
             CONTROL | WAKE_WAIT | WAKE_PENDING => {
                 if state.initialization == Initialization::Incomplete {
-                    return Err(Failure::failed("native initialization has not completed"));
+                    return Err(Failure::failed("initialization has not completed"));
                 }
             }
             BIND_INPUTS | BOOTSTRAP_STATUS => {
@@ -319,16 +313,12 @@ impl StateAdministration {
                         Activation::Starting | Activation::Stopping
                     )
                 {
-                    return Err(Failure::failed(
-                        "native lifecycle transition has not completed",
-                    ));
+                    return Err(Failure::failed("lifecycle transition has not completed"));
                 }
             }
             BOOTSTRAP_INPUT | BOOTSTRAP_COMPLETE | BOOTSTRAP_RESET | BOOTSTRAP_REBUILD => {
                 if state.activation != Activation::Started {
-                    return Err(Failure::failed(
-                        "native bootstrap requires successful activation",
-                    ));
+                    return Err(Failure::failed("bootstrap requires successful activation"));
                 }
             }
             TRANSACT => {
@@ -339,7 +329,7 @@ impl StateAdministration {
                     || instance.bootstrapping.load(Ordering::Acquire)
                 {
                     return Err(Failure::failed(
-                        "native transaction participant has unfinished or active standalone lifecycle",
+                        "transaction participant has unfinished or active standalone lifecycle",
                     ));
                 }
             }
@@ -348,7 +338,7 @@ impl StateAdministration {
                     || state.processing != Processing::Running
                     || !instance.running.load(Ordering::Acquire)
                 {
-                    return Err(Failure::failed("native component processing is not active"));
+                    return Err(Failure::failed("component processing is not active"));
                 }
             }
         }
@@ -372,13 +362,13 @@ impl StateAdministration {
             let mut calls = self
                 .independent
                 .lock()
-                .map_err(|_| Failure::protocol("native independent-call lock is poisoned"))?;
+                .map_err(|_| Failure::protocol("independent-call lock is poisoned"))?;
             calls.accepting = false;
             calls.retired |= permanent;
             calls.generation = calls
                 .generation
                 .checked_add(1)
-                .ok_or_else(|| Failure::protocol("native independent-call generation exhausted"))?;
+                .ok_or_else(|| Failure::protocol("independent-call generation exhausted"))?;
             calls.generation
         };
         self.independent_generation.send_replace(generation);
@@ -389,7 +379,7 @@ impl StateAdministration {
         let mut calls = self
             .independent
             .lock()
-            .map_err(|_| Failure::protocol("native independent-call lock is poisoned"))?;
+            .map_err(|_| Failure::protocol("independent-call lock is poisoned"))?;
         if calls.retired {
             return Err(Failure::closed());
         }
@@ -404,14 +394,14 @@ impl StateAdministration {
         let mut calls = self
             .independent
             .lock()
-            .map_err(|_| Failure::protocol("native independent-call lock is poisoned"))?;
+            .map_err(|_| Failure::protocol("independent-call lock is poisoned"))?;
         if !calls.accepting || calls.retired {
             return Err(Failure::closed());
         }
         calls.active = calls
             .active
             .checked_add(1)
-            .ok_or_else(|| Failure::protocol("too many independent native operations"))?;
+            .ok_or_else(|| Failure::protocol("too many independent operations"))?;
         Ok(IndependentGuard {
             administration: self.clone(),
             generation: calls.generation,
@@ -426,7 +416,7 @@ impl StateAdministration {
             let active = self
                 .independent
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native independent-call lock is poisoned"))?
+                .map_err(|_| anyhow::anyhow!("independent-call lock is poisoned"))?
                 .active;
             if active == 0 {
                 return Ok(());
@@ -486,21 +476,19 @@ fn validate_context(
 ) -> Result<(), Failure> {
     use abi::operation::*;
     if context.version != LifecycleRequest::VERSION {
-        return Err(Failure::protocol(
-            "unsupported native lifecycle context version",
-        ));
+        return Err(Failure::protocol("unsupported lifecycle context version"));
     }
     if let Some(required) = context.required.first() {
         return Err(Failure::protocol(format!(
-            "native lifecycle context requires unsupported semantics `{required}`"
+            "lifecycle context requires unsupported semantics `{required}`"
         )));
     }
     if context.component_id != instance.metadata.descriptor.id().as_str() {
         return Err(Failure::protocol(
-            "native lifecycle context names a different component",
+            "lifecycle context names a different component",
         ));
     }
-    drasi_contracts::validate_identifier("native lifecycle operation", &context.operation_id)
+    drasi_contracts::validate_identifier("lifecycle operation", &context.operation_id)
         .map_err(|error| Failure::protocol(format!("{error:#}")))?;
     // Bound factories receive credentials on START and on an erasing
     // DISPOSE, which may have to reach the external system without a start.
@@ -516,7 +504,7 @@ fn validate_context(
         || context.update.is_some() != (code == APPLY)
     {
         return Err(Failure::protocol(
-            "native lifecycle context fields do not match the operation",
+            "lifecycle context fields do not match the operation",
         ));
     }
     if let Some(credentials) = &context.credentials {
@@ -533,11 +521,11 @@ fn validate_context(
         {
             return Err(Failure::new(
                 abi::status::UNSUPPORTED,
-                "native component does not erase owned state",
+                "component does not erase owned state",
             ));
         }
         if dispose.attempt == 0 {
-            return Err(Failure::protocol("native dispose attempts start at one"));
+            return Err(Failure::protocol("dispose attempts start at one"));
         }
     }
     Ok(())

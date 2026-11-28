@@ -115,7 +115,7 @@ async fn direct_scenario() {
         ),
     ];
     let received = Received::default();
-    let mut graph = ComputationGraph::builder("native-direct")
+    let mut graph = ComputationGraph::builder("plugin-direct")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -365,7 +365,7 @@ async fn chain_scenario() {
         },
     );
     let received = Received::default();
-    let mut graph = ComputationGraph::builder("native-chain")
+    let mut graph = ComputationGraph::builder("plugin-chain")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),

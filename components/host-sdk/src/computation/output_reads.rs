@@ -83,7 +83,7 @@ impl Fence {
         }
         if self.updating.load(Ordering::Acquire) {
             return Err(OutputReadError::NotReady(
-                "native output update is not complete".into(),
+                "output update is not complete".into(),
             ));
         }
         Ok((self.generation.load(Ordering::Acquire), changed))
@@ -127,12 +127,12 @@ impl ReadHandle {
     unsafe fn new(raw: ext::OutputReadHandle) -> Result<Self, Failure> {
         let table = unsafe { checked_table(raw.vtable)? };
         if raw.state.is_null() || table.release.is_none() {
-            return Err(Failure::protocol("incomplete native output read handle"));
+            return Err(Failure::protocol("incomplete output read handle"));
         }
         let handle = Self(raw);
         // Dropping an incomplete handle releases it.
         if table.request.is_none() {
-            return Err(Failure::protocol("incomplete native output read handle"));
+            return Err(Failure::protocol("incomplete output read handle"));
         }
         Ok(handle)
     }
@@ -155,7 +155,7 @@ impl ReadHandle {
         let table = unsafe { &*self.0.vtable };
         let begin = table
             .transfer
-            .ok_or_else(|| Failure::protocol("native output provider omitted bounded transfers"))?;
+            .ok_or_else(|| Failure::protocol("output provider omitted bounded transfers"))?;
         let mut handle = ext::OutputReadHandle::null();
         unsafe {
             take_status(begin(
@@ -179,10 +179,9 @@ impl Drop for ReadHandle {
 pub(super) fn failure_error(failure: Failure) -> OutputReadError {
     match failure.code {
         abi::status::CLOSED => OutputReadError::Retired,
-        abi::status::PROTOCOL => invalid(format!(
-            "native output read protocol error: {}",
-            failure.message
-        )),
+        abi::status::PROTOCOL => {
+            invalid(format!("output read protocol error: {}", failure.message))
+        }
         ext::status::NOT_ACTIVE | abi::status::BUSY => OutputReadError::NotReady(failure.message),
         _ => OutputReadError::Failed(plugin_operation_cause(failure)),
     }
@@ -229,9 +228,7 @@ impl Reader {
             return Err(OutputReadError::Retired);
         }
         if bytes.len() > ext::MAX_READ_BYTES {
-            return Err(invalid(
-                "native output read reply exceeds its negotiated bound",
-            ));
+            return Err(invalid("output read reply exceeds its negotiated bound"));
         }
         Ok(bytes)
     }
@@ -249,7 +246,7 @@ impl StateProjector for PluginProjector {
         drasi_contracts::validate_state_batch(&batch, &self.1)?;
         let input = self.0.codec.encode(&batch).map_err(invalid)?;
         if input.len() > ext::MAX_READ_BYTES {
-            return Err(invalid("state projection input exceeds native page bound"));
+            return Err(invalid("state projection input exceeds page bound"));
         }
         let bytes = self.0.read(ext::operation::PROJECT_BATCH, &input).await?;
         let frame: drasi_plugin_sdk::output_reads::WireFrame<'_> = self.0.outcome(&bytes)?;
@@ -265,7 +262,7 @@ impl Context {
         bytes: &'a [u8],
     ) -> Result<T, OutputReadError> {
         decode_bounded_messagepack::<Outcome<T>>(bytes, ext::MAX_READ_BYTES)
-            .map_err(|error| invalid(format!("malformed native output read reply: {error}")))?
+            .map_err(|error| invalid(format!("malformed output read reply: {error}")))?
             .into_result(&self.endpoint, self.capability)
     }
 
@@ -274,7 +271,7 @@ impl Context {
             Ok(())
         } else {
             Err(invalid(format!(
-                "native output {} reported another component's position",
+                "output {} reported another component's position",
                 self.endpoint
             )))
         }
@@ -369,14 +366,14 @@ impl Context {
     ) -> Result<T, OutputReadError> {
         self.outcome(bytes).map_err(|error| match error {
             OutputReadError::Gap { requested, .. } if requested != after.sequence() => {
-                invalid("native replay reported a gap for another cursor")
+                invalid("replay reported a gap for another cursor")
             }
             OutputReadError::EpochChanged { requested, current }
                 if &*requested != after.producer()
                     || current.validate().is_err()
                     || current.component_id() != &self.endpoint.component =>
             {
-                invalid("native replay reported an inconsistent epoch change")
+                invalid("replay reported an inconsistent epoch change")
             }
             error => error,
         })
@@ -412,9 +409,7 @@ impl SnapshotProvider for PluginSnapshotProvider {
     async fn snapshot(&self) -> Result<OutputSnapshot, OutputReadError> {
         match self.0.transfer(ext::operation::SNAPSHOT, &[], None).await? {
             transfer::Read::Snapshot(snapshot) => Ok(snapshot),
-            _ => Err(invalid(
-                "native snapshot transfer returned another read kind",
-            )),
+            _ => Err(invalid("snapshot transfer returned another read kind")),
         }
     }
 }
@@ -437,7 +432,7 @@ impl ReplayProvider for PluginReplayProvider {
             .await?
         {
             transfer::Read::Replay(replay) => Ok(replay),
-            _ => Err(invalid("native replay transfer returned another read kind")),
+            _ => Err(invalid("replay transfer returned another read kind")),
         }
     }
 }
@@ -454,7 +449,7 @@ impl PluginQueryProvider {
         self.description
             .read()
             .map(|description| description.clone())
-            .map_err(|_| invalid("native query description poisoned"))
+            .map_err(|_| invalid("query description poisoned"))
     }
 
     fn validate_cursor(&self, cursor: &OutputCursor) -> Result<(), OutputReadError> {
@@ -558,7 +553,7 @@ impl drasi_contracts::QueryViewProvider for PluginQueryProvider {
     fn description(&self) -> drasi_contracts::QueryDescription {
         self.description
             .read()
-            .expect("native query description poisoned")
+            .expect("query description poisoned")
             .clone()
     }
 
@@ -620,7 +615,7 @@ impl drasi_contracts::QueryViewProvider for PluginQueryProvider {
                 Ok((snapshot, generation))
             }
             _ => Err(invalid(
-                "native query snapshot transfer returned another read kind",
+                "query snapshot transfer returned another read kind",
             )),
         }
     }
@@ -646,9 +641,7 @@ impl drasi_contracts::QueryViewProvider for PluginQueryProvider {
                 self.validate_replay(&replay, generation)?;
                 Ok((replay, generation))
             }
-            _ => Err(invalid(
-                "native query replay transfer returned another read kind",
-            )),
+            _ => Err(invalid("query replay transfer returned another read kind")),
         }
     }
 }
@@ -681,7 +674,7 @@ impl PluginOutputReads {
                 capabilities.output_projections.contains_key(port)
                     && (*mode != StateReadMode::Materialized
                         || capabilities.output_snapshots.contains(port)),
-                "native instance selected an undeclared state reader on {port}"
+                "instance selected an undeclared state reader on {port}"
             );
         }
         if !capabilities.declares_output_reads() && !capabilities.declares_output_follows() {
@@ -695,12 +688,12 @@ impl PluginOutputReads {
                 .find(|declared| {
                     declared.id() == port && declared.direction() == PortDirection::Output
                 })
-                .with_context(|| format!("native output reader names undeclared output {port}"))?;
+                .with_context(|| format!("output reader names undeclared output {port}"))?;
             let schema = schemas
                 .iter()
                 .find(|schema| schema.descriptor() == declared.schema())
                 .cloned()
-                .with_context(|| format!("native output {port} uses an unregistered schema"))?;
+                .with_context(|| format!("output {port} uses an unregistered schema"))?;
             Ok::<_, anyhow::Error>(Context {
                 endpoint: OutputEndpoint::new(descriptor.id().clone(), port.clone()),
                 capability: kind,
@@ -710,7 +703,7 @@ impl PluginOutputReads {
             })
         };
         let open = |port: &PortId, capability: u32, kind: OutputCapability| {
-            let extension = extension.context("native output reads were not negotiated")?;
+            let extension = extension.context("output reads were not negotiated")?;
             let context = context(port, kind)?;
             let mut raw = ext::OutputReadHandle::null();
             unsafe {
@@ -741,14 +734,14 @@ impl PluginOutputReads {
                     owner.validate()?;
                     anyhow::ensure!(
                         !owner.persistent() && owner.component_id() == descriptor.id(),
-                        "invalid native projected output owner for {port}"
+                        "invalid projected output owner for {port}"
                     );
                 }
                 let schema = descriptor
                     .ports()
                     .iter()
                     .find(|p| p.id() == input && p.direction() == PortDirection::Input)
-                    .context("missing native state projection input")?
+                    .context("missing state projection input")?
                     .schema()
                     .clone();
                 let reader = open(
@@ -768,7 +761,7 @@ impl PluginOutputReads {
             readers = readers.with_replay(port.clone(), Arc::new(PluginReplayProvider(reader)));
         }
         for port in &capabilities.output_follows {
-            let extension = follow.context("native output follow was not negotiated")?;
+            let extension = follow.context("output follow was not negotiated")?;
             let provider = super::output_follow::PluginFollowProvider::open(
                 extension,
                 component,
@@ -781,7 +774,7 @@ impl PluginOutputReads {
         for port in &capabilities.output_queries {
             let description = queries
                 .get(port)
-                .context("native query output omitted its construction description")?
+                .context("query output omitted its construction description")?
                 .clone();
             let reader = open(port, ext::capability::QUERY, OutputCapability::Snapshot)?;
             let provider = Arc::new(PluginQueryProvider {
@@ -808,7 +801,7 @@ impl PluginOutputReads {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.queries.keys().eq(descriptions.keys()),
-            "native update changed its declared query readers"
+            "update changed its declared query readers"
         );
         let mut descriptions = self
             .queries
@@ -818,14 +811,14 @@ impl PluginOutputReads {
                 let current = provider
                     .description
                     .write()
-                    .map_err(|_| anyhow::anyhow!("native query description poisoned"))?;
+                    .map_err(|_| anyhow::anyhow!("query description poisoned"))?;
                 anyhow::ensure!(
                     current.graph_id == proposed.graph_id
                         && current.output_stream == proposed.output_stream
                         && current.volatile == proposed.volatile
                         && (data != ComponentUpdateData::Preserve
                             || current.configuration_hash == proposed.configuration_hash),
-                    "native update changed the identity or preservation contract of its query output"
+                    "update changed the identity or preservation contract of its query output"
                 );
                 Ok((current, proposed))
             })

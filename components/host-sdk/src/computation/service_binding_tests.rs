@@ -9,7 +9,7 @@ use super::*;
 use anyhow::Context as _;
 use drasi_core::computation::InMemoryComputationProvider;
 
-const GRAPH: &str = "native-service-bindings";
+const GRAPH: &str = "plugin-service-bindings";
 const PRODUCER: u128 = 0x5e4;
 
 fn scope() -> sdk::Scope {

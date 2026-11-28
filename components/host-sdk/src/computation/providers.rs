@@ -68,7 +68,7 @@ pub(super) unsafe fn read_table(
                     && table.factories.is_some()
                     && table.validate.is_some()
                     && table.create.is_some(),
-                "incompatible or incomplete native providers extension"
+                "incompatible or incomplete providers extension"
             );
             Ok(table)
         })
@@ -95,7 +95,7 @@ pub(super) fn read_factories(
             );
             anyhow::ensure!(
                 identities.insert(metadata.implementation.clone()),
-                "duplicate native provider factory"
+                "duplicate provider factory"
             );
             Ok(Arc::new(ProviderFactoryProxy {
                 metadata,
@@ -182,7 +182,7 @@ impl ProviderFactoryProxy {
         // An incomplete table cannot be released safely; it stays pinned.
         anyhow::ensure!(
             !handle.state.is_null() && vtable.release.is_some() && vtable.begin.is_some(),
-            "incomplete native provider table"
+            "incomplete provider table"
         );
         Ok(Arc::new(ProviderOwner {
             handle,

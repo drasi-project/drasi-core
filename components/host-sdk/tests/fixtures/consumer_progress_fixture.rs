@@ -188,7 +188,7 @@ impl ConsumerProgressProvider for Alternate {
 struct SingleOwner(ComponentId);
 impl SourceProgressProvider for SingleOwner {
     fn graph_id(&self) -> &str {
-        "native-consumer-progress"
+        "plugin-consumer-progress"
     }
     fn component_id(&self) -> &ComponentId {
         &self.0
@@ -429,7 +429,7 @@ impl sdk::PluginControlHandler for Commands {
                 });
                 anyhow::ensure!(
                     actual == payload,
-                    "native fixture calls differ: {actual} != {payload}"
+                    "fixture calls differ: {actual} != {payload}"
                 );
             }
             "expect" => {
@@ -561,7 +561,7 @@ impl sdk::PluginControlHandler for SinkState {
         });
         anyhow::ensure!(
             actual == payload,
-            "native sink effects differ: {actual} != {payload}"
+            "sink effects differ: {actual} != {payload}"
         );
         Ok(())
     }

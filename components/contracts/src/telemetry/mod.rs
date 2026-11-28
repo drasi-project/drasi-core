@@ -311,13 +311,12 @@ impl TelemetrySettings {
             .transpose()?;
         if self.plugin_metrics && !policy.metrics {
             return Err(TelemetryError::Invalid(
-                "required native metrics need enabled metric collection".into(),
+                "required metrics need enabled metric collection".into(),
             ));
         }
         if self.plugin_query_observations && !policy.traces && !policy.metrics {
             return Err(TelemetryError::Invalid(
-                "required native query observations need enabled tracing or metric collection"
-                    .into(),
+                "required query observations need enabled tracing or metric collection".into(),
             ));
         }
         Ok(policy)

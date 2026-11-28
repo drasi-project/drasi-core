@@ -130,7 +130,7 @@ impl Pages {
                     .saturating_add(record.identity().value().len())
                     .saturating_add(256);
                 if size > MAX_READ_BYTES - 256 {
-                    return limit("one snapshot record exceeds the native page byte limit".into());
+                    return limit("one snapshot record exceeds the page byte limit".into());
                 }
                 if !rows.is_empty() && bytes.saturating_add(size) > TARGET_PAGE_BYTES {
                     break;
@@ -152,7 +152,7 @@ impl Pages {
                     .len()
                     .saturating_add(256);
                 if size > MAX_READ_BYTES - 256 {
-                    return limit("one replay envelope exceeds the native page byte limit".into());
+                    return limit("one replay envelope exceeds the page byte limit".into());
                 }
                 if (!rows.is_empty() || !envelopes.is_empty())
                     && bytes.saturating_add(size) > TARGET_PAGE_BYTES
@@ -171,7 +171,7 @@ impl Pages {
         self.index = self
             .index
             .checked_add(1)
-            .ok_or_else(|| Failure::failed("native transfer page index exhausted"))?;
+            .ok_or_else(|| Failure::failed("transfer page index exhausted"))?;
         finish(Outcome::Ok(WireReadPage {
             index: self.index,
             done: self.done(),
@@ -220,7 +220,7 @@ impl Transfer {
     fn poll(&self, cx: &mut Context<'_>, code: u32) -> Poll<Result<Vec<u8>, Failure>> {
         let mut slot = match self.slot.lock() {
             Ok(slot) => slot,
-            Err(_) => return Poll::Ready(Err(Failure::protocol("native transfer state poisoned"))),
+            Err(_) => return Poll::Ready(Err(Failure::protocol("transfer state poisoned"))),
         };
         match (&mut *slot, code) {
             (Slot::Opening(opening), abi::output_reads::transfer_operation::START) => {
@@ -249,7 +249,7 @@ impl Transfer {
             (Slot::Closed, _) => Poll::Ready(Err(retired())),
             _ => Poll::Ready(Err(Failure::new(
                 abi::status::INVALID_ARGUMENT,
-                "native transfer must start once and finish each page in order",
+                "transfer must start once and finish each page in order",
             ))),
         }
     }
@@ -307,10 +307,7 @@ pub(super) unsafe extern "C" fn open(
         if binding.transfer_count.fetch_add(1, Ordering::AcqRel) >= abi::output_reads::MAX_TRANSFERS
         {
             binding.transfer_count.fetch_sub(1, Ordering::AcqRel);
-            return Err(Failure::new(
-                abi::status::BUSY,
-                "too many native output transfers",
-            ));
+            return Err(Failure::new(abi::status::BUSY, "too many output transfers"));
         }
         let transfer = Arc::new(Transfer {
             binding: binding.clone(),
@@ -326,7 +323,7 @@ pub(super) unsafe extern "C" fn open(
             let mut transfers = binding
                 .transfers
                 .lock()
-                .map_err(|_| Failure::protocol("native transfer registry poisoned"))?;
+                .map_err(|_| Failure::protocol("transfer registry poisoned"))?;
             transfers.retain(|entry| entry.strong_count() != 0);
             transfers.push(Arc::downgrade(&transfer));
         }
@@ -371,7 +368,7 @@ unsafe extern "C" fn request(
         {
             return Err(Failure::new(
                 abi::status::INVALID_ARGUMENT,
-                "invalid native transfer request",
+                "invalid transfer request",
             ));
         }
         let (guard, mut changed) = transfer
@@ -380,7 +377,7 @@ unsafe extern "C" fn request(
         if transfer.active.swap(true, Ordering::AcqRel) {
             return Err(Failure::new(
                 abi::status::BUSY,
-                "native transfer request already active",
+                "transfer request already active",
             ));
         }
         let request_guard = RequestGuard(transfer.clone());
@@ -402,7 +399,7 @@ unsafe extern "C" fn request(
                         |cx| transfer.poll(cx, code),
                     )) => match result {
                         Ok(result) => result?,
-                        Err(_) => return Err(Failure::failed("native transfer page timed out")),
+                        Err(_) => return Err(Failure::failed("transfer page timed out")),
                     },
                 };
                 guard.validate()?;

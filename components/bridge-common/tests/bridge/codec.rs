@@ -66,7 +66,7 @@ fn namespace_and_wire_versions_do_not_load_or_substitute_a_validator() -> Result
     assert!(transaction.decode(&bytes).is_err());
     assert!(
         transaction.encode(&graph_input(1, 1)?).is_err(),
-        "an ordinary batch is not a complete transaction merely because it uses the graph schema"
+        "a plain batch is not a complete transaction merely because it uses the graph schema"
     );
     let mut broken = bytes.clone();
     broken.push(0xc0);
@@ -909,15 +909,15 @@ fn complete_transaction_markers_are_scoped_to_their_own_change_set() -> Result<(
     assert!(events.encode(&transformed).is_ok());
 
     // A malformed or contradictory current marker fails even for event delivery.
-    let ordinary = graph_input(5, 1)?;
-    let mut forged = ordinary.clone();
+    let plain = graph_input(5, 1)?;
+    let mut forged = plain.clone();
     forged.append_annotation(ContextEntry::try_new(
         ComponentId::try_new("5a41e1f6-32d5-5861-9661-900440feb84c")?,
         "drasi.source-transaction.v1",
         ContextValue::Bytes(Arc::from(serde_json::to_vec(&serde_json::json!({
             "version": 1,
-            "change_set_namespace": ordinary.changes().id().namespace(),
-            "change_set_value": ordinary
+            "change_set_namespace": plain.changes().id().namespace(),
+            "change_set_value": plain
                 .changes()
                 .id()
                 .value()

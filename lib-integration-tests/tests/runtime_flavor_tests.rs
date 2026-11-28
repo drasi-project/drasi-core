@@ -284,7 +284,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         assert_eq!(
             stopped.components[&id].lifecycle,
             ComponentLifecycle::Stopped,
-            "{flavor}/{operation}: native evaluator stop observations: {stopped:#?}"
+            "{flavor}/{operation}: evaluator stop observations: {stopped:#?}"
         );
         assert!(members
             .iter()

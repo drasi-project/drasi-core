@@ -27,7 +27,7 @@ fn component_id(value: u128) -> ComponentId {
 #[tokio::main]
 #[allow(clippy::print_stdout)]
 async fn main() -> anyhow::Result<()> {
-    const INSTANCE: &str = "native-runtime-example";
+    const INSTANCE: &str = "plugin-runtime-example";
     // The continuous query plugin, loaded statically.
     let query_factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,

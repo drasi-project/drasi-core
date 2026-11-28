@@ -44,7 +44,7 @@ impl Drop for Slot {
                     }
                 }
             }
-            Err(error) => log::error!("Native span reservation poisoned: {error}"),
+            Err(error) => log::error!("Span reservation poisoned: {error}"),
         }
     }
 }
@@ -123,9 +123,7 @@ fn now() -> Result<u64> {
         .ok()
         .and_then(|time| u64::try_from(time.as_nanos()).ok())
         .ok_or_else(|| {
-            TelemetryError::Invalid(
-                "native telemetry timestamp is outside its supported range".into(),
-            )
+            TelemetryError::Invalid("telemetry timestamp is outside its supported range".into())
         })
 }
 fn span_context(id: u64) -> ExecutionContext {
@@ -357,7 +355,7 @@ impl Capture {
                 || counts.bindings.get(&key).copied().unwrap_or(0)
                     >= binding.config().limits.open_spans
             {
-                return Err(TelemetryError::Capacity("open native spans"));
+                return Err(TelemetryError::Capacity("open spans"));
             }
             counts.total += 1;
             *counts.bindings.entry(key).or_default() += 1;
@@ -402,7 +400,7 @@ impl Capture {
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
             })
-            .map_err(|_| TelemetryError::Capacity("native span IDs"))?;
+            .map_err(|_| TelemetryError::Capacity("span IDs"))?;
         let entry = Entry {
             span: CompletedSpan {
                 name: attributes.metadata().name().into(),
@@ -625,7 +623,7 @@ impl Subscriber for Capture {
         let context = span_context(follows.into_u64());
         if let Some(context) = context.trace() {
             if let Err(error) = link(id, context) {
-                log::debug!("Native span link rejected: {error}");
+                log::debug!("Span link rejected: {error}");
             }
         }
     }
@@ -738,7 +736,7 @@ fn link(id: &Id, context: &TraceContextV1) -> Result<()> {
     let size = 128 + context.trace_state().map_or(0, str::len);
     if entry.span.links.len() >= MAX_TELEMETRY_LINKS || size > entry.remaining {
         entry.invalid = true;
-        return Err(TelemetryError::Capacity("native span links"));
+        return Err(TelemetryError::Capacity("span links"));
     }
     entry.remaining -= size;
     entry.span.links.push(TelemetrySpanLink {

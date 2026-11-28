@@ -88,9 +88,7 @@ impl HostProcessing {
     /// The table must obey the processing ABI and remain callable until released.
     pub unsafe fn from_borrowed(raw: *const ProcessingV1) -> Result<Self, Failure> {
         if raw.is_null() || !raw.is_aligned() {
-            return Err(Failure::protocol(
-                "null or unaligned native processing service",
-            ));
+            return Err(Failure::protocol("null or unaligned processing service"));
         }
         let header = unsafe { std::ptr::read(raw.cast::<abi::Header>()) };
         let (raw, scheduling) =
@@ -111,7 +109,7 @@ impl HostProcessing {
             || raw.release.is_none()
             || raw.run.is_none()
         {
-            return Err(Failure::protocol("incomplete native processing capability"));
+            return Err(Failure::protocol("incomplete processing capability"));
         }
         unsafe { raw.retain.expect("validated")(raw.context) };
         Ok(Self(Arc::new(RetainedProcessing(raw, scheduling))))
@@ -773,14 +771,14 @@ where
 {
     transport::status_boundary(|| {
         if context.is_null() || out.is_null() {
-            return Err(Failure::protocol("null native processing work or output"));
+            return Err(Failure::protocol("null processing work or output"));
         }
         let work = unsafe { &*context.cast::<Work<F>>() };
         let scope = work.scope.clone();
         let work = work
             .work
             .lock()
-            .map_err(|_| Failure::failed("native processing work poisoned"))?
+            .map_err(|_| Failure::failed("processing work poisoned"))?
             .take()
             .ok_or_else(Failure::closed)?;
         let transaction = unsafe { RetainedTransaction::new(transaction)? };

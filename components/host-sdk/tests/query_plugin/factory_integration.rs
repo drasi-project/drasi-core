@@ -129,12 +129,12 @@ async fn emit(sender: &mpsc::Sender<OutputEnvelope>, value: i64, sequence: u64) 
 /// provider plugin, as a host configures it, unless `volatile`.
 async fn builder(
     path: &Path,
-    native: Arc<dyn ComponentFactory>,
+    query_factory: Arc<dyn ComponentFactory>,
     volatile: bool,
 ) -> Result<drasi_lib::DrasiLibBuilder> {
     let builder = drasi_lib::DrasiLib::builder()
         .with_id(GRAPH)
-        .with_query_factory(native);
+        .with_query_factory(query_factory);
     if volatile {
         return Ok(builder);
     }
@@ -166,8 +166,8 @@ async fn builder(
 
 async fn configured_query_factory(volatile: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let native = factory()?.query_authoring_factory()?;
-    let implementation = native.descriptor().implementation.clone();
+    let query_factory = factory()?.query_authoring_factory()?;
+    let implementation = query_factory.descriptor().implementation.clone();
     let (source, sender) = source()?;
     let mut config = drasi_lib::Query::cypher(component_name()?)
         .query("MATCH (n:PluginItem) RETURN sum(n.value) AS total")
@@ -188,7 +188,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         .build()?;
     config.priority_queue_capacity = Some(16);
     config.dispatch_buffer_capacity = Some(16);
-    let core = builder(directory.path(), native, volatile)
+    let core = builder(directory.path(), query_factory, volatile)
         .await?
         .with_query(config.clone())
         .with_component_batch_factory(source)
@@ -205,7 +205,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         anyhow::ensure!(
             serde_json::to_value(core.get_query_config_by_name(&component_name()?).await?,)?
                 == serde_json::to_value(&expected)?,
-            "ordinary query configuration changed during native construction"
+            "query configuration changed during construction"
         );
         anyhow::ensure!(
             core.computation_control()?
@@ -213,7 +213,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
                 .specifications[&query_id]
                 .implementation
                 == implementation,
-            "ordinary creation selected a different query factory"
+            "configured creation selected a different query factory"
         );
         core.start().await?;
         let query_handle = core.component_by_name(&component_name()?)?;
@@ -229,7 +229,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         let rows = core.get_query_results_by_name(&component_name()?).await?;
         anyhow::ensure!(
             rows.len() == 1 && rows[0]["total"].as_f64() == Some(5.0),
-            "unexpected native query results: {rows:?}"
+            "unexpected query results: {rows:?}"
         );
         core.stop_query_by_name(&component_name()?).await?;
         core.start_query_by_name(&component_name()?).await?;
@@ -240,7 +240,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         let rows = core.get_query_results_by_name(&component_name()?).await?;
         anyhow::ensure!(
             rows.len() == 1 && rows[0]["total"].as_f64() == Some(7.0),
-            "native query did not retain its indexed state across restart: {rows:?}"
+            "query did not retain its indexed state across restart: {rows:?}"
         );
         let query = core
             .query_manager()
@@ -248,12 +248,12 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
             .await?;
         anyhow::ensure!(
             query.fetch_outbox(0).await?.results.len() == 2,
-            "ordinary query lost native retained output"
+            "configured query lost retained output"
         );
         query.fetch_snapshot().await?;
         let metrics = query
             .output_metrics()
-            .context("native query output metrics")?
+            .context("query output metrics")?
             .snapshot();
         assert_eq!(metrics.result_seq_advances, 2);
         assert_eq!(metrics.live_results_count, 1);
@@ -281,7 +281,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
                 .specifications[&later_id]
                 .implementation
                 == implementation,
-            "a query added after startup did not use the selected native factory"
+            "a query added after startup did not use the selected factory"
         );
         let mut later = core
             .subscribe_query_results_by_name(
@@ -302,7 +302,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
             .await?;
         anyhow::ensure!(
             rows.len() == 1 && rows[0]["total"].as_f64() == Some(9.0),
-            "late native query did not process source changes: {rows:?}"
+            "late query did not process source changes: {rows:?}"
         );
         tokio::time::timeout(Duration::from_secs(5), subscription.next())
             .await?
@@ -487,7 +487,7 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
                 subscription
                     .next()
                     .await
-                    .context("native result stream closed")??;
+                    .context("result stream closed")??;
             }
             Ok::<_, anyhow::Error>(())
         };
@@ -564,11 +564,11 @@ async fn configured_non_atomic_query() -> Result<()> {
             .await?;
         let query_id = receipt
             .creation
-            .context("ordinary pipeline did not assign component identities")?
+            .context("configured pipeline did not assign component identities")?
             .components
             .into_iter()
             .find(|component| component.name.as_str() == COMPONENT)
-            .context("ordinary pipeline did not assign the query")?
+            .context("configured pipeline did not assign the query")?
             .id;
         core.reconcile_desired_state().await?;
         core.component_by_id(&query_id)?.wait_created().await?;
@@ -646,7 +646,7 @@ async fn configured_queries_use_the_plugin_memory_factory_multi_thread() -> Resu
 #[cfg(feature = "test-support")]
 async fn configured_query_clock(volatile: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let native = factory()?.query_authoring_factory()?;
+    let query_factory = factory()?.query_authoring_factory()?;
     let (source, sender) = source()?;
     let clock = drasi_lib::test_support::QueryTestControl::new(1000);
     let config = drasi_lib::Query::cypher(component_name()?)
@@ -655,7 +655,7 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
         .enable_bootstrap(false)
         .with_outbox_capacity(8)
         .build()?;
-    let core = builder(directory.path(), native, volatile)
+    let core = builder(directory.path(), query_factory, volatile)
         .await?
         .with_query_test_control_by_name(component_name()?, clock.clone())
         .with_query(config)
@@ -689,12 +689,12 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
                     } else {
                         QueryPublicationMode::Atomic
                     },
-            "native query used the wrong clock or frontier: {before:?}"
+            "query used the wrong clock or frontier: {before:?}"
         );
         let due = clock.advance_to(2000, Duration::from_secs(5)).await?;
         anyhow::ensure!(
             due.output_sequence == 2 && due.output_generation == before.output_generation,
-            "native query did not drain its actual due work: {due:?}"
+            "query did not drain its actual due work: {due:?}"
         );
         let rows = core.get_query_results_by_name(&component_name()?).await?;
         anyhow::ensure!(
@@ -708,7 +708,7 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
             reopened.physical_time_ms == 2000
                 && reopened.output_sequence == 2
                 && reopened.output_generation == due.output_generation,
-            "native clock or output frontier changed across restart: {reopened:?}"
+            "clock or output frontier changed across restart: {reopened:?}"
         );
         core.remove_query_by_name(&component_name()?).await?;
         anyhow::ensure!(

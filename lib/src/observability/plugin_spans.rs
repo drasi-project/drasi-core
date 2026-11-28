@@ -20,17 +20,17 @@ use tokio::sync::{Notify, RwLock};
 pub enum PluginTelemetryError {
     #[error(transparent)]
     Configuration(#[from] TelemetryError),
-    #[error("native telemetry worker could not start: {0}")]
+    #[error("telemetry worker could not start: {0}")]
     Startup(Arc<std::io::Error>),
-    #[error("native telemetry state poisoned")]
+    #[error("telemetry state poisoned")]
     Poisoned,
-    #[error("native telemetry worker panicked")]
+    #[error("telemetry worker panicked")]
     WorkerPanic,
-    #[error("native telemetry drain timed out after {0:?}; cleanup remains owned")]
+    #[error("telemetry drain timed out after {0:?}; cleanup remains owned")]
     TimedOut(Duration),
-    #[error("native telemetry cleanup cancelled; retry to join the retained worker")]
+    #[error("telemetry cleanup cancelled; retry to join the retained worker")]
     Cancelled,
-    #[error("native telemetry cleanup failed: {0}")]
+    #[error("telemetry cleanup failed: {0}")]
     Cleanup(Arc<WorkerCleanupError>),
 }
 
@@ -67,7 +67,7 @@ impl Drop for Reservation {
                     self.state.drained.notify_waiters();
                 }
             }
-            Err(error) => log::error!("Releasing poisoned native telemetry reservation: {error}"),
+            Err(error) => log::error!("Releasing poisoned telemetry reservation: {error}"),
         }
     }
 }
@@ -84,7 +84,7 @@ impl State {
                 queue.open = false;
                 self.changed.notify_all();
             }
-            Err(error) => log::error!("Closing poisoned native span collection: {error}"),
+            Err(error) => log::error!("Closing poisoned span collection: {error}"),
         }
     }
 
@@ -115,7 +115,7 @@ impl Drop for Owner {
     fn drop(&mut self) {
         self.state.close();
         if self.thread.get_mut().is_ok_and(|thread| thread.is_some()) {
-            log::warn!("Native span collector dropped without awaited shutdown; drain requested");
+            log::warn!("Span collector dropped without awaited shutdown; drain requested");
         }
     }
 }
@@ -156,7 +156,7 @@ impl PluginSpanCollector {
         let worker_state = state.clone();
         let worker_processor = processor.clone();
         let thread = std::thread::Builder::new()
-            .name("drasi-native-telemetry".into())
+            .name("drasi-plugin-telemetry".into())
             .spawn(move || run(worker_state, worker_processor))
             .map_err(|error| PluginTelemetryError::Startup(Arc::new(error)))?;
         Ok(Self(Arc::new(Owner {
@@ -203,7 +203,7 @@ impl PluginSpanCollector {
             let mut queue = match state.queue.lock() {
                 Ok(queue) => queue,
                 Err(error) => {
-                    log::error!("Native span admission poisoned: {error}");
+                    log::error!("Span admission poisoned: {error}");
                     state.diagnostics.record(TelemetryLoss::Invalid);
                     return TelemetrySubmission::Invalid;
                 }
@@ -246,7 +246,7 @@ impl PluginSpanCollector {
         let mut queue = match state.queue.lock() {
             Ok(queue) => queue,
             Err(error) => {
-                log::error!("Native span publication poisoned: {error}");
+                log::error!("Span publication poisoned: {error}");
                 state.diagnostics.record(TelemetryLoss::Invalid);
                 return TelemetrySubmission::Invalid;
             }
@@ -303,7 +303,7 @@ impl PluginSpanCollector {
                     .map_err(|_| PluginTelemetryError::Poisoned)?
                     .take()
                     .ok_or_else(|| {
-                        TelemetryError::Invalid("native telemetry join owner is missing".into())
+                        TelemetryError::Invalid("telemetry join owner is missing".into())
                     })?;
                 thread
                     .join()
@@ -311,9 +311,7 @@ impl PluginSpanCollector {
             })
             .await
             .map_err(|error| {
-                TelemetryError::Invalid(format!(
-                    "native telemetry cleanup is already owned: {error}"
-                ))
+                TelemetryError::Invalid(format!("telemetry cleanup is already owned: {error}"))
             })?;
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -322,7 +320,7 @@ impl PluginSpanCollector {
             Ok(WorkerCompletion::Completed(result)) => result,
             Ok(WorkerCompletion::Cancelled) => return Err(PluginTelemetryError::Cancelled),
             Ok(WorkerCompletion::Absent) => {
-                Err(TelemetryError::Invalid("native telemetry join owner is missing".into()).into())
+                Err(TelemetryError::Invalid("telemetry join owner is missing".into()).into())
             }
             Err(WorkerCleanupError::TimedOut { .. }) => {
                 self.0.state.discard(TelemetryLoss::ShutdownTimeout)?;
@@ -349,7 +347,7 @@ fn run(state: Arc<State>, processor: Arc<dyn CompletedSpanProcessor>) -> Result<
             if !self.complete {
                 self.state.close();
                 if let Err(error) = self.state.discard(TelemetryLoss::Exporter) {
-                    log::error!("Discarding failed native telemetry work: {error}");
+                    log::error!("Discarding failed telemetry work: {error}");
                 }
             }
         }
@@ -394,7 +392,7 @@ fn run(state: Arc<State>, processor: Arc<dyn CompletedSpanProcessor>) -> Result<
             complete: false,
         };
         if let Err(error) = processor.process(pending.span) {
-            log::debug!("Native span processor rejected a record: {error}");
+            log::debug!("Span processor rejected a record: {error}");
         } else {
             processing.complete = true;
         }

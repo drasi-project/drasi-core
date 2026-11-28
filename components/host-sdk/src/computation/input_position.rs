@@ -29,7 +29,7 @@ impl InputPositionComparator for Comparator {
     fn is_after(&self, event: &[u8], handled: &[u8]) -> anyhow::Result<bool> {
         anyhow::ensure!(
             event.len() <= MAX_SOURCE_POSITION_BYTES && handled.len() <= MAX_SOURCE_POSITION_BYTES,
-            "native input position exceeds the source cursor limit"
+            "input position exceeds the source cursor limit"
         );
         let bytes = unsafe {
             take_reply(self.0.is_after.expect("validated")(
@@ -54,7 +54,7 @@ pub(super) unsafe fn from_borrowed(
                 && raw.release.is_none()
                 && raw.describe.is_none()
                 && raw.is_after.is_none(),
-            "empty native input position policy contains callbacks"
+            "empty input position policy contains callbacks"
         );
         return Ok(None);
     }
@@ -63,7 +63,7 @@ pub(super) unsafe fn from_borrowed(
             && raw.release.is_some()
             && raw.describe.is_some()
             && raw.is_after.is_some(),
-        "incomplete native input position policy"
+        "incomplete input position policy"
     );
     let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context)) }
         .map_err(plugin_operation_cause)?;

@@ -12,7 +12,7 @@ struct Observations {
 }
 
 struct Export {
-    native: sdk::ExportedPlugin,
+    exported: sdk::ExportedPlugin,
     state: Arc<State>,
     observations: Mutex<Option<Arc<Observations>>>,
 }
@@ -23,8 +23,10 @@ fn export(shared: bool) -> &'static Export {
         [false, true].map(|shared| {
             let state = Arc::new(State::default());
             Export {
-                native: sdk::ExportedPlugin::new(source_definition(shared, state.clone()).unwrap())
-                    .unwrap(),
+                exported: sdk::ExportedPlugin::new(
+                    source_definition(shared, state.clone()).unwrap(),
+                )
+                .unwrap(),
                 state,
                 observations: Mutex::new(None),
             }
@@ -33,27 +35,27 @@ fn export(shared: bool) -> &'static Export {
 }
 
 unsafe extern "C" fn single_metadata() -> *const abi::Metadata {
-    export(false).native.metadata()
+    export(false).exported.metadata()
 }
 unsafe extern "C" fn shared_metadata() -> *const abi::Metadata {
-    export(true).native.metadata()
+    export(true).exported.metadata()
 }
 unsafe extern "C" fn single_entry(out: *mut abi::PluginHandle) -> abi::Status {
-    transport::status_boundary(|| unsafe { export(false).native.entry(out) })
+    transport::status_boundary(|| unsafe { export(false).exported.entry(out) })
 }
 unsafe extern "C" fn shared_entry(out: *mut abi::PluginHandle) -> abi::Status {
-    transport::status_boundary(|| unsafe { export(true).native.entry(out) })
+    transport::status_boundary(|| unsafe { export(true).exported.entry(out) })
 }
 unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecoveryV1 {
-    export(false).native.recovery()
+    export(false).exported.recovery()
 }
 unsafe extern "C" fn consumers() -> *const abi::consumer_progress::PluginConsumerProgressV1 {
-    export(false).native.consumer_progress()
+    export(false).exported.consumer_progress()
 }
 unsafe extern "C" fn extension() -> *const PluginBootstrapCoordinationV1 {
     static TABLE: OnceLock<PluginBootstrapCoordinationV1> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut table = unsafe { *export(false).native.bootstrap_coordination() };
+        let mut table = unsafe { *export(false).exported.bootstrap_coordination() };
         table.create = Some(create);
         table
     })
@@ -262,7 +264,7 @@ unsafe extern "C" fn create(
             ..raw
         };
         unsafe {
-            take_status((*export(shared).native.bootstrap_coordination())
+            take_status((*export(shared).exported.bootstrap_coordination())
                 .create
                 .unwrap()(factory, input, &readers, out))?;
             ORIGINAL.get_or_init(|| *(*out).vtable);
@@ -294,7 +296,7 @@ unsafe extern "C" fn create(
 async fn bootstrap_coordination_constructor_only_describes_and_validates_immutable_metadata(
 ) -> anyhow::Result<()> {
     for shared in [false, true] {
-        let native = unsafe {
+        let exported = unsafe {
             PluginLibrary::from_entry_points_with(
                 if shared {
                     shared_metadata
@@ -310,7 +312,7 @@ async fn bootstrap_coordination_constructor_only_describes_and_validates_immutab
                 },
             )?
         };
-        let factory = &native.factories()[0];
+        let factory = &exported.factories()[0];
         let query = owner("query");
         let group = Arc::new(ConsumerProgressSet::new(
             "graph",
@@ -508,7 +510,7 @@ impl sdk::PluginSource for CoordinationFreeSource {
 }
 fn coordination_free_definition(supported: bool) -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
-        "fixture/ordinary-source",
+        "fixture/uncoordinated-source",
         "1",
         vec![Arc::new(CoordinationFreeFactory(supported))],
         vec![GraphChangeCodec::schema()],

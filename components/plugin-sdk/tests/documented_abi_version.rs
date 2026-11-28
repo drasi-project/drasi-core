@@ -99,8 +99,8 @@ fn documented_abi_and_wire_versions_match_the_sdk() {
             }
             let abi = versions_after(line, "ABI ");
             for version in abi.into_iter().chain(versions_after(line, "ABI is ")) {
-                let native = version == major || version == current_minor || version == ABI_VERSION;
-                if !native
+                let plugin = version == major || version == current_minor || version == ABI_VERSION;
+                if !plugin
                     && version != RETIRED_SOURCE_REACTION_ABI
                     && !version.starts_with(&format!("{RETIRED_SOURCE_REACTION_ABI}."))
                 {
@@ -116,22 +116,16 @@ fn documented_abi_and_wire_versions_match_the_sdk() {
     }
     assert!(
         stale.is_empty(),
-        "documents quote a native ABI other than {ABI_VERSION} or a wire version other than {WIRE_VERSION}:\n{}",
+        "documents quote an ABI other than {ABI_VERSION} or a wire version other than {WIRE_VERSION}:\n{}",
         stale.join("\n")
     );
 }
 
 #[test]
 fn version_tokens_are_read_through_markdown_emphasis() {
-    assert_eq!(
-        versions_after("Native ABI **0.1.0**, here", "ABI "),
-        ["0.1.0"]
-    );
-    assert_eq!(versions_after("native ABI 0.1). It", "ABI "), ["0.1"]);
+    assert_eq!(versions_after("ABI **0.1.0**, here", "ABI "), ["0.1.0"]);
+    assert_eq!(versions_after("ABI 0.1). It", "ABI "), ["0.1"]);
     assert_eq!(versions_after("the ABI 7 SDK", "ABI "), ["7"]);
-    assert_eq!(
-        versions_after("Native ABI is **0.1.0**.", "ABI is "),
-        ["0.1.0"]
-    );
+    assert_eq!(versions_after("ABI is **0.1.0**.", "ABI is "), ["0.1.0"]);
     assert!(versions_after("the ABI marker", "ABI ").is_empty());
 }

@@ -128,7 +128,7 @@ pub async fn prepare_group(
     for (consumer, state) in &snapshot.consumers {
         anyhow::ensure!(
             state.recovered,
-            "native SQLite replay requires recovered progress for consumer {consumer}"
+            "SQLite replay requires recovered progress for consumer {consumer}"
         );
         sequence.fetch_max(
             state.transport_sequences.get(stream).copied().unwrap_or(0),

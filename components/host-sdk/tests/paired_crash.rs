@@ -94,7 +94,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const INSTANCE: &str = "native-paired-crash";
+const INSTANCE: &str = "plugin-paired-crash";
 const CASE: &str = "DRASI_PAIRED_CRASH_CASE";
 const EVIDENCE: &str = "PAIRED-CRASH-LSN:";
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -190,9 +190,9 @@ impl Postgres {
                 "--publish",
                 "127.0.0.1::5432",
                 "--env",
-                "POSTGRES_PASSWORD=native-test",
+                "POSTGRES_PASSWORD=plugin-test",
                 "--label",
-                "drasi.qualification=native-paired-crash",
+                "drasi.qualification=plugin-paired-crash",
                 "postgres:16-alpine",
                 "-c",
                 "wal_level=logical",
@@ -1055,7 +1055,7 @@ fn load(name: &str) -> Result<Arc<PluginLibrary>> {
             .parent()
             .context("test executable directory")?
             .parent()
-            .context("native library directory")?
+            .context("library directory")?
             .join("plugins"),
     };
     let library = directory.join(format!(
@@ -1227,7 +1227,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
             ResourceHandle::new(
                 ResourceRole::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(json!(
-                    "native-test"
+                    "plugin-test"
                 ))))),
             ),
         )?;
@@ -1688,43 +1688,43 @@ const HANDOVER: [Point; 3] = [
 ];
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and the rebuilt native PostgreSQL libraries"]
+#[ignore = "requires Podman and the rebuilt PostgreSQL libraries"]
 async fn paired_crash_postgres_before_intent_commit() -> Result<()> {
     qualify(Kind::Postgres, Point::BeforeIntentCommit).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and the rebuilt native PostgreSQL libraries"]
+#[ignore = "requires Podman and the rebuilt PostgreSQL libraries"]
 async fn paired_crash_postgres_handover() -> Result<()> {
     matrix(Kind::Postgres, &HANDOVER).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and the rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and the rebuilt MySQL libraries"]
 async fn paired_crash_mysql_handover() -> Result<()> {
     matrix(Kind::MySql, &HANDOVER).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires the rebuilt native SQLite libraries"]
+#[ignore = "requires the rebuilt SQLite libraries"]
 async fn paired_crash_sqlite_handover() -> Result<()> {
     matrix(Kind::Sqlite, &HANDOVER).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and the rebuilt native PostgreSQL libraries"]
+#[ignore = "requires Podman and the rebuilt PostgreSQL libraries"]
 async fn paired_crash_postgres_transaction() -> Result<()> {
     matrix(Kind::Postgres, &[Point::MidTransaction]).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and the rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and the rebuilt MySQL libraries"]
 async fn paired_crash_mysql_transaction() -> Result<()> {
     matrix(Kind::MySql, &[Point::MidTransaction]).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires the rebuilt native SQLite libraries"]
+#[ignore = "requires the rebuilt SQLite libraries"]
 async fn paired_crash_sqlite_transaction() -> Result<()> {
     matrix(Kind::Sqlite, &[Point::MidTransaction]).await
 }

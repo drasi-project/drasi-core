@@ -771,9 +771,9 @@ mod tests {
             ),
         ];
         for (name, value, expected) in cases {
-            let legacy: ElementValue = (&value).try_into().unwrap();
+            let unversioned: ElementValue = (&value).try_into().unwrap();
             let encoded = encode(&value).unwrap();
-            assert_eq!(encoded, legacy, "{name}");
+            assert_eq!(encoded, unversioned, "{name}");
             assert_eq!(encoded, expected, "{name}");
         }
     }
@@ -1076,13 +1076,13 @@ mod tests {
             ),
         ];
         for (name, first, second) in cases {
-            let mut legacy = ElementPropertyMap::new();
+            let mut unversioned = ElementPropertyMap::new();
             for (slot, value) in SLOT_KEYS.iter().zip([&first, &second]) {
                 if let Some(value) = value {
-                    legacy.insert(slot, value.clone());
+                    unversioned.insert(slot, value.clone());
                 }
             }
-            let migrated = read_state(&legacy).unwrap();
+            let migrated = read_state(&unversioned).unwrap();
             for (stored_value, encoded) in [&first, &second].into_iter().zip(&migrated) {
                 let expected = match stored_value {
                     Some(value) => VariableValue::from(value),
@@ -1092,8 +1092,8 @@ mod tests {
             }
         }
 
-        let legacy = state(&[("0", envelope_shaped)]);
-        let [escaped, _] = read_state(&legacy).unwrap();
+        let unversioned = state(&[("0", envelope_shaped)]);
+        let [escaped, _] = read_state(&unversioned).unwrap();
         assert_eq!(
             escaped,
             stored(json!({TYPE_KEY: "Object", "value": {TYPE_KEY: "Date", "days": 1}}))

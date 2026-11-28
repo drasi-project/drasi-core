@@ -94,7 +94,7 @@ unsafe extern "C" fn acquire(
             abi::status::OK
         }
         Err(error) => {
-            log::warn!("Native timing lease acquisition rejected: {error}");
+            log::warn!("Timing lease acquisition rejected: {error}");
             code(&error)
         }
     }
@@ -107,7 +107,7 @@ unsafe extern "C" fn release_token(context: *mut c_void, input: TimingToken) -> 
     match bridge.resolver.release_token(token(input)) {
         Ok(()) => abi::status::OK,
         Err(error) => {
-            log::error!("Native timing lease release rejected: {error}");
+            log::error!("Timing lease release rejected: {error}");
             code(&error)
         }
     }

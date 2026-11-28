@@ -20,7 +20,7 @@
 //! by declaring `ports` as an optional object configuration field
 //! ([`ConfigSchema::with_port_formats`]). Once opted in, an invalid selection is
 //! always an error; with no alternatives only each port's own format is
-//! accepted. A factory that does neither keeps `ports` as an ordinary
+//! accepted. A factory that does neither keeps `ports` as an plain
 //! plugin-defined field.
 
 use drasi_contracts::{
@@ -130,7 +130,7 @@ impl FactoryMetadata {
         for alternative in &self.capabilities.port_formats {
             anyhow::ensure!(
                 schemas.iter().any(|schema| schema == &alternative.schema),
-                "native port {} format {} uses an undeclared or conflicting schema",
+                "port {} format {} uses an undeclared or conflicting schema",
                 alternative.port,
                 drasi_contracts::port_format_name(&alternative.schema)
             );
@@ -142,7 +142,7 @@ impl FactoryMetadata {
                 .is_some_and(|field| field.value_type == ConfigType::Object
                     && !field.required
                     && !field.secret),
-            "native factory with port format alternatives must declare an optional object `ports` configuration field"
+            "factory with port format alternatives must declare an optional object `ports` configuration field"
         );
         Ok(())
     }

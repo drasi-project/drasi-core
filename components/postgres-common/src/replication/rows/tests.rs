@@ -91,7 +91,7 @@ fn configured_snapshot_has_an_explicit_format_without_managed_slot_ownership() -
     invalid.version = 2;
     assert!(
         invalid.validate().is_err(),
-        "version two is not a new ordinary row format"
+        "version two is not a new plain row format"
     );
     invalid = configured;
     invalid.sequence = 1;

@@ -209,7 +209,7 @@ impl MsSqlStoredProcSink {
     fn warn_about_transport(&self) {
         self.config
             .connection_settings()
-            .warn_about_transport("Native SQL Server sink");
+            .warn_about_transport("SQL Server sink");
     }
 
     async fn start_activation(&mut self, ctx: &mut StartContext) -> LifecycleResult {

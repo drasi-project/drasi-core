@@ -197,15 +197,20 @@ impl Database {
                 );
                 let name = required("DRASI_MSSQL_TEST_DATABASE")?;
                 ensure!(
-                    name.starts_with("drasi_native_")
+                    name.starts_with("drasi_test_")
                         && name.len() <= 128
                         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
-                    "external database must have an explicit drasi_native_ identifier"
+                    "external database must have an explicit drasi_test_ identifier"
                 );
                 let prefix = required("DRASI_MSSQL_TEST_SCHEMA_PREFIX")?;
-                ensure!(prefix.starts_with("drasi_native_") && prefix.len() <= 28 &&
-                    prefix.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
-                    "schema prefix must be a lowercase drasi_native_ identifier of at most 28 bytes");
+                ensure!(
+                    prefix.starts_with("drasi_test_")
+                        && prefix.len() <= 28
+                        && prefix
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                    "schema prefix must be a lowercase drasi_test_ identifier of at most 28 bytes"
+                );
                 let trust = match required("DRASI_MSSQL_TEST_TRUST_CERTIFICATE")?.as_str() {
                     "true" => true,
                     "false" => false,
@@ -268,7 +273,7 @@ impl Database {
                         "--publish",
                         "127.0.0.1::1433",
                         "--label",
-                        "drasi.qualification=native-mssql",
+                        "drasi.qualification=plugin-mssql",
                         "--env",
                         "ACCEPT_EULA=Y",
                         "--env",
@@ -311,7 +316,7 @@ impl Database {
                         user: "drasi_readonly".into(),
                         password,
                     },
-                    schema: format!("drasi_native_{token}"),
+                    schema: format!("drasi_test_{token}"),
                     token: token.clone(),
                     owns_schema: false,
                 };

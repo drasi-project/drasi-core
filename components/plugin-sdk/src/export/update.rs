@@ -12,7 +12,7 @@ fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Re
     let proposed = &request.proposed;
     anyhow::ensure!(
         current.update_directive.is_none() && proposed.update_directive.is_none(),
-        "native planning descriptions cannot contain reconstruction execution directives"
+        "planning descriptions cannot contain reconstruction execution directives"
     );
     anyhow::ensure!(
         current.id == proposed.id
@@ -20,7 +20,7 @@ fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Re
             && current.implementation == proposed.implementation
             && current.configuration_version == proposed.configuration_version
             && current.activation_credentials_bound == proposed.activation_credentials_bound,
-        "native update must retain UUID, scope, implementation and configuration version"
+        "update must retain UUID, scope, implementation and configuration version"
     );
     for request in [current, proposed] {
         validate_create_request(state, request)?;
@@ -28,7 +28,7 @@ fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Re
             .for_configuration(&request.configuration)?;
         anyhow::ensure!(
             metadata.capabilities.binds_inputs || request.inputs.is_empty(),
-            "native update supplies undeclared construction-time input bindings"
+            "update supplies undeclared construction-time input bindings"
         );
         let mut bindings = std::collections::BTreeSet::new();
         for binding in &request.inputs {
@@ -36,7 +36,7 @@ fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Re
                 metadata.ports.iter().any(|port| {
                     port.direction() == PortDirection::Input && port.id() == &binding.input_port
                 }),
-                "native update binding names an undeclared input port"
+                "update binding names an undeclared input port"
             );
             anyhow::ensure!(
                 bindings.insert((
@@ -44,7 +44,7 @@ fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Re
                     binding.output.clone(),
                     binding.stream.clone(),
                 )),
-                "native update contains a duplicate construction-time input binding"
+                "update contains a duplicate construction-time input binding"
             );
         }
     }
@@ -63,10 +63,7 @@ pub(super) fn assess_factory(
         .update_planner()
         .filter(|_| !metadata.capabilities.update_modes.is_empty())
         .ok_or_else(|| {
-            Failure::new(
-                abi::status::UNSUPPORTED,
-                "native factory does not support updates",
-            )
+            Failure::new(abi::status::UNSUPPORTED, "factory does not support updates")
         })?;
     // Planning has the same description-only view over JSON and during apply
     // validation. Creation annotations cannot change a previously returned plan.
@@ -101,7 +98,7 @@ fn validate_mode(
     let metadata = &state.plugin.definition.metadata.factories[state.index];
     anyhow::ensure!(
         metadata.capabilities.update_modes.contains(&mode),
-        "native assessment returned an undeclared update boundary"
+        "assessment returned an undeclared update boundary"
     );
     if mode != ComponentUpdateMode::Recreate {
         let current = metadata.for_configuration(&request.current.configuration)?;
@@ -110,7 +107,7 @@ fn validate_mode(
             current.ports == proposed.ports
                 && current.capabilities == proposed.capabilities
                 && request.current.inputs == request.proposed.inputs,
-            "retained native updates cannot replace fixed ports, capabilities or construction bindings"
+            "retained updates cannot replace fixed ports, capabilities or construction bindings"
         );
     }
     Ok(())
@@ -129,7 +126,7 @@ pub(super) fn assess_instance(
     let management = component.base_mut().management().ok_or_else(|| {
         Failure::new(
             abi::status::UNSUPPORTED,
-            "native component does not export management",
+            "component does not export management",
         )
     })?;
     let assessment = management.assess(&description(&request))?;
@@ -143,7 +140,7 @@ pub(super) fn validate_apply(
     instance: &Instance,
     update: &mut ApplyUpdateRequest,
 ) -> anyhow::Result<()> {
-    drasi_contracts::validate_identifier("native update operation", &update.operation_id)?;
+    drasi_contracts::validate_identifier("update operation", &update.operation_id)?;
     anyhow::ensure!(
         update.plan.mode != ComponentUpdateMode::Recreate,
         Failure::new(
@@ -192,7 +189,7 @@ pub(super) unsafe extern "C" fn assess(raw: *mut c_void, input: BorrowedBytes) -
 pub(super) unsafe fn decode_update_request(input: BorrowedBytes) -> Result<UpdateRequest, Failure> {
     let bytes = unsafe { transport::borrowed_bytes(input, abi::MAX_METADATA_BYTES)? };
     serde_json::from_slice(bytes)
-        .map_err(|error| Failure::protocol(format!("invalid native update request: {error}")))
+        .map_err(|error| Failure::protocol(format!("invalid update request: {error}")))
 }
 
 pub(super) fn encode_assessment(assessment: &Assessment) -> Result<Vec<u8>, Failure> {
@@ -200,7 +197,7 @@ pub(super) fn encode_assessment(assessment: &Assessment) -> Result<Vec<u8>, Fail
         .map_err(anyhow::Error::from)
         .map_err(Failure::from)?;
     if bytes.len() > abi::MAX_METADATA_BYTES {
-        return Err(Failure::protocol("native assessment exceeds size limit"));
+        return Err(Failure::protocol("assessment exceeds size limit"));
     }
     Ok(bytes)
 }

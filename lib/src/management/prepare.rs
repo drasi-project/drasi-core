@@ -43,7 +43,7 @@ impl Driver {
         let mut local_binding_owners = Vec::new();
         let mut cleanup = BTreeSet::new();
         let mut updated_helpers = BTreeSet::new();
-        let (input, native, request_digest) = match operation {
+        let (input, graph_topology, request_digest) = match operation {
             AuthoringOperation::Definitions(input) => {
                 let request_digest = digest(b"definitions\0", &input)?;
                 if let Some(receipt) = &prior {
@@ -56,7 +56,7 @@ impl Driver {
                 (input, None, request_digest)
             }
             AuthoringOperation::Topology(construct) => {
-                let mut native = construct(&mut ids).map_err(|error| {
+                let mut graph_topology = construct(&mut ids).map_err(|error| {
                     if prior.is_some() {
                         anyhow::Error::new(ManagementError::RequestConflict).context(error)
                     } else {
@@ -64,12 +64,12 @@ impl Driver {
                     }
                 })?;
                 anyhow::ensure!(
-                    native.graph_id == crate::computation::components::INSTANCE_GRAPH_ID,
+                    graph_topology.graph_id == crate::computation::components::INSTANCE_GRAPH_ID,
                     "component definition does not belong to this instance graph"
                 );
-                native.validate_structure()?;
-                canonical_graph(&mut native);
-                native.revision = GraphRevision(0);
+                graph_topology.validate_structure()?;
+                canonical_graph(&mut graph_topology);
+                graph_topology.revision = GraphRevision(0);
                 let allocations = ids.finish().map_err(|error| {
                     if prior.is_some() {
                         anyhow::Error::new(ManagementError::RequestConflict).context(error)
@@ -77,7 +77,7 @@ impl Driver {
                         error.into()
                     }
                 })?;
-                let request_digest = digest(b"native\0", &(&native, &allocations))?;
+                let request_digest = digest(b"topology\0", &(&graph_topology, &allocations))?;
                 if let Some(receipt) = &prior {
                     anyhow::ensure!(
                         prior_creation(receipt)?.request_digest == request_digest,
@@ -87,7 +87,7 @@ impl Driver {
                 }
                 (
                     ConfigurationRequest::default(),
-                    Some(native),
+                    Some(graph_topology),
                     request_digest,
                 )
             }
@@ -97,14 +97,14 @@ impl Driver {
                     "process-local factory bindings cannot replay a consumed request"
                 );
                 let batch = construct(&mut ids)?;
-                let (native, owner) = self
+                let (graph_topology, owner) = self
                     .prepare_bound_batch(batch, &mut ids, &control, true)
                     .await?;
-                let request_digest = digest(b"scoped\0", &(&native, ids.finish()?))?;
+                let request_digest = digest(b"scoped\0", &(&graph_topology, ids.finish()?))?;
                 local_binding_owners.push(owner);
                 (
                     ConfigurationRequest::default(),
-                    Some(native),
+                    Some(graph_topology),
                     request_digest,
                 )
             }
@@ -113,14 +113,14 @@ impl Driver {
                     prior.is_none(),
                     "preconstructed bindings cannot replay a consumed request"
                 );
-                let (native, owner) = self
+                let (graph_topology, owner) = self
                     .prepare_bound_batch(batch, &mut ids, &control, false)
                     .await?;
-                let request_digest = digest(b"provided\0", &(&native, ids.finish()?))?;
+                let request_digest = digest(b"provided\0", &(&graph_topology, ids.finish()?))?;
                 local_binding_owners.push(owner);
                 (
                     ConfigurationRequest::default(),
-                    Some(native),
+                    Some(graph_topology),
                     request_digest,
                 )
             }
@@ -213,7 +213,7 @@ impl Driver {
             }
             AuthoringOperation::Initial {
                 queries,
-                native,
+                graph_batches,
                 graph_factories,
             } => {
                 anyhow::ensure!(
@@ -235,7 +235,7 @@ impl Driver {
                     definition: DesiredInstance::default().topology,
                     bindings: TopologyBindings::default(),
                 };
-                for owner in native {
+                for owner in graph_batches {
                     let definition = self
                         .prepare_existing_batch(owner.clone(), &mut ids, &control, false)
                         .await?;
@@ -398,8 +398,8 @@ impl Driver {
                 }
             }
         }
-        if let Some(native) = native {
-            for component in &native.components {
+        if let Some(graph_topology) = graph_topology {
+            for component in &graph_topology.components {
                 let id = component.descriptor.id();
                 ids.require_owned(id)?;
                 control.check_new_component(id, &component.name, true)?;
@@ -415,7 +415,7 @@ impl Driver {
             crate::computation::runtime::managed::merge(
                 &mut merged,
                 ComponentBatch {
-                    definition: native,
+                    definition: graph_topology,
                     bindings: TopologyBindings::default(),
                 },
             )?;
@@ -560,29 +560,28 @@ impl Driver {
 
     fn graph_projection(&self, mut target: DesiredTopology) -> Result<DesiredTopology> {
         let previous = &self.current.desired.topology;
-        let generated: BTreeSet<_> = self
-            .applied
-            .components
-            .iter()
-            .filter(|node| {
-                !previous
-                    .components
-                    .iter()
-                    .any(|native| native.descriptor.id() == node.descriptor.id())
-            })
-            .map(|node| node.descriptor.id().clone())
-            .collect();
+        let generated: BTreeSet<_> =
+            self.applied
+                .components
+                .iter()
+                .filter(|node| {
+                    !previous.components.iter().any(|graph_topology| {
+                        graph_topology.descriptor.id() == node.descriptor.id()
+                    })
+                })
+                .map(|node| node.descriptor.id().clone())
+                .collect();
         target
             .components
             .retain(|node| !generated.contains(node.descriptor.id()));
-        let native: BTreeSet<_> = target
+        let graph_topology: BTreeSet<_> = target
             .components
             .iter()
             .map(|node| node.descriptor.id().clone())
             .collect();
         for relationships in [&mut target.relationships, &mut target.boundary_relationships] {
             relationships.retain(|edge| {
-                native.contains(&edge.definition.to.component)
+                graph_topology.contains(&edge.definition.to.component)
                     || previous
                         .relationships
                         .iter()
@@ -592,18 +591,22 @@ impl Driver {
         }
         target
             .subscriptions
-            .retain(|(_, consumer)| native.contains(consumer));
+            .retain(|(_, consumer)| graph_topology.contains(consumer));
         target
             .control_connections
-            .retain(|(_, consumer)| native.contains(consumer));
+            .retain(|(_, consumer)| graph_topology.contains(consumer));
         target
             .component_resources
-            .retain(|id, _| native.contains(id));
-        target.component_plugins.retain(|id, _| native.contains(id));
-        target.readiness_required.retain(|id| native.contains(id));
+            .retain(|id, _| graph_topology.contains(id));
+        target
+            .component_plugins
+            .retain(|id, _| graph_topology.contains(id));
+        target
+            .readiness_required
+            .retain(|id| graph_topology.contains(id));
         target
             .recovery_requirements
-            .retain(|requirement| native.contains(&requirement.consumer));
+            .retain(|requirement| graph_topology.contains(&requirement.consumer));
         let mut resources: BTreeSet<_> = previous
             .resources
             .iter()

@@ -74,7 +74,7 @@ impl SqliteHandle {
             .read()
             .await
             .clone()
-            .context("native SQLite source is not running")
+            .context("SQLite source is not running")
     }
 
     pub async fn bind_to_current_worker(&self) -> Result<Self> {
@@ -91,9 +91,7 @@ impl SqliteHandle {
             .await?
             .send(Command::DescribeSchema { response })
             .await?;
-        result
-            .await
-            .context("native SQLite schema response closed")?
+        result.await.context("SQLite schema response closed")?
     }
 
     pub async fn key_columns(&self, table: &str) -> Result<Vec<String>> {
@@ -108,7 +106,7 @@ impl SqliteHandle {
             .await?;
         result
             .await
-            .context("native SQLite key metadata response closed")?
+            .context("SQLite key metadata response closed")?
     }
 
     pub async fn execute(&self, sql: impl Into<String>) -> Result<usize> {
@@ -151,9 +149,7 @@ impl SqliteHandle {
                 response,
             })
             .await?;
-        result
-            .await
-            .context("native SQLite query response closed")?
+        result.await.context("SQLite query response closed")?
     }
     /// SQL errors abort the entire scope even if caught by the callback.
     /// Cancellation before commit requests rollback; after commit submission its
@@ -182,7 +178,7 @@ impl SqliteHandle {
             .await?;
         started
             .await
-            .context("native SQLite transaction startup closed")??;
+            .context("SQLite transaction startup closed")??;
         let callback = f(SqliteTransactionHandle {
             commands,
             active,
@@ -193,19 +189,19 @@ impl SqliteHandle {
             biased;
             result = &mut callback => result,
             completed = &mut completion => {
-                completed.context("native SQLite transaction completion closed")??;
-                anyhow::bail!("native SQLite transaction ended before its callback completed");
+                completed.context("SQLite transaction completion closed")??;
+                anyhow::bail!("SQLite transaction ended before its callback completed");
             }
         };
         scope.finish(result.is_ok())?;
         let cleanup = completion
             .await
-            .context("native SQLite transaction completion closed")?;
+            .context("SQLite transaction completion closed")?;
         match (result, cleanup) {
             (Ok(value), Ok(())) => Ok(value),
             (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
             (Err(error), Err(cleanup)) => Err(drasi_contracts::OperationFailures::new(
-                "native SQLite transaction failed",
+                "SQLite transaction failed",
                 vec![error, cleanup],
             )
             .into()),
@@ -237,19 +233,17 @@ impl SqliteTransactionHandle {
             .commands
             .reserve()
             .await
-            .context("native SQLite transaction scope has ended")?;
+            .context("SQLite transaction scope has ended")?;
         let (response, result) = oneshot::channel();
         {
             let active = self
                 .active
                 .lock()
                 .map_err(|_| anyhow::anyhow!("SQLite scope lease poisoned"))?;
-            anyhow::ensure!(*active, "native SQLite transaction scope has ended");
+            anyhow::ensure!(*active, "SQLite transaction scope has ended");
             permit.send(command(response));
         }
-        result
-            .await
-            .context("native SQLite transaction response closed")?
+        result.await.context("SQLite transaction response closed")?
     }
     pub async fn execute(&self, sql: impl Into<String>) -> Result<usize> {
         self.execute_parameterized(sql, Vec::new()).await

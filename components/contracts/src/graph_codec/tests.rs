@@ -1502,7 +1502,7 @@ fn due_control_cannot_carry_data() {
 
 #[test]
 fn bincode_source_change_payloads_are_not_read() {
-    let legacy = bincode::serialize(&SourceChange::Insert {
+    let bincode_payload = bincode::serialize(&SourceChange::Insert {
         element: node("n", 1, vec![("a", text("v"))]),
     })
     .unwrap();
@@ -1512,12 +1512,23 @@ fn bincode_source_change_payloads_are_not_read() {
     let lenient = lenient_graph_schema();
     for image in images {
         assert!(
-            Record::try_new(&schema, identity("n"), image, Bytes::from(legacy.clone())).is_err(),
+            Record::try_new(
+                &schema,
+                identity("n"),
+                image,
+                Bytes::from(bincode_payload.clone())
+            )
+            .is_err(),
             "{image:?}"
         );
         // Even a record that skipped payload validation cannot be decoded.
-        let record =
-            Record::try_new(&lenient, identity("n"), image, Bytes::from(legacy.clone())).unwrap();
+        let record = Record::try_new(
+            &lenient,
+            identity("n"),
+            image,
+            Bytes::from(bincode_payload.clone()),
+        )
+        .unwrap();
         assert!(decode_record(&record).is_err(), "{image:?}");
     }
 }

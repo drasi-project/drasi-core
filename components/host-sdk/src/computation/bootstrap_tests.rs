@@ -9,15 +9,15 @@ use tokio_stream::StreamExt;
 
 fn scope() -> sdk::Scope {
     sdk::Scope {
-        instance_id: "native-bootstrap".into(),
-        graph_id: "native-bootstrap".into(),
+        instance_id: "plugin-bootstrap".into(),
+        graph_id: "plugin-bootstrap".into(),
         generation: 1,
     }
 }
 fn progress() -> Arc<QuerySourceProgress> {
     Arc::new(
         QuerySourceProgress::new(
-            "native-bootstrap",
+            "plugin-bootstrap",
             ComponentId::try_new("6ddf3eb2-187f-5740-a6ba-a07f98257ca8").unwrap(),
         )
         .unwrap(),
@@ -130,7 +130,7 @@ async fn bootstrap_retirement_holds_reuse_and_terminal_cleanup_cannot_resume() -
 async fn bootstrap_c_boundary_preserves_state_stream_and_final_handover() -> anyhow::Result<()> {
     assert!(
         plugin().bootstrap_factories().is_empty(),
-        "old native negotiation must not grant a new service"
+        "old negotiation must not grant a new service"
     );
     let provider = provider(json!({}));
     assert!(provider.has_pending_snapshot().is_err());

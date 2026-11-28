@@ -9,14 +9,14 @@ use futures_util::{StreamExt, TryStreamExt};
 use std::{collections::BTreeMap, net::TcpListener};
 
 const KIND: &str = "drasi.sqlite/file-bootstrap";
-const INSTANCE: &str = "native-file-bootstrap";
+const INSTANCE: &str = "plugin-file-bootstrap";
 const REST_TOKEN: &str = "sqlite-bootstrap-rest-token";
 
 fn plugin() -> Result<Arc<PluginLibrary>> {
     let path = plugin_path(KIND);
     anyhow::ensure!(
         path.is_file(),
-        "missing {}; run make build-native-sqlite-plugins",
+        "missing {}; run make build-plugin-sqlite-plugins",
         path.display()
     );
     computation::load(path)
@@ -71,9 +71,9 @@ fn file_factory(plugin: &PluginLibrary) -> Result<&Arc<computation::PluginBootst
 #[test]
 fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extension_rejects(
 ) -> Result<()> {
-    let native = plugin()?;
+    let sqlite_library = plugin()?;
     assert!(
-        native.factories().is_empty(),
+        sqlite_library.factories().is_empty(),
         "bootstrap must not register a dummy component"
     );
     let expected = BTreeMap::from([
@@ -96,9 +96,9 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
             ),
         )
     };
-    assert_eq!(native.bootstrap_factories().len(), expected.len());
+    assert_eq!(sqlite_library.bootstrap_factories().len(), expected.len());
     assert_eq!(
-        native
+        sqlite_library
             .bootstrap_factories()
             .iter()
             .map(inventory)
@@ -109,7 +109,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         scan_plugin_metadata(&plugin_path(KIND)).context("bootstrap-only metadata discovery")?;
     assert_eq!(metadata.abi_family, "computation");
     let mut registry = PluginRegistry::new();
-    let kinds = registry.register_computation_plugin(native.clone())?;
+    let kinds = registry.register_computation_plugin(sqlite_library.clone())?;
     assert!(kinds
         .iter()
         .all(|kind| kind.category == drasi_host_sdk::plugin_types::PluginCategory::Bootstrap));
@@ -157,7 +157,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     let failure = rejected.err().context("missing bootstrap rejection")?;
     assert!(format!("{failure:#}").contains("no component or bootstrap factories"));
     assert!(
-        file_factory(&native)?
+        file_factory(&sqlite_library)?
             .create_provider(
                 id("query"),
                 configuration(Path::new("not-opened.db")),
@@ -174,10 +174,10 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
 #[tokio::test(flavor = "current_thread")]
 async fn sqlite_bootstrap_binary_preserves_errors_cancellation_and_stream_generations() -> Result<()>
 {
-    let native = plugin()?;
+    let sqlite_library = plugin()?;
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("snapshot.db");
-    let snapshot = provider(&native, &path)?;
+    let snapshot = provider(&sqlite_library, &path)?;
     assert!(
         !path.exists(),
         "configuration-only construction must not open the file"
@@ -295,7 +295,7 @@ fn bind_rest_token(
 }
 
 async fn hosted_file_snapshot() -> Result<()> {
-    let native = plugin()?;
+    let sqlite_library = plugin()?;
     let (factories, source_factory) = source_factories()?;
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let directory = tempfile::tempdir()?;
@@ -326,7 +326,7 @@ async fn hosted_file_snapshot() -> Result<()> {
         let output = Endpoint::new(id("source"), PortId::try_new("out")?);
         // One local provider node serves both queries over separate bootstrap edges.
         let node = Arc::new(computation::PluginBootstrapNodeFactory::new(
-            file_factory(&native)?.clone(),
+            file_factory(&sqlite_library)?.clone(),
         ));
         let provider = id("provider");
         let specification =

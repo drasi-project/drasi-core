@@ -237,7 +237,7 @@ impl HostSourceProgress {
                 && raw.describe.is_some()
                 && raw.snapshot.is_some()
                 && raw.subscribe.is_some(),
-            "incomplete native source progress capability"
+            "incomplete source progress capability"
         );
         let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context))? };
         let identity: ProgressIdentity = decode(&description)?;
@@ -273,12 +273,12 @@ impl SourceProgressProvider for Provider {
         raw.header.validate::<ProgressSubscriptionV1>()?;
         anyhow::ensure!(
             !raw.context.is_null() && raw.release.is_some(),
-            "invalid native progress subscription ownership"
+            "invalid progress subscription ownership"
         );
         let subscription = Subscription(raw);
         anyhow::ensure!(
             raw.snapshot.is_some() && raw.wait.is_some(),
-            "incomplete native progress subscription"
+            "incomplete progress subscription"
         );
         Ok(Box::new(subscription))
     }

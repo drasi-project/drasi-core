@@ -202,7 +202,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
             self.spans
                 .as_ref()
                 .map(|spans| spans.submit(&self.config, bytes))
-                .ok_or(TelemetryError::Unsupported("host native span collector"))
+                .ok_or(TelemetryError::Unsupported("host span collector"))
         }) {
             Ok(outcome) => outcome,
             Err(_) => self.reject(),
@@ -234,13 +234,11 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
                 scope.instance_id(),
                 scope
                     .component_id()
-                    .ok_or_else(|| {
-                        TelemetryError::Invalid("native log needs component identity".into())
-                    })?
+                    .ok_or_else(|| TelemetryError::Invalid("log needs component identity".into()))?
                     .clone(),
                 ComponentLogType::for_component(
                     scope.role().ok_or_else(|| {
-                        TelemetryError::Invalid("native log needs component role".into())
+                        TelemetryError::Invalid("log needs component role".into())
                     })?,
                     scope.semantic_kind(),
                 ),
@@ -250,7 +248,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
             let nanos = u32::try_from(record.time_unix_ns % 1_000_000_000)
                 .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
             message.timestamp = chrono::DateTime::from_timestamp(seconds, nanos)
-                .ok_or_else(|| TelemetryError::Invalid("invalid native log timestamp".into()))?;
+                .ok_or_else(|| TelemetryError::Invalid("invalid log timestamp".into()))?;
             message.metadata = Some(LogMetadata {
                 graph_id: scope.graph_id().into(),
                 plugin_kind: self.config.plugin_kind.clone(),
@@ -278,7 +276,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
                 PluginRootSampling::Always => self
                     .spans
                     .as_ref()
-                    .ok_or(TelemetryError::Unsupported("host native span collector"))?
+                    .ok_or(TelemetryError::Unsupported("host span collector"))?
                     .sample_root(&self.config, request),
                 PluginRootSampling::Ratio(ratio) => {
                     let value = u64::from_be_bytes(
@@ -334,7 +332,7 @@ mod tests {
                     TelemetryScope::graph("instance", "graph")
                         .unwrap()
                         .component(id, ComponentRole::Transformer, kind),
-                    "native",
+                    "plugin",
                     None,
                 )
                 .unwrap();

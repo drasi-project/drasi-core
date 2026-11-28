@@ -563,7 +563,7 @@ mod tests {
         GraphChangeCodec::encode_source_event(
             event.clone(),
             &crate::test_helpers::component_id(721),
-            StreamId::try_new(format!("native/{}", event.source_id)).unwrap(),
+            StreamId::try_new(format!("plugin/{}", event.source_id)).unwrap(),
             sequence,
             None,
         )
@@ -596,29 +596,29 @@ mod tests {
         assert_eq!(failure.acceptance(), AcceptanceState::NotAccepted);
         assert!(pipe.control.is_idle().await.expect("no acceptance"));
         config.source_id = None;
-        let mut native = RankedInputQueue::new(1)
-            .expect("native queue")
+        let mut ranked_queue = RankedInputQueue::new(1)
+            .expect("queue")
             .bind(&config)
-            .expect("native binding");
+            .expect("binding");
         let original = super::super::pipe::test_envelope(1);
         let untimed = original.derive(
             original.id().clone(),
             original.changes().clone(),
             super::super::SystemMetadata::new(original.system().stream().clone(), 1),
         );
-        native
+        ranked_queue
             .sender()
             .send(untimed)
             .await
-            .expect("optional native event time");
-        let mut receiver = native.take_receiver().unwrap();
+            .expect("optional event time");
+        let mut receiver = ranked_queue.take_receiver().unwrap();
         let delivery = receiver.receive().await.unwrap().unwrap();
         assert!(delivery.envelope().system().timestamp().is_none());
-        assert!(native
+        assert!(ranked_queue
             .control
             .is_idle()
             .await
-            .expect("native event was delivered"));
+            .expect("event was delivered"));
     }
 
     #[tokio::test]

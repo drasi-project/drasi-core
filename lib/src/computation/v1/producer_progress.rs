@@ -198,7 +198,7 @@ impl GraphInputProgress {
             anyhow::ensure!(
                 !super::QueryChangeCodec::is_snapshot(input)
                     && !super::QueryChangeCodec::is_progress_only(input),
-                "tracked query inputs must be ordinary result events, not snapshot/skip decisions"
+                "tracked query inputs must be plain result events, not snapshot/skip decisions"
             );
             let owner = QueryInputOwner {
                 version: 1,

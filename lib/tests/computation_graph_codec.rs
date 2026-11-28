@@ -54,7 +54,7 @@ fn source_change_codec_preserves_all_raw_metadata_and_typed_float_datetime_value
     properties.insert("zoned", ElementValue::ZonedDateTime(datetime));
     properties.insert(
         "__drasi_v1_type__",
-        ElementValue::String(Arc::from("ordinary user property")),
+        ElementValue::String(Arc::from("plain user property")),
     );
     let element = Element::Node {
         metadata: ElementMetadata {
@@ -132,7 +132,7 @@ fn source_change_codec_preserves_all_raw_metadata_and_typed_float_datetime_value
     );
     assert_eq!(
         properties.get("__drasi_v1_type__"),
-        Some(&ElementValue::String(Arc::from("ordinary user property")))
+        Some(&ElementValue::String(Arc::from("plain user property")))
     );
 }
 

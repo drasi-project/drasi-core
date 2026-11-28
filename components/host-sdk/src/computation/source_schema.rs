@@ -36,7 +36,7 @@ impl PluginSourceSchemaReader {
         }
         anyhow::ensure!(
             role == ComponentRole::Source,
-            "native data schema reader requires a source component"
+            "data schema reader requires a source component"
         );
         Ok(Some(Arc::new(Self {
             component: Arc::downgrade(component),
@@ -81,10 +81,7 @@ impl PluginSourceSchemaReader {
     }
 
     fn check_active(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            !*self.retired.borrow(),
-            "native source schema owner was retired"
-        );
+        anyhow::ensure!(!*self.retired.borrow(), "source schema owner was retired");
         Ok(())
     }
 }
@@ -100,7 +97,7 @@ impl SourceSchemaReader for PluginSourceSchemaReader {
         let component = self
             .component
             .upgrade()
-            .context("native source schema owner was retired")?;
+            .context("source schema owner was retired")?;
         let operation = unsafe {
             let mut raw = abi::OperationHandle::null();
             take_status(self.extension.begin.expect("validated")(

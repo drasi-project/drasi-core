@@ -17,8 +17,8 @@ async fn repeated_and_failed_starts_remove_owned_volume_count_and_data() -> Resu
     ));
     std::fs::create_dir_all(&directory)?;
     let mut populated_bytes = 0u64;
-    for legacy in [false, true] {
-        let mut database = Database::start_recorded(false, legacy, &[], Some(&directory)).await?;
+    for mysql57 in [false, true] {
+        let mut database = Database::start_recorded(false, mysql57, &[], Some(&directory)).await?;
         database.initialize().await?;
         let bytes: u64 = database.sql(
             "SELECT COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM information_schema.TABLES WHERE TABLE_SCHEMA='test'",

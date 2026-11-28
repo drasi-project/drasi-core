@@ -33,7 +33,7 @@ async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     anyhow::ensure!(
         args.len() >= 4,
-        "usage: yaml_pipeline <seed.yaml> <run-seconds> <native-plugin-library>..."
+        "usage: yaml_pipeline <seed.yaml> <run-seconds> <plugin-plugin-library>..."
     );
     let text = std::fs::read_to_string(&args[1]).with_context(|| format!("read {}", args[1]))?;
     let seed: DesiredInstance =

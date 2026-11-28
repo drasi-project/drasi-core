@@ -51,9 +51,7 @@ impl<'a> EnteredThread<'a> {
         let thread = std::thread::current().id();
         let mut threads = entry.threads.lock().map_err(|_| TelemetryError::Poisoned)?;
         if threads.contains(&thread) {
-            return Err(TelemetryError::Invalid(
-                "native query observation is busy".into(),
-            ));
+            return Err(TelemetryError::Invalid("query observation is busy".into()));
         }
         threads.push(thread);
         Ok(Self(entry))
@@ -86,7 +84,7 @@ impl Drop for QueryEntry {
                 result_count: None,
             }) {
                 self.diagnostics.record(TelemetryLoss::Invalid);
-                log::error!("Cancelling abandoned native query observation: {error}");
+                log::error!("Cancelling abandoned query observation: {error}");
             }
         }
     }
@@ -133,7 +131,7 @@ pub(super) struct PluginTelemetryBinding {
 impl Drop for PluginTelemetryBinding {
     fn drop(&mut self) {
         if let Err(error) = self.state.lifetime.revoke(|| {}) {
-            log::error!("Revoking native telemetry callbacks: {error}");
+            log::error!("Revoking telemetry callbacks: {error}");
         }
         match self.state.queries.lock() {
             Ok(mut queries) => {
@@ -153,7 +151,7 @@ impl Drop for PluginTelemetryBinding {
             }
         }
         if let Err(error) = self.state.backend.retire() {
-            log::error!("Retiring native telemetry instruments: {error}");
+            log::error!("Retiring telemetry instruments: {error}");
         }
     }
 }
@@ -199,30 +197,28 @@ impl PluginTelemetryBinding {
                 == Some(drasi_lib::computation::v1::ComponentSemanticKind::Query);
         if is_query && (query.is_none() || extension.is_none()) {
             if backend.config().plugin_query_observations_required {
-                return Err(
-                    TelemetryError::Unsupported("required native query observations").into(),
-                );
+                return Err(TelemetryError::Unsupported("required query observations").into());
             }
             if backend.config().tracing || backend.config().metrics {
                 backend.diagnostics().record(TelemetryLoss::Capture);
-                log::warn!("Native query observations unavailable for {kind}; optional telemetry V4 and a host query backend are required");
+                log::warn!("Query observations unavailable for {kind}; optional telemetry V4 and a host query backend are required");
             }
         }
         let query = query.filter(|_| is_query && backend.supports_query_observations());
         let Some(extension) = extension else {
             if backend.config().plugin_metrics_required {
-                return Err(TelemetryError::Unsupported("required native metric callbacks").into());
+                return Err(TelemetryError::Unsupported("required metric callbacks").into());
             }
             if backend.config().tracing
                 || backend.config().metrics
                 || backend.config().log_directives != "off"
             {
-                log::warn!("Native plugin {kind} has no shared telemetry extension; internal spans/logs/metrics are unavailable");
+                log::warn!("Plugin {kind} has no shared telemetry extension; internal spans/logs/metrics are unavailable");
             }
             return Ok(None);
         };
         if backend.config().plugin_metrics_required && extension.capabilities & METRICS == 0 {
-            return Err(TelemetryError::Unsupported("required native metric callbacks").into());
+            return Err(TelemetryError::Unsupported("required metric callbacks").into());
         }
         let mut config = backend.config().clone();
         config.plugin_query_observations_required &= query.is_some();
@@ -236,15 +232,15 @@ impl PluginTelemetryBinding {
                     0
                 });
         if config.tracing && capabilities & SPANS == 0 {
-            log::warn!("Native internal span collection unavailable for {kind}; supply a host span collector and a span-capable plugin");
+            log::warn!("Internal span collection unavailable for {kind}; supply a host span collector and a span-capable plugin");
             config.tracing = false;
         }
         if config.metrics && capabilities & METRICS == 0 {
-            log::warn!("Native metric collection unavailable for {kind}");
+            log::warn!("Metric collection unavailable for {kind}");
             config.metrics = false;
         }
         if config.log_directives != "off" && capabilities & LOGS == 0 {
-            log::warn!("Native log collection unavailable for {kind}");
+            log::warn!("Log collection unavailable for {kind}");
             config.log_directives = "off".into();
         }
         config.validate()?;
@@ -252,7 +248,7 @@ impl PluginTelemetryBinding {
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             })
-            .map_err(|_| TelemetryError::Capacity("native query binding identities"))?;
+            .map_err(|_| TelemetryError::Capacity("query binding identities"))?;
         let mut query_owner = [0; 16];
         query_owner[..8].copy_from_slice(&owner.to_le_bytes());
         query_owner[8..].copy_from_slice(&config.generation.to_le_bytes());
@@ -339,7 +335,7 @@ impl PluginTelemetryBinding {
             transport::status_boundary(|| {
                 let state = unsafe { &mut *state.cast::<Call<F, T>>() };
                 let work = state.work.take().ok_or_else(|| {
-                    Failure::protocol("native telemetry construction callback invoked twice")
+                    Failure::protocol("telemetry construction callback invoked twice")
                 })?;
                 let result = work();
                 let failed = result.is_err();
@@ -389,7 +385,7 @@ impl PluginTelemetryBinding {
             }
             None => {
                 outcome?;
-                anyhow::bail!("native telemetry scope did not invoke construction")
+                anyhow::bail!("telemetry scope did not invoke construction")
             }
         }
     }
@@ -430,7 +426,7 @@ fn query_entry(
 ) -> drasi_lib::observability::Result<Arc<QueryEntry>> {
     if token.owner != state.query_owner || token.lease == 0 {
         return Err(TelemetryError::Invalid(
-            "foreign native query observation token".into(),
+            "foreign query observation token".into(),
         ));
     }
     state
@@ -440,7 +436,7 @@ fn query_entry(
         .entries
         .get(&token.lease)
         .cloned()
-        .ok_or_else(|| TelemetryError::Invalid("stale native query observation token".into()))
+        .ok_or_else(|| TelemetryError::Invalid("stale query observation token".into()))
 }
 
 unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes) -> abi::Reply {
@@ -454,14 +450,14 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                         (value < state.backend.config().limits.open_spans).then_some(value + 1)
                     })
-                    .map_err(|_| TelemetryError::Capacity("native query observations"))?;
+                    .map_err(|_| TelemetryError::Capacity("query observations"))?;
                 OPEN_QUERY_OBSERVATIONS
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                         (value < MAX_PLUGIN_OPEN_SPANS).then_some(value + 1)
                     })
                     .map_err(|_| {
                         state.query_count.fetch_sub(1, Ordering::AcqRel);
-                        TelemetryError::Capacity("native query observations")
+                        TelemetryError::Capacity("query observations")
                     })?;
                 let slot = QuerySlot(state.query_count.clone());
                 let Some(observation) = state.backend.begin_query_observation(&request)? else {
@@ -487,9 +483,10 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                 // keeps the full context, including handled-branch timing, for outputs.
                 let encoded_context = context.clone().without_handled_branch().encode()?;
                 let mut queries = state.queries.lock().map_err(|_| TelemetryError::Poisoned)?;
-                queries.next = queries.next.checked_add(1).ok_or(TelemetryError::Capacity(
-                    "native query observation identities",
-                ))?;
+                queries.next = queries
+                    .next
+                    .checked_add(1)
+                    .ok_or(TelemetryError::Capacity("query observation identities"))?;
                 let token = QueryToken {
                     owner: state.query_owner,
                     lease: queries.next,
@@ -545,9 +542,10 @@ unsafe extern "C" fn query_scope(
                     return Err(TelemetryError::Retired);
                 }
                 let _entered = EnteredThread::enter(&entry)?;
-                let observation = entry.observation.try_read().map_err(|_| {
-                    TelemetryError::Invalid("native query observation is busy".into())
-                })?;
+                let observation = entry
+                    .observation
+                    .try_read()
+                    .map_err(|_| TelemetryError::Invalid("query observation is busy".into()))?;
                 let observation = observation.as_ref().ok_or(TelemetryError::Retired)?;
                 let mut called = false;
                 let mut result = Ok(());
@@ -594,14 +592,14 @@ unsafe extern "C" fn finish_query(
                         .is_some_and(|value| Arc::ptr_eq(value, &entry))
                     {
                         return Err(TelemetryError::Invalid(
-                            "stale native query observation token".into(),
+                            "stale query observation token".into(),
                         ));
                     }
                     queries.entries.remove(&token.lease);
                     drop(queries);
                     let mut observation = entry.observation.try_write().map_err(|_| {
                         TelemetryError::Invalid(
-                            "native query observation is busy; cancellation is pending".into(),
+                            "query observation is busy; cancellation is pending".into(),
                         )
                     })?;
                     let mut observation = observation.take().ok_or(TelemetryError::Retired)?;
@@ -629,14 +627,14 @@ unsafe extern "C" fn query_event(context: *mut c_void, bytes: abi::BorrowedBytes
 
 unsafe fn state<'a>(context: *mut c_void) -> std::result::Result<&'a BindingState, Failure> {
     if context.is_null() {
-        return Err(Failure::protocol("null native telemetry binding"));
+        return Err(Failure::protocol("null telemetry binding"));
     }
     Ok(unsafe { &*context.cast::<BindingState>() })
 }
 unsafe extern "C" fn retain(context: *mut c_void) {
     transport::drop_boundary(|| {
         if context.is_null() {
-            log::error!("Retaining null native telemetry binding");
+            log::error!("Retaining null telemetry binding");
         } else {
             unsafe { Arc::increment_strong_count(context.cast::<BindingState>()) };
         }
@@ -645,7 +643,7 @@ unsafe extern "C" fn retain(context: *mut c_void) {
 unsafe extern "C" fn release(context: *mut c_void) {
     transport::drop_boundary(|| {
         if context.is_null() {
-            log::error!("Releasing null native telemetry binding");
+            log::error!("Releasing null telemetry binding");
         } else {
             unsafe { Arc::decrement_strong_count(context.cast::<BindingState>()) };
         }
@@ -680,14 +678,14 @@ fn submission(context: *mut c_void, bytes: abi::BorrowedBytes, span: bool) -> u3
     match result {
         Ok(Ok(outcome)) => outcome as u32,
         Ok(Err(error)) => {
-            log::error!("Invalid native telemetry callback: {error}");
+            log::error!("Invalid telemetry callback: {error}");
             TelemetrySubmission::Invalid as u32
         }
         Err(_) => {
             if let Ok(state) = unsafe { state(context) } {
                 state.backend.diagnostics().record(TelemetryLoss::Invalid);
             }
-            log::error!("Native telemetry submission callback panicked");
+            log::error!("Telemetry submission callback panicked");
             TelemetrySubmission::Invalid as u32
         }
     }

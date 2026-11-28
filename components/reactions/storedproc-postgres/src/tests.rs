@@ -227,10 +227,10 @@ fn configuration_rejects_injection_unknown_fields_and_invalid_bounds() {
     let cases = [
         ("unknown field", with(config(), "retryAttempts", json!(3))),
         (
-            "legacy snake case",
+            "retired snake case",
             with(config(), "default_template", template("CALL x()")),
         ),
-        ("legacy settings object", json!({"settings": config()})),
+        ("retired settings object", json!({"settings": config()})),
         (
             "bare interpolation",
             with(

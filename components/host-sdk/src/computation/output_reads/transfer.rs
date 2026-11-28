@@ -63,13 +63,13 @@ impl Content {
             && !(code == ext::operation::QUERY_RECOVERY_VIEW
                 && operation == ext::operation::QUERY_VIEW)
         {
-            return Err(invalid("native transfer answered another read operation"));
+            return Err(invalid("transfer answered another read operation"));
         }
         if let Some(snapshot) = snapshot {
             context.check_cursor(&snapshot.cursor.clone().into_cursor()?)?;
             if snapshot.schema != *context.schema.descriptor() || snapshot.dataset.is_empty() {
                 return Err(invalid(
-                    "native transfer has an invalid snapshot schema or dataset",
+                    "transfer has an invalid snapshot schema or dataset",
                 ));
             }
         }
@@ -79,7 +79,7 @@ impl Content {
             context.check_cursor(&head)?;
             start.ensure_same_epoch(&head)?;
             if start.sequence() > head.sequence() || after.is_some_and(|after| after != &start) {
-                return Err(invalid("native transfer replay answers another cursor"));
+                return Err(invalid("transfer replay answers another cursor"));
             }
         }
         let row_count = usize::try_from(snapshot.map_or(0, |value| value.records))
@@ -104,19 +104,17 @@ impl Content {
         self.index = self
             .index
             .checked_add(1)
-            .ok_or_else(|| invalid("native transfer page index exhausted"))?;
+            .ok_or_else(|| invalid("transfer page index exhausted"))?;
         if page.index != self.index
             || page.records.len().saturating_add(page.envelopes.len()) > ext::MAX_PAGE_ITEMS
         {
-            return Err(invalid(
-                "native transfer has an invalid page index or item count",
-            ));
+            return Err(invalid("transfer has an invalid page index or item count"));
         }
         if page.records.len() > self.row_count.saturating_sub(self.rows.len())
             || page.envelopes.len() > self.envelope_count.saturating_sub(self.envelopes.len())
         {
             return Err(invalid(
-                "native transfer exceeds its captured record/envelope counts",
+                "transfer exceeds its captured record/envelope counts",
             ));
         }
         let progressed = !page.records.is_empty() || !page.envelopes.is_empty();
@@ -127,9 +125,7 @@ impl Content {
                 .insert(record.identity().clone(), record)
                 .is_some()
             {
-                return Err(invalid(
-                    "native transfer repeats a snapshot record identity",
-                ));
+                return Err(invalid("transfer repeats a snapshot record identity"));
             }
         }
         for frame in page.envelopes {
@@ -138,7 +134,7 @@ impl Content {
         let complete =
             self.rows.len() == self.row_count && self.envelopes.len() == self.envelope_count;
         if page.done != complete || !page.done && !progressed {
-            return Err(invalid("native transfer ended early or did not advance"));
+            return Err(invalid("transfer ended early or did not advance"));
         }
         Ok(complete)
     }
@@ -231,7 +227,7 @@ impl super::Context {
             .await?
         {
             Read::Snapshot(snapshot) => Ok(snapshot),
-            _ => Err(invalid("native follow opening returned another read kind")),
+            _ => Err(invalid("follow opening returned another read kind")),
         }
     }
 
@@ -285,7 +281,7 @@ impl super::Context {
             _ = changed.changed() => return Err(OutputReadError::Retired),
             result = tokio::time::timeout(std::time::Duration::from_secs(30), operation) => {
                 result.map_err(|_| OutputReadError::Failed(
-                    anyhow::anyhow!("native output transfer page timed out"),
+                    anyhow::anyhow!("output transfer page timed out"),
                 ))?.map_err(failure_error)?
             }
         };
@@ -294,7 +290,7 @@ impl super::Context {
         }
         if bytes.len() > ext::MAX_READ_BYTES {
             return Err(invalid(
-                "native output transfer page exceeds its negotiated byte bound",
+                "output transfer page exceeds its negotiated byte bound",
             ));
         }
         Ok(bytes)

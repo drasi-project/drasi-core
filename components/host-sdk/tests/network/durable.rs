@@ -1241,7 +1241,7 @@ async fn durable_source_rejects_configured_stream_mismatch_before_listening() ->
         );
         assert!(
             format!("{failure:?}")
-                .contains("native source identity or stream does not match its admission channel"),
+                .contains("source identity or stream does not match its admission channel"),
             "{failure:?}"
         );
         assert_eq!(harness.channel.progress().await?.accepted, 0);

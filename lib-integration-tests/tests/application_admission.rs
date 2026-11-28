@@ -15,7 +15,7 @@ use std::{
 };
 use tokio::sync::mpsc;
 
-const GRAPH: &str = "native-application-admission";
+const GRAPH: &str = "plugin-application-admission";
 
 fn size(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("nonzero test bound")
@@ -660,7 +660,7 @@ async fn query_contract() -> Result<()> {
             let receipt = admit(&admission, &session, 1, &event(1)?).await?;
             let result = tokio::time::timeout(Duration::from_secs(5), received.recv())
                 .await?
-                .context("native application did not receive query output")?;
+                .context("application did not receive query output")?;
             assert_eq!(result.envelope.system().stream().as_str(), "query/out");
             assert_eq!(
                 QueryChangeCodec::metadata(&result.envelope)?.query_id,

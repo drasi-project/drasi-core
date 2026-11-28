@@ -105,7 +105,7 @@ impl SourceBootstrapPairing {
                 && raw.release.is_some()
                 && raw.describe.is_some()
                 && raw.open.is_some(),
-            "incomplete native source/bootstrap pairing"
+            "incomplete source/bootstrap pairing"
         );
         let bytes =
             unsafe { transport::take_reply(raw.describe.expect("validated")(raw.context))? };

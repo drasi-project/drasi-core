@@ -772,7 +772,7 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
     assert_eq!(
         kind_count(&topology, GraphEntityKind::Pipe),
         4,
-        "one native provider, two ordinary subscriptions and one explicit boundary"
+        "one provider, two plain subscriptions and one explicit boundary"
     );
     assert_eq!(topology.nodes[&source_query].kind(), GraphEntityKind::Pipe);
     let pipe = inspected_subscription(&topology, &source_query);
@@ -821,7 +821,7 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
             .count(),
         1
     );
-    let native = inspected_pipe(
+    let graph_provider_pipe = inspected_pipe(
         &topology,
         &edge(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -830,8 +830,11 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
                 .expect("fixture UUID"),
         ),
     );
-    assert_eq!(native.representation(), PipeRepresentation::GraphProvider);
-    assert!(native.capabilities.is_some());
+    assert_eq!(
+        graph_provider_pipe.representation(),
+        PipeRepresentation::GraphProvider
+    );
+    assert!(graph_provider_pipe.capabilities.is_some());
     let keys: BTreeSet<_> = topology.nodes.keys().cloned().collect();
     Arc::make_mut(&mut inspection.observed)
         .components
@@ -891,7 +894,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             let GraphEntity::Component(node) =
                 &topology.nodes[&GraphEntityId::Component(named_component(id))]
             else {
-                panic!("ordinary wrapper");
+                panic!("plain wrapper");
             };
             assert_eq!(node.kind, kind);
             assert_eq!(node.desired.role, ComponentRole::Service);
@@ -1036,7 +1039,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
         assert_eq!(
             label_count(&elements, "FLOWS_TO"),
             1,
-            "legacy flows summarize native pipes only"
+            "FLOWS_TO summarizes pipes only"
         );
         assert_eq!(label_count(&elements, "CONTROL_CONNECTION"), 1);
         for marker in [
@@ -1147,7 +1150,7 @@ fn external_provenance_is_not_a_reconstruction_recipe() {
 
 #[tokio::test]
 async fn runtime_kinds_and_descriptor_provenance_are_projected() {
-    let identity = plugin("ordinary-plugin", "1.2.3");
+    let identity = plugin("plain-plugin", "1.2.3");
     let cases = [
         (
             "public-source",
@@ -1163,7 +1166,7 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
             true,
         ),
     ];
-    let mut builder = ComputationGraph::builder("ordinary-entities");
+    let mut builder = ComputationGraph::builder("plain-entities");
     for (id, kind, semantic_kind, known_plugin) in cases {
         let component_id = named_component(id);
         let mut spec = runtime_specification(&component_id, kind, Some(semantic_kind));
@@ -1608,7 +1611,7 @@ fn observed_component_provider_dependencies_are_explicit_even_without_a_factory(
 
 #[test]
 fn semantic_kinds_follow_declared_execution_roles() {
-    let mut builder = ComputationGraph::builder("native-kinds")
+    let mut builder = ComputationGraph::builder("plugin-kinds")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -2467,7 +2470,7 @@ async fn pipe_nodes_survive_unbinding_and_keep_missing_endpoint_declarations() {
         let flow = elements
             .values()
             .find(|element| has_label(element, "FLOWS_TO"))
-            .expect("legacy flow");
+            .expect("summarized flow");
         assert_eq!(
             flow.get_property("pipeId"),
             &ElementValue::String(Arc::from(pipe_id.key()))

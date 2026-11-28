@@ -49,7 +49,7 @@ fn telemetry() -> &'static Telemetry {
             .with_sampler(Sampler::ParentBased(Box::new(Sampler::AlwaysOn)))
             .build();
         tracing::subscriber::set_global_default(tracing_subscriber::registry().with(
-            tracing_opentelemetry::layer().with_tracer(provider.tracer("native-context-fixture")),
+            tracing_opentelemetry::layer().with_tracer(provider.tracer("plugin-context-fixture")),
         ))
         .expect("fixture-local subscriber");
         Telemetry {
@@ -240,9 +240,9 @@ impl Probe {
         let mut worker = self.worker.write().await;
         match join_owned_worker(&mut worker, Duration::from_secs(2)).await? {
             WorkerCompletion::Completed(actual) => {
-                anyhow::ensure!(actual == expected, "native worker lost context");
+                anyhow::ensure!(actual == expected, "worker lost context");
             }
-            _ => anyhow::bail!("native worker did not complete"),
+            _ => anyhow::bail!("worker did not complete"),
         }
         drop(worker);
         let expected_component = ExecutionScope::current_component();
@@ -269,10 +269,10 @@ impl Probe {
             WorkerCompletion::Completed(actual) => {
                 anyhow::ensure!(
                     actual.is_empty(),
-                    "native component worker inherited a lifecycle parent"
+                    "component worker inherited a lifecycle parent"
                 );
             }
-            _ => anyhow::bail!("native component worker did not complete"),
+            _ => anyhow::bail!("component worker did not complete"),
         }
         Ok(())
     }

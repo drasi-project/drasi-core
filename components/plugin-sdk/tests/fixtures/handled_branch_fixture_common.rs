@@ -145,7 +145,7 @@ impl PluginTransformer for Transformer {
             .take()
             .ok_or_else(|| anyhow::anyhow!("fixture input missing"))?;
         self.sequence += 1;
-        let stream = StreamId::try_new("native/out")?;
+        let stream = StreamId::try_new("plugin/out")?;
         let envelope = input.envelope.derive(
             drasi_contracts::emission_id(&stream, self.sequence)?,
             input.envelope.changes().clone(),

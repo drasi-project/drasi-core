@@ -56,7 +56,7 @@ impl SourceSchemaReader for SqliteSchemaReader {
             .current
             .borrow()
             .clone()
-            .context("native SQLite source is not running")?;
+            .context("SQLite source is not running")?;
         anyhow::ensure!(
             generation.active.load(Ordering::Acquire),
             "SQLite schema generation is retired"

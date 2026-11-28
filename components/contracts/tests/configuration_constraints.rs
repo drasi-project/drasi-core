@@ -114,11 +114,11 @@ fn constraints_round_trip_and_reject_schema_references() {
     let literals = ConfigurationConstraint::try_new(json!({
         "type": "object",
         "properties": {"$ref": {"type": "string"}},
-        "default": {"$ref": "ordinary data", "$id": "ordinary data"},
-        "const": {"$ref": "ordinary data"},
+        "default": {"$ref": "plain data", "$id": "plain data"},
+        "const": {"$ref": "plain data"},
     }))
     .unwrap();
-    assert!(literals.accepts(&json!({"$ref": "ordinary data"})));
+    assert!(literals.accepts(&json!({"$ref": "plain data"})));
 }
 
 #[test]

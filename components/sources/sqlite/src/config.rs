@@ -551,7 +551,7 @@ pub fn options(mode: Mode) -> Vec<ConfigOption> {
         ConfigOption::new(STREAM, ConfigType::String, true, "Output stream identifier carried by every emitted change."),
         string("path", "SQLite database file. The source opens it read-write and creates it if missing. Omit for a private in-memory database, which then needs initSql or sqlApi. Required by the journal factories.")
             .default_description("in-memory database (requires initSql or sqlApi)"),
-        ConfigOption::new("tables", ConfigType::Array, false, "Tables to capture and expose through REST. Empty captures every ordinary table except sqlite_* and __drasi_* tables.")
+        ConfigOption::new("tables", ConfigType::Array, false, "Tables to capture and expose through REST. Empty captures every regular table except sqlite_* and __drasi_* tables.")
             .default(json!([])),
         ConfigOption::new("tableKeys", ConfigType::Array, false, "Explicit element keys, as {\"table\": \"name\", \"keyColumns\": [..]}, for tables whose primary key or rowid should not identify rows.")
             .default(json!([])),

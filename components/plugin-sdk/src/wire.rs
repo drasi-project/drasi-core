@@ -76,10 +76,10 @@ pub struct UpdateDirective {
 
 impl UpdateDirective {
     pub fn validate(&self) -> anyhow::Result<()> {
-        drasi_contracts::validate_identifier("native update operation", &self.operation_id)?;
+        drasi_contracts::validate_identifier("update operation", &self.operation_id)?;
         anyhow::ensure!(
             self.plan.mode == drasi_contracts::ComponentUpdateMode::Recreate,
-            "native reconstruction directive requires a Recreate plan"
+            "reconstruction directive requires a Recreate plan"
         );
         Ok(())
     }
@@ -124,7 +124,7 @@ pub(crate) fn decode_update_creation(bytes: &[u8]) -> anyhow::Result<CreateReque
             && creation
                 .activation_credentials_version
                 .is_none_or(|version| version == abi::activation_credentials::VERSION),
-        "unsupported native reconstruction envelope version"
+        "unsupported reconstruction envelope version"
     );
     creation.directive.validate()?;
     creation.request.activation_credentials_bound =
@@ -371,10 +371,10 @@ pub fn check_port(
         .ports()
         .iter()
         .find(|p| p.id() == port)
-        .ok_or_else(|| anyhow::anyhow!("unknown native component port {port}"))?;
+        .ok_or_else(|| anyhow::anyhow!("unknown component port {port}"))?;
     anyhow::ensure!(
         declared.direction() == direction && declared.schema() == envelope.changes().schema(),
-        "native port direction/schema mismatch"
+        "port direction/schema mismatch"
     );
     Ok(())
 }

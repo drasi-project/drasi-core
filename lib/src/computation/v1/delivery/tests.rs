@@ -36,7 +36,7 @@ fn exhausted_delivery_budget_cannot_be_reset_by_graph_failure_classification() {
         id: batch.item(0).expect("operation").id,
         source: drasi_core::interface::IndexError::IOError.into(),
     })
-    .context("native consumer");
+    .context("consumer");
     assert_eq!(
         crate::computation::v1::lifecycle::operation_failure_disposition(&error),
         crate::computation::v1::FailureDisposition::Terminal

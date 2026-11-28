@@ -430,7 +430,7 @@ impl DeliveryHandler for PostgresStoredProcSink {
 impl Drop for PostgresStoredProcSink {
     fn drop(&mut self) {
         if self.delivery.is_some() {
-            log::warn!("Native PostgreSQL sink dropped without a Stop");
+            log::warn!("PostgreSQL sink dropped without a Stop");
         }
     }
 }

@@ -59,7 +59,7 @@ impl From<QueryJoinConfig> for QueryJoin {
     }
 }
 
-/// Validate the same synthetic-join settings for ordinary and plugin queries.
+/// Validate the same synthetic-join settings for plain and plugin queries.
 pub fn validate_query_joins(joins: &[QueryJoinConfig]) -> anyhow::Result<()> {
     let mut ids = BTreeSet::new();
     for join in joins {

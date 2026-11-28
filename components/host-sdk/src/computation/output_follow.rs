@@ -28,12 +28,12 @@ impl ProviderHandle {
     unsafe fn new(raw: ext::OutputFollowProviderHandle) -> Result<Self, Failure> {
         let table = unsafe { checked_table(raw.vtable)? };
         if raw.state.is_null() || table.release.is_none() {
-            return Err(Failure::protocol("incomplete native output follow handle"));
+            return Err(Failure::protocol("incomplete output follow handle"));
         }
         // Dropping an incomplete handle releases it.
         let handle = Self(raw);
         if table.begin.is_none() {
-            return Err(Failure::protocol("incomplete native output follow handle"));
+            return Err(Failure::protocol("incomplete output follow handle"));
         }
         Ok(handle)
     }
@@ -74,11 +74,11 @@ impl LeaseHandle {
     unsafe fn new(raw: ext::OutputFollowLeaseHandle) -> Result<Self, Failure> {
         let table = unsafe { checked_table(raw.vtable)? };
         if raw.state.is_null() || table.release.is_none() {
-            return Err(Failure::protocol("incomplete native output follow lease"));
+            return Err(Failure::protocol("incomplete output follow lease"));
         }
         let handle = Self(raw);
         if table.next.is_none() {
-            return Err(Failure::protocol("incomplete native output follow lease"));
+            return Err(Failure::protocol("incomplete output follow lease"));
         }
         Ok(handle)
     }
@@ -100,7 +100,7 @@ impl LeaseHandle {
         let table = unsafe { &*self.0.vtable };
         let next = table
             .snapshot_page
-            .ok_or_else(|| Failure::protocol("native follow lease omitted snapshot pages"))?;
+            .ok_or_else(|| Failure::protocol("follow lease omitted snapshot pages"))?;
         let mut operation = abi::OperationHandle::null();
         unsafe {
             take_status(next(self.0.state, &mut operation))?;
@@ -139,7 +139,7 @@ impl PluginFollowProvider {
         }
         let handle = unsafe { ProviderHandle::new(raw) }
             .map_err(plugin_operation_cause)
-            .with_context(|| format!("native output {port} follow handle"))?;
+            .with_context(|| format!("output {port} follow handle"))?;
         Ok(Self {
             handle,
             context: Arc::new(context),
@@ -214,15 +214,15 @@ impl OutputFollow for PluginFollow {
             return Err(OutputReadError::Retired);
         }
         if bytes.len() > abi::output_reads::MAX_READ_BYTES {
-            return Err(invalid("native output follow item exceeds its bound"));
+            return Err(invalid("output follow item exceeds its bound"));
         }
         let item: WireFollowItem<'_> = context.outcome(&bytes)?;
         let expected = self
             .observed
             .checked_add(1)
-            .ok_or_else(|| invalid("native output follow item index is exhausted"))?;
+            .ok_or_else(|| invalid("output follow item index is exhausted"))?;
         if item.index != expected {
-            return Err(invalid("native output follow skipped or repeated an item"));
+            return Err(invalid("output follow skipped or repeated an item"));
         }
         let envelope = context.codec.decode(&item.envelope).map_err(invalid)?;
         if envelope.changes().schema() != context.schema.descriptor() {

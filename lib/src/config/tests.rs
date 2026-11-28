@@ -1222,9 +1222,9 @@ mod query_input_tests {
             .get("result")
             .is_none());
 
-        let mut legacy = base.clone();
-        legacy["sources"] = json!(["s"]);
-        assert!(serde_json::from_value::<QueryConfig>(legacy).is_err());
+        let mut retired = base.clone();
+        retired["sources"] = json!(["s"]);
+        assert!(serde_json::from_value::<QueryConfig>(retired).is_err());
 
         let mut labelled = base;
         labelled["inputs"] = json!(["s"]);

@@ -687,10 +687,8 @@ async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::
                 .build_owned(ids)
         })
         .await
-        .context("creating native peer queries")?;
-    settle(&core)
-        .await
-        .context("realizing native peer queries")?;
+        .context("creating peer queries")?;
+    settle(&core).await.context("realizing peer queries")?;
     let left = core.component_by_name(
         &drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
     )?;

@@ -321,7 +321,7 @@ impl MsSqlSource {
         let authentication = self.authentication(&settings, ctx.take_credentials())?;
         settings
             .connection()
-            .warn_about_transport("Native SQL Server source");
+            .warn_about_transport("SQL Server source");
         // A failed start keeps this guard: the host stops the component
         // before another start, as for any partial activation.
         self.cleanup_required = true;
@@ -349,7 +349,7 @@ impl MsSqlSource {
             let result = worker.run(sender).await;
             match &result {
                 Ok(()) => worker.close(close_timeout).await,
-                Err(error) => log::error!("Native SQL Server source stopped: {error:#}"),
+                Err(error) => log::error!("SQL Server source stopped: {error:#}"),
             }
             result
         })
@@ -701,7 +701,7 @@ impl Drop for MsSqlSource {
         self.shutdown.send_replace(Shutdown::Abort);
         if let Some(worker) = self.worker.get_mut() {
             worker.abort();
-            log::warn!("Native SQL Server source dropped without awaited worker cleanup");
+            log::warn!("SQL Server source dropped without awaited worker cleanup");
         }
     }
 }

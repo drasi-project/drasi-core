@@ -176,7 +176,7 @@ fn query_binding() -> PluginTelemetry {
     super::plugin_telemetry::bind(
         &owner,
         owner.telemetry().scope().unwrap().clone(),
-        "native-query",
+        "plugin-query",
         None,
     )
     .unwrap()

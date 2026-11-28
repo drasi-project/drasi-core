@@ -746,7 +746,7 @@ impl PostgresTransactionSource {
                         "PostgreSQL consumer progress fenced; reader requires cleanup: {error:#}"
                     );
                 } else {
-                    log::error!("Native PostgreSQL replication stopped: {error:#}");
+                    log::error!("PostgreSQL replication stopped: {error:#}");
                 }
             }
             result
@@ -1075,7 +1075,7 @@ impl Drop for PostgresTransactionSource {
         self.shutdown.send_replace(Shutdown::Abort);
         if let Some(worker) = self.worker.get_mut() {
             worker.abort();
-            log::warn!("Native PostgreSQL source dropped without awaited worker cleanup");
+            log::warn!("PostgreSQL source dropped without awaited worker cleanup");
         }
     }
 }

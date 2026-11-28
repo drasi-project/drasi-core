@@ -36,7 +36,7 @@ pub(crate) fn select_query_factory<'a>(
     };
     if let Some(other) = candidates.next() {
         anyhow::bail!(
-            "multiple native query factories are loaded ('{}' and '{}'); explicitly select a query factory for this instance",
+            "multiple query factories are loaded ('{}' and '{}'); explicitly select a query factory for this instance",
             factory.metadata().implementation.name, other.metadata().implementation.name,
         );
     }
@@ -48,7 +48,7 @@ impl PluginLibrary {
     /// registration. Absence and ambiguity are errors, never a linked fallback.
     pub fn query_factory(&self) -> anyhow::Result<Arc<dyn ComponentFactory>> {
         select_query_factory(self.factories())?
-            .ok_or_else(|| anyhow::anyhow!("native plugin has no query authoring factory"))
+            .ok_or_else(|| anyhow::anyhow!("plugin has no query authoring factory"))
     }
 }
 
@@ -249,7 +249,7 @@ impl QueryConstructor for PluginQueryConstructor {
         anyhow::ensure!(
             plan.mode == ComponentUpdateMode::Recreate
                 || retained_host_configuration_matches(current, proposed),
-            "retained native query updates cannot change host resources, declaration or dispatch settings"
+            "retained query updates cannot change host resources, declaration or dispatch settings"
         );
         Ok(plan)
     }
@@ -275,12 +275,12 @@ impl QueryConstructor for PluginQueryConstructor {
                 construction.provider.is_volatile()
                     || construction.options.publication == QueryPublicationMode::Atomic
                     || self.factory.metadata().capabilities.non_atomic_publication,
-                "selected native query factory does not support persistent non-atomic publication"
+                "selected query factory does not support persistent non-atomic publication"
             );
             anyhow::ensure!(
                 !construction.provider.is_volatile()
                     || self.factory.metadata().capabilities.volatile_processing,
-                "selected native query factory does not support volatile indexed processing"
+                "selected query factory does not support volatile indexed processing"
             );
             let mut configuration = serde_json::json!({
                 "query": construction.definition.query,
@@ -427,7 +427,7 @@ mod tests {
             .dependencies
             .insert("catalog".into(), vec![ResourceId::try_new("results")?]);
         let error = ComponentFactory::validate(raw.as_ref(), &specification)
-            .expect_err("raw native query factory accepted a catalog");
+            .expect_err("raw query factory accepted a catalog");
         assert!(
             error.to_string().contains("'drasi.query/continuous'"),
             "{error:#}"
@@ -453,7 +453,7 @@ mod tests {
         let registry = plugins.computation_factory_registry()?;
         let registered = registry
             .get(&specification.implementation)
-            .ok_or_else(|| anyhow::anyhow!("native query recipe factory is not registered"))?;
+            .ok_or_else(|| anyhow::anyhow!("query recipe factory is not registered"))?;
         assert!(Arc::ptr_eq(registered, &authoring));
         drop(authoring);
         drop(plugins);

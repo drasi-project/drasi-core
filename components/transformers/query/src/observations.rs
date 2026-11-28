@@ -68,7 +68,7 @@ impl QueryObserver for EvaluatorObserver {
     ) -> Result<Box<dyn QueryObservation>, IndexError> {
         if operation != QueryOperation::Evaluate {
             return Err(IndexError::other(std::io::Error::other(
-                "native query commit observation belongs to the host transaction owner",
+                "query commit observation belongs to the host transaction owner",
             )));
         }
         let observation = self
@@ -91,7 +91,7 @@ struct EvaluationObservation(Option<QueryObservationGuard>);
 impl QueryObservation for EvaluationObservation {
     fn in_scope(&self, work: &mut dyn FnMut()) {
         if let Err(error) = self.in_scope_result(work) {
-            log::error!("Cannot enter native query evaluation observation: {error}");
+            log::error!("Cannot enter query evaluation observation: {error}");
         }
     }
 
@@ -114,7 +114,7 @@ impl QueryObservation for EvaluationObservation {
                 result_count.map(|count| count as u64),
             );
             if let Err(error) = result {
-                log::error!("Cannot finish native query evaluation observation: {error}");
+                log::error!("Cannot finish query evaluation observation: {error}");
             }
         }
     }

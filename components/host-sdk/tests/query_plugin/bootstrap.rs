@@ -37,7 +37,7 @@ pub(crate) async fn connect_relationships(
     let receipt = core
         .apply_desired_state(
             committed.revision,
-            format!("native-query-connect-{}", committed.revision),
+            format!("plugin-query-connect-{}", committed.revision),
             desired,
         )
         .await?;

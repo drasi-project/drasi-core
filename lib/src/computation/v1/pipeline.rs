@@ -284,7 +284,7 @@ impl ComputationPipelineBuilder {
         Ok(endpoint(
             ComponentId::derive_owned(
                 &query.clone(),
-                &format!("pending-native-input/{}", input.clone()),
+                &format!("pending-graph-input/{}", input.clone()),
             )?,
             "unresolved-primary",
         ))
@@ -429,8 +429,7 @@ impl ComputationPipelineBuilder {
                 })
             {
                 return Err(invalid(
-                    "explicit query bootstrap requires enabled bootstrap and native input bindings"
-                        .into(),
+                    "explicit query bootstrap requires enabled bootstrap and input bindings".into(),
                 ));
             }
         }

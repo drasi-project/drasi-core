@@ -13,7 +13,7 @@ use futures::StreamExt;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-const INSTANCE: &str = "postgres-native-libraries";
+const INSTANCE: &str = "postgres-plugin-libraries";
 pub(super) const TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(super) struct Plugins {
@@ -376,7 +376,7 @@ async fn open(
     if let Err(error) = started {
         core.shutdown()
             .await
-            .context("cleanup after rejected native PostgreSQL graph")?;
+            .context("cleanup after rejected PostgreSQL graph")?;
         return Err(error);
     }
     assert_eq!(
@@ -410,7 +410,7 @@ async fn wait_mirrored(database: &Database, expected: &[(i32, &str)], calls: i64
                 .map(|(id, name)| (*id, name.to_string()))
                 .collect::<Vec<_>>();
             let count = count(database).await?;
-            anyhow::ensure!(count <= calls, "native stored procedure repeated an effect");
+            anyhow::ensure!(count <= calls, "stored procedure repeated an effect");
             if actual == expected && count == calls {
                 return Result::<()>::Ok(());
             }
@@ -418,7 +418,7 @@ async fn wait_mirrored(database: &Database, expected: &[(i32, &str)], calls: i64
         }
     })
     .await
-    .context("native PostgreSQL pipeline did not deliver expected rows")?
+    .context("PostgreSQL pipeline did not deliver expected rows")?
 }
 
 async fn end_to_end() -> Result<()> {
@@ -456,10 +456,10 @@ async fn end_to_end() -> Result<()> {
         if tls {
             let encrypted: bool = database.client().query_one(
                 "SELECT bool_and(s.ssl) FROM pg_stat_ssl s JOIN pg_stat_activity a USING(pid)
-                 WHERE a.backend_type='walsender' OR a.application_name='drasi-native-storedproc-postgres'",
+                 WHERE a.backend_type='walsender' OR a.application_name='drasi-plugin-storedproc-postgres'",
                 &[],
             ).await?.get(0);
-            assert!(encrypted, "native source and sink must verify and use TLS");
+            assert!(encrypted, "source and sink must verify and use TLS");
         }
         let hostile = "007'); DROP TABLE person; --";
         database
@@ -598,7 +598,7 @@ async fn storedproc_resumes_partial_batches_and_deduplicates_destination_receipt
         envelope: outputs[0].envelope.clone(),
     };
     let path = directory.path().join("consumer");
-    let mut consumer = sink(&plugins.sink, &database, &path, "native-postgres").await?;
+    let mut consumer = sink(&plugins.sink, &database, &path, "plugin-postgres").await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
     assert!(consumer.handle(input()).await.is_err());
@@ -610,7 +610,7 @@ async fn storedproc_resumes_partial_batches_and_deduplicates_destination_receipt
         .client()
         .batch_execute("UPDATE failure_gate SET enabled=false")
         .await?;
-    let mut consumer = sink(&plugins.sink, &database, &path, "native-postgres").await?;
+    let mut consumer = sink(&plugins.sink, &database, &path, "plugin-postgres").await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
     consumer.handle(input()).await?;
@@ -625,7 +625,7 @@ async fn storedproc_resumes_partial_batches_and_deduplicates_destination_receipt
         &plugins.sink,
         &database,
         &directory.path().join("unconfirmed-local-receipt"),
-        "native-postgres",
+        "plugin-postgres",
     )
     .await?;
     duplicate.initialize(&lifecycle_ctx::initialize()).await?;
@@ -699,7 +699,7 @@ async fn storedproc_retries_only_rolled_back_retryable_sql_outcomes() -> Result<
         &plugins.sink,
         &database,
         &directory.path().join("consumer"),
-        "native-postgres",
+        "plugin-postgres",
     )
     .await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
@@ -775,7 +775,7 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
         .create_consumer_with_inputs(
             component_id(101),
             settings,
-            scope("native-postgres"),
+            scope("plugin-postgres"),
             indexes(&path)?,
             options(),
             sink_inputs()?,
@@ -790,7 +790,7 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
                 loop {
                     let sleeping: bool = database.client().query_one(
                         "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-                         WHERE application_name='drasi-native-storedproc-postgres'
+                         WHERE application_name='drasi-plugin-storedproc-postgres'
                          AND wait_event='PgSleep')", &[],
                     ).await?.get(0);
                     if sleeping { return Result::<()>::Ok(()); }
@@ -828,7 +828,7 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
          END $$;",
         )
         .await?;
-    let mut consumer = sink(&plugins.sink, &database, &path, "native-postgres").await?;
+    let mut consumer = sink(&plugins.sink, &database, &path, "plugin-postgres").await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
     consumer.handle(input()).await?;

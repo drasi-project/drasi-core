@@ -63,7 +63,7 @@ async fn converge(core: &DrasiLib, phase: &str) -> Result<()> {
     .await
     .with_context(|| {
         format!(
-            "{phase}: native graph did not converge; {last_status:?}; observed={:?}",
+            "{phase}: graph did not converge; {last_status:?}; observed={:?}",
             core.computation_control().map(|control| control.observed())
         )
     })?
@@ -89,7 +89,7 @@ async fn managed_update_case() -> Result<()> {
     registry.register_computation_plugin(plugin)?;
     registry.register_computation_plugin(capture_plugin)?;
     let core = DrasiLib::builder()
-        .with_id("native-component-update")
+        .with_id("plugin-component-update")
         .with_component_factories(registry.computation_factory_registry()?)
         .build()
         .await?;

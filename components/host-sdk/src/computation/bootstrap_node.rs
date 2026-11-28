@@ -150,21 +150,21 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                 && specification.configuration_version == self.descriptor.configuration_version
                 && specification.role == ComponentRole::BootstrapProvider
                 && specification.completion.is_none(),
-            "native bootstrap provider implementation, version or role mismatch"
+            "bootstrap provider implementation, version or role mismatch"
         );
         anyhow::ensure!(
             specification
                 .dependencies
                 .keys()
                 .all(|name| self.descriptor.dependencies.contains_key(name)),
-            "native bootstrap provider declares an unsupported dependency"
+            "bootstrap provider declares an unsupported dependency"
         );
         for (name, requirement) in &self.descriptor.dependencies {
             let count = specification.dependencies.get(name).map_or(0, Vec::len);
             anyhow::ensure!(
                 count >= requirement.minimum
                     && requirement.maximum.is_none_or(|maximum| count <= maximum),
-                "native bootstrap provider requires {}{} '{name}' resource(s)",
+                "bootstrap provider requires {}{} '{name}' resource(s)",
                 requirement.minimum,
                 requirement
                     .maximum
@@ -231,7 +231,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                 .ok_or_else(|| {
                     anyhow::anyhow!(
                         "paired bootstrap provider must be connected to the bootstrap input of a \
-                         coordination-capable native source; '{}' is not one",
+                         coordination-capable source; '{}' is not one",
                         request.consumer
                     )
                 })?;

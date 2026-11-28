@@ -71,14 +71,14 @@ pub(crate) fn decode_creation(
             (config.scope.component_id() == Some(&request.id)
                 || factory.capabilities.transactional)
                 && config.scope.role() == Some(factory.role),
-            "native telemetry binding does not match the constructed component"
+            "telemetry binding does not match the constructed component"
         );
         if let Some(request_scope) = &request.scope {
             anyhow::ensure!(
                 request_scope.instance_id == config.scope.instance_id()
                     && request_scope.graph_id == config.scope.graph_id()
                     && request_scope.generation == config.generation,
-                "native telemetry binding does not match construction scope"
+                "telemetry binding does not match construction scope"
             );
         }
         scope = scope.with_component(config.scope.clone(), config.generation);
@@ -148,10 +148,7 @@ pub struct OperationContexts {
 
 impl OperationContexts {
     pub fn require_inputs(&self, total: usize) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.inputs.len() == total,
-            "native input context count mismatch"
-        );
+        anyhow::ensure!(self.inputs.len() == total, "input context count mismatch");
         Ok(())
     }
 
@@ -160,11 +157,11 @@ impl OperationContexts {
         self.inputs
             .get(index)
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("native input context index out of range"))
+            .ok_or_else(|| anyhow::anyhow!("input context index out of range"))
     }
 
     pub fn require_empty_inputs(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.inputs.is_empty(), "unexpected native input contexts");
+        anyhow::ensure!(self.inputs.is_empty(), "unexpected input contexts");
         Ok(())
     }
 }
@@ -182,7 +179,7 @@ pub struct DecodedReply {
 fn encode_contexts(contexts: &[ExecutionContext]) -> anyhow::Result<Vec<ContextEntry>> {
     anyhow::ensure!(
         contexts.len() <= abi::telemetry::MAX_CONTEXTS,
-        "too many native execution contexts"
+        "too many execution contexts"
     );
     contexts
         .iter()
@@ -203,17 +200,17 @@ fn decode_contexts(
 ) -> anyhow::Result<Vec<ExecutionContext>> {
     anyhow::ensure!(
         count <= abi::telemetry::MAX_CONTEXTS && contexts.len() <= count,
-        "too many native execution contexts"
+        "too many execution contexts"
     );
     let mut result = vec![ExecutionContext::default(); count];
     let mut previous = None;
     for entry in contexts {
         anyhow::ensure!(
             entry.index < count && previous.is_none_or(|index| entry.index > index),
-            "native context indices must be unique, ordered and in range"
+            "context indices must be unique, ordered and in range"
         );
         let context = ExecutionContext::decode(&entry.context)?;
-        anyhow::ensure!(!context.is_empty(), "redundant empty native context entry");
+        anyhow::ensure!(!context.is_empty(), "redundant empty context entry");
         result[entry.index] = context;
         previous = Some(entry.index);
     }
@@ -267,7 +264,7 @@ pub fn encode_reply(
     if !contextual {
         anyhow::ensure!(
             outputs.iter().all(ExecutionContext::is_empty),
-            "native execution context transport was not negotiated"
+            "execution context transport was not negotiated"
         );
         return Ok(payload);
     }

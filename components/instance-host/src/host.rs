@@ -384,7 +384,7 @@ impl Shared {
                 runtime: "drasi-lib".into(),
                 package_version: env!("CARGO_PKG_VERSION").into(),
                 capabilities: vec![
-                    "native-management-v1".into(),
+                    "plugin-management-v1".into(),
                     "owned-local-children-v1".into(),
                     "ordered-composition-stop-v1".into(),
                 ],
@@ -905,7 +905,7 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
             shared.phase(HostPhase::Running, None);
             Ok(serde_json::to_value(observation)?)
         }
-        _ => anyhow::bail!("command is not an ordinary host operation"),
+        _ => anyhow::bail!("command is not a plain host operation"),
     }
 }
 

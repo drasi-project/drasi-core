@@ -478,12 +478,12 @@ impl source::source_service_server::SourceService for SourceService {
         let (status, message) = if ingress.is_paused() {
             (
                 source::health_check_response::Status::Degraded,
-                format!("Native {admission} gRPC source is paused"),
+                format!("{admission} gRPC source is paused"),
             )
         } else {
             (
                 source::health_check_response::Status::Healthy,
-                format!("Native {admission} gRPC source is healthy"),
+                format!("{admission} gRPC source is healthy"),
             )
         };
         Ok(Response::new(source::HealthCheckResponse {

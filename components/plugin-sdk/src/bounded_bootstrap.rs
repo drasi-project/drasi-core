@@ -24,7 +24,7 @@ impl TryFrom<BootstrapCompletion> for BoundedBootstrapCuts {
         );
         ensure!(
             completion.watermarks.len() <= crate::abi::bootstrap::MAX_WATERMARKS,
-            "native bootstrap watermark limit exceeded"
+            "bootstrap watermark limit exceeded"
         );
         let mut cuts = BTreeMap::new();
         for watermark in completion.watermarks {

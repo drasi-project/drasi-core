@@ -521,7 +521,7 @@ struct Fixture {
 
 fn definition(kind: Kind, created: &Created) -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
-        "native-output-reads-test",
+        "plugin-output-reads-test",
         "1",
         vec![Arc::new(Factory {
             kind,

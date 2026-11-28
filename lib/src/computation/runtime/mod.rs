@@ -40,7 +40,7 @@ use tokio::sync::{watch, Mutex};
 
 /// Components declared on the builder, accepted when the instance initializes.
 pub(crate) struct InitialDeclarations {
-    pub(crate) native: Vec<Arc<super::instance::PendingComponents>>,
+    pub(crate) graph_batches: Vec<Arc<super::instance::PendingComponents>>,
     pub(crate) graph_factories: Vec<super::components::ComponentBatchDeclaration>,
 }
 
@@ -56,7 +56,7 @@ pub(crate) async fn build(
     >,
 ) -> crate::Result<DrasiLib> {
     let InitialDeclarations {
-        native,
+        graph_batches,
         graph_factories,
     } = declarations;
     let mut core = DrasiLib::new_with_observability(
@@ -65,7 +65,7 @@ pub(crate) async fn build(
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
         observability,
     );
-    for batch in &native {
+    for batch in &graph_batches {
         core.instance_graph.retain_pending(batch.clone());
     }
     if let Some(factory) = query_factory {
@@ -78,10 +78,10 @@ pub(crate) async fn build(
         .map_err(|_| crate::DrasiError::invalid_state("test controls already configured"))?;
     let setup = async {
         core.initialize_with_management(management).await?;
-        for batch in &native {
+        for batch in &graph_batches {
             batch.attach_control(core.instance_graph.get().await?.control());
         }
-        if !config.queries.is_empty() || !native.is_empty() || !graph_factories.is_empty() {
+        if !config.queries.is_empty() || !graph_batches.is_empty() || !graph_factories.is_empty() {
             let owner = core
                 .management
                 .get()
@@ -89,7 +89,7 @@ pub(crate) async fn build(
             let receipt = owner
                 .accept_auto(crate::management::AuthoringOperation::Initial {
                     queries: config.queries.clone(),
-                    native,
+                    graph_batches,
                     graph_factories,
                 })
                 .await?;
@@ -329,7 +329,7 @@ impl Runtime {
         let handle = graph_owner.initialize(graph).await?;
         self.parent
             .set(handle.clone())
-            .map_err(|_| anyhow::anyhow!("native runtime already initialized"))?;
+            .map_err(|_| anyhow::anyhow!("runtime already initialized"))?;
         self.instance_owner
             .set(Arc::downgrade(graph_owner))
             .map_err(|_| anyhow::anyhow!("instance ownership was already attached"))?;
@@ -340,7 +340,7 @@ impl Runtime {
         self.parent
             .get()
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("native runtime is not initialized"))
+            .ok_or_else(|| anyhow::anyhow!("runtime is not initialized"))
     }
     pub(crate) fn query_factory(&self) -> Option<Arc<dyn ComponentFactory>> {
         self.query_factory.get().cloned()
@@ -575,7 +575,7 @@ impl Runtime {
         let status = owner.reconcile().await?;
         anyhow::ensure!(
             status.error.is_none(),
-            "native creation retry failed: {:?}",
+            "creation retry failed: {:?}",
             status.error
         );
         Ok(())
@@ -834,11 +834,9 @@ impl Runtime {
             }
         }
         if !failures.is_empty() {
-            return Err(crate::error::OperationFailures::new(
-                "native component startup failed",
-                failures,
-            )
-            .into());
+            return Err(
+                crate::error::OperationFailures::new("component startup failed", failures).into(),
+            );
         }
         Ok(())
     }
@@ -847,10 +845,10 @@ impl Runtime {
         let control = self.control()?;
         let publication = control.registry_snapshot();
         match self.graph_component_ids(&publication) {
-            Ok(native) if native.is_empty() => {}
-            Ok(native) => match control
+            Ok(graph_batches) if graph_batches.is_empty() => {}
+            Ok(graph_batches) => match control
                 .stop_members(
-                    native
+                    graph_batches
                         .into_iter()
                         .map(|id| {
                             let generation = publication.observed.components[&id].generation;
@@ -864,7 +862,7 @@ impl Runtime {
                 Ok(report) => failures.push(super::v1::LifecycleReportError::Stop(report).into()),
                 Err(error) => failures.push(anyhow::Error::new(error)),
             },
-            Err(error) => failures.push(error.context("listing native components")),
+            Err(error) => failures.push(error.context("listing components")),
         }
         // Declared queries are listed afresh so the sweep sees the
         // configuration as it is when it reaches them.
@@ -877,9 +875,7 @@ impl Runtime {
             }
         }
         if !failures.is_empty() {
-            return Err(
-                crate::error::OperationFailures::new("native stop failed", failures).into(),
-            );
+            return Err(crate::error::OperationFailures::new("stop failed", failures).into());
         }
         Ok(())
     }

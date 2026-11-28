@@ -48,7 +48,7 @@ async fn group(
     barrier: Arc<CommitBarrier>,
 ) -> Result<(Arc<SharedStorageGroup>, [Arc<QosChannel>; 2])> {
     let original = storage(root)
-        .create_indexes("native-transactions", &id("transaction"))
+        .create_indexes("plugin-transactions", &id("transaction"))
         .await?;
     let control: Arc<dyn SessionControl> = Arc::new(HeldCommit {
         inner: original.indexes().session_control.clone(),
@@ -83,7 +83,7 @@ async fn group(
     )?
     .with_cleanup(original.cleanup().context("cleanup")?.clone())
     .with_durability(original.durability());
-    let group = SharedStorageGroup::new("native-transactions", id("transaction"), indexes)?;
+    let group = SharedStorageGroup::new("plugin-transactions", id("transaction"), indexes)?;
     let definition = QosChannelDefinition {
         stream: stream("transaction/out"),
         capacity: NonZeroUsize::new(2).expect("capacity"),
@@ -193,7 +193,7 @@ fn graph_with_sinks(
     let definition = transaction_definition(plugin)?;
     let mut source = StableSource::new()?;
     source.input = Some(input);
-    let mut builder = ComputationGraph::builder("native-transactions")
+    let mut builder = ComputationGraph::builder("plugin-transactions")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,
@@ -284,7 +284,7 @@ async fn separately_loaded_transformer_removes_only_its_owned_state_case() -> Re
         .find(|factory| {
             factory.metadata().implementation.name.as_ref() == "fixture/stateful-transformer"
         })
-        .context("missing stateful transformer in native recovery fixture")?;
+        .context("missing stateful transformer in recovery fixture")?;
     let directory = directory()?;
     let state_file = directory.path().join("component-state");
     let unrelated = directory.path().join("unrelated-state");
@@ -303,7 +303,7 @@ async fn separately_loaded_transformer_removes_only_its_owned_state_case() -> Re
         .is_err());
     assert!(state_file.exists());
     transformer.stop(&crate::hooks::stop_ctx()).await?;
-    assert!(state_file.exists(), "ordinary stop must preserve state");
+    assert!(state_file.exists(), "plain stop must preserve state");
     transformer.dispose(&crate::hooks::erase_ctx()).await?;
     assert!(!state_file.exists());
     assert_eq!(std::fs::read(&unrelated)?, b"unrelated");
@@ -343,7 +343,7 @@ async fn delivery_channels(
     let mut channels = Vec::new();
     for name in ["left", "right"] {
         let indexes = storage(&root.join("journals"))
-            .create_indexes("native-transactions", &id(name))
+            .create_indexes("plugin-transactions", &id(name))
             .await?;
         let channel = QosChannel::persistent(
             QosChannelDefinition {
@@ -403,7 +403,7 @@ async fn consumer_state(
 ) -> Result<Option<ElementValue>> {
     let transaction = drasi_core::computation::ComputationTransaction::try_new(
         storage(root)
-            .create_indexes("native-transactions", consumer)
+            .create_indexes("plugin-transactions", consumer)
             .await?,
     )?;
     // Transaction state encodes the canonical UUID text, not its raw UUID bytes.
@@ -460,8 +460,8 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
                             id(name),
                             configuration,
                             Scope {
-                                instance_id: "native-transactions".into(),
-                                graph_id: "native-transactions".into(),
+                                instance_id: "plugin-transactions".into(),
+                                graph_id: "plugin-transactions".into(),
                                 generation,
                             },
                             super::storage(&root.join("consumers")),
@@ -559,7 +559,7 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
 fn assert_rows(seen: &Mutex<Vec<ChangeEnvelope>>, sequence: u64) -> Result<()> {
     let captured = seen
         .lock()
-        .map_err(|_| anyhow::anyhow!("native shared capture lock poisoned"))?;
+        .map_err(|_| anyhow::anyhow!("shared capture lock poisoned"))?;
     assert_eq!(captured.len(), sequence as usize * 2);
     for (index, envelope) in captured.iter().enumerate() {
         let element = row(envelope)?;
@@ -670,7 +670,7 @@ async fn shared_crash_child() -> Result<()> {
     let control = run.control();
     tokio::time::timeout(TIMEOUT, async {
         tokio::select! {
-            result = run => anyhow::bail!("native graph ended before crash boundary: {result:?}"),
+            result = run => anyhow::bail!("graph ended before crash boundary: {result:?}"),
             inspected = async {
                 assert_eq!(control.startup_report().await?.summary, OperationSummary::Completed);
                 barrier.armed.store(true, Ordering::Release);
@@ -709,7 +709,7 @@ async fn shared_transaction_survives_process_exit_at_commit() -> Result<()> {
             if std::time::Instant::now() > deadline {
                 child.kill()?;
                 let output = child.wait_with_output()?;
-                anyhow::bail!("native shared crash child timed out: {output:?}");
+                anyhow::bail!("shared crash child timed out: {output:?}");
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

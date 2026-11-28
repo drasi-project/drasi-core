@@ -526,7 +526,7 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
             .build()?;
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
-            .with_id("postgres-native-binding")
+            .with_id("postgres-plugin-binding")
             .with_components(batch)
             .build()
             .await?;

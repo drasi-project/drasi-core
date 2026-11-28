@@ -139,18 +139,16 @@ impl HostAdmission {
             || raw.report_failure.is_none()
             || raw.describe.is_none()
         {
-            return Err(Failure::protocol("incomplete native admission capability"));
+            return Err(Failure::protocol("incomplete admission capability"));
         }
         let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context))? };
         if description.len() > abi::MAX_METADATA_BYTES {
-            return Err(Failure::protocol(
-                "native admission description is too large",
-            ));
+            return Err(Failure::protocol("admission description is too large"));
         }
         let identity: GraphProducerIdentity = wire::decode(&description)?;
         if !identity.persistent() || identity.incarnation().is_nil() {
             return Err(Failure::protocol(
-                "native admission requires a persistent producer identity",
+                "admission requires a persistent producer identity",
             ));
         }
         unsafe { raw.retain.expect("validated")(raw.context) };
@@ -227,7 +225,7 @@ impl HostAdmission {
         // Waiting here is side-effect free: nothing has reached the host yet.
         let _slot = self.slots.acquire().await.map_err(|_| AdmissionError {
             kind: AdmissionErrorKind::Closed,
-            message: "native admission capability closed".into(),
+            message: "admission capability closed".into(),
         })?;
         let operation = self.begin(code, input, uncertainty)?;
         let after = |error: String| AdmissionError {
@@ -419,7 +417,7 @@ impl HostAdmission {
         let contextual = !input.execution_context.is_empty() || !operation.is_empty();
         if contextual && !self.contextual {
             return Err(invalid(
-                "native admission execution context transport was not negotiated",
+                "admission execution context transport was not negotiated",
             ));
         }
         let payload = if contextual {

@@ -1263,11 +1263,11 @@ async fn run_cli_inner() -> anyhow::Result<()> {
             println!(
                 "stockroom [totals|totals-filtered|audit|join|sustained|normalize|reorders|stream|callback]"
             );
-            println!("stockroom plugins <native-library-directory> [http-port] [sse-port] (requires --features plugins)");
+            println!("stockroom plugins <plugin-library-directory> [http-port] [sse-port] (requires --features plugins)");
             println!(
-                "stockroom webhook <native-library-directory> <url> (requires --features plugins)"
+                "stockroom webhook <plugin-library-directory> <url> (requires --features plugins)"
             );
-            println!("stockroom live <native-library-directory> (requires --features plugins)");
+            println!("stockroom live <plugin-library-directory> (requires --features plugins)");
             println!("stockroom chain [--no-bootstrap]");
             println!(
                 "stockroom --state <directory> [--hold-alerts] (requires --features persistence)"
@@ -1311,7 +1311,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
     let plugin_directory = if matches!(mode.as_deref(), Some("plugins" | "webhook" | "live")) {
         Some(PathBuf::from(
             args.next()
-                .context("this mode requires a native library directory")?,
+                .context("this mode requires a library directory")?,
         ))
     } else {
         None
@@ -1368,14 +1368,14 @@ async fn run_cli_inner() -> anyhow::Result<()> {
     let (core, view, mut events, mut health) = build_application(path, scenario, plugins).await?;
     let work = async {
         if mode.as_deref() == Some("live") {
-            let directory = plugin_directory.as_deref().context("missing native library directory")?;
+            let directory = plugin_directory.as_deref().context("missing library directory")?;
             #[cfg(feature = "plugins")]
             return network::watch_destination(&core, directory, &mut shutdown, &mut health).await;
             #[cfg(not(feature = "plugins"))]
             anyhow::bail!("live {} requires --features plugins", directory.display());
         }
         if let Some(url) = webhook_url {
-            let directory = plugin_directory.as_deref().context("missing native library directory")?;
+            let directory = plugin_directory.as_deref().context("missing library directory")?;
             #[cfg(feature = "plugins")]
             network::add_webhook(&core, directory, &url).await?;
             #[cfg(not(feature = "plugins"))]

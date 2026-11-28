@@ -243,7 +243,7 @@ impl MySqlSource {
                 && !matches!(self.config.start, MySqlStartPosition::Snapshot { .. })
                 && self.progress.is_none()
                 && !self.config.table_keys.is_empty(),
-            "positional MySQL requires ordinary rows, explicit @N keys and no coordinated snapshot"
+            "positional MySQL requires plain rows, explicit @N keys and no coordinated snapshot"
         );
         for keys in &self.config.table_keys {
             catalog::positional_keys(&self.config, &keys.table, 4096)?;
@@ -1425,7 +1425,7 @@ impl MySqlSource {
             // settles: nothing is read or emitted after exit.
             drop(worker);
             if let Err(error) = &result {
-                log::error!("Native MySQL replication stopped: {error:#}");
+                log::error!("MySQL replication stopped: {error:#}");
                 if let Some(status) = status {
                     status(SourceStatus::Failed(format!("{error:#}")));
                 }
@@ -1528,13 +1528,13 @@ impl MySqlSource {
         let receiver = self
             .receiver
             .as_mut()
-            .context("native MySQL source is not running")?;
+            .context("MySQL source is not running")?;
         if let Some(envelope) = receiver.recv().await {
             return Ok(Some(envelope));
         }
         match join_owned_worker(self.worker.get_mut(), self.config.timeout()).await? {
             WorkerCompletion::Completed(Err(error)) => Err(error),
-            _ => anyhow::bail!("native MySQL replication ended; stop and restart the source"),
+            _ => anyhow::bail!("MySQL replication ended; stop and restart the source"),
         }
     }
 }
@@ -1545,7 +1545,7 @@ impl Drop for MySqlSource {
         self.shutdown.send_replace(Shutdown::Abort);
         if let Some(worker) = self.worker.get_mut() {
             worker.abort();
-            log::warn!("Native MySQL source dropped without awaited worker cleanup");
+            log::warn!("MySQL source dropped without awaited worker cleanup");
         }
     }
 }
@@ -2246,7 +2246,7 @@ impl Worker {
             Ok(found) => found,
             Err(error) if errors::is_transient(&error) => return Err(error),
             Err(error) => {
-                log::warn!("Native MySQL skips new table {table}: {error:#}");
+                log::warn!("MySQL skips new table {table}: {error:#}");
                 self.decoder.skip_table(table);
                 return Ok(());
             }
@@ -2255,7 +2255,7 @@ impl Worker {
         match tables.remove(&table) {
             Some(columns) => self.decoder.include_table(table, columns)?,
             None => {
-                log::warn!("Native MySQL skips new table {table}: it cannot be captured");
+                log::warn!("MySQL skips new table {table}: it cannot be captured");
                 self.decoder.skip_table(table);
                 return Ok(());
             }

@@ -467,7 +467,7 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
                 .start(&crate::computation::test_hooks::start_ctx())
                 .await
                 .is_err(),
-            "a panic must quarantine the original native instance"
+            "a panic must quarantine the original instance"
         );
 
         let mut malformed = factory.create_component_with_identity(

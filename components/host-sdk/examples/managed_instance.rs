@@ -17,7 +17,7 @@ use drasi_lib::{management::DesiredInstance, DrasiLib};
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     anyhow::ensure!(args.len() == 5 || args.len() == 7,
-        "usage: managed_instance <trusted-native-library> <database> <32-byte-key-file> <instance-id> [desired.json request-id]");
+        "usage: managed_instance <trusted-plugin-library> <database> <32-byte-key-file> <instance-id> [desired.json request-id]");
     let key = std::fs::read(&args[3]).context("read externally provisioned key")?;
     let key: [u8; 32] = key
         .try_into()

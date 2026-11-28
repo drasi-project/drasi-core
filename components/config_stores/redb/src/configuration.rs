@@ -167,7 +167,7 @@ impl RedbConfigurationStore {
                         version,
                         UUID_CONFIGURATION_FORMAT | UUID_EXPIRING_CONFIGURATION_FORMAT
                     ),
-                    "unsupported configuration database format {version}; this release reads formats {UUID_CONFIGURATION_FORMAT} and {UUID_EXPIRING_CONFIGURATION_FORMAT}. Databases written by earlier releases, including legacy source and reaction records, are not migrated: use a fresh database"
+                    "unsupported configuration database format {version}; this release reads formats {UUID_CONFIGURATION_FORMAT} and {UUID_EXPIRING_CONFIGURATION_FORMAT}. Databases written by earlier releases, including their source and reaction records, are not migrated: use a fresh database"
                 );
                 version
             } else {

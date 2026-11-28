@@ -59,15 +59,15 @@ impl Certificates {
             ))
             .with_entrypoint("/bin/sh")
             .with_env_var("POSTGRES_PASSWORD", "postgres")
-            .with_copy_to("/tmp/native-server.crt", self.server.as_bytes().to_vec())
-            .with_copy_to("/tmp/native-server.key", self.key.as_bytes().to_vec())
+            .with_copy_to("/tmp/plugin-server.crt", self.server.as_bytes().to_vec())
+            .with_copy_to("/tmp/plugin-server.key", self.key.as_bytes().to_vec())
             .with_cmd([
                 "-c",
-                "chown postgres:postgres /tmp/native-server.key && \
-                 chmod 600 /tmp/native-server.key && \
+                "chown postgres:postgres /tmp/plugin-server.key && \
+                 chmod 600 /tmp/plugin-server.key && \
                  exec docker-entrypoint.sh postgres -c wal_level=logical \
                  -c wal_sender_timeout=1500 -c ssl=on \
-                 -c ssl_cert_file=/tmp/native-server.crt -c ssl_key_file=/tmp/native-server.key",
+                 -c ssl_cert_file=/tmp/plugin-server.crt -c ssl_key_file=/tmp/plugin-server.key",
             ])
             .start()
             .await?;
@@ -98,7 +98,7 @@ fn generated_tls_chain_is_accepted_by_openssl_and_rejects_an_unrelated_ca() -> R
             .arg(authority)
             .arg(&server)
             .output()
-            .context("native TLS fixture checks require the OpenSSL command-line tool")?;
+            .context("TLS fixture checks require the OpenSSL command-line tool")?;
         assert_eq!(
             output.status.success(),
             valid,
@@ -146,7 +146,7 @@ pub(super) async fn retired(database: &Database) -> Result<()> {
         }
     })
     .await
-    .context("native TLS sessions did not retire")?
+    .context("TLS sessions did not retire")?
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -7,7 +7,7 @@ use futures_util::poll;
 use sdk::Factory as _;
 use std::sync::{atomic::AtomicBool, OnceLock};
 
-const GRAPH: &str = "native-consumer-progress";
+const GRAPH: &str = "plugin-consumer-progress";
 fn id(value: u128) -> ComponentId {
     component_id(value)
 }
@@ -17,8 +17,8 @@ fn named_id(value: &str) -> ComponentId {
         "producer" => 749,
         "first" => 451,
         "second" => 768,
-        "native-sink-0" => 1100,
-        "native-sink-1" => 1101,
+        "plugin-sink-0" => 1100,
+        "plugin-sink-1" => 1101,
         "first-sink-0" => 1200,
         "first-sink-1" => 1201,
         "second-sink-0" => 1202,
@@ -72,7 +72,7 @@ fn sink_factory(plugin: &PluginLibrary, completion: SinkCompletion) -> Arc<Plugi
                     .name
                     .starts_with("fixture/input-progress-")
         })
-        .expect("native sink fixture")
+        .expect("sink fixture")
         .clone()
 }
 fn owners() -> Arc<ConsumerProgressSet> {
@@ -347,7 +347,7 @@ async fn consumer_progress_rejects_missing_substituted_conflicting_and_mutating_
             )
             .is_err());
     }
-    for (role, legacy) in [
+    for (role, flag) in [
         (ComponentRole::Sink, false),
         (ComponentRole::Service, false),
         (ComponentRole::Source, true),
@@ -356,7 +356,7 @@ async fn consumer_progress_rejects_missing_substituted_conflicting_and_mutating_
         assert!(sdk::PluginDefinition::new(
             "fixture/invalid",
             "1",
-            vec![Arc::new(fixture::Factory(role, legacy))],
+            vec![Arc::new(fixture::Factory(role, flag))],
             vec![GraphChangeCodec::schema()],
         )
         .is_err());
@@ -1196,7 +1196,7 @@ mod graph_fanout {
     }
 
     async fn graph_case(
-        native: &PluginLibrary,
+        library: &PluginLibrary,
         instance: &str,
         binding: BindingCase,
     ) -> anyhow::Result<()> {
@@ -1232,7 +1232,7 @@ mod graph_fanout {
                 .map(|index| {
                     QuerySourceProgress::new(
                         graph_id.clone(),
-                        named_id(&format!("native-sink-{index}")),
+                        named_id(&format!("plugin-sink-{index}")),
                     )
                     .map(Arc::new)
                 })
@@ -1246,7 +1246,7 @@ mod graph_fanout {
                 id(749),
                 members,
             )?);
-            let proxy = factory(native, ComponentRole::Transformer)
+            let proxy = factory(library, ComponentRole::Transformer)
                 .create_component_with_input_progress(
                     id(749),
                     json!({"mode":"fanout"}),
@@ -1309,13 +1309,13 @@ mod graph_fanout {
                     );
             }
             for (index, owner) in sink_owners.iter().enumerate() {
-                let name = format!("native-sink-{index}");
+                let name = format!("plugin-sink-{index}");
                 let completion = if index == 0 && binding == BindingCase::Accepted {
                     SinkCompletion::Accepted
                 } else {
                     SinkCompletion::Handled
                 };
-                let factory = sink_factory(native, completion);
+                let factory = sink_factory(library, completion);
                 let sink = if index == 0
                     && matches!(binding, BindingCase::Untracked | BindingCase::Accepted)
                 {
@@ -1380,7 +1380,7 @@ mod graph_fanout {
                 let rejection = match batch {
                     Err(error) => format!("{error:#}"),
                     Ok(_) => {
-                        anyhow::bail!("invalid native input boundary was accepted: {binding:?}")
+                        anyhow::bail!("invalid input boundary was accepted: {binding:?}")
                     }
                 };
                 let expected = if binding == BindingCase::Substitute {
@@ -1513,7 +1513,7 @@ mod graph_fanout {
             }
             remote
                 .as_ref()
-                .context("native producer")?
+                .context("producer")?
                 .unit(
                     abi::operation::CONTROL,
                     &command(
@@ -1535,9 +1535,9 @@ mod graph_fanout {
         })
         .await;
         let cleanup = tokio::time::timeout(TIMEOUT, core.shutdown()).await;
-        result.context("native transformer graph qualification timed out")??;
+        result.context("transformer graph qualification timed out")??;
         cleanup.context("DrasiLib shutdown timed out")??;
-        let remote = remote.context("native producer was not constructed")?;
+        let remote = remote.context("producer was not constructed")?;
         if binding == BindingCase::Tracked {
             anyhow::ensure!(source_stops.load(Ordering::SeqCst) == 1);
             for (_, name, receiver, stops) in &mut captures {
@@ -1569,13 +1569,13 @@ mod graph_fanout {
 
     #[tokio::test(flavor = "current_thread")]
     async fn input_progress_proxy_never_publishes_on_its_own() -> anyhow::Result<()> {
-        for native in [
+        for library in [
             plugin()?,
             super::super::super::factory::recovery_tests::recovery_fixture()?,
         ] {
             let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
             let before = sdk::progress::encode_snapshot(&owner.snapshot())?;
-            let mut sink = sink_factory(&native, SinkCompletion::Handled)
+            let mut sink = sink_factory(&library, SinkCompletion::Handled)
                 .create_component_with_input_progress(
                     id(101),
                     json!({"mode":"fanout"}),
@@ -1618,12 +1618,12 @@ mod graph_fanout {
 
     #[tokio::test(flavor = "current_thread")]
     async fn input_progress_factory_resolves_a_real_checkpoint_resource() -> anyhow::Result<()> {
-        for native in [
+        for library in [
             plugin()?,
             super::super::super::factory::recovery_tests::recovery_fixture()?,
         ] {
             for wrong_type in [false, true] {
-                let factory = sink_factory(&native, SinkCompletion::Handled);
+                let factory = sink_factory(&library, SinkCompletion::Handled);
                 let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
                 let resource = ResourceId::try_new("input-progress")?;
                 let mut specification = factory.specification(id(101), json!({"mode":"fanout"}))?;
@@ -1711,7 +1711,7 @@ mod graph_fanout {
     }
 
     async fn qualify(flavor: &str) -> anyhow::Result<()> {
-        for (linked, native) in [
+        for (linked, library) in [
             (true, plugin()?),
             (
                 false,
@@ -1725,8 +1725,8 @@ mod graph_fanout {
                 BindingCase::Accepted,
             ] {
                 graph_case(
-                    &native,
-                    &format!("native-transformer-{flavor}-{linked}-{binding:?}"),
+                    &library,
+                    &format!("plugin-transformer-{flavor}-{linked}-{binding:?}"),
                     binding,
                 )
                 .await

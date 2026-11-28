@@ -36,7 +36,7 @@ impl Runtime {
     pub(crate) async fn managed_components(
         self: &Arc<Self>,
         query_records: &[QueryRecord],
-        native: &DesiredTopology,
+        graph_topology: &DesiredTopology,
         previous: &DesiredTopology,
         factories: &FactoryRegistry,
         updates: &[crate::management::AcceptedComponentUpdate],
@@ -47,7 +47,7 @@ impl Runtime {
             definition: crate::management::DesiredInstance::default().topology,
             bindings: TopologyBindings::default(),
         };
-        let mut projected: BTreeMap<_, _> = native
+        let mut projected: BTreeMap<_, _> = graph_topology
             .components
             .iter()
             .map(|component| {

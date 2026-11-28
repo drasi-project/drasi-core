@@ -88,7 +88,7 @@ async fn query(
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
-        .context("indexed native query")?;
+        .context("indexed query")?;
     let mut query = factory.create_component_with_processing(
         ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?,
         serde_json::json!({
@@ -221,15 +221,15 @@ async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<(
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
             })
-            .context("indexed native query")?;
+            .context("indexed query")?;
         let query_id = ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?;
         let output = OutputPartition::Component(query_id.clone());
         let mut query = factory.create_component_with_processing(
             query_id.clone(),
             serde_json::json!({"query":"MATCH (n:Item) RETURN n.name AS name"}),
             drasi_plugin_sdk::Scope {
-                instance_id: "native-garnet-capabilities".into(),
-                graph_id: "native-garnet-capabilities".into(),
+                instance_id: "plugin-garnet-capabilities".into(),
+                graph_id: "plugin-garnet-capabilities".into(),
                 generation: 1,
             },
             provider.clone(),
@@ -243,7 +243,7 @@ async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<(
         query.stop(&lifecycle_contexts::stop()).await?;
         drop(query);
         let indexes = provider
-            .create_indexes("native-garnet-capabilities", &query_id)
+            .create_indexes("plugin-garnet-capabilities", &query_id)
             .await?;
         let checkpoint = indexes.checkpoint_store().context("Garnet checkpoints")?;
         ensure!(checkpoint.read_all_checkpoints().await?.is_empty());

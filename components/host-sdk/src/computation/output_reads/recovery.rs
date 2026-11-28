@@ -49,9 +49,7 @@ impl PluginQueryProvider {
                 generation,
                 config_hash,
             } => self.view(snapshot, retained, generation, config_hash),
-            _ => Err(invalid(
-                "native query view transfer returned another read kind",
-            )),
+            _ => Err(invalid("query view transfer returned another read kind")),
         }
     }
 }

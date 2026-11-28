@@ -27,7 +27,7 @@ use std::time::Duration;
 use testcontainers::{runners::AsyncRunner, ContainerAsync, GenericImage, ImageExt};
 
 const TABLE: &str = "conformance_progress";
-const PASSWORD: &str = "native-test";
+const PASSWORD: &str = "plugin-test";
 
 struct Database {
     _container: ContainerAsync<GenericImage>,

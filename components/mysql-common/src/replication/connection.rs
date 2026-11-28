@@ -399,15 +399,12 @@ impl Connection {
             hello.protocol_version() == 10
                 && hello.maria_db_server_version_parsed().is_none()
                 && hello.capabilities().contains(FLAGS),
-            "native MySQL requires protocol 4.1 with plugin authentication"
+            "MySQL requires protocol 4.1 with plugin authentication"
         );
         let version = hello
             .server_version_parsed()
             .context("invalid MySQL server version")?;
-        anyhow::ensure!(
-            version >= (5, 7, 9),
-            "native SQL requires MySQL 5.7.9 or newer"
-        );
+        anyhow::ensure!(version >= (5, 7, 9), "SQL requires MySQL 5.7.9 or newer");
         let mut plugin = AuthPlugin::from_bytes(
             hello
                 .auth_plugin_name_ref()
@@ -460,13 +457,13 @@ impl Connection {
             ) && config.tls_ca_pem.is_none()
             {
                 log::warn!(
-                    "Native MySQL TLS does not verify the server certificate or hostname; \
+                    "MySQL TLS does not verify the server certificate or hostname; \
                      configure require_verify_full and a trusted CA for remote connections"
                 );
                 connector.danger_accept_invalid_certs(true);
             } else if config.ssl_mode != MySqlTlsMode::RequireVerifyFull {
                 log::warn!(
-                    "Native MySQL TLS verifies the certificate chain but not the hostname; \
+                    "MySQL TLS verifies the certificate chain but not the hostname; \
                      configure require_verify_full to verify the server identity"
                 );
             }
@@ -499,7 +496,7 @@ impl Connection {
             packets.stream = Box::new(connector.connect(&config.host, packets.stream).await?);
         } else {
             log::warn!(
-                "Native MySQL connection is not encrypted; disabled and if_available modes \
+                "MySQL connection is not encrypted; disabled and if_available modes \
                  can send database traffic without TLS. Use require_verify_full for remote connections"
             );
         }

@@ -38,10 +38,10 @@ pub(super) async fn least_privilege(dynamic: bool) -> Result<()> {
     ensure!(db.reader_sql("SET NOCOUNT ON; SELECT CONCAT(IS_MEMBER(N'db_owner'),N'/',IS_SRVROLEMEMBER(N'sysadmin'),N'/',HAS_PERMS_BY_NAME(N'{{schema_name}}.ReadOnlyItems',N'OBJECT',N'INSERT'),N'/',HAS_PERMS_BY_NAME(N'cdc',N'SCHEMA',N'SELECT'))")? == "0/0/0/0",
         "standalone reader is overprivileged; least-privilege proof would be invalid");
     ensure!(db.application_sql("SET NOCOUNT ON; SELECT CONCAT(IS_MEMBER(N'db_owner'),N'/',IS_SRVROLEMEMBER(N'sysadmin'),N'/',HAS_PERMS_BY_NAME(N'{{schema_name}}.Items',N'OBJECT',N'INSERT'),N'/',HAS_PERMS_BY_NAME(DB_NAME(),N'DATABASE',N'CREATE TABLE'))")? == "0/0/0/0",
-        "normal native SQL Server credentials must not be administrator or data writer");
+        "normal SQL Server credentials must not be administrator or data writer");
     ensure!(db.sql("SET NOCOUNT ON; SELECT is_tracked_by_cdc FROM sys.tables WHERE object_id=OBJECT_ID(N'{{schema_name}}.ReadOnlyItems')")? == "0","standalone fixture unexpectedly uses CDC");
-    let native = plugins(dynamic)?;
-    let factory = native[1]
+    let plugin = plugins(dynamic)?;
+    let factory = plugin[1]
         .bootstrap_factories()
         .iter()
         .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/snapshot")
@@ -127,8 +127,8 @@ const SOURCE_LOCKED: &str = "SET NOCOUNT ON; SELECT CASE WHEN EXISTS(SELECT 1 FR
 
 pub(super) async fn concurrent_cut_and_cleanup(dynamic: bool) -> Result<()> {
     let mut db = Database::new().await?;
-    let native = plugins(dynamic)?;
-    let factory = native[1]
+    let plugin = plugins(dynamic)?;
+    let factory = plugin[1]
         .bootstrap_factories()
         .iter()
         .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/bootstrap")
@@ -320,14 +320,14 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
           SET @i=@i+1;
         END; COMMIT;",
     )?;
-    let native = plugins(dynamic)?;
+    let plugin = plugins(dynamic)?;
     for coordinated in [false, true] {
         let name = if coordinated {
             "drasi.mssql/bootstrap"
         } else {
             "drasi.mssql/snapshot"
         };
-        let factory = native[1]
+        let factory = plugin[1]
             .bootstrap_factories()
             .iter()
             .find(|f| f.metadata().implementation.name.as_ref() == name)
@@ -426,7 +426,7 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
         "ALTER TABLE {{schema}}.ReadOnlyItems ALTER COLUMN note nvarchar(max) NULL;
         UPDATE {{schema}}.ReadOnlyItems SET note=REPLICATE(N'界',2000) WHERE id=1;",
     )?;
-    let factory = native[1]
+    let factory = plugin[1]
         .bootstrap_factories()
         .iter()
         .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/snapshot")

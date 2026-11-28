@@ -24,7 +24,7 @@ unsafe extern "C" fn context(state: *mut c_void, input: BorrowedBytes) -> Reply 
             .ok_or_else(|| {
                 Failure::new(
                     abi::status::UNSUPPORTED,
-                    "native factory does not declare activation credentials",
+                    "factory does not declare activation credentials",
                 )
             })?
             .activation_credential_context(&request)

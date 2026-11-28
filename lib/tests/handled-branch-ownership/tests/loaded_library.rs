@@ -75,53 +75,53 @@ impl LoadedLibrary {
             return Err(status);
         }
         Ok(Input {
-            native: self,
+            plugin: self,
             input,
         })
     }
 }
 
 struct Input<'a> {
-    native: &'a LoadedLibrary,
+    plugin: &'a LoadedLibrary,
     input: *mut c_void,
 }
 
 impl<'a> Input<'a> {
     fn try_clone(&self) -> Result<Self, u32> {
         let mut input = ptr::null_mut();
-        let status = unsafe { (self.native.clone_input)(self.input, &mut input) };
+        let status = unsafe { (self.plugin.clone_input)(self.input, &mut input) };
         if status != protocol::OK {
             assert!(input.is_null());
             return Err(status);
         }
         Ok(Self {
-            native: self.native,
+            plugin: self.plugin,
             input,
         })
     }
 
     fn emit(&self) -> Result<Output<'a>, u32> {
         let mut reply = MaybeUninit::uninit();
-        let status = unsafe { (self.native.emit)(self.input, reply.as_mut_ptr()) };
+        let status = unsafe { (self.plugin.emit)(self.input, reply.as_mut_ptr()) };
         if status != protocol::OK {
             return Err(status);
         }
         Ok(Output {
             reply: unsafe { reply.assume_init() },
-            _native: self.native,
+            _plugin: self.plugin,
         })
     }
 }
 
 impl Drop for Input<'_> {
     fn drop(&mut self) {
-        unsafe { (self.native.destroy)(self.input) };
+        unsafe { (self.plugin.destroy)(self.input) };
     }
 }
 
 struct Output<'a> {
     reply: Reply,
-    _native: &'a LoadedLibrary,
+    _plugin: &'a LoadedLibrary,
 }
 
 impl Output<'_> {
@@ -155,10 +155,10 @@ fn rig(records: usize) -> Rig {
 
 #[test]
 fn retained_input_and_reply_preserve_original_host_start() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (registry, clock) = rig(64);
     let source = registry.start().unwrap();
-    let input = native.retain(&registry, source.token(), 41).unwrap();
+    let input = plugin.retain(&registry, source.token(), 41).unwrap();
     drop(source);
     clock.store(100_000_000, Ordering::Release);
     let clone = input.try_clone().unwrap();
@@ -188,11 +188,11 @@ fn retained_input_and_reply_preserve_original_host_start() {
 
 #[test]
 fn failed_decode_or_cancelled_work_releases_owned_buffers() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (registry, _) = rig(64);
     for emit in [false, true] {
         let source = registry.start().unwrap();
-        let input = native.retain(&registry, source.token(), 1).unwrap();
+        let input = plugin.retain(&registry, source.token(), 1).unwrap();
         drop(source);
         if emit {
             let rejected_reply = input.emit().unwrap();
@@ -208,10 +208,10 @@ fn failed_decode_or_cancelled_work_releases_owned_buffers() {
 
 #[test]
 fn capacity_failure_does_not_acquire_an_unaccounted_lease() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (registry, _) = rig(4);
     let source = registry.start().unwrap();
-    let input = native.retain(&registry, source.token(), 10).unwrap();
+    let input = plugin.retain(&registry, source.token(), 10).unwrap();
     let clone = input.try_clone().unwrap();
     assert_eq!(registry.diagnostics().unwrap().records, 4);
     let untracked_output = clone.emit().unwrap();
@@ -230,11 +230,11 @@ fn capacity_failure_does_not_acquire_an_unaccounted_lease() {
 
 #[test]
 fn host_context_outlives_graph_owner_until_last_release() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (registry, _) = rig(64);
     let weak = Arc::downgrade(&registry);
     let source = registry.start().unwrap();
-    let input = native.retain(&registry, source.token(), 0).unwrap();
+    let input = plugin.retain(&registry, source.token(), 0).unwrap();
     drop(source);
     registry.retire().unwrap();
     drop(registry);
@@ -249,18 +249,18 @@ fn host_context_outlives_graph_owner_until_last_release() {
 
 #[test]
 fn stale_and_foreign_tokens_fail_across_the_actual_library_boundary() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (one, _) = rig(64);
     let (two, _) = rig(64);
     let source = one.start().unwrap();
     let stale = source.token();
     assert!(matches!(
-        native.retain(&two, stale, 1),
+        plugin.retain(&two, stale, 1),
         Err(protocol::INVALID)
     ));
     drop(source);
     assert!(matches!(
-        native.retain(&one, stale, 1),
+        plugin.retain(&one, stale, 1),
         Err(protocol::INVALID)
     ));
     assert!(matches!(one.acquire(stale), Err(Error::Invalid)));
@@ -270,10 +270,10 @@ fn stale_and_foreign_tokens_fail_across_the_actual_library_boundary() {
 
 #[test]
 fn rejected_output_keeps_only_the_existing_input_owner() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (registry, _) = rig(64);
     let source = registry.start().unwrap();
-    let input = native.retain(&registry, source.token(), u64::MAX).unwrap();
+    let input = plugin.retain(&registry, source.token(), u64::MAX).unwrap();
     drop(source);
     assert!(matches!(input.emit(), Err(protocol::INVALID)));
     assert_eq!(registry.diagnostics().unwrap().records, 2);
@@ -283,10 +283,10 @@ fn rejected_output_keeps_only_the_existing_input_owner() {
 
 #[test]
 fn disabled_timing_transforms_without_registry_activity_or_callback_retention() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (registry, _) = rig(64);
     let weak = Arc::downgrade(&registry);
-    let input = native.retain(&registry, Token::default(), 10).unwrap();
+    let input = plugin.retain(&registry, Token::default(), 10).unwrap();
     assert_eq!(registry.diagnostics().unwrap(), Default::default());
     drop(registry);
     assert!(weak.upgrade().is_none());
@@ -300,10 +300,10 @@ fn disabled_timing_transforms_without_registry_activity_or_callback_retention() 
 
 #[test]
 fn host_receive_capacity_failure_releases_the_foreign_reply() {
-    let native = LoadedLibrary::load();
+    let plugin = LoadedLibrary::load();
     let (registry, _) = rig(3);
     let source = registry.start().unwrap();
-    let input = native.retain(&registry, source.token(), 1).unwrap();
+    let input = plugin.retain(&registry, source.token(), 1).unwrap();
     drop(source);
     let output = input.emit().unwrap();
     assert_eq!(output.value(), 2);
@@ -326,8 +326,8 @@ fn concurrent_transfers_and_completion_share_one_receipt() {
             let registry = registry.clone();
             let source = source.clone();
             std::thread::spawn(move || {
-                let native = LoadedLibrary::load();
-                let input = native.retain(&registry, source.token(), 1).unwrap();
+                let plugin = LoadedLibrary::load();
+                let input = plugin.retain(&registry, source.token(), 1).unwrap();
                 let output = input.emit().unwrap();
                 let received = registry.acquire(output.reply.token).unwrap();
                 drop((input, output));
@@ -420,10 +420,10 @@ mod production {
 
     #[tokio::test(start_paused = true)]
     async fn actual_shared_tracker_keeps_timing_through_input_and_reply() {
-        let native = LoadedLibrary::load();
+        let plugin = LoadedLibrary::load();
         let tracker = HandledBranchTracker::new(Default::default()).unwrap();
         let origin = tracker.start().unwrap();
-        let input = native
+        let input = plugin
             .retain_host(host(&tracker), token(origin.token().unwrap()), 41)
             .unwrap();
         drop(origin);
@@ -454,7 +454,7 @@ mod production {
 
     #[test]
     fn actual_shared_tracker_saturation_and_retirement_preserve_business_results() {
-        let native = LoadedLibrary::load();
+        let plugin = LoadedLibrary::load();
         let tracker = HandledBranchTracker::new(HandledBranchLimits {
             max_records: 3,
             ..Default::default()
@@ -462,7 +462,7 @@ mod production {
         .unwrap();
         let weak = Arc::downgrade(&tracker);
         let origin = tracker.start().unwrap();
-        let input = native
+        let input = plugin
             .retain_host(host(&tracker), token(origin.token().unwrap()), 10)
             .unwrap();
         let output = input.emit().unwrap();

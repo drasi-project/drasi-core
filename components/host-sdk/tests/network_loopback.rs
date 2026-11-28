@@ -91,13 +91,13 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
         GRPC_SINK => "drasi-reaction-grpc",
         drasi_reaction_sse::SSE_SINK => "drasi-reaction-sse",
         "drasi.standard/log" => "drasi-reaction-log",
-        _ => anyhow::bail!("unknown native component {kind}"),
+        _ => anyhow::bail!("unknown component {kind}"),
     };
     static PLUGINS: OnceLock<Mutex<HashMap<String, Arc<PluginLibrary>>>> = OnceLock::new();
     let mut plugins = PLUGINS
         .get_or_init(Mutex::default)
         .lock()
-        .map_err(|_| anyhow::anyhow!("native plugin cache lock poisoned"))?;
+        .map_err(|_| anyhow::anyhow!("plugin cache lock poisoned"))?;
     if let Some(plugin) = plugins.get(package) {
         return Ok(plugin.clone());
     }
@@ -120,7 +120,7 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     ));
     anyhow::ensure!(
         path.is_file(),
-        "missing {}; first run make build-native-network-plugins",
+        "missing {}; first run make build-plugin-network-plugins",
         path.display()
     );
     let plugin = computation::load(path)?;
@@ -172,7 +172,7 @@ fn component(kind: &str, id: &str, config: Value) -> Result<PluginComponentProxy
             .factories()
             .iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == kind)
-            .context("native factory")?,
+            .context("factory")?,
         ComponentId::try_new(id)?,
         config,
     )
@@ -697,7 +697,7 @@ fn result_inputs(sequence: u64, values: &[i64]) -> Result<InputEnvelope> {
             None,
             &ComponentId::try_new(RESULT_QUERY_ID)?,
             SystemMetadata::new(stream("q/out"), sequence),
-            &ResultNodeProjector::try_new("test/native-network-loopback/q/out", None)?,
+            &ResultNodeProjector::try_new("test/plugin-network-loopback/q/out", None)?,
             &changes,
             QueryOutputMetadata {
                 query_id: drasi_core_types::ComponentId::try_new(RESULT_QUERY_ID)
@@ -902,7 +902,7 @@ async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip(
             delivered[0].1,
             json!({"operation":"ADD","output":{"alias":"q","component":RESULT_QUERY_ID,"port":"out"},"sequence":1,
             "timestamp":"2023-11-14T22:13:20.000000123+00:00","after":{"value":42},
-            "identity":{"namespace":"test/native-network-loopback/q/out","id":"000000000000000b"},
+            "identity":{"namespace":"test/plugin-network-loopback/q/out","id":"000000000000000b"},
             "element":{"kind":"node","labels":["Result"]},
             "effectiveFrom":1_700_000_000_000u64})
         );

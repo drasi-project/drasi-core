@@ -54,7 +54,7 @@ impl QueryApi {
         Ok(self
             .graph_progress
             .lock()
-            .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?
+            .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?
             .is_some())
     }
 
@@ -65,7 +65,7 @@ impl QueryApi {
         }
     }
 
-    #[must_use = "retain the measurement until the native operation finishes"]
+    #[must_use = "retain the measurement until the operation finishes"]
     pub fn operation_timer(&self) -> impl Send + 'static {
         crate::metrics::query_metrics::QueryOperationTimer {
             metrics: Some(self.metrics.clone()),
@@ -82,7 +82,7 @@ impl QueryApi {
 
     fn record_graph_observation(&self, observation: &QueryOutputObservation) -> anyhow::Result<()> {
         let QueryApiOutput::Graph { reader, .. } = self.output.as_ref() else {
-            anyhow::bail!("native observation requires a native query");
+            anyhow::bail!("observation requires a query");
         };
         observation.validate(&self.config.id, &reader.description())?;
         self.metrics.update_outbox(
@@ -114,12 +114,11 @@ impl QueryApi {
         *self
             .graph_progress
             .lock()
-            .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))? =
-            Some(GraphQueryProgress {
-                input: progress.as_ref().map(|progress| progress.snapshot()),
-                cursor: head,
-                generation,
-            });
+            .map_err(|_| anyhow::anyhow!("query metrics poisoned"))? = Some(GraphQueryProgress {
+            input: progress.as_ref().map(|progress| progress.snapshot()),
+            cursor: head,
+            generation,
+        });
         Ok(())
     }
 
@@ -139,23 +138,23 @@ impl QueryApi {
         let mut stored = self
             .graph_progress
             .lock()
-            .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?;
         let mut next = stored
             .as_ref()
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("native query progress was not initialized"))?;
+            .ok_or_else(|| anyhow::anyhow!("query progress was not initialized"))?;
         let previous = next.clone();
         if let Some(observation) = observation {
             observation.validate(&self.config.id, &description)?;
             anyhow::ensure!(
                 observation.generation >= previous.generation,
-                "native query observation regressed its output generation"
+                "query observation regressed its output generation"
             );
             if observation.generation == previous.generation {
                 previous.cursor.ensure_same_epoch(&observation.cursor)?;
                 anyhow::ensure!(
                     observation.cursor.sequence() >= previous.cursor.sequence(),
-                    "native query observation regressed its committed output"
+                    "query observation regressed its committed output"
                 );
             }
             next.cursor = observation.cursor.clone();
@@ -180,7 +179,7 @@ impl QueryApi {
             let generation = super::QueryChangeCodec::query_generation(&output.envelope)?;
             anyhow::ensure!(
                 sequence != 0 && producer.sequence() == sequence,
-                "native query output has inconsistent logical progress"
+                "query output has inconsistent logical progress"
             );
             if observation.is_none() && generation > next.generation {
                 next.cursor = OutputCursor::try_new(producer.identity().clone(), sequence)?;
@@ -188,12 +187,12 @@ impl QueryApi {
             } else {
                 anyhow::ensure!(
                     generation == next.generation && producer.identity() == next.cursor.producer(),
-                    "native query output belongs to another output generation"
+                    "query output belongs to another output generation"
                 );
                 if observation.is_some() {
                     anyhow::ensure!(
                         sequence <= next.cursor.sequence(),
-                        "native query observation precedes its emitted output"
+                        "query observation precedes its emitted output"
                     );
                 } else if sequence > next.cursor.sequence() {
                     next.cursor = next.cursor.at_sequence(sequence);
@@ -202,7 +201,7 @@ impl QueryApi {
         }
         anyhow::ensure!(
             observation.is_some() == (emitted && reader.supports_observations()),
-            "native query output observation does not match its negotiated emission"
+            "query output observation does not match its negotiated emission"
         );
         if let Some(observation) = observation {
             self.record_graph_observation(observation)?;
@@ -254,7 +253,7 @@ impl QueryApi {
         anyhow::ensure!(
             definition.configuration_hash(&description.execution)?
                 == description.configuration_hash,
-            "native query description has an inconsistent configuration identity"
+            "query description has an inconsistent configuration identity"
         );
         let config = super::query_configuration::query_configuration(
             &description.execution,
@@ -338,7 +337,7 @@ impl QueryApi {
         };
         anyhow::ensure!(
             definition.configuration_hash(&execution)? == description.configuration_hash,
-            "ordinary query configuration differs from the native query"
+            "query configuration differs from the query"
         );
         let registration = catalog
             .as_ref()
@@ -384,7 +383,7 @@ impl QueryApi {
             let cached = self
                 .graph_progress
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?
+                .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?
                 .clone();
             let Some(cached) = cached else {
                 return Ok(None);
@@ -486,7 +485,7 @@ impl QueryApi {
                             config_hash: description.configuration_hash,
                         }),
                         error => {
-                            log::error!("Cannot read native query history: {error:#}");
+                            log::error!("Cannot read query history: {error:#}");
                             FetchError::NotRunning {
                                 status: crate::ComponentStatus::Error,
                             }
@@ -530,7 +529,7 @@ impl QueryApi {
                 let observed = self
                     .graph_progress
                     .lock()
-                    .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?
+                    .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?
                     .as_ref()
                     .map(|progress| progress.generation);
                 match observed {
@@ -769,7 +768,7 @@ fn outbox_response_parts(
             QueryChangeCodec::to_query_result(event)
                 .map(Arc::new)
                 .map_err(|error| {
-                    log::error!("Cannot decode native query history: {error}");
+                    log::error!("Cannot decode query history: {error}");
                     FetchError::NotRunning {
                         status: ComponentStatus::Error,
                     }

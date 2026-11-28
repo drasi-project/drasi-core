@@ -14,7 +14,7 @@ use std::{fmt, time::Duration};
 use tokio_postgres::{Client, NoTls};
 
 /// The fixed `application_name`, so operators can find the sink's sessions.
-pub const APPLICATION_NAME: &str = "drasi-native-storedproc-postgres";
+pub const APPLICATION_NAME: &str = "drasi-plugin-storedproc-postgres";
 
 pub(crate) type DriverResult = Result<(), tokio_postgres::Error>;
 
@@ -138,7 +138,7 @@ async fn drive(
 ) -> DriverResult {
     let result = connection.await;
     if let Err(error) = &result {
-        log::warn!("Native PostgreSQL sink connection ended: {error}");
+        log::warn!("PostgreSQL sink connection ended: {error}");
     }
     result
 }

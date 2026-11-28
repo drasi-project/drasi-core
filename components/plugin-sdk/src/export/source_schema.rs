@@ -45,11 +45,11 @@ impl SchemaState {
         let mut lifecycle = self
             .lifecycle
             .lock()
-            .map_err(|_| anyhow::anyhow!("native source schema lifecycle lock is poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("source schema lifecycle lock is poisoned"))?;
         lifecycle.0 = lifecycle
             .0
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("native source schema generation exhausted"))?;
+            .ok_or_else(|| anyhow::anyhow!("source schema generation exhausted"))?;
         lifecycle.1 = true;
         self.changed.send_modify(|_| ());
         Ok(())
@@ -77,21 +77,16 @@ impl SchemaState {
         let lifecycle = self
             .lifecycle
             .lock()
-            .map_err(|_| Failure::protocol("native source schema lifecycle lock is poisoned"))?;
+            .map_err(|_| Failure::protocol("source schema lifecycle lock is poisoned"))?;
         if !lifecycle.1 {
             return Err(Failure::new(
                 abi::status::CLOSED,
-                "native source schema is not active",
+                "source schema is not active",
             ));
         }
         self.busy
             .compare_exchange(0, lifecycle.0, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| {
-                Failure::new(
-                    abi::status::BUSY,
-                    "native source schema read is already active",
-                )
-            })?;
+            .map_err(|_| Failure::new(abi::status::BUSY, "source schema read is already active"))?;
         self.inflight.fetch_add(1, Ordering::AcqRel);
         Ok((
             ReadGuard {
@@ -110,16 +105,17 @@ struct ReadGuard {
 
 impl ReadGuard {
     fn validate(&self) -> Result<(), Failure> {
-        let lifecycle =
-            self.state.lifecycle.lock().map_err(|_| {
-                Failure::protocol("native source schema lifecycle lock is poisoned")
-            })?;
+        let lifecycle = self
+            .state
+            .lifecycle
+            .lock()
+            .map_err(|_| Failure::protocol("source schema lifecycle lock is poisoned"))?;
         if lifecycle.1 && lifecycle.0 == self.generation {
             Ok(())
         } else {
             Err(Failure::new(
                 abi::status::CLOSED,
-                "native source schema read belongs to a retired activation",
+                "source schema read belongs to a retired activation",
             ))
         }
     }
@@ -157,10 +153,7 @@ unsafe extern "C" fn begin(raw: *mut c_void, out: *mut abi::OperationHandle) -> 
         }
         instance.administration.check_processing()?;
         let state = instance.source_schema.as_ref().ok_or_else(|| {
-            Failure::new(
-                abi::status::UNSUPPORTED,
-                "native source has no data schema reader",
-            )
+            Failure::new(abi::status::UNSUPPORTED, "source has no data schema reader")
         })?;
         if let Some(coordinator) = &instance.coordinator {
             coordinator.check_active().map_err(Failure::from)?;
@@ -179,13 +172,13 @@ unsafe extern "C" fn begin(raw: *mut c_void, out: *mut abi::OperationHandle) -> 
                     biased;
                     _ = changed.changed() => return Err(Failure::new(
                         abi::status::CLOSED,
-                        "native source schema activation was retired",
+                        "source schema activation was retired",
                     )),
                     result = tokio::time::timeout(
                         Duration::from_secs(30),
                         guard.state.reader.describe_schema(),
                     ) => result.map_err(|_| {
-                        Failure::new(abi::status::FAILED, "native source schema read timed out")
+                        Failure::new(abi::status::FAILED, "source schema read timed out")
                     })?.map_err(Failure::from)?,
                 };
                 let bytes =

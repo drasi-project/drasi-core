@@ -174,28 +174,28 @@ fn validate_registrations(
             && expected
                 .difference(&snapshots)
                 .all(|port| capabilities.output_projections.contains_key(port)),
-        "native output snapshot providers do not match the declared output_snapshots"
+        "output snapshot providers do not match the declared output_snapshots"
     );
     for (port, reader) in readers.ports() {
         if let Some((input, _)) = reader.projection() {
             anyhow::ensure!(
                 capabilities.output_projections.get(port) == Some(input),
-                "native state projection {port} from {input} was not declared"
+                "state projection {port} from {input} was not declared"
             );
         }
     }
     anyhow::ensure!(
         declared(&capabilities.output_replays) == actual(readers, |port| port.replay().is_some()),
-        "native output replay providers do not match the declared output_replays"
+        "output replay providers do not match the declared output_replays"
     );
     anyhow::ensure!(
         declared(&capabilities.output_follows)
             == actual(readers, |port| port.snapshot_follow().is_some()),
-        "native output snapshot-follow providers do not match the declared output_follows"
+        "output snapshot-follow providers do not match the declared output_follows"
     );
     anyhow::ensure!(
         declared(&capabilities.output_queries) == actual(readers, |port| port.query().is_some()),
-        "native query readers do not match the declared output_queries"
+        "query readers do not match the declared output_queries"
     );
     Ok(())
 }
@@ -248,10 +248,7 @@ pub(super) fn updated_queries(
 ) -> anyhow::Result<BTreeMap<PortId, QueryDescription>> {
     validate_registrations(metadata, descriptor, &readers)?;
     let Some(current) = current else {
-        anyhow::ensure!(
-            readers.is_empty(),
-            "native update introduced output readers"
-        );
+        anyhow::ensure!(readers.is_empty(), "update introduced output readers");
         return Ok(BTreeMap::new());
     };
     fn same<T: ?Sized>(before: Option<&Arc<T>>, after: Option<&Arc<T>>) -> bool {
@@ -263,13 +260,13 @@ pub(super) fn updated_queries(
     }
     anyhow::ensure!(
         current.readers.ports().len() == readers.ports().len(),
-        "native update changed output reader registrations"
+        "update changed output reader registrations"
     );
     for (port, before) in current.readers.ports() {
         let after = readers
             .ports()
             .get(port)
-            .context("native update removed an output reader")?;
+            .context("update removed an output reader")?;
         anyhow::ensure!(
             same(before.snapshot(), after.snapshot())
                 && same(before.replay(), after.replay())
@@ -281,7 +278,7 @@ pub(super) fn updated_queries(
                     before.projection().map(|(_, op)| op),
                     after.projection().map(|(_, op)| op)
                 ),
-            "native retained update replaced the registered output reader for {port}"
+            "retained update replaced the registered output reader for {port}"
         );
     }
     Ok(describe_queries(&current.readers))
@@ -292,17 +289,17 @@ impl ReadBinding {
         Ok(self
             .query_descriptions
             .lock()
-            .map_err(|_| Failure::protocol("native query description lock is poisoned"))?
+            .map_err(|_| Failure::protocol("query description lock is poisoned"))?
             .clone())
     }
 
     pub(super) fn query_description(&self, port: &PortId) -> Result<QueryDescription, Failure> {
         self.query_descriptions
             .lock()
-            .map_err(|_| Failure::protocol("native query description lock is poisoned"))?
+            .map_err(|_| Failure::protocol("query description lock is poisoned"))?
             .get(port)
             .cloned()
-            .ok_or_else(|| Failure::protocol("missing native query description"))
+            .ok_or_else(|| Failure::protocol("missing query description"))
     }
 
     pub(super) fn publish_queries(
@@ -312,7 +309,7 @@ impl ReadBinding {
         *self
             .query_descriptions
             .lock()
-            .map_err(|_| Failure::protocol("native query description lock is poisoned"))? = queries;
+            .map_err(|_| Failure::protocol("query description lock is poisoned"))? = queries;
         Ok(())
     }
 
@@ -329,15 +326,15 @@ impl ReadBinding {
         let mut lifecycle = self
             .lifecycle
             .lock()
-            .map_err(|_| anyhow::anyhow!("native output read lifecycle lock is poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("output read lifecycle lock is poisoned"))?;
         anyhow::ensure!(
             lifecycle.phase != Phase::Retired,
-            "native output reads were retired"
+            "output reads were retired"
         );
         lifecycle.generation = lifecycle
             .generation
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("native output read generation exhausted"))?;
+            .ok_or_else(|| anyhow::anyhow!("output read generation exhausted"))?;
         lifecycle.phase = Phase::Active;
         self.changed.send_modify(|_| ());
         Ok(())
@@ -349,7 +346,7 @@ impl ReadBinding {
         let active = self
             .lifecycle
             .lock()
-            .map_err(|_| anyhow::anyhow!("native output read lifecycle lock is poisoned"))?
+            .map_err(|_| anyhow::anyhow!("output read lifecycle lock is poisoned"))?
             .phase
             == Phase::Active;
         if active {
@@ -377,7 +374,7 @@ impl ReadBinding {
         self.close_leases();
         if exhausted {
             Err(Failure::protocol(
-                "native output read lifecycle generation exhausted",
+                "output read lifecycle generation exhausted",
             ))
         } else {
             Ok(())
@@ -389,10 +386,10 @@ impl ReadBinding {
             let mut lifecycle = self
                 .lifecycle
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native output read lifecycle lock is poisoned"))?;
+                .map_err(|_| anyhow::anyhow!("output read lifecycle lock is poisoned"))?;
             anyhow::ensure!(
                 lifecycle.phase != Phase::Retired,
-                "native output reads were retired"
+                "output reads were retired"
             );
             lifecycle.phase = Phase::Retained;
             self.changed.send_modify(|_| ());
@@ -468,7 +465,7 @@ impl ReadBinding {
         let lifecycle = self
             .lifecycle
             .lock()
-            .map_err(|_| Failure::protocol("native output read lifecycle lock is poisoned"))?;
+            .map_err(|_| Failure::protocol("output read lifecycle lock is poisoned"))?;
         match lifecycle.phase {
             Phase::Retired => return Err(retired()),
             Phase::Retained if recovery && self.query_recovery_views => {}
@@ -478,7 +475,7 @@ impl ReadBinding {
             Phase::Inactive | Phase::Retained => {
                 return Err(Failure::new(
                     abi::output_reads::status::NOT_ACTIVE,
-                    "native component is not active",
+                    "component is not active",
                 ))
             }
             Phase::Active => {}
@@ -490,7 +487,7 @@ impl ReadBinding {
             self.inflight.fetch_sub(1, Ordering::AcqRel);
             return Err(Failure::new(
                 abi::status::BUSY,
-                "too many native output reads are active",
+                "too many output reads are active",
             ));
         }
         Ok((
@@ -517,19 +514,19 @@ impl ReadBinding {
             .ok_or_else(|| {
                 Failure::new(
                     abi::status::INVALID_ARGUMENT,
-                    format!("unknown native output port {port}"),
+                    format!("unknown output port {port}"),
                 )
             })?;
         let registered = self.readers.ports().get(port).ok_or_else(|| {
             Failure::new(
                 abi::status::INVALID_ARGUMENT,
-                format!("native output port {port} registered no providers"),
+                format!("output port {port} registered no providers"),
             )
         })?;
         let provider = match capability {
             abi::output_reads::capability::PROJECTION => {
                 let (input, op) = registered.projection().ok_or_else(|| {
-                    Failure::new(abi::status::UNSUPPORTED, "native output has no projection")
+                    Failure::new(abi::status::UNSUPPORTED, "output has no projection")
                 })?;
                 let declared = self
                     .descriptor
@@ -543,7 +540,7 @@ impl ReadBinding {
                 Provider::Snapshot(registered.snapshot().cloned().ok_or_else(|| {
                     Failure::new(
                         abi::status::UNSUPPORTED,
-                        format!("native output {port} has no snapshot provider"),
+                        format!("output {port} has no snapshot provider"),
                     )
                 })?)
             }
@@ -551,29 +548,26 @@ impl ReadBinding {
                 Provider::Replay(registered.replay().cloned().ok_or_else(|| {
                     Failure::new(
                         abi::status::UNSUPPORTED,
-                        format!("native output {port} has no replay provider"),
+                        format!("output {port} has no replay provider"),
                     )
                 })?)
             }
             abi::output_reads::capability::QUERY => {
                 Provider::Query(registered.query().cloned().ok_or_else(|| {
-                    Failure::new(
-                        abi::status::UNSUPPORTED,
-                        "native output has no query reader",
-                    )
+                    Failure::new(abi::status::UNSUPPORTED, "output has no query reader")
                 })?)
             }
             _ => {
                 return Err(Failure::new(
                     abi::status::INVALID_ARGUMENT,
-                    "unknown native output read capability",
+                    "unknown output read capability",
                 ))
             }
         };
         if self
             .lifecycle
             .lock()
-            .map_err(|_| Failure::protocol("native output read lifecycle lock is poisoned"))?
+            .map_err(|_| Failure::protocol("output read lifecycle lock is poisoned"))?
             .phase
             == Phase::Retired
         {
@@ -595,7 +589,7 @@ impl ReadBinding {
 pub(super) fn retired() -> Failure {
     Failure::new(
         abi::status::CLOSED,
-        "native output read belongs to a retired component or activation",
+        "output read belongs to a retired component or activation",
     )
 }
 
@@ -615,7 +609,7 @@ impl ReadGuard {
             .binding
             .lifecycle
             .lock()
-            .map_err(|_| Failure::protocol("native output read lifecycle lock is poisoned"))?;
+            .map_err(|_| Failure::protocol("output read lifecycle lock is poisoned"))?;
         if (lifecycle.phase == Phase::Active || self.recovery && lifecycle.phase == Phase::Retained)
             && lifecycle.generation == self.generation
         {
@@ -1162,7 +1156,7 @@ unsafe extern "C" fn open(
         let binding = instance.output_reads.as_ref().ok_or_else(|| {
             Failure::new(
                 abi::status::UNSUPPORTED,
-                "native component registered no output readers",
+                "component registered no output readers",
             )
         })?;
         let port = std::str::from_utf8(unsafe { transport::borrowed_bytes(port, 256)? })
@@ -1223,7 +1217,7 @@ unsafe extern "C" fn request(
                         },
                     ) => match result {
                         Ok(result) => result?,
-                        Err(_) => return Err(Failure::failed("native output read timed out")),
+                        Err(_) => return Err(Failure::failed("output read timed out")),
                     },
                 };
                 guard.validate()?;

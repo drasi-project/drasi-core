@@ -6,7 +6,7 @@ use crate::schema::{NodeSchema, SourceSchema};
 use std::sync::atomic::Ordering;
 
 #[derive(Debug, thiserror::Error)]
-#[error("native catalog discovery failed")]
+#[error("catalog discovery failed")]
 struct SchemaReadFailure;
 
 #[derive(Default)]
@@ -245,12 +245,17 @@ async fn fixture() -> Fixture {
         )
         .await
         .unwrap();
-    let (native, probe, reader) = source(
+    let (graph_source, probe, reader) = source(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
             .expect("fixture UUID"),
-        Some(Some(schema("Native"))),
+        Some(Some(schema("Plugin"))),
     );
-    let handle = add(&core, ComponentName::try_new("native").unwrap(), native).await;
+    let handle = add(
+        &core,
+        ComponentName::try_new("plugin").unwrap(),
+        graph_source,
+    )
+    .await;
     let report = bounded(apply_graph_topology(&core, |topology| {
         topology.relationships.push(DesiredRelationship {
             definition: EdgeDefinition {
@@ -281,18 +286,18 @@ async fn discovery() {
     let Fixture { core, probe, .. } = fixture().await;
     assert_eq!(
         bounded(core.get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("native").expect("fixture component name")
+            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
         ))
         .await
         .unwrap(),
-        Some(schema("Native"))
+        Some(schema("Plugin"))
     );
-    let name = ComponentName::try_new("native").expect("fixture component name");
+    let name = ComponentName::try_new("plugin").expect("fixture component name");
     assert_eq!(
         bounded(core.source_manager().get_source_schema_by_name(&name))
             .await
             .unwrap(),
-        Some(schema("Native"))
+        Some(schema("Plugin"))
     );
     assert!(core
         .list_sources()
@@ -300,12 +305,12 @@ async fn discovery() {
         .unwrap()
         .iter()
         .any(
-            |entry| entry.name == crate::ComponentName::try_new("native").unwrap()
+            |entry| entry.name == crate::ComponentName::try_new("plugin").unwrap()
                 && entry.status == ComponentStatus::Running
         ));
     assert_eq!(
         core.get_source_info_by_name(
-            &drasi_core_types::ComponentName::try_new("native").expect("fixture component name")
+            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
         )
         .await
         .unwrap()
@@ -342,8 +347,8 @@ async fn discovery() {
         ),
     ] {
         let component_name = ComponentName::try_new(name).expect("fixture component name");
-        let (native, _, _) = source(id, capability);
-        add(&core, component_name.clone(), native).await;
+        let (graph_source, _, _) = source(id, capability);
+        add(&core, component_name.clone(), graph_source).await;
         assert_eq!(
             core.get_source_schema_by_name(&component_name)
                 .await
@@ -359,7 +364,7 @@ async fn discovery() {
         );
     }
     let graph = bounded(core.get_graph_schema()).await.unwrap();
-    assert!(graph.nodes["Native"].sources.contains(
+    assert!(graph.nodes["Plugin"].sources.contains(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
             .expect("fixture UUID")
     ));
@@ -374,7 +379,7 @@ async fn discovery() {
     ));
     probe.fail.store(true, Ordering::Release);
     assert!(bounded(core.get_source_schema_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name")
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
     ))
     .await
     .unwrap_err()
@@ -386,7 +391,7 @@ async fn discovery() {
         .downcast_ref::<SchemaReadFailure>()
         .is_some());
     assert!(bounded(core.source_manager().get_source_schema_by_name(
-        &ComponentName::try_new("native").expect("fixture component name")
+        &ComponentName::try_new("plugin").expect("fixture component name")
     ))
     .await
     .unwrap_err()
@@ -403,7 +408,7 @@ async fn pending_read(
         let core = fixture.core.clone();
         async move {
             core.get_source_schema_by_name(
-                &drasi_core_types::ComponentName::try_new("native")
+                &drasi_core_types::ComponentName::try_new("plugin")
                     .expect("fixture component name"),
             )
             .await
@@ -428,25 +433,25 @@ async fn stop_fences_reads() {
     let fixture = fixture().await;
     let read = pending_read(&fixture).await;
     bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
     stale_read(read).await;
     fixture.probe.blocked.store(false, Ordering::Release);
     bounded(fixture.core.start_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
     bounded(fixture.probe.next_entered.notified()).await;
     assert_eq!(
         bounded(fixture.core.get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("native").expect("fixture component name")
+            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
         ))
         .await
         .unwrap(),
-        Some(schema("Native"))
+        Some(schema("Plugin"))
     );
     fixture.core.shutdown().await.unwrap();
 }
@@ -478,7 +483,7 @@ async fn remove_fences_reads() {
     );
     add(
         &fixture.core,
-        ComponentName::try_new("native").unwrap(),
+        ComponentName::try_new("plugin").unwrap(),
         replacement,
     )
     .await;
@@ -486,7 +491,7 @@ async fn remove_fences_reads() {
         fixture
             .core
             .get_source_schema_by_name(
-                &drasi_core_types::ComponentName::try_new("native")
+                &drasi_core_types::ComponentName::try_new("plugin")
                     .expect("fixture component name")
             )
             .await
@@ -509,14 +514,14 @@ async fn replacement_fences_reads() {
     assert!(report.applied && report.error.is_none(), "{report:?}");
     stale_read(read).await;
     assert!(fixture.reader.upgrade().is_none());
-    let (native, _, _) = source(
+    let (graph_source, _, _) = source(
         fixture.handle.id().clone(),
         Some(Some(schema("Replacement"))),
     );
     add(
         &fixture.core,
-        ComponentName::try_new("native").unwrap(),
-        native,
+        ComponentName::try_new("plugin").unwrap(),
+        graph_source,
     )
     .await;
     assert!(matches!(
@@ -531,7 +536,7 @@ async fn replacement_fences_reads() {
         fixture
             .core
             .component_by_name(
-                &drasi_core_types::ComponentName::try_new("native")
+                &drasi_core_types::ComponentName::try_new("plugin")
                     .expect("fixture component name")
             )
             .unwrap()
@@ -540,7 +545,7 @@ async fn replacement_fences_reads() {
     );
     assert_eq!(
         bounded(fixture.core.get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("native").expect("fixture component name")
+            &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")
         ))
         .await
         .unwrap(),
@@ -569,7 +574,7 @@ async fn aggregate_fences_earlier_reads() {
     bounded(probe.entered.notified()).await;
     assert_eq!(fixture.probe.calls.load(Ordering::Acquire), 1);
     bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
@@ -601,14 +606,14 @@ async fn source_manager_stop_fences_reads() {
         async move {
             core.source_manager()
                 .get_source_schema_by_name(
-                    &ComponentName::try_new("native").expect("fixture component name"),
+                    &ComponentName::try_new("plugin").expect("fixture component name"),
                 )
                 .await
         }
     });
     bounded(fixture.probe.entered.notified()).await;
     bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
     ))
     .await
     .unwrap();
@@ -708,7 +713,7 @@ async fn complete_schema_probe_creation(
 async fn preinitialized_schema_capture_remains_readable() {
     for (name, number, capability, expected) in [
         (
-            "native",
+            "plugin",
             466,
             Some(Some(schema("Captured"))),
             Some(schema("Captured")),
@@ -718,7 +723,8 @@ async fn preinitialized_schema_capture_remains_readable() {
     ] {
         let name = ComponentName::try_new(name).unwrap();
         let has_reader = capability.is_some();
-        let (native, probe, _) = source(crate::test_helpers::component_id(number), capability);
+        let (graph_source, probe, _) =
+            source(crate::test_helpers::component_id(number), capability);
         probe.hold_initialization.store(true, Ordering::Release);
         let core = builder()
             .with_allow_external_component_ids(true)
@@ -727,7 +733,7 @@ async fn preinitialized_schema_capture_remains_readable() {
             .unwrap();
         let evidence: anyhow::Result<_> = async {
             let handle =
-                schema_probe_bounded(add_schema_probe(&core, name.clone(), native)).await??;
+                schema_probe_bounded(add_schema_probe(&core, name.clone(), graph_source)).await??;
             schema_probe_bounded(probe.initializing.notified()).await?;
             let captured = core.computation_control()?.registry_snapshot();
             let captured_observation = captured
@@ -905,7 +911,7 @@ async fn schema_missing_factory_remains_explicit() {
 
 async fn schema_failed_initialization_retains_cause() {
     let failed_name = ComponentName::try_new("failed-schema-initialization").unwrap();
-    let (native, probe, _) = source(crate::test_helpers::component_id(471), Some(None));
+    let (graph_source, probe, _) = source(crate::test_helpers::component_id(471), Some(None));
     probe.fail_initialization.store(true, Ordering::Release);
     let core = builder()
         .with_allow_external_component_ids(true)
@@ -914,7 +920,8 @@ async fn schema_failed_initialization_retains_cause() {
         .unwrap();
     let evidence: anyhow::Result<_> = async {
         let failed =
-            schema_probe_bounded(add_schema_probe(&core, failed_name.clone(), native)).await??;
+            schema_probe_bounded(add_schema_probe(&core, failed_name.clone(), graph_source))
+                .await??;
         let mut registry = core.computation_control()?.subscribe_registry();
         schema_probe_bounded(registry.wait_for(|publication| {
             publication
@@ -1025,7 +1032,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
     let mut premature_reads = Vec::new();
     for (name, number, capability, expected) in [
         (
-            "native",
+            "plugin",
             466,
             Some(Some(schema("Constructed"))),
             Some(schema("Constructed")),
@@ -1036,7 +1043,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
         let name = ComponentName::try_new(name).unwrap();
         let has_reader = capability.is_some();
         let id = crate::test_helpers::component_id(number);
-        let (native, probe, _) = source(id.clone(), capability);
+        let (graph_source, probe, _) = source(id.clone(), capability);
         probe.hold_initialization.store(true, Ordering::Release);
         let factory = Arc::new(DeferredSchemaFactory {
             descriptor: FactoryDescriptor {
@@ -1048,7 +1055,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
                 dependencies: Default::default(),
             },
             probe: probe.clone(),
-            reader: native.reader,
+            reader: graph_source.reader,
         });
         let addition = ComponentAddition::from_specification(
             name.clone(),
@@ -1245,7 +1252,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
         .unwrap();
     let id = crate::test_helpers::component_id(467);
     let name = ComponentName::try_new("absent").unwrap();
-    let (native, probe, _) = source(id.clone(), None);
+    let (graph_source, probe, _) = source(id.clone(), None);
     probe.hold_initialization.store(true, Ordering::Release);
     let committed = Arc::new(Notify::new());
     let release_creation = Arc::new(Notify::new());
@@ -1277,7 +1284,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
             core.add_computation_component(
                 ComponentAddition::new(
                     name.clone(),
-                    ConstructedComponent::source(Box::new(native)),
+                    ConstructedComponent::source(Box::new(graph_source)),
                 )
                 .auto_start(false)
                 .bind_stream(

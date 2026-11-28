@@ -160,7 +160,7 @@ impl Application {
                 .find(|edge| {
                     edge.definition.from == self.output && edge.definition.to.component == query_id
                 })
-                .context("native query input relationship")?
+                .context("query input relationship")?
                 .pipe = pipe;
         }
         let query_members: Vec<_> = batch
@@ -301,7 +301,7 @@ fn person(id: &str, name: &str) -> SourceChange {
 }
 
 async fn relationship_direction() -> Result<()> {
-    let app = Application::new("native-application-direction").await?;
+    let app = Application::new("plugin-application-direction").await?;
     let result = async {
         let mut forward = app
             .query(
@@ -407,7 +407,7 @@ async fn relationship_direction() -> Result<()> {
 }
 
 async fn multiple_relationships() -> Result<()> {
-    let app = Application::new("native-application-count").await?;
+    let app = Application::new("plugin-application-count").await?;
     let result = async {
         let mut output = app.query(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000460").expect("fixture UUID"), drasi_lib::ComponentName::try_new("friends").expect("fixture component name"),
@@ -454,7 +454,7 @@ async fn multiple_relationships() -> Result<()> {
 }
 
 async fn query_reconfiguration() -> Result<()> {
-    let app = Application::new("native-application-update").await?;
+    let app = Application::new("plugin-application-update").await?;
     let result = async {
         let mut output = app
             .query(
@@ -533,7 +533,7 @@ async fn query_reconfiguration() -> Result<()> {
             output
                 .row("name", json!("Bob"))
                 .await
-                .context("native query did not deliver after replacement")?,
+                .context("query did not deliver after replacement")?,
             json!({"name":"Bob", "updated":true})
         );
         observer.row("name", json!("Bob")).await?;
@@ -580,7 +580,7 @@ async fn query_reconfiguration() -> Result<()> {
         output
             .row("name", json!("Charlie"))
             .await
-            .context("native query did not deliver after restart")?;
+            .context("query did not deliver after restart")?;
         observer.row("name", json!("Charlie")).await?;
         app.core.stop_query_by_name(&component_name("names")?).await?;
         let observer_generation = app.core.component_by_id(&observer.id)?.generation();
@@ -688,7 +688,7 @@ async fn late_source_case(
     initial_source_id: ComponentId,
 ) -> Result<()> {
     let scope =
-        format!("native-late-source-{auto_start}-{explicit_stop}-{update}-{initial_source}");
+        format!("plugin-late-source-{auto_start}-{explicit_stop}-{update}-{initial_source}");
     let core = lib_integration_tests::query_builder()
         .with_id(&scope)
         .build()
@@ -967,7 +967,7 @@ impl ComponentFactory for PrimaryApplicationFactory {
 }
 
 async fn deferred_primary_preserves_resources() -> Result<()> {
-    let app = Application::new("native-deferred-primary").await?;
+    let app = Application::new("plugin-deferred-primary").await?;
     let result = async {
         let mut observer = app
             .query(
@@ -1076,7 +1076,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
             "waiting declarations must not open processing state"
         );
         let (source, input) = ApplicationSource::channel(
-            "native-deferred-primary",
+            "plugin-deferred-primary",
             control.desired_snapshot().id.to_string(),
             later_id.clone(),
             StreamId::try_new("later/data")?,
@@ -1183,7 +1183,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
                 )
                 .await?,
             [json!({"name":"Initial","updated":true})],
-            "the explicit native bootstrap and catalogue must survive deferred assembly"
+            "the explicit bootstrap and catalogue must survive deferred assembly"
         );
         let desired = control.desired_snapshot();
         let inputs: Vec<_> = desired
@@ -1253,7 +1253,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
 }
 
 async fn bootstrap_survives_query_replacement() -> Result<()> {
-    let app = Application::new("native-application-bootstrap-update").await?;
+    let app = Application::new("plugin-application-bootstrap-update").await?;
     let result = async {
         let bootstrap = Arc::new(GatedBootstrap {
             inner: ApplicationBootstrapProvider::with_shared_data(Arc::new(
@@ -1391,7 +1391,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
 }
 
 async fn custom_inputs_are_not_replaced() -> Result<()> {
-    let app = Application::new("native-application-custom-input").await?;
+    let app = Application::new("plugin-application-custom-input").await?;
     let result = async {
         let mut output = app
             .query_with_provider(
@@ -1469,7 +1469,7 @@ async fn custom_inputs_are_not_replaced() -> Result<()> {
 
 async fn pipeline_validates_configuration() -> Result<()> {
     let core = lib_integration_tests::query_builder()
-        .with_id("native-input-validation")
+        .with_id("plugin-input-validation")
         .build()
         .await?;
     let result = async {

@@ -261,7 +261,7 @@ async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
     .await;
     assert!(
         result.is_err(),
-        "pending native callback should be cancelled by its owner"
+        "pending callback should be cancelled by its owner"
     );
     middle.stop(&hooks::stop_ctx()).await?;
     middle.dispose(&hooks::dispose_ctx()).await?;
@@ -269,13 +269,13 @@ async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
     let observed = observations()?;
     assert!(
         observed["outside_context"].is_null(),
-        "native adapter leaked a context after release"
+        "adapter leaked a context after release"
     );
     let calls = observed["calls"].as_array().unwrap();
     let batch = calls
         .iter()
         .find(|call| call["phase"] == "sink" && call["operation"]["trace"] == json!(vec![51u8; 16]))
-        .context("native batch observation")?;
+        .context("batch observation")?;
     assert_eq!(batch["inputs"][0]["trace"], json!(vec![52u8; 16]));
     assert_eq!(batch["inputs"][1]["trace"], json!(vec![53u8; 16]));
     assert_eq!(batch["current"]["trace"], json!(vec![51u8; 16]));
@@ -443,7 +443,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
         .unwrap()
         .iter()
         .find(|call| call["phase"] == "sink" && call["graph"] == instance)
-        .context("graph-owned native batch call")?;
+        .context("graph-owned batch call")?;
     assert_eq!(call["inputs"].as_array().unwrap().len(), 2);
     assert_eq!(call["operation"]["sampled"], sampled);
     assert_ne!(call["operation"]["trace"], call["inputs"][0]["trace"]);
@@ -509,9 +509,9 @@ fn actual_libraries_preserve_context_parentage_and_owned_cancellation() -> Resul
         runtime.block_on(pipeline(
             &plugin,
             if multi_thread {
-                "native-two"
+                "plugin-two"
             } else {
-                "native-one"
+                "plugin-one"
             },
             seed,
             sampled,
@@ -523,13 +523,13 @@ fn actual_libraries_preserve_context_parentage_and_owned_cancellation() -> Resul
     runtime.block_on(batch_and_cancellation(&plugin))?;
     let observed = observations()?;
     let calls = observed["calls"].as_array().unwrap();
-    for (instance, seed) in [("native-one", 31u8), ("native-two", 41u8)] {
+    for (instance, seed) in [("plugin-one", 31u8), ("plugin-two", 41u8)] {
         let middle = calls
             .iter()
             .find(|call| {
                 call["phase"] == "transform" && call["instance"] == format!("graph-{instance}")
             })
-            .context("scoped native transform")?;
+            .context("scoped transform")?;
         assert_eq!(middle["component"], MIDDLE_ID);
         assert_eq!(middle["graph"], format!("graph-{instance}"));
         assert!(middle["generation"].as_u64().unwrap() > 0);
@@ -540,11 +540,11 @@ fn actual_libraries_preserve_context_parentage_and_owned_cancellation() -> Resul
     let source = spans
         .iter()
         .find(|span| span["name"] == "fixture.source" && span["trace"] == json!(vec![31u8; 16]))
-        .context("exported native source")?;
+        .context("exported source")?;
     let middle = spans
         .iter()
         .find(|span| span["name"] == "fixture.transform" && span["trace"] == json!(vec![31u8; 16]))
-        .context("exported native transform")?;
+        .context("exported transform")?;
     assert_eq!(middle["parent"], source["span"]);
     assert!(
         !spans
@@ -569,7 +569,7 @@ fn actual_libraries_preserve_context_parentage_and_owned_cancellation() -> Resul
                 json!({}),
             ))
             .is_err(),
-        "required native propagation must fail before construction even without a current trace"
+        "required propagation must fail before construction even without a current trace"
     );
     runtime.block_on(async {
         let mut old = factory(&base, "transformer").create_component(

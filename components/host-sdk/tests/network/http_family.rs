@@ -121,8 +121,8 @@ async fn incoming_http_trace_context_survives_requests_batches_and_transport() -
 #[tokio::test(flavor = "current_thread")]
 async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Result<()> {
     const BODY: &str = r#"{"id":"r1","value":21,"time":1700000000000}"#;
-    std::env::set_var("HTTP_FAMILY_HMAC_TEST", "native-http-test-only");
-    std::env::set_var("HTTP_FAMILY_BEARER_TEST", "native-http-test-token");
+    std::env::set_var("HTTP_FAMILY_HMAC_TEST", "plugin-http-test-only");
+    std::env::set_var("HTTP_FAMILY_BEARER_TEST", "plugin-http-test-token");
     for linked in [true, false] {
         let port = free_port()?;
         let config = json!({
@@ -164,7 +164,7 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
                 "00-11111111111111111111111111111111-2222222222222222-01",
             )
             .header("content-type", "application/json")
-            .header("authorization", "Bearer native-http-test-token")
+            .header("authorization", "Bearer plugin-http-test-token")
             .header(
                 "x-signature",
                 "sha256=d0302b6518bdbfe1561a712ebf1b46031223ed010b7f1d243cc51b72882ec3d9",
@@ -330,7 +330,7 @@ async fn rest() -> Result<RestServer> {
     async fn token(State(state): State<Arc<RestState>>) -> Json<Value> {
         state.token_requests.fetch_add(1, Ordering::SeqCst);
         Json(
-            json!({"access_token":"native-bootstrap-test-token","expires_in":3600,"token_type":"Bearer"}),
+            json!({"access_token":"plugin-bootstrap-test-token","expires_in":3600,"token_type":"Bearer"}),
         )
     }
     async fn rows(
@@ -341,7 +341,7 @@ async fn rest() -> Result<RestServer> {
         use axum::response::IntoResponse;
         state.row_requests.fetch_add(1, Ordering::SeqCst);
         if headers.get("authorization").and_then(|v| v.to_str().ok())
-            != Some("Bearer native-bootstrap-test-token")
+            != Some("Bearer plugin-bootstrap-test-token")
         {
             return StatusCode::UNAUTHORIZED.into_response();
         }
@@ -516,8 +516,8 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
     let server = rest().await?;
     for linked in [true, false] {
         server.state.truncate_first.store(1, Ordering::SeqCst);
-        let native = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
-        assert!(native.factories().is_empty());
+        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
+        assert!(bootstrap_plugin.factories().is_empty());
         let core = drasi_lib::DrasiLib::builder()
             .with_query_factory(crate::query_factory())
             .with_id("http-family")
@@ -544,7 +544,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                     .build()?,
             )
             .await?;
-            let snapshot = native.bootstrap_factories()[0].create_provider(
+            let snapshot = bootstrap_plugin.bootstrap_factories()[0].create_provider(
                 ComponentId::try_new(RESULT_QUERY_ID)?,
                 snapshot_config(server.address),
                 Some(Scope {
@@ -673,7 +673,7 @@ async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_succes
     std::env::set_var("HTTP_BOOTSTRAP_SECRET_TEST", "test-only-secret");
     let server = rest().await?;
     for linked in [true, false] {
-        let native = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
+        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
         for option in ["maxResponseBytes", "maxPages"] {
             let mut config = snapshot_config(server.address);
             if option == "maxPages" {
@@ -681,7 +681,7 @@ async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_succes
             } else {
                 config[option] = json!(8);
             }
-            let provider = native.bootstrap_factories()[0].create_provider(
+            let provider = bootstrap_plugin.bootstrap_factories()[0].create_provider(
                 ComponentId::try_new(RESULT_QUERY_ID)?,
                 config,
                 Some(Scope {
@@ -702,7 +702,7 @@ async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_succes
                 .is_err());
             provider.stop().await?;
         }
-        let provider = native.bootstrap_factories()[0].create_provider(
+        let provider = bootstrap_plugin.bootstrap_factories()[0].create_provider(
             ComponentId::try_new(RESULT_QUERY_ID)?,
             snapshot_config(server.address),
             Some(Scope {
@@ -734,7 +734,7 @@ async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_succes
                 "elementType":"relation","operation":"delete",
                 "template":{"id":"{{item.id}}-link","labels":["Linked"]}
             }));
-        let provider = native.bootstrap_factories()[0].create_provider(
+        let provider = bootstrap_plugin.bootstrap_factories()[0].create_provider(
             ComponentId::try_new(RESULT_QUERY_ID)?,
             config,
             Some(Scope {

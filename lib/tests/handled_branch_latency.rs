@@ -25,7 +25,7 @@ pub(crate) fn component(label: &str) -> ComponentId {
     computation_support::component(match label {
         "source" => 0x4a71_0001,
         "query" => 0x4a71_0002,
-        "native" => 0x4a71_0003,
+        "plugin" => 0x4a71_0003,
         "sink" => 0x4a71_0004,
         "a" => 0x4a71_0005,
         "b" => 0x4a71_0006,
@@ -429,25 +429,25 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
             }),
         )
         .plugin_query()
-        .transformer(name("native"), transformer)
+        .transformer(name("plugin"), transformer)
         .sink(name("sink"), Box::new(sink))
         .bind_stream(endpoint("source", "out"), stream("source"))
-        .bind_stream(endpoint("native", "out"), stream("native"))
+        .bind_stream(endpoint("plugin", "out"), stream("plugin"))
         .connect(
             edge("source", "query"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            edge("query", "native"),
+            edge("query", "plugin"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            edge("native", "sink"),
+            edge("plugin", "sink"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()
-        .expect("build native handled-latency graph");
-    let run = graph.start().expect("start native handled-latency graph");
+        .expect("build handled-latency graph");
+    let run = graph.start().expect("start handled-latency graph");
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         if tokio::time::timeout(Duration::from_secs(10), gate.0.notified())
@@ -462,7 +462,7 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
                     component.failure.as_ref().map(|failure| (id, failure))
                 })
                 .collect::<Vec<_>>();
-            panic!("native transformer did not deliver its retained input: {failures:?}");
+            panic!("transformer did not deliver its retained input: {failures:?}");
         }
         assert!(metrics.histogram(LATENCY, &[]).is_empty());
         tokio::time::advance(Duration::from_millis(123)).await;
@@ -492,7 +492,7 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
     graph
         .shutdown()
         .await
-        .expect("shut down native handled-latency graph");
+        .expect("shut down handled-latency graph");
 }
 
 struct DrivenSource {

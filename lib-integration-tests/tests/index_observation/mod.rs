@@ -43,8 +43,7 @@ pub async fn source_checkpoints(
         let Some(encoded) = name.strip_prefix("\0computation:processing-input:v1:") else {
             continue;
         };
-        let _: PortId =
-            serde_json::from_str(encoded).context("decode native input checkpoint port")?;
+        let _: PortId = serde_json::from_str(encoded).context("decode input checkpoint port")?;
         match *identity {
             CheckpointKey::Source(source) => {
                 anyhow::ensure!(
@@ -53,7 +52,7 @@ pub async fn source_checkpoints(
                 );
             }
             CheckpointKey::Stream(_) => {}
-            _ => anyhow::bail!("native input checkpoint has an invalid identity domain"),
+            _ => anyhow::bail!("input checkpoint has an invalid identity domain"),
         }
     }
     Ok(sources)

@@ -12,7 +12,7 @@ pub struct SqlitePaused;
 
 impl fmt::Display for SqlitePaused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("native SQLite source is paused; writes are refused until it resumes")
+        f.write_str("SQLite source is paused; writes are refused until it resumes")
     }
 }
 
@@ -25,7 +25,7 @@ pub struct SqliteStopping;
 
 impl fmt::Display for SqliteStopping {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("native SQLite source is stopping; the command was not executed")
+        f.write_str("SQLite source is stopping; the command was not executed")
     }
 }
 

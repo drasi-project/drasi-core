@@ -67,7 +67,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
             .parent()
             .context("test executable directory")?
             .parent()
-            .context("native library directory")?
+            .context("library directory")?
             .join("plugins"),
     };
     [
@@ -209,7 +209,7 @@ async fn create_sink(
 ) -> Result<(computation::PluginConsumerProxy, tempfile::TempDir)> {
     let inputs = sink_inputs::inputs_for(&configuration);
     let state = tempfile::Builder::new()
-        .prefix("native-mssql-consumer-")
+        .prefix("plugin-mssql-consumer-")
         .tempdir()?;
     let provider = Arc::new(
         drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
@@ -222,7 +222,7 @@ async fn create_sink(
             id,
             configuration,
             drasi_plugin_sdk::Scope {
-                instance_id: "native-mssql".into(),
+                instance_id: "plugin-mssql".into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
             },
@@ -365,7 +365,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
             id(name),
             provider_config(&db.settings(), json!({"labels":["Items"]})),
             drasi_plugin_sdk::Scope {
-                instance_id: "native-mssql".into(),
+                instance_id: "plugin-mssql".into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
             },
@@ -386,7 +386,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
                 "volatile": true, "bootstrap": true,
             }),
             drasi_plugin_sdk::Scope {
-                instance_id: "native-mssql".into(),
+                instance_id: "plugin-mssql".into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
             },
@@ -482,7 +482,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
     );
     let core = DrasiLib::builder()
         .with_query_factory(query_factory())
-        .with_id("native-mssql")
+        .with_id("plugin-mssql")
         .with_components(builder.build()?)
         .build()
         .await?;

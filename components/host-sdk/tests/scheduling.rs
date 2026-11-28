@@ -45,7 +45,7 @@ mod fixture;
 #[path = "scheduling/restart.rs"]
 mod restart;
 
-const GRAPH: &str = "native-scheduling";
+const GRAPH: &str = "plugin-scheduling";
 const COMPONENT: &str = "delay";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -325,7 +325,7 @@ async fn lifecycle(loaded: bool) -> Result<()> {
     assert!(
         !component
             .wakeup_source()
-            .context("native wakeup")?
+            .context("wakeup")?
             .has_pending()
             .await?
     );

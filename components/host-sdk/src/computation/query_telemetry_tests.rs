@@ -102,10 +102,7 @@ fn sdk_query_enabled_uses_host_policy_not_downgraded_v2_trace_flags() -> anyhow:
         let binding = scope
             .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
             .expect("context binding");
-        assert!(
-            !binding.config.tracing,
-            "no native span collector is installed"
-        );
+        assert!(!binding.config.tracing, "no span collector is installed");
         assert_eq!(binding.query_observations_active(), enabled);
         let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
         assert_eq!(query.enabled(), enabled);
@@ -506,7 +503,7 @@ fn missing_query_extension_is_optional_unless_explicitly_required() -> anyhow::R
     let (v2, _) = extensions();
     let binding = scope
         .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), None, "query"))?
-        .expect("legacy binding");
+        .expect("retired binding");
     let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
     assert!(!query.enabled());
     assert!(query
@@ -621,9 +618,7 @@ fn v4_export_does_not_claim_query_factory_instrumentation() -> anyhow::Result<()
                 .err()
                 .expect("required query telemetry rejects the uninstrumented factory");
             assert!(
-                error
-                    .to_string()
-                    .contains("required native query observations"),
+                error.to_string().contains("required query observations"),
                 "{error:#}"
             );
         }

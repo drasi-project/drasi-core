@@ -21,7 +21,7 @@ pub struct OutputReadLimit(pub String);
 
 impl std::fmt::Display for OutputReadLimit {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "native output read limit exceeded: {}", self.0)
+        write!(formatter, "output read limit exceeded: {}", self.0)
     }
 }
 impl std::error::Error for OutputReadLimit {}

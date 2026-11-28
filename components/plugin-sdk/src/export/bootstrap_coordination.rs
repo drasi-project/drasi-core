@@ -435,7 +435,7 @@ unsafe extern "C" fn create(
                 .bootstrap_coordination()
                 .filter(|_| services.bootstrap_coordination)
                 .ok_or_else(|| {
-                    anyhow::anyhow!("native factory does not declare bootstrap coordination")
+                    anyhow::anyhow!("factory does not declare bootstrap coordination")
                 })?;
             anyhow::ensure!(
                 request.implementation == metadata.implementation
@@ -495,7 +495,7 @@ pub(super) unsafe fn source_lease(
     let raw = unsafe { &*raw };
     anyhow::ensure!(
         std::ptr::eq(raw.vtable, &VTABLE) && !raw.state.is_null(),
-        "source/bootstrap coordinator belongs to another native producer"
+        "source/bootstrap coordinator belongs to another producer"
     );
     let owner = unsafe { clone_owner(raw.state)? };
     let mut lifecycle = owner.active()?;

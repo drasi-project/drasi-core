@@ -760,8 +760,8 @@ pub enum LifecycleReportError {
 impl std::fmt::Display for LifecycleReportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Start(report) => write!(f, "native activation failed: {:?}", report.components),
-            Self::Stop(report) => write!(f, "native stop failed: {:?}", report.components),
+            Self::Start(report) => write!(f, "activation failed: {:?}", report.components),
+            Self::Stop(report) => write!(f, "stop failed: {:?}", report.components),
             Self::Reconciliation(report) => write!(
                 f,
                 "one or more components failed (committed={}, revision={:?}); inspect graph observations",
@@ -1142,7 +1142,7 @@ mod tests {
                 disposition,
                 drasi_core::interface::IndexError::IOError,
             ))
-            .context("native operation");
+            .context("operation");
             let error = GraphError::Component {
                 component: crate::test_helpers::component_id(46),
                 operation: "process",
@@ -1184,7 +1184,7 @@ mod tests {
                 };
                 let cause = anyhow::Error::new(cause)
                     .context("evaluating input")
-                    .context("native query");
+                    .context("query");
                 assert_eq!(operation_failure_disposition(&cause), expected);
             }
         }
@@ -1218,9 +1218,7 @@ mod tests {
             }),
         ];
         for error in errors {
-            let error = error
-                .context("native operation")
-                .context("reported failure");
+            let error = error.context("operation").context("reported failure");
             assert_eq!(
                 operation_failure_disposition(&error),
                 FailureDisposition::Terminal

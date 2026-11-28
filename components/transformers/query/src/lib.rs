@@ -294,7 +294,7 @@ fn query_configuration(
         graph_id: request
             .scope
             .as_ref()
-            .map_or("native-standalone", |scope| scope.graph_id.as_str())
+            .map_or("plugin-standalone", |scope| scope.graph_id.as_str())
             .into(),
         id: id.clone(),
         query: query.to_owned(),
@@ -331,7 +331,7 @@ fn create_query(
     let instance = request
         .scope
         .as_ref()
-        .map_or("native-standalone", |scope| scope.instance_id.as_str());
+        .map_or("plugin-standalone", |scope| scope.instance_id.as_str());
     let projector = definition.projector(instance, &execution)?;
     let options = transformer::Options::parse(&request.configuration)?;
     let description = QueryDescription {

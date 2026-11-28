@@ -38,7 +38,7 @@ impl RetainedTransaction {
             || raw.release.is_none()
             || raw.request.is_none()
         {
-            return Err(Failure::protocol("incomplete native transaction callbacks"));
+            return Err(Failure::protocol("incomplete transaction callbacks"));
         }
         unsafe { raw.retain.expect("validated")(raw.context) };
         Ok(Self(raw))

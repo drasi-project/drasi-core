@@ -119,7 +119,7 @@ async fn opting_into_expiry_preserves_configuration_and_snapshots_but_expires_ea
     {
         let store = RedbConfigurationStore::new(&path, [12; 32])?;
         let session = store.open("instance").await?;
-        session.commit(0, "legacy", &changed(), None, &[]).await?;
+        session.commit(0, "retired", &changed(), None, &[]).await?;
         session.snapshot("keep").await?;
         session.close().await?;
     }
@@ -136,9 +136,9 @@ async fn opting_into_expiry_preserves_configuration_and_snapshots_but_expires_ea
     );
     assert_eq!(transaction.open_table(REQUESTS)?.len()?, 0);
     let session = store.open("instance").await?;
-    assert!(session.receipt("legacy").await.is_err());
+    assert!(session.receipt("retired").await.is_err());
     assert!(session
-        .commit(1, "legacy", &changed(), None, &[])
+        .commit(1, "retired", &changed(), None, &[])
         .await
         .is_err());
     assert_eq!(session.load().await?.desired, changed());

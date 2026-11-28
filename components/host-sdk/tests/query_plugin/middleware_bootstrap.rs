@@ -18,7 +18,7 @@ fn source(path: &Path, rest_port: u16) -> Result<ComponentAddition> {
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/changes")
-        .context("existing native SQLite changes factory missing")?
+        .context("existing SQLite changes factory missing")?
         .clone();
     let specification = factory.specification(
         ComponentId::try_new("a112a85e-ae22-5dd7-a624-6080d73fbb5e")?,

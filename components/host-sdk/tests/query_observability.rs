@@ -41,7 +41,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
     let path = library();
     anyhow::ensure!(
         path.is_file(),
-        "build the matched native query plugin before running this test: {}",
+        "build the matched query plugin before running this test: {}",
         path.display()
     );
     computation::load(path)
@@ -676,7 +676,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
     const NAME: &str = "sequential";
     let metrics = RecordingMetrics::default();
     let plugin = plugin()?;
-    let native = plugin
+    let loaded = plugin
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
@@ -738,7 +738,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
                 Default::default(),
             )?),
         )
-        .with_query_factory(native)
+        .with_query_factory(loaded)
         .with_query(
             drasi_lib::Query::cypher(ComponentName::try_new(NAME)?)
                 .query("MATCH (n:Item) RETURN n.value AS value")
@@ -767,7 +767,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
         }
         anyhow::ensure!(
             core.get_query_results_by_name(&name).await?.len() == INPUTS as usize,
-            "native query lost sequential results"
+            "query lost sequential results"
         );
         Ok::<_, anyhow::Error>(())
     }
@@ -782,12 +782,12 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn query_processes_sequential_inputs_current_thread() -> Result<()> {
-    query_processes_sequential_inputs("ordinary-current").await
+    query_processes_sequential_inputs("plain-current").await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn query_processes_sequential_inputs_multi_thread() -> Result<()> {
-    query_processes_sequential_inputs("ordinary-multi").await
+    query_processes_sequential_inputs("plain-multi").await
 }
 
 #[cfg(feature = "otel-context")]
@@ -1099,7 +1099,7 @@ mod traces {
         let collector = PluginSpanCollector::new(Arc::new(processor), Default::default())?;
         let metrics = RecordingMetrics::default();
         let subscriber = tracing_subscriber::registry().with(
-            tracing_opentelemetry::layer().with_tracer(provider.tracer("native-query-tests")),
+            tracing_opentelemetry::layer().with_tracer(provider.tracer("plugin-query-tests")),
         );
         let result = async {
             let graph = ComputationGraph::builder("query-observations")

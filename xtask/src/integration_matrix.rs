@@ -370,7 +370,7 @@ async fn plugins() {
     fn follows_explicit_fixture_paths_and_marks_podman_jobs() {
         let dir = write_pkg(&[
             (
-                "tests/native.rs",
+                "tests/plugin.rs",
                 "#[path = \"fixtures/database.rs\"]\nmod database;\n",
             ),
             (
@@ -388,7 +388,7 @@ async fn database() {
         let jobs = discover_jobs([("drasi-host-sdk".to_string(), dir.clone())]);
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].test, "native");
+        assert_eq!(jobs[0].test, "plugin");
         assert_eq!(jobs[0].extra, "plugins,podman");
     }
 

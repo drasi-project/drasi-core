@@ -119,7 +119,7 @@ impl InputPositionComparator for CursorOrder {
         let handled: Position = serde_json::from_slice(handled)?;
         anyhow::ensure!(
             event.version == 1 && handled.version == 1 && event.epoch == handled.epoch,
-            "native SQLite cursor comparison requires the same journal identity"
+            "SQLite cursor comparison requires the same journal identity"
         );
         Ok(event.sequence > handled.sequence)
     }
@@ -147,13 +147,13 @@ pub fn checkpoint(
         checkpoint
             .source_position
             .as_deref()
-            .context("native SQLite cursor has no position")?,
+            .context("SQLite cursor has no position")?,
     )?;
     anyhow::ensure!(
         position.version == 1
             && position.epoch == epoch
             && position.sequence == checkpoint.sequence,
-        "native SQLite cursor identity does not match the retained journal"
+        "SQLite cursor identity does not match the retained journal"
     );
     Ok(Some(position.sequence))
 }
@@ -170,7 +170,7 @@ pub(super) fn plan_group_snapshot(
                 && previous.binding == binding
                 && &previous.consumer == consumer
                 && !previous.completed,
-            "native SQLite shared snapshot identity changed or initialization is already complete"
+            "SQLite shared snapshot identity changed or initialization is already complete"
         );
     }
     let exists: bool = connection.query_row(
@@ -186,7 +186,7 @@ pub(super) fn plan_group_snapshot(
         )?;
         anyhow::ensure!(
             stored == binding,
-            "native SQLite journal belongs to another binding"
+            "SQLite journal belongs to another binding"
         );
         let epoch = Uuid::parse_str(&epoch)?;
         let member: Option<(u64, bool)> = connection
@@ -200,25 +200,23 @@ pub(super) fn plan_group_snapshot(
             (Some(previous), Some((boundary, false))) => {
                 anyhow::ensure!(
                     previous.epoch == epoch && previous.sequence == boundary && boundary == head,
-                    "native SQLite incomplete snapshot boundary changed"
+                    "SQLite incomplete snapshot boundary changed"
                 );
             }
             (Some(previous), None) => {
                 anyhow::ensure!(
                     previous.epoch == epoch && previous.sequence == head,
-                    "native SQLite initial snapshot intent no longer matches the journal"
+                    "SQLite initial snapshot intent no longer matches the journal"
                 );
             }
             (None, None) => {}
-            _ => anyhow::bail!(
-                "native SQLite consumer {consumer} lost its recorded snapshot ownership"
-            ),
+            _ => anyhow::bail!("SQLite consumer {consumer} lost its recorded snapshot ownership"),
         }
         (epoch, head)
     } else {
         anyhow::ensure!(
             previous.is_none_or(|previous| previous.sequence == 0),
-            "native SQLite shared snapshot journal is missing"
+            "SQLite shared snapshot journal is missing"
         );
         (
             previous.map_or_else(Uuid::new_v4, |previous| previous.epoch),
@@ -250,7 +248,7 @@ pub(super) fn enroll_group_snapshot(
     if let Some((boundary, confirmed)) = existing {
         anyhow::ensure!(
             !confirmed && boundary == handover.sequence,
-            "native SQLite snapshot enrollment changed"
+            "SQLite snapshot enrollment changed"
         );
     } else {
         let inserted = transaction.execute(
@@ -265,7 +263,7 @@ pub(super) fn enroll_group_snapshot(
         )?;
         anyhow::ensure!(
             inserted == 1,
-            "native SQLite recorded consumer membership limit exceeded"
+            "SQLite recorded consumer membership limit exceeded"
         );
     }
     transaction.commit()?;
@@ -331,7 +329,7 @@ impl Journal {
         if !existing {
             anyhow::ensure!(
                 !snapshot.has_checkpoint(&source),
-                "native SQLite journal is missing for an existing consumer cursor"
+                "SQLite journal is missing for an existing consumer cursor"
             );
             let mut listing = transaction.prepare("SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND lower(substr(name,1,7)) != 'sqlite_'")?;
             let mut rows = listing.query([])?;
@@ -339,7 +337,7 @@ impl Journal {
                 let table: String = row.get(0)?;
                 anyhow::ensure!(
                     !table.to_ascii_lowercase().starts_with("__drasi_"),
-                    "unrecognized native SQLite journal; explicit recovery required"
+                    "unrecognized SQLite journal; explicit recovery required"
                 );
                 if !config.tables.is_empty() && !config.tables.contains(&table) {
                     continue;
@@ -354,7 +352,7 @@ impl Journal {
                 )?;
                 anyhow::ensure!(
                     !populated || bootstrap.is_some(),
-                    "native SQLite replay cannot adopt existing rows without coordinated bootstrap"
+                    "SQLite replay cannot adopt existing rows without coordinated bootstrap"
                 );
             }
             drop(rows);
@@ -398,7 +396,7 @@ impl Journal {
         )?;
         anyhow::ensure!(
             coordinated == bootstrap.is_some(),
-            "native SQLite coordinated journal requires its paired snapshot; initialization mode cannot change"
+            "SQLite coordinated journal requires its paired snapshot; initialization mode cannot change"
         );
         if let Some(expected) = bootstrap {
             let epoch: String = transaction.query_row(
@@ -408,14 +406,17 @@ impl Journal {
             )?;
             anyhow::ensure!(
                 Uuid::parse_str(&epoch)? == expected,
-                "native SQLite bootstrap journal identity changed"
+                "SQLite bootstrap journal identity changed"
             );
         }
         let (stored, epoch, head, retired, bytes): (String, String, u64, u64, u64) = transaction.query_row(
             "SELECT binding,epoch,head,retired,bytes FROM __drasi_journal_state_v1 WHERE singleton=1", [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )?;
-        anyhow::ensure!(stored == binding, "native SQLite journal belongs to a different source, stream, consumer or table selection");
+        anyhow::ensure!(
+            stored == binding,
+            "SQLite journal belongs to a different source, stream, consumer or table selection"
+        );
         // DDL applied while the source was stopped may only extend the
         // capture identity the journal's element IDs are bound to.
         let recorded_schema: String = transaction.query_row(
@@ -431,7 +432,7 @@ impl Journal {
                 [&schema],
             )?;
         }
-        anyhow::ensure!(retired <= head, "native SQLite journal progress is damaged");
+        anyhow::ensure!(retired <= head, "SQLite journal progress is damaged");
         let (count, total, low, high): (u64, u64, Option<u64>, Option<u64>) = transaction.query_row(
             "SELECT count(*),coalesce(sum(length(payload)),0),min(sequence),max(sequence) FROM __drasi_journal_outbox_v1", [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
@@ -440,16 +441,16 @@ impl Journal {
             count == head - retired
                 && total == bytes
                 && (count == 0 || (low == Some(retired + 1) && high == Some(head))),
-            "native SQLite journal has missing or damaged records"
+            "SQLite journal has missing or damaged records"
         );
         anyhow::ensure!(
             count <= limits.max_transactions.get() as u64 && bytes <= limits.max_bytes.get() as u64,
-            "native SQLite retained journal exceeds configured limits"
+            "SQLite retained journal exceeds configured limits"
         );
         let epoch = Uuid::parse_str(&epoch)?;
         anyhow::ensure!(
             bootstrap.is_none_or(|expected| expected == epoch),
-            "native SQLite bootstrap and journal identities disagree"
+            "SQLite bootstrap and journal identities disagree"
         );
         let mut journal = Self {
             source,
@@ -467,7 +468,7 @@ impl Journal {
             let resume = journal.position(snapshot)?;
             anyhow::ensure!(
                 resume >= retired && resume <= head,
-                "native SQLite consumer cursor is outside retained history"
+                "SQLite consumer cursor is outside retained history"
             );
             journal.sent = resume;
         }
@@ -481,10 +482,7 @@ impl Journal {
                 "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_consumers_v1')",
                 [], |row| row.get(0),
             )?;
-            anyhow::ensure!(
-                has_members,
-                "native SQLite shared membership metadata is missing"
-            );
+            anyhow::ensure!(has_members, "SQLite shared membership metadata is missing");
             let count: u64 = connection.query_row(
                 "SELECT count(*) FROM __drasi_journal_consumers_v1",
                 [],
@@ -492,7 +490,7 @@ impl Journal {
             )?;
             anyhow::ensure!(
                 count <= MAX_CONSUMER_PROGRESS_MEMBERS as u64,
-                "native SQLite recorded consumer membership limit exceeded"
+                "SQLite recorded consumer membership limit exceeded"
             );
             if !snapshot_only {
                 journal.bind_members(connection, snapshot, bootstrap.is_some())?;
@@ -504,12 +502,12 @@ impl Journal {
     fn member_position(&self, snapshot: &SourceProgressSnapshot, generation: u64) -> Result<u64> {
         anyhow::ensure!(
             snapshot.failure.is_none() && snapshot.reset_generation == generation,
-            "native SQLite consumer progress is fenced or reset"
+            "SQLite consumer progress is fenced or reset"
         );
         let Some(position) = checkpoint(snapshot, &self.source, self.epoch)? else {
             anyhow::ensure!(
                 self.retired == 0,
-                "native SQLite consumer has no cursor for already retired history"
+                "SQLite consumer has no cursor for already retired history"
             );
             return Ok(0);
         };
@@ -525,32 +523,32 @@ impl Journal {
                 anyhow::ensure!(
                     generations.len() == snapshot.consumers.len()
                         && generations.keys().eq(snapshot.consumers.keys()),
-                    "native SQLite consumer membership changed during replay"
+                    "SQLite consumer membership changed during replay"
                 );
                 let mut oldest = self.head;
                 for (consumer, state) in &snapshot.consumers {
                     anyhow::ensure!(
                         state.ready && state.admitting && state.recovered,
-                        "native SQLite consumer {consumer} is not ready for live input"
+                        "SQLite consumer {consumer} is not ready for live input"
                     );
                     let position = self
                         .member_position(state, generations[consumer])
-                        .with_context(|| format!("native SQLite consumer {consumer}"))?;
+                        .with_context(|| format!("SQLite consumer {consumer}"))?;
                     anyhow::ensure!(
                         position <= self.head,
-                        "native SQLite consumer {consumer} is ahead of the journal"
+                        "SQLite consumer {consumer} is ahead of the journal"
                     );
                     anyhow::ensure!(
                         self.positions
                             .get(consumer)
                             .is_none_or(|previous| position >= *previous),
-                        "native SQLite consumer {consumer} progress moved backwards"
+                        "SQLite consumer {consumer} progress moved backwards"
                     );
                     oldest = oldest.min(position);
                 }
                 Ok(oldest)
             }
-            _ => anyhow::bail!("native SQLite progress binding mode changed"),
+            _ => anyhow::bail!("SQLite progress binding mode changed"),
         }
     }
 
@@ -559,7 +557,7 @@ impl Journal {
         snapshot: &drasi_contracts::ConsumerProgressSnapshot,
     ) -> Result<BTreeMap<ComponentId, u64>> {
         let Generations::Group(generations) = &self.generations else {
-            anyhow::bail!("native SQLite journal has no consumer group");
+            anyhow::bail!("SQLite journal has no consumer group");
         };
         snapshot
             .consumers
@@ -589,7 +587,7 @@ impl Journal {
             )?;
             anyhow::ensure!(
                 count <= MAX_CONSUMER_PROGRESS_MEMBERS as u64,
-                "native SQLite recorded consumer membership limit exceeded"
+                "SQLite recorded consumer membership limit exceeded"
             );
             let mut statement = transaction.prepare(
                 "SELECT consumer,boundary,position,confirmed,active FROM __drasi_journal_consumers_v1"
@@ -611,7 +609,7 @@ impl Journal {
             let id = ComponentId::try_new(consumer.as_str())?;
             if *active && !positions.contains_key(&id) {
                 anyhow::ensure!(*confirmed && *position == self.head,
-                    "native SQLite cannot remove consumer {consumer} before its retained input is fully handled");
+                    "SQLite cannot remove consumer {consumer} before its retained input is fully handled");
             }
         }
         for (consumer, position) in &positions {
@@ -620,12 +618,16 @@ impl Journal {
             {
                 anyhow::ensure!(
                     *position >= *boundary,
-                    "native SQLite consumer {consumer} lost its initialization boundary"
+                    "SQLite consumer {consumer} lost its initialization boundary"
                 );
             } else {
-                anyhow::ensure!(!coordinated && !snapshot.consumers[consumer].checkpoints
-                    .contains_key(&SourceProgressKey::Source(self.source.clone())),
-                    "native SQLite consumer {consumer} requires its coordinated snapshot enrollment");
+                anyhow::ensure!(
+                    !coordinated
+                        && !snapshot.consumers[consumer]
+                            .checkpoints
+                            .contains_key(&SourceProgressKey::Source(self.source.clone())),
+                    "SQLite consumer {consumer} requires its coordinated snapshot enrollment"
+                );
                 anyhow::ensure!(
                     transaction.execute(
                         "INSERT INTO __drasi_journal_consumers_v1 SELECT ?1,0,?2,1,1 WHERE
@@ -636,7 +638,7 @@ impl Journal {
                             MAX_CONSUMER_PROGRESS_MEMBERS as u64
                         ],
                     )? == 1,
-                    "native SQLite recorded consumer membership limit exceeded"
+                    "SQLite recorded consumer membership limit exceeded"
                 );
             }
         }
@@ -666,22 +668,22 @@ impl Journal {
             .head
             .checked_add(1)
             .filter(|head| *head <= i64::MAX as u64)
-            .context("native SQLite journal sequence exhausted")?;
+            .context("SQLite journal sequence exhausted")?;
         let bytes = self
             .bytes
             .checked_add(payload.len() as u64)
-            .context("native SQLite journal byte count overflow")?;
+            .context("SQLite journal byte count overflow")?;
         anyhow::ensure!(
             head - self.retired <= self.limits.max_transactions.get() as u64
                 && bytes <= self.limits.max_bytes.get() as u64,
-            "native SQLite journal is full; transaction was not committed"
+            "SQLite journal is full; transaction was not committed"
         );
         connection.execute(
             "INSERT INTO __drasi_journal_outbox_v1 VALUES(?1,?2,?3)",
             params![head, timestamp.timestamp_millis(), payload],
         )?;
         anyhow::ensure!(connection.execute("UPDATE __drasi_journal_state_v1 SET head=?1,bytes=?2 WHERE singleton=1 AND head=?3 AND bytes=?4",
-            params![head, bytes, self.head, self.bytes])? == 1, "native SQLite journal head changed unexpectedly");
+            params![head, bytes, self.head, self.bytes])? == 1, "SQLite journal head changed unexpectedly");
         Ok((head, bytes))
     }
 
@@ -689,7 +691,7 @@ impl Journal {
         let position = self.position(snapshot)?;
         anyhow::ensure!(
             position >= self.retired && position <= self.sent,
-            "native SQLite consumer progress moved outside emitted history"
+            "SQLite consumer progress moved outside emitted history"
         );
         let positions = match snapshot {
             Observed::Group(snapshot) => Some(self.member_positions(snapshot)?),
@@ -710,23 +712,23 @@ impl Journal {
         let bytes = self
             .bytes
             .checked_sub(removed)
-            .context("native SQLite journal byte accounting damaged")?;
+            .context("SQLite journal byte accounting damaged")?;
         let deleted = transaction.execute(
             "DELETE FROM __drasi_journal_outbox_v1 WHERE sequence<=?1",
             [position],
         )?;
         anyhow::ensure!(
             deleted as u64 == position - self.retired,
-            "native SQLite retirement has missing records"
+            "SQLite retirement has missing records"
         );
         anyhow::ensure!(transaction.execute("UPDATE __drasi_journal_state_v1 SET retired=?1,bytes=?2 WHERE singleton=1 AND retired=?3 AND bytes=?4",
-            params![position, bytes, self.retired, self.bytes])? == 1, "native SQLite retirement changed unexpectedly");
+            params![position, bytes, self.retired, self.bytes])? == 1, "SQLite retirement changed unexpectedly");
         if let Some(positions) = &positions {
             for (consumer, position) in positions {
                 anyhow::ensure!(transaction.execute(
                     "UPDATE __drasi_journal_consumers_v1 SET position=?1 WHERE consumer=?2 AND active=1 AND confirmed=1",
                     params![position, consumer.as_str()],
-                )? == 1, "native SQLite consumer membership changed outside its owner");
+                )? == 1, "SQLite consumer membership changed outside its owner");
             }
         }
         transaction.commit()?;
@@ -748,15 +750,12 @@ impl Journal {
             [self.sent], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).optional()?;
         let Some((sequence, timestamp, payload)) = row else {
-            anyhow::ensure!(
-                self.sent == self.head,
-                "native SQLite replay record is missing"
-            );
+            anyhow::ensure!(self.sent == self.head, "SQLite replay record is missing");
             return Ok(None);
         };
         anyhow::ensure!(
             sequence == self.sent + 1,
-            "native SQLite replay sequence has a gap"
+            "SQLite replay sequence has a gap"
         );
         let transaction = SourceTransactionCodec::decode_committed(&payload, limits)?;
         let identity = self.identity(sequence)?;
@@ -764,10 +763,10 @@ impl Journal {
             transaction.source_id() == &self.source
                 && transaction.transaction_id() == identity.as_ref()
                 && transaction.position() == identity.as_ref(),
-            "native SQLite replay record identity is damaged"
+            "SQLite replay record identity is damaged"
         );
         let timestamp = DateTime::from_timestamp_millis(timestamp)
-            .context("invalid native SQLite journal timestamp")?;
+            .context("invalid SQLite journal timestamp")?;
         self.sent = sequence;
         Ok(Some((sequence, timestamp, transaction)))
     }
@@ -829,11 +828,11 @@ pub fn erase_owned(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .context("native SQLite erase could not open the database file")?;
+    .context("SQLite erase could not open the database file")?;
     connection.busy_timeout(busy_timeout)?;
     let transaction =
         rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
-            .context("native SQLite erase could not lock the database; retry")?;
+            .context("SQLite erase could not lock the database; retry")?;
     let state: bool = transaction.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drasi_journal_state_v1')",
         [],
@@ -857,7 +856,7 @@ pub fn erase_owned(
     }
     transaction
         .commit()
-        .context("native SQLite erase could not commit; retry")?;
+        .context("SQLite erase could not commit; retry")?;
     Ok(Erased::Dropped)
 }
 

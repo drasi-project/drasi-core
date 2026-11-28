@@ -73,7 +73,7 @@ impl AcceptedComponentUpdate {
                     anyhow::ensure!(
                         matches!(&target.construction,
                         crate::computation::v1::ComponentConstruction::Factory(spec) if spec == proposed),
-                        "accepted native update does not match the stored target"
+                        "accepted update does not match the stored target"
                     );
                 }
             }

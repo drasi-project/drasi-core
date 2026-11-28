@@ -24,7 +24,7 @@ async fn receive_name(
             let input = receiver
                 .recv()
                 .await
-                .context("native application receiver closed")?;
+                .context("application receiver closed")?;
             for operation in input.envelope.changes().operations() {
                 let record = match (operation, deleted) {
                     (ChangeOperation::Added { after, .. }, false)
@@ -48,7 +48,7 @@ async fn receive_name(
         }
     })
     .await
-    .with_context(|| format!("native application did not receive {name}"))?
+    .with_context(|| format!("application did not receive {name}"))?
 }
 
 async fn scenario() -> Result<()> {
@@ -59,7 +59,7 @@ async fn scenario() -> Result<()> {
     let query_stream = StreamId::try_new("query/out")?;
     let (source, input) = ApplicationSource::channel(
         "application-test",
-        "native-application-trio",
+        "plugin-application-trio",
         source_id.clone(),
         source_stream.clone(),
         NonZeroUsize::new(4).context("capacity")?,
@@ -99,7 +99,7 @@ async fn scenario() -> Result<()> {
     ] {
         query.dependencies.insert(Arc::from(name), vec![id.clone()]);
     }
-    let catalog = QueryResultsCatalog::new("native-application-trio")?;
+    let catalog = QueryResultsCatalog::new("plugin-application-trio")?;
     let (reaction, mut received) = ApplicationReaction::channel(
         reaction_id.clone(),
         QueryChangeCodec::schema().descriptor().clone(),
@@ -107,7 +107,7 @@ async fn scenario() -> Result<()> {
     )?;
     let reaction_input = reaction.input();
     let query_output = Endpoint::new(query_id.clone(), PortId::try_new("out")?);
-    let mut graph = ComputationGraph::builder("native-application-trio")
+    let mut graph = ComputationGraph::builder("plugin-application-trio")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,

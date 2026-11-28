@@ -64,7 +64,7 @@ impl PluginConsumerProxy {
         anyhow::ensure!(
             self.mode == ConsumerMode::External
                 || description.component.on_permanent_failure == PermanentFailurePolicy::Stall,
-            "a transactional native consumer supports only onPermanentFailure: stall"
+            "a transactional consumer supports only onPermanentFailure: stall"
         );
         self.component.set_description(description);
         Ok(self)
@@ -96,7 +96,7 @@ impl PluginConsumerProxy {
                 if reported || class == Some(DeliveryFailureClass::Skipped) =>
             {
                 LifecycleError::terminal(error.context(
-                    "native consumer settled a skip although it declares onPermanentFailure: stall",
+                    "consumer settled a skip although it declares onPermanentFailure: stall",
                 ))
                 .into()
             }
@@ -104,7 +104,7 @@ impl PluginConsumerProxy {
                 if class.is_permanent() && handling && !reported =>
             {
                 LifecycleError::terminal(error.context(
-                    "native consumer could not settle this undeliverable operation as skipped; \
+                    "consumer could not settle this undeliverable operation as skipped; \
                      its delivery progress must be repaired before more input",
                 ))
                 .into()
@@ -179,7 +179,7 @@ impl PluginConsumerProxy {
         self.pending_cleanup = None;
         anyhow::ensure!(
             recovery.with_delivery_retirement(self.retirement.clone()) == self.recovery,
-            "native consumer recovery contract changed"
+            "consumer recovery contract changed"
         );
         Ok(())
     }
@@ -198,7 +198,7 @@ impl PluginConsumerProxy {
     pub async fn progress(&mut self) -> anyhow::Result<Vec<DeliveryProgress>> {
         self.runner
             .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("native consumer progress is closed"))?
+            .ok_or_else(|| anyhow::anyhow!("consumer progress is closed"))?
             .progress()
             .await
     }
@@ -211,7 +211,7 @@ impl PluginConsumerProxy {
         let actual: drasi_plugin_sdk::consumer::FactoryConsumer = wire::decode(&response)?;
         anyhow::ensure!(
             actual.version == abi::consumer::VERSION && actual.mode == Some(self.mode),
-            "native consumer changed its negotiated mode"
+            "consumer changed its negotiated mode"
         );
         Ok(())
     }
@@ -251,7 +251,7 @@ async fn open_runner(
                 owner.cancel();
                 if let Err(cleanup_error) = owner.shutdown().await {
                     return Err(drasi_lib::error::OperationFailures::new(
-                        "native consumer construction and storage cleanup failed",
+                        "consumer construction and storage cleanup failed",
                         vec![error, cleanup_error.into()],
                     )
                     .into());
@@ -272,7 +272,7 @@ fn assemble_runner(
 ) -> anyhow::Result<(DeliveryRunner, ComponentRecovery)> {
     anyhow::ensure!(
         expected.is_none_or(|expected| indexes.durability() == expected),
-        "native consumer storage guarantee changed on restart"
+        "consumer storage guarantee changed on restart"
     );
     let recovery = match mode {
         ConsumerMode::External => ComponentRecovery::default(),
@@ -334,14 +334,14 @@ impl ComputationComponent for PluginConsumerProxy {
     async fn pause(&mut self, context: &PauseContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.running && !self.cleanup_required,
-            "native consumer cannot pause with incomplete work"
+            "consumer cannot pause with incomplete work"
         );
         self.component.pause(context).await
     }
     async fn resume(&mut self, context: &ResumeContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.running && !self.cleanup_required,
-            "native consumer cannot resume with incomplete work"
+            "consumer cannot resume with incomplete work"
         );
         self.component.resume(context).await
     }
@@ -361,7 +361,7 @@ impl ComputationComponent for PluginConsumerProxy {
     async fn start(&mut self, context: &StartContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.running && !self.cleanup_required && !self.disposing,
-            "native consumer requires completed cleanup before starting"
+            "consumer requires completed cleanup before starting"
         );
         self.cleanup_required = true;
         self.reopen().await?;
@@ -384,7 +384,7 @@ impl ComputationComponent for PluginConsumerProxy {
     async fn dispose(&mut self, context: &DisposeContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.running && (!self.cleanup_required || self.disposing),
-            "native consumer disposal requires completed cleanup"
+            "consumer disposal requires completed cleanup"
         );
         self.disposing = true;
         self.cleanup_required = true;
@@ -413,15 +413,13 @@ impl ComponentManagement for PluginConsumerProxy {
     ) -> std::result::Result<(), ApplyError> {
         if self.cleanup_required || self.disposing {
             return Err(ApplyError::Failed(anyhow::anyhow!(
-                "native consumer update requires completed delivery and cleanup"
+                "consumer update requires completed delivery and cleanup"
             )));
         }
         self.component
             .management_mut()
             .ok_or_else(|| {
-                ApplyError::Failed(anyhow::anyhow!(
-                    "native component does not export management"
-                ))
+                ApplyError::Failed(anyhow::anyhow!("component does not export management"))
             })?
             .apply(context, update)
             .await?;
@@ -438,7 +436,7 @@ impl EnvelopeSink for PluginConsumerProxy {
             // An interrupted or uncertain delivery left work that only a
             // restart can clean up; retrying the input cannot help.
             return Err(LifecycleError::terminal(anyhow::anyhow!(
-                "native consumer is not ready: incomplete delivery requires a restart"
+                "consumer is not ready: incomplete delivery requires a restart"
             ))
             .into());
         }
@@ -456,10 +454,7 @@ impl EnvelopeSink for PluginConsumerProxy {
             .delivery
             .guarantee()
             .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "native consumer input '{}' declares no keyed delivery",
-                    input.port
-                )
+                anyhow::anyhow!("consumer input '{}' declares no keyed delivery", input.port)
             })?;
         // An uncertain progress commit fenced the runner's storage owner (a
         // storage failure during live processing). Reopening it from storage
@@ -679,7 +674,7 @@ impl Batch {
         )?;
         anyhow::ensure!(
             generation != 0,
-            "native consumer returned invalid batch generation"
+            "consumer returned invalid batch generation"
         );
         Ok(Self {
             component,
@@ -711,7 +706,7 @@ impl Drop for Batch {
     fn drop(&mut self) {
         if self.active {
             if let Err(error) = self.finish() {
-                tracing::error!(%error, "native consumer batch cleanup failed; component cleanup remains required");
+                tracing::error!(%error, "consumer batch cleanup failed; component cleanup remains required");
             }
         }
     }
@@ -742,7 +737,7 @@ impl DeliveryHandler for Batch {
                 .await
                 .map_err(super::proxy::plugin_operation_cause)?
                 .is_empty(),
-            "native consumer handling returned unexpected data"
+            "consumer handling returned unexpected data"
         );
         Ok(())
     }
@@ -785,7 +780,7 @@ impl TransactionalDeliveryHandler for Batch {
         scope.revoke();
         anyhow::ensure!(
             result?.is_empty(),
-            "native transactional consumer returned unexpected data"
+            "transactional consumer returned unexpected data"
         );
         scope.finish()?;
         Ok(())

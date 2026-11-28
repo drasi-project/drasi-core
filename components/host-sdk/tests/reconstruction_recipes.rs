@@ -912,7 +912,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         .snapshot_computation_configuration()
         .await?
         .graph_components
-        .context("native recipes")?
+        .context("recipes")?
         .reconstructible_topology()?;
     assert_eq!(
         fixtures.creates.load(Ordering::SeqCst),
@@ -1062,7 +1062,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         let snapshot = core.snapshot_computation_configuration().await?;
         let exported = snapshot
             .graph_components
-            .context("native recipes")?
+            .context("recipes")?
             .reconstructible_topology()?;
         let saved = core.desired_configuration()?.desired;
         assert_eq!(exported.relationships, saved.topology.relationships);

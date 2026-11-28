@@ -89,7 +89,7 @@ async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Res
     assert!(
         query
             .wakeup_source()
-            .context("missing native wakeup")?
+            .context("missing wakeup")?
             .has_pending()
             .await?
     );
@@ -139,7 +139,7 @@ async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Res
     assert!(
         !query
             .wakeup_source()
-            .context("missing native wakeup")?
+            .context("missing wakeup")?
             .has_pending()
             .await?
     );

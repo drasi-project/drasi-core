@@ -389,14 +389,14 @@ async fn increasing_transaction_limit_resumes_without_losing_committed_state_or_
         QueryChangeCodec::row_values_to_json(&QueryChangeCodec::decode_row(after).unwrap().values),
         serde_json::json!({"name": "third"})
     );
-    let ordinary = run(
+    let plain = run(
         bindings(directory.path(), &QueryExecutionSettings::default()),
         &schema,
         Vec::new(),
         never(),
     )
     .await;
-    let failure = ordinary.failure.expect("group mode cannot silently change");
+    let failure = plain.failure.expect("group mode cannot silently change");
     assert!(failure.contains("configuration"), "{failure}");
 }
 
@@ -456,7 +456,7 @@ async fn transaction_mode_rejects_non_atomic_resources_and_unframed_input() {
         1,
         None,
     )
-    .expect("ordinary batch");
+    .expect("plain batch");
     let unframed = run(
         bindings(directory.path(), &execution(2)),
         &GraphChangeCodec::schema(),
@@ -565,7 +565,7 @@ async fn event_mode_keeps_per_event_results_while_transaction_mode_publishes_the
         1,
         Some(chrono::DateTime::from_timestamp_millis(1000).expect("timestamp")),
     )
-    .expect("ordinary batch");
+    .expect("plain batch");
     let each = run(
         bindings(event_directory.path(), &QueryExecutionSettings::default()),
         &GraphChangeCodec::schema(),

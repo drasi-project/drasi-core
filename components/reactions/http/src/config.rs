@@ -269,19 +269,22 @@ impl HttpSinkConfig {
             );
             ensure!(seen.insert(*status), "duplicate successStatusCodes entry");
         }
-        let legacy = self.reaction_config()?;
+        let reaction_config = self.reaction_config()?;
         let routes: Vec<String> = self
             .output_templates
             .iter()
             .flat_map(|templates| templates.routes.keys().cloned())
             .collect();
-        legacy.validate(&routes, None)?;
+        reaction_config.validate(&routes, None)?;
         if !self.url.is_empty() {
-            drasi_http_common::reaction::config::resolve_http_url(&legacy.base_url, &self.url)
-                .context("url")?;
+            drasi_http_common::reaction::config::resolve_http_url(
+                &reaction_config.base_url,
+                &self.url,
+            )
+            .context("url")?;
         }
         self.validate_batching()?;
-        self.validate_template_destinations(&legacy.base_url)?;
+        self.validate_template_destinations(&reaction_config.base_url)?;
         self.client_tls().validate()?;
         Ok(())
     }

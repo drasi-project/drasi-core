@@ -509,7 +509,7 @@ fn host_subscriptions_and_missing_dependencies_are_not_omitted() -> GraphResult<
         ),
     );
     let Err(GraphError::Recovery(error)) = desired.build(bindings) else {
-        panic!("ordinary subscription without a recovery contract must fail");
+        panic!("plain subscription without a recovery contract must fail");
     };
     assert!(error
         .issues
@@ -1062,10 +1062,7 @@ async fn instance_batches() {
         };
         let drasi = builder.build().await.expect("instance");
         if let Some(batch) = later {
-            drasi
-                .add_components(batch)
-                .await
-                .expect("ordinary addition");
+            drasi.add_components(batch).await.expect("plain addition");
         }
         drasi.start().await.expect("start");
         let control = drasi.computation_control().expect("single controller");

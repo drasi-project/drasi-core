@@ -210,7 +210,7 @@ impl SqliteSource {
     pub fn with_rest_api(mut self, config: RestApiConfig) -> Result<Self> {
         anyhow::ensure!(
             !self.runtime.cleanup_required() && !self.config.settings.rest_api,
-            "native SQLite REST must be configured once before startup"
+            "SQLite REST must be configured once before startup"
         );
         config.validate()?;
         let mut proposed = self.config.clone();
@@ -237,7 +237,7 @@ impl SqliteSource {
     async fn start_activation(&mut self) -> Result<()> {
         anyhow::ensure!(
             !self.runtime.cleanup_required(),
-            "native SQLite source requires awaited cleanup before restart"
+            "SQLite source requires awaited cleanup before restart"
         );
         self.ensure_coordinator()?;
         let prepared = match &self.progress {
@@ -362,10 +362,9 @@ impl PluginComponent for SqliteSource {
         if self.runtime.cleanup_required() {
             // Running, or an earlier activation awaits Stop: refuse without
             // touching it.
-            return Err(anyhow::anyhow!(
-                "native SQLite source requires awaited cleanup before restart"
-            )
-            .into());
+            return Err(
+                anyhow::anyhow!("SQLite source requires awaited cleanup before restart").into(),
+            );
         }
         let deadline = ctx.deadline();
         let result = tokio::select! {
@@ -376,7 +375,7 @@ impl PluginComponent for SqliteSource {
                     Some(deadline) => tokio::time::timeout_at(deadline, self.start_activation())
                         .await
                         .map_err(|_| LifecycleError::retryable(anyhow::anyhow!(
-                            "native SQLite startup exceeded its deadline"
+                            "SQLite startup exceeded its deadline"
                         )))?
                         .map_err(LifecycleError::from),
                     None => self.start_activation().await.map_err(LifecycleError::from),

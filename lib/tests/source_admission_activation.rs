@@ -244,7 +244,7 @@ impl Fixture {
                 Box::new(channel.definition().pipe(resource, "sink")),
             )
             .build()
-            .expect("native graph");
+            .expect("graph");
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
             .with_query_factory(query_support::query_factory())
@@ -358,7 +358,7 @@ async fn real_mailbox_after_start() {
             &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
         )
         .await
-        .expect("stop native source");
+        .expect("stop source");
     assert!(!fixture.admission.is_active().expect("revoked"));
     assert!(matches!(
         fixture.admission.wait_active().await,
@@ -393,7 +393,7 @@ async fn real_mailbox_after_start() {
             &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
         )
         .await
-        .expect("restart native source");
+        .expect("restart source");
     fixture
         .admission
         .wait_active()

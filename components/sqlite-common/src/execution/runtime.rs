@@ -61,8 +61,8 @@ pub struct RestSettings {
 }
 
 impl RestSettings {
-    /// The legacy route set: unauthenticated, unpaged, served by axum.
-    pub fn legacy(address: crate::RestApiConfig) -> Self {
+    /// Unauthenticated, unpaged routes served by axum.
+    pub fn unauthenticated(address: crate::RestApiConfig) -> Self {
         Self {
             address,
             authorize: None,
@@ -172,7 +172,7 @@ impl SqliteRuntime {
     ) -> Result<()> {
         anyhow::ensure!(
             !self.cleanup_required,
-            "native SQLite client must be bound before source startup"
+            "SQLite client must be bound before source startup"
         );
         self.commands = commands;
         Ok(())
@@ -230,7 +230,7 @@ impl SqliteRuntime {
     ) -> Result<()> {
         anyhow::ensure!(
             !self.cleanup_required,
-            "native SQLite source requires awaited cleanup before restart"
+            "SQLite source requires awaited cleanup before restart"
         );
         self.cleanup_required = true;
         self.outcome = StopOutcome::default();
@@ -241,7 +241,7 @@ impl SqliteRuntime {
         }
         anyhow::ensure!(
             context.rest.is_none() || cfg!(feature = "rest"),
-            "native SQLite REST support is not enabled"
+            "SQLite REST support is not enabled"
         );
         self.draining.send_replace(false);
         self.stop.send_replace(false);
@@ -253,7 +253,7 @@ impl SqliteRuntime {
             Some(rest) => Some(
                 tokio::net::TcpListener::bind((rest.address.host.as_str(), rest.address.port))
                     .await
-                    .context("native SQLite REST listener could not bind")?,
+                    .context("SQLite REST listener could not bind")?,
             ),
             None => None,
         };
@@ -285,14 +285,14 @@ impl SqliteRuntime {
                 context.progress,
             );
             if let Err(error) = &result {
-                log::error!("Native SQLite worker failed: {error:#}");
+                log::error!("SQLite worker failed: {error:#}");
             }
             result
         })
         .await?;
         if readiness.await.is_err() {
             self.join(self.timeout).await?;
-            anyhow::bail!("native SQLite worker exited before readiness");
+            anyhow::bail!("SQLite worker exited before readiness");
         }
         *self.commands.write().await = Some(commands);
         let schema_handle = SqliteHandle::new(self.commands.clone(), &rest_config)
@@ -355,16 +355,14 @@ impl SqliteRuntime {
         };
         anyhow::ensure!(
             !worker.is_finished(),
-            "native SQLite worker has ended; stop and restart the source"
+            "SQLite worker has ended; stop and restart the source"
         );
         let deadline = Instant::now() + remaining(deadline, self.timeout);
         self.pause
             .pause(Some(deadline), cancellation)
             .await
             .map_err(anyhow::Error::new)
-            .context(
-                "native SQLite could not reach a transaction boundary before the pause deadline",
-            )
+            .context("SQLite could not reach a transaction boundary before the pause deadline")
     }
 
     /// Reopens what Pause closed: REST writes, handle writes and output.
@@ -380,7 +378,7 @@ impl SqliteRuntime {
             }
             Ok(WorkerCompletion::Completed(Err(error))) => Err(error),
             Ok(WorkerCompletion::Absent) => Ok(()),
-            Ok(WorkerCompletion::Cancelled) => anyhow::bail!("native SQLite worker was cancelled"),
+            Ok(WorkerCompletion::Cancelled) => anyhow::bail!("SQLite worker was cancelled"),
             Err(error) => Err(error.into()),
         }
     }
@@ -429,19 +427,20 @@ impl SqliteRuntime {
             Ok(()) => {}
             Err(error) if timed_out(&error) => {
                 return Err(error.context(
-                    "native SQLite REST listener did not drain within its deadline; retry Stop",
+                    "SQLite REST listener did not drain within its deadline; retry Stop",
                 ));
             }
-            Err(error) => log::debug!("Native SQLite REST listener had already failed: {error:#}"),
+            Err(error) => log::debug!("SQLite REST listener had already failed: {error:#}"),
         }
         self.stop.send_replace(true);
         match self.join(remaining(deadline, self.timeout)).await {
             Ok(()) => {}
             Err(error) if timed_out(&error) => {
-                return Err(error
-                    .context("native SQLite worker did not stop within its deadline; retry Stop"));
+                return Err(
+                    error.context("SQLite worker did not stop within its deadline; retry Stop")
+                );
             }
-            Err(error) => log::debug!("Native SQLite worker had already failed: {error:#}"),
+            Err(error) => log::debug!("SQLite worker had already failed: {error:#}"),
         }
         self.receiver = None;
         self.cleanup_required = false;
@@ -449,7 +448,7 @@ impl SqliteRuntime {
         let outcome = std::mem::take(&mut self.outcome);
         if outcome.lost_volatile_transactions > 0 {
             log::warn!(
-                "Native SQLite stopped with {} committed volatile transaction(s) undelivered",
+                "SQLite stopped with {} committed volatile transaction(s) undelivered",
                 outcome.lost_volatile_transactions
             );
         }
@@ -460,7 +459,7 @@ impl SqliteRuntime {
         let receiver = self
             .receiver
             .as_mut()
-            .context("native SQLite source is not running")?;
+            .context("SQLite source is not running")?;
         let rest = self
             .rest_worker
             .get_mut()
@@ -479,8 +478,8 @@ impl SqliteRuntime {
             self.rest_address = None;
             self.commands.write().await.take();
             self.request_abort();
-            result.context("native SQLite REST worker failed")??;
-            anyhow::bail!("native SQLite REST worker ended unexpectedly");
+            result.context("SQLite REST worker failed")??;
+            anyhow::bail!("SQLite REST worker ended unexpectedly");
         }
         if let Some(output) = output {
             return Ok(Some(output));
@@ -488,7 +487,7 @@ impl SqliteRuntime {
         self.commands.write().await.take();
         self.request_abort();
         self.join(self.timeout).await?;
-        anyhow::bail!("native SQLite worker ended; stop and restart the source")
+        anyhow::bail!("SQLite worker ended; stop and restart the source")
     }
 }
 
@@ -496,10 +495,10 @@ impl Drop for SqliteRuntime {
     fn drop(&mut self) {
         self.request_abort();
         if self.worker.get_mut().is_some() {
-            log::warn!("Native SQLite source dropped without awaited database cleanup");
+            log::warn!("SQLite source dropped without awaited database cleanup");
         }
         if self.rest_worker.get_mut().is_some() {
-            log::warn!("Native SQLite source dropped without awaited REST cleanup");
+            log::warn!("SQLite source dropped without awaited REST cleanup");
         }
     }
 }
@@ -535,7 +534,7 @@ mod tests {
                 },
                 connection: SqliteConnectionOptions::default(),
                 sequence: Arc::new(AtomicU64::new(0)),
-                rest: Some(RestSettings::legacy(crate::RestApiConfig {
+                rest: Some(RestSettings::unauthenticated(crate::RestApiConfig {
                     host: "127.0.0.1".into(),
                     port: 0,
                 })),

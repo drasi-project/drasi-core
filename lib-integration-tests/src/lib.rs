@@ -10,18 +10,18 @@ pub fn query_factory() -> Arc<dyn ComponentFactory> {
     FACTORY
         .get_or_init(|| {
             let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
-                drasi_transformer_query::plugin().expect("native query definition"),
+                drasi_transformer_query::plugin().expect("query definition"),
             )
-            .expect("native query ABI");
+            .expect("query ABI");
             plugin
                 .factories()
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
                 })
-                .expect("native indexed query factory")
+                .expect("indexed query factory")
                 .query_authoring_factory()
-                .expect("native query authoring")
+                .expect("query authoring")
         })
         .clone()
 }

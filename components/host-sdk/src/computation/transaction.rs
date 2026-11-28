@@ -101,14 +101,14 @@ impl RequestScope {
                 self.state.failed.store(true, Ordering::Release);
             }
         }
-        anyhow::bail!("native request scope closed while its operation was running")
+        anyhow::bail!("request scope closed while its operation was running")
     }
     pub(super) fn finish(&mut self) -> anyhow::Result<()> {
         self.revoke();
         anyhow::ensure!(
             !self.state.failed.load(Ordering::Acquire)
                 && self.state.outstanding.load(Ordering::Acquire) == 0,
-            "native operation completed with failed, cancelled or unfinished state requests"
+            "operation completed with failed, cancelled or unfinished state requests"
         );
         Ok(())
     }
@@ -145,14 +145,12 @@ unsafe extern "C" fn request(
 ) -> abi::Status {
     transport::status_boundary(|| {
         if out.is_null() || context.is_null() {
-            return Err(Failure::protocol(
-                "null native state request context or output",
-            ));
+            return Err(Failure::protocol("null state request context or output"));
         }
         let state = unsafe { &*context.cast::<State>() };
         let admission = state.admission.lock().map_err(|_| {
             state.failed.store(true, Ordering::Release);
-            Failure::failed("native state request admission poisoned")
+            Failure::failed("state request admission poisoned")
         })?;
         if !state.active.load(Ordering::Acquire) {
             return Err(Failure::closed());
@@ -185,7 +183,7 @@ unsafe extern "C" fn request(
             })
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => {
-                    Failure::new(abi::status::BUSY, "native state request capacity exceeded")
+                    Failure::new(abi::status::BUSY, "state request capacity exceeded")
                 }
                 mpsc::error::TrySendError::Closed(_) => Failure::closed(),
             })?;
@@ -296,7 +294,7 @@ async fn apply(
                 output.system().ordering(),
             )?)?)
         }
-        _ => anyhow::bail!("unsupported native transaction state operation"),
+        _ => anyhow::bail!("unsupported transaction state operation"),
     }
 }
 

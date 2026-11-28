@@ -394,7 +394,7 @@ impl sdk::PluginControlHandler for ReleaseHandler {
 }
 fn definition() -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
-        "native-boundary-test",
+        "plugin-boundary-test",
         "1",
         vec![
             Arc::new(TestFactory {
@@ -520,7 +520,7 @@ fn panic_code(error: &anyhow::Error) -> u32 {
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<sdk::transport::Failure>())
-        .expect("native failure retained in the cause chain")
+        .expect("failure retained in the cause chain")
         .code
 }
 
@@ -1000,8 +1000,8 @@ async fn host_graph_factories_and_control_progress_while_data_is_pending() {
     let mut registry = FactoryRegistry::default();
     plugin.register_factories(&mut registry).unwrap();
     assert!(plugin.register_factories(&mut registry).is_err());
-    let mut graph = ComputationGraph::builder("native-control-test")
-        .component(ComponentName::try_new("native").unwrap(), spec, source)
+    let mut graph = ComputationGraph::builder("plugin-control-test")
+        .component(ComponentName::try_new("plugin").unwrap(), spec, source)
         .sink(ComponentName::try_new("sink").unwrap(), Box::new(sink))
         .connect(
             EdgeDefinition {
@@ -1055,7 +1055,7 @@ fn strict_metadata_roles_versions_schema_and_required_fields() {
     assert_eq!(
         transformer.semantic_kind(),
         ComponentSemanticKind::Query,
-        "a native transformer may declare continuous-query semantics"
+        "a transformer may declare continuous-query semantics"
     );
     let id = ComponentId::try_new("ab0805ae-3611-5039-b178-9fe3a3348ed2").unwrap();
     let descriptor = transformer.descriptor(id.clone()).unwrap();
@@ -1122,7 +1122,7 @@ fn transaction_factory_opt_in_and_linear_schema_contract_are_enforced() {
     let mut registry = TransactionalTransformerRegistry::default();
     registry.register(factory.clone()).unwrap();
     let mut definition = TransactionTransformerDefinition {
-        graph_id: "native-transaction-contract".into(),
+        graph_id: "plugin-transaction-contract".into(),
         id: ComponentId::try_new("7b39f4a9-9a34-5a19-af64-36f3debf4f77").unwrap(),
         output_stream: StreamId::try_new("container/out").unwrap(),
         steps: ["first", "second"]
@@ -1158,7 +1158,7 @@ fn transaction_factory_opt_in_and_linear_schema_contract_are_enforced() {
             &definition.steps[1]
         )
         .is_err(),
-        "an ordinary transformer cannot opt in by merely claiming a capability"
+        "a plain transformer cannot opt in by merely claiming a capability"
     );
 }
 
@@ -1194,9 +1194,9 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     }
     let error = unsafe { PluginLibrary::from_entry_points(bad_metadata, must_not_enter) }
         .unwrap_err_string();
-    assert!(error.contains("incompatible native computation ABI header"));
+    assert!(error.contains("incompatible computation ABI header"));
 
-    const UNSUPPORTED_WIRE_MANIFEST: &[u8] = br#"{"abi_version":"2.0.0","wire_version":3,"plugin":{"id":"unsupported-wire-native","version":"1"},"factories":[],"schemas":[]}"#;
+    const UNSUPPORTED_WIRE_MANIFEST: &[u8] = br#"{"abi_version":"2.0.0","wire_version":3,"plugin":{"id":"unsupported-wire-plugin","version":"1"},"factories":[],"schemas":[]}"#;
     static UNSUPPORTED_WIRE: SharedMetadata = SharedMetadata(abi::Metadata {
         header: abi::Header::new::<abi::Metadata>(),
         target: abi::BorrowedBytes {
@@ -1214,7 +1214,7 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     let error =
         unsafe { PluginLibrary::from_entry_points(unsupported_wire_metadata, must_not_enter) }
             .unwrap_err_string();
-    assert!(error.contains("unsupported native plugin ABI or wire format"));
+    assert!(error.contains("unsupported plugin ABI or wire format"));
 }
 
 trait ErrorString {

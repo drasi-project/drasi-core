@@ -47,7 +47,7 @@ impl LoadedTarget {
     pub fn load(library: impl AsRef<Path>, name: &str) -> Result<Self> {
         let library = library.as_ref();
         let plugin = load(library)
-            .with_context(|| format!("failed to load native plugin {}", library.display()))?;
+            .with_context(|| format!("failed to load plugin {}", library.display()))?;
         Self::select(plugin, name)
     }
 
@@ -58,7 +58,7 @@ impl LoadedTarget {
             .iter()
             .find(|factory| factory.metadata().implementation.name.as_ref() == name)
             .cloned()
-            .with_context(|| format!("native plugin exports no `{name}` factory"))?;
+            .with_context(|| format!("plugin exports no `{name}` factory"))?;
         Ok(Self {
             factory,
             _plugin: plugin,

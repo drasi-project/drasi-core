@@ -202,7 +202,7 @@ impl HostConsumerProgress {
                 && raw.describe.is_some()
                 && raw.snapshot.is_some()
                 && raw.subscribe.is_some(),
-            "incomplete native consumer progress capability"
+            "incomplete consumer progress capability"
         );
         let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context))? };
         let identity: ProgressIdentity = decode(&description)?;
@@ -246,7 +246,7 @@ impl ConsumerProgressProvider for Provider {
         raw.header.validate::<ConsumerProgressSubscriptionV1>()?;
         anyhow::ensure!(
             !raw.context.is_null() && raw.release.is_some(),
-            "invalid native consumer progress subscription ownership"
+            "invalid consumer progress subscription ownership"
         );
         let subscription = Subscription {
             raw,
@@ -254,7 +254,7 @@ impl ConsumerProgressProvider for Provider {
         };
         anyhow::ensure!(
             raw.snapshot.is_some() && raw.wait.is_some(),
-            "incomplete native consumer progress subscription"
+            "incomplete consumer progress subscription"
         );
         Ok(Box::new(subscription))
     }

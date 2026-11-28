@@ -90,7 +90,7 @@ unsafe extern "C" fn release(context: *mut c_void) {
 unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
         if context.is_null() {
-            return Err(Failure::protocol("null native admission handle"));
+            return Err(Failure::protocol("null admission handle"));
         }
         let state = unsafe { &*context.cast::<State>() };
         if !state.active.load(Ordering::Acquire) {
@@ -107,7 +107,7 @@ unsafe extern "C" fn report_failure(
 ) -> abi::Status {
     transport::status_boundary(|| {
         if context.is_null() {
-            return Err(Failure::protocol("null native admission handle"));
+            return Err(Failure::protocol("null admission handle"));
         }
         let state = unsafe { &*context.cast::<State>() };
         if !state.active.load(Ordering::Acquire) {
@@ -133,7 +133,7 @@ unsafe extern "C" fn request(
 ) -> abi::Status {
     transport::status_boundary(|| {
         if context.is_null() || out.is_null() {
-            return Err(Failure::protocol("null native admission handle or output"));
+            return Err(Failure::protocol("null admission handle or output"));
         }
         let state = unsafe { &*context.cast::<State>() };
         if !state.active.load(Ordering::Acquire) {
@@ -153,12 +153,7 @@ unsafe extern "C" fn request(
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < REQUEST_LIMIT).then_some(count + 1)
             })
-            .map_err(|_| {
-                Failure::new(
-                    abi::status::BUSY,
-                    "native admission operation limit reached",
-                )
-            })?;
+            .map_err(|_| Failure::new(abi::status::BUSY, "admission operation limit reached"))?;
         unsafe { Arc::increment_strong_count(context.cast::<State>()) };
         let guard = RequestGuard(unsafe { Arc::from_raw(context.cast::<State>()) });
         let input = unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? }.to_vec();

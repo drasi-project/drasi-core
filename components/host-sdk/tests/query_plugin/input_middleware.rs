@@ -46,13 +46,15 @@ async fn relabels_scope_and_aliases() -> Result<()> {
     for alias in [false, true] {
         let directory = tempfile::tempdir()?;
         let configuration = configured(SOURCE_ID, "Item");
-        let mut native = factory()?.create_component_with_processing(
+        let mut query_component = factory()?.create_component_with_processing(
             component_id()?,
             configuration,
             scope(1),
-            provider(&directory.path().join("native"))?,
+            provider(&directory.path().join("plugin"))?,
         )?;
-        native.initialize(&crate::hooks::initialize_ctx()).await?;
+        query_component
+            .initialize(&crate::hooks::initialize_ctx())
+            .await?;
         let source = if alias {
             drasi_contracts::query_source_component_id(
                 &component_id()?,
@@ -68,8 +70,8 @@ async fn relabels_scope_and_aliases() -> Result<()> {
                 "other/out",
             )?,
         ];
-        native.bind_inputs(&bindings).await?;
-        native.start(&crate::hooks::start_ctx()).await?;
+        query_component.bind_inputs(&bindings).await?;
+        query_component.start(&crate::hooks::start_ctx()).await?;
         let ignored = InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
@@ -82,7 +84,7 @@ async fn relabels_scope_and_aliases() -> Result<()> {
                 None,
             )?,
         };
-        assert!(native.transform(ignored).await?.is_empty());
+        assert!(query_component.transform(ignored).await?.is_empty());
         for (index, change) in [
             SourceChange::Insert {
                 element: foreign_item("one", 1, 1),
@@ -97,7 +99,9 @@ async fn relabels_scope_and_aliases() -> Result<()> {
         .into_iter()
         .enumerate()
         {
-            let actual = native.transform(input(change, index as u64 + 1)?).await?;
+            let actual = query_component
+                .transform(input(change, index as u64 + 1)?)
+                .await?;
             assert_eq!(actual.len(), 1);
             let rows = QueryChangeCodec::decode_evaluation(&actual[0].envelope)?;
             assert_eq!(rows.len(), 1);
@@ -115,9 +119,9 @@ async fn relabels_scope_and_aliases() -> Result<()> {
                 }
                 (row, _) => anyhow::bail!("unexpected relabelled query result: {row:?}"),
             }
-            native.delivery_completed(&actual).await?;
+            query_component.delivery_completed(&actual).await?;
         }
-        native.stop(&crate::hooks::stop_ctx()).await?;
+        query_component.stop(&crate::hooks::stop_ctx()).await?;
     }
     Ok(())
 }
@@ -288,7 +292,7 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
         .ports()
         .get(&PortId::try_new("out")?)
         .and_then(|port| port.snapshot())
-        .context("missing native snapshot")?
+        .context("missing snapshot")?
         .snapshot()
         .await?;
     assert_eq!(
@@ -392,7 +396,7 @@ async fn unscoped_bootstrap_uses_input_pipeline() -> Result<()> {
         .ports()
         .get(&PortId::try_new("out")?)
         .and_then(|port| port.snapshot())
-        .context("missing native snapshot")?
+        .context("missing snapshot")?
         .snapshot()
         .await?;
     assert_eq!(

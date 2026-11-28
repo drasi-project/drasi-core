@@ -55,13 +55,13 @@ impl Failure {
         Self::new(status::PROTOCOL, message)
     }
     pub fn cancelled() -> Self {
-        Self::new(status::CANCELLED, "native operation was cancelled")
+        Self::new(status::CANCELLED, "operation was cancelled")
     }
     pub fn closed() -> Self {
-        Self::new(status::CLOSED, "native capability is no longer active")
+        Self::new(status::CLOSED, "capability is no longer active")
     }
     pub fn panicked() -> Self {
-        Self::new(status::PANICKED, "native operation panicked")
+        Self::new(status::PANICKED, "operation panicked")
     }
     /// Marks the failure retryable on the same owner.
     pub fn retryable(mut self) -> Self {
@@ -71,7 +71,7 @@ impl Failure {
 }
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "native error {}: {}", self.code, self.message)
+        write!(f, "error {}: {}", self.code, self.message)
     }
 }
 impl std::error::Error for Failure {}
@@ -134,7 +134,7 @@ pub fn reply_result(result: Result<Vec<u8>, Failure>) -> Reply {
             payload: owned_bytes(bytes),
         },
         Ok(_) => Reply {
-            status: status_result(Err(Failure::protocol("native output exceeds size limit"))),
+            status: status_result(Err(Failure::protocol("output exceeds size limit"))),
             payload: OwnedBytes::empty(),
         },
         Err(error) => Reply {
@@ -199,13 +199,13 @@ fn reply_with_timing(
 /// Nonempty data must point to `len` readable bytes for the returned borrow.
 pub unsafe fn borrowed_bytes<'a>(bytes: BorrowedBytes, limit: usize) -> Result<&'a [u8], Failure> {
     if bytes.len > limit || bytes.len > isize::MAX as usize {
-        return Err(Failure::protocol("native byte buffer exceeds size limit"));
+        return Err(Failure::protocol("byte buffer exceeds size limit"));
     }
     if bytes.len == 0 {
         return Ok(&[]);
     }
     if bytes.data.is_null() {
-        return Err(Failure::protocol("null native byte buffer"));
+        return Err(Failure::protocol("null byte buffer"));
     }
     Ok(unsafe { std::slice::from_raw_parts(bytes.data, bytes.len) })
 }
@@ -267,7 +267,7 @@ pub unsafe fn take_bytes(bytes: OwnedBytes, limit: usize) -> Result<ReceivedByte
         && bytes.release.is_none();
     if !canonical_empty && (bytes.release.is_none() || bytes.context.is_null()) {
         return Err(Failure::protocol(
-            "native owned buffer has no producer-side owner/release",
+            "owned buffer has no producer-side owner/release",
         ));
     }
     unsafe {
@@ -288,14 +288,14 @@ pub unsafe fn take_status(status: Status) -> Result<(), Failure> {
     let bytes = unsafe { take_bytes(status.error, abi::MAX_METADATA_BYTES)? };
     if status.code == status::OK {
         if !bytes.is_empty() {
-            return Err(Failure::protocol("success carries a native error"));
+            return Err(Failure::protocol("success carries an error"));
         }
         return Ok(());
     }
     let failure = serde_json::from_slice::<Failure>(&bytes)
-        .map_err(|_| Failure::protocol("native failure is missing structured error details"))?;
+        .map_err(|_| Failure::protocol("failure is missing structured error details"))?;
     if failure.code != status.code || failure.message.is_empty() {
-        return Err(Failure::protocol("invalid native failure details"));
+        return Err(Failure::protocol("invalid failure details"));
     }
     Err(failure)
 }
@@ -316,7 +316,7 @@ pub unsafe fn take_reply(reply: Reply) -> Result<ReceivedBytes, Failure> {
 /// point to an initialized T whose first field is that Header, valid for 'a.
 pub unsafe fn checked_table<'a, T>(table: *const T) -> Result<&'a T, Failure> {
     if table.is_null() || !table.is_aligned() {
-        return Err(Failure::protocol("null or unaligned native vtable"));
+        return Err(Failure::protocol("null or unaligned vtable"));
     }
     let header = unsafe { ptr::read(table.cast::<Header>()) };
     header
@@ -338,7 +338,7 @@ impl ForeignWake {
             || wake.release.is_none()
             || wake.wake.is_none()
         {
-            return Err(Failure::protocol("incomplete native wake callbacks"));
+            return Err(Failure::protocol("incomplete wake callbacks"));
         }
         unsafe { wake.retain.expect("validated")(wake.context) };
         Ok(Self(wake))
@@ -419,7 +419,7 @@ impl PanicState {
             let state = Arc::downgrade(self);
             Arc::new(move |message: &str| {
                 if let Some(state) = state.upgrade() {
-                    state.worker_failed(&format!("native worker panicked: {message}"));
+                    state.worker_failed(&format!("worker panicked: {message}"));
                 }
             })
         });
@@ -568,7 +568,7 @@ unsafe extern "C" fn poll_operation(state: *mut c_void, wake: *const abi::Wake) 
         if state.is_null() {
             return abi::PollResult {
                 state: abi::POLL_READY,
-                reply: reply_result(Err(Failure::protocol("null native operation"))),
+                reply: reply_result(Err(Failure::protocol("null operation"))),
             };
         }
         let operation = unsafe { &mut *state.cast::<Operation>() };
@@ -584,7 +584,7 @@ unsafe extern "C" fn poll_operation(state: *mut c_void, wake: *const abi::Wake) 
             let error = match operation.terminal {
                 status::CANCELLED => Failure::cancelled(),
                 status::PANICKED => Failure::panicked(),
-                _ => Failure::protocol("native operation already completed"),
+                _ => Failure::protocol("operation already completed"),
             };
             return abi::PollResult {
                 state: abi::POLL_READY,
@@ -650,7 +650,7 @@ unsafe extern "C" fn poll_operation(state: *mut c_void, wake: *const abi::Wake) 
 unsafe extern "C" fn cancel_operation(state: *mut c_void) -> Status {
     status_boundary(|| {
         if state.is_null() {
-            return Err(Failure::protocol("null native operation"));
+            return Err(Failure::protocol("null operation"));
         }
         let operation = unsafe { &mut *state.cast::<Operation>() };
         if operation.future.is_some() {
@@ -740,7 +740,7 @@ impl OperationFuture {
             || table.cancel.is_none()
             || table.release.is_none()
         {
-            return Err(Failure::protocol("incomplete native operation table"));
+            return Err(Failure::protocol("incomplete operation table"));
         }
         Ok(Self {
             handle,
@@ -785,7 +785,7 @@ impl OperationCancellation {
         };
         let _call = calls
             .lock()
-            .map_err(|_| Failure::protocol("native operation call lock is poisoned"))?;
+            .map_err(|_| Failure::protocol("operation call lock is poisoned"))?;
         let Some(active) = self.active.upgrade() else {
             return Ok(());
         };
@@ -800,9 +800,7 @@ impl Future for OperationFuture {
     type Output = Result<ReceivedBytes, Failure>;
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         if self.done {
-            return Poll::Ready(Err(Failure::protocol(
-                "native future polled after completion",
-            )));
+            return Poll::Ready(Err(Failure::protocol("future polled after completion")));
         }
         *self.wake.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
         let wake = WakeContext::table(&self.wake);
@@ -810,9 +808,7 @@ impl Future for OperationFuture {
         let _call = match calls.lock() {
             Ok(call) => call,
             Err(_) => {
-                return Poll::Ready(Err(Failure::protocol(
-                    "native operation call lock is poisoned",
-                )));
+                return Poll::Ready(Err(Failure::protocol("operation call lock is poisoned")));
             }
         };
         let table = unsafe { &*self.handle.vtable };
@@ -829,14 +825,14 @@ impl Future for OperationFuture {
             abi::POLL_PENDING => Err(reply
                 .err()
                 .unwrap_or_else(|| Failure::protocol("pending operation carries output"))),
-            _ => Err(Failure::protocol("unknown native poll state")),
+            _ => Err(Failure::protocol("unknown poll state")),
         })
     }
 }
 impl Drop for OperationFuture {
     fn drop(&mut self) {
         let _call = self.calls.lock().unwrap_or_else(|error| {
-            eprintln!("Native operation call lock is poisoned during release");
+            eprintln!("Operation call lock is poisoned during release");
             error.into_inner()
         });
         self.active.store(false, Ordering::Release);
@@ -860,7 +856,7 @@ impl Drop for OperationFuture {
 /// out must be writable for T. The caller must not already own a value in it.
 pub unsafe fn write_out<T>(out: *mut T, value: T) -> Result<(), Failure> {
     if out.is_null() {
-        return Err(Failure::protocol("null native output pointer"));
+        return Err(Failure::protocol("null output pointer"));
     }
     unsafe { ptr::write(out, value) };
     Ok(())
@@ -1092,7 +1088,7 @@ mod tests {
     impl Drop for PanicOnDrop {
         fn drop(&mut self) {
             self.dropped.fetch_add(1, Ordering::SeqCst);
-            panic!("native operation destructor panicked");
+            panic!("operation destructor panicked");
         }
     }
 
@@ -1137,7 +1133,7 @@ mod tests {
         assert_eq!(operation.await.unwrap_err().code, status::CANCELLED);
         assert!(!state.is_damaged());
         let raw = export_component_operation(
-            async { Err(Failure::failed("ordinary operation error")) },
+            async { Err(Failure::failed("plain operation error")) },
             None,
             state.clone(),
             false,

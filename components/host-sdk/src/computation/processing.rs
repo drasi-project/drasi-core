@@ -61,7 +61,7 @@ impl Drop for CleanupAttempt {
     fn drop(&mut self) {
         if !self.finished {
             log::error!(
-                "native processing cleanup for {} was interrupted before completion",
+                "processing cleanup for {} was interrupted before completion",
                 self.component
             );
         }
@@ -254,7 +254,7 @@ impl ProcessingBinding {
             && mode == drasi_lib::computation::v1::QueryPublicationMode::NonAtomic;
         anyhow::ensure!(
             !self.non_atomic_publication || supported,
-            "native factory does not support persistent non-atomic publication"
+            "factory does not support persistent non-atomic publication"
         );
         Ok(self)
     }
@@ -352,7 +352,7 @@ impl ProcessingBinding {
             .state
             .live
             .lock()
-            .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
         let owner = live
             .owner
             .as_ref()
@@ -404,7 +404,7 @@ impl ProcessingBinding {
                     }
                 }
             }
-            Err(error) => log::error!("native processing recovery metadata poisoned: {error}"),
+            Err(error) => log::error!("processing recovery metadata poisoned: {error}"),
         }
         if let Some(progress) = self.progress_owner() {
             recovery = recovery.with_committed_progress(progress);
@@ -434,7 +434,7 @@ impl ProcessingBinding {
         let Some(output) = &self.state.output else {
             anyhow::ensure!(
                 bindings.destinations().is_empty(),
-                "native component does not track durable output destinations"
+                "component does not track durable output destinations"
             );
             return Ok(());
         };
@@ -443,15 +443,15 @@ impl ProcessingBinding {
                 .state
                 .live
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?;
+                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
             anyhow::ensure!(
                 live.active && live.outstanding < MAX_OPERATIONS,
-                "native output binding requires an active processing owner"
+                "output binding requires an active processing owner"
             );
             let owner = live
                 .owner
                 .clone()
-                .ok_or_else(|| anyhow::anyhow!("native output binding owner is missing"))?;
+                .ok_or_else(|| anyhow::anyhow!("output binding owner is missing"))?;
             live.outstanding += 1;
             (owner, live.cancel.clone())
         };
@@ -469,7 +469,7 @@ impl ProcessingBinding {
         let draft = Arc::new(output::Draft::new(output, false)?);
         tokio::select! {
             biased;
-            _ = cancel.cancelled() => anyhow::bail!("native output binding was cancelled"),
+            _ = cancel.cancelled() => anyhow::bail!("output binding was cancelled"),
             result = async {
                 if owner.is_transaction_group_member() {
                     owner.run_with_mutations(async {
@@ -509,14 +509,14 @@ impl ProcessingBinding {
             .state
             .live
             .lock()
-            .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?
+            .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
             .owner
             .is_some();
         Ok(owned
             || self
                 .opening
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native processing opening poisoned"))?
+                .map_err(|_| anyhow::anyhow!("processing opening poisoned"))?
                 .is_some())
     }
 
@@ -584,7 +584,7 @@ impl ProcessingBinding {
                 .state
                 .live
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?
+                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
                 .owner
                 .clone()
                 .context("missing scheduling transaction owner")?;
@@ -604,7 +604,7 @@ impl ProcessingBinding {
                 .state
                 .live
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?;
+                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
             if live.active || live.prepared {
                 anyhow::ensure!(
                     activate || !live.active,
@@ -628,13 +628,13 @@ impl ProcessingBinding {
             }
             anyhow::ensure!(
                 live.owner.is_none(),
-                "native processing must finish cleanup before restarting"
+                "processing must finish cleanup before restarting"
             );
         }
         let opening = self
             .opening
             .get_mut()
-            .map_err(|_| anyhow::anyhow!("native processing open state poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("processing open state poisoned"))?;
         if opening.is_none() {
             self.runtime = Some(Handle::try_current()?);
             let provider = self.provider.clone();
@@ -653,7 +653,7 @@ impl ProcessingBinding {
             .state
             .live
             .lock()
-            .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
         live.cancel = CancellationToken::new();
         live.runtime = self.runtime.clone();
         live.owner = Some(owner.clone());
@@ -682,7 +682,7 @@ impl ProcessingBinding {
                 .state
                 .live
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?;
+                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
             live.active = false;
             live.prepared = false;
             live.cancel.cancel();
@@ -694,7 +694,7 @@ impl ProcessingBinding {
                 .state
                 .live
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?
+                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
                 .outstanding
                 == 0
             {
@@ -705,7 +705,7 @@ impl ProcessingBinding {
         let opening = self
             .opening
             .get_mut()
-            .map_err(|_| anyhow::anyhow!("native processing open state poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("processing open state poisoned"))?;
         let owner = match (owner, opening.as_mut()) {
             (Some(owner), _) => Some(owner),
             (None, Some(pending)) => {
@@ -715,7 +715,7 @@ impl ProcessingBinding {
                 self.state
                     .live
                     .lock()
-                    .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?
+                    .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
                     .owner = Some(owner.clone());
                 Some(owner)
             }
@@ -729,7 +729,7 @@ impl ProcessingBinding {
                         .state
                         .live
                         .lock()
-                        .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?;
+                        .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
                     live.prepared = true;
                     live.quiesced = true;
                 }
@@ -747,7 +747,7 @@ impl ProcessingBinding {
             self.state
                 .live
                 .lock()
-                .map_err(|_| anyhow::anyhow!("native processing state poisoned"))?
+                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
                 .owner = None;
         }
         if let Some(progress) = &self.state.progress {
@@ -771,12 +771,12 @@ impl Drop for ProcessingBinding {
                 .map_or(Ok(()), |progress| progress.retire_closed()),
             Ok(true) => self.fence_progress(),
             Err(error) => {
-                log::error!("native processing cleanup state unavailable: {error:#}");
+                log::error!("processing cleanup state unavailable: {error:#}");
                 self.fence_progress()
             }
         };
         if let Err(error) = retirement {
-            log::error!("native committed progress retirement failed: {error:#}");
+            log::error!("committed progress retirement failed: {error:#}");
         }
         let (owner, quiesced) = {
             let mut live = self
@@ -818,7 +818,7 @@ impl Drop for ProcessingBinding {
                             Some(Arc::new(ComputationTransaction::for_processing(indexes)))
                         }
                         Err(error) => {
-                            log::error!("native processing open failed during cleanup: {error}");
+                            log::error!("processing open failed during cleanup: {error}");
                             None
                         }
                     },
@@ -839,13 +839,13 @@ impl Drop for ProcessingBinding {
                         settled.await;
                     }
                     if let Err(error) = owner.shutdown().await {
-                        log::error!("native processing cleanup failed: {error}");
+                        log::error!("processing cleanup failed: {error}");
                     }
                 }
                 attempt.finished = true;
             });
         } else {
-            log::error!("native processing was dropped without a runtime to finish cleanup");
+            log::error!("processing was dropped without a runtime to finish cleanup");
         }
     }
 }
@@ -884,7 +884,7 @@ impl Drop for OperationTask {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorkKind {
-    Ordinary,
+    Processing,
     Output,
     DeferredProgress,
 }
@@ -911,36 +911,32 @@ unsafe extern "C" fn run(
 ) -> abi::Status {
     transport::status_boundary(|| {
         if context.is_null() || out.is_null() {
-            return Err(Failure::protocol(
-                "null native processing context or output",
-            ));
+            return Err(Failure::protocol("null processing context or output"));
         }
         if work.is_null() || !work.is_aligned() {
-            return Err(Failure::protocol(
-                "null or unaligned native processing work",
-            ));
+            return Err(Failure::protocol("null or unaligned processing work"));
         }
         let header = unsafe { std::ptr::read(work.cast::<abi::Header>()) };
         let (work, kind) = if header.size == std::mem::size_of::<OutputProcessingWorkV1>() as u32 {
             let extended = *unsafe { checked_table(work.cast::<OutputProcessingWorkV1>())? };
             if extended.reserved != 0 {
-                return Err(Failure::protocol("invalid native output processing mode"));
+                return Err(Failure::protocol("invalid output processing mode"));
             }
             let kind = match extended.mode {
                 OUTPUT_WORK => WorkKind::Output,
                 DEFERRED_PROGRESS_WORK => WorkKind::DeferredProgress,
-                _ => return Err(Failure::protocol("invalid native output processing mode")),
+                _ => return Err(Failure::protocol("invalid output processing mode")),
             };
             (extended.work, kind)
         } else {
-            (*unsafe { checked_table(work)? }, WorkKind::Ordinary)
+            (*unsafe { checked_table(work)? }, WorkKind::Processing)
         };
         if work.context.is_null()
             || work.retain.is_none()
             || work.release.is_none()
             || work.begin.is_none()
         {
-            return Err(Failure::protocol("incomplete native processing work"));
+            return Err(Failure::protocol("incomplete processing work"));
         }
         let state = unsafe { &*context.cast::<State>() };
         if kind == WorkKind::DeferredProgress
@@ -961,21 +957,21 @@ unsafe extern "C" fn run(
                 .is_some_and(|progress| progress.is_volatile())
         {
             return Err(Failure::protocol(
-                "native output work requires negotiated durable output",
+                "output work requires negotiated durable output",
             ));
         }
         let (owner, cancel, runtime) = {
             let mut live = state
                 .live
                 .lock()
-                .map_err(|_| Failure::failed("native processing state poisoned"))?;
+                .map_err(|_| Failure::failed("processing state poisoned"))?;
             if !live.active {
                 return Err(Failure::closed());
             }
             if live.outstanding >= MAX_OPERATIONS {
                 return Err(Failure::new(
                     abi::status::BUSY,
-                    "native processing operation capacity exceeded",
+                    "processing operation capacity exceeded",
                 ));
             }
             let owner = live.owner.clone().ok_or_else(Failure::closed)?;
@@ -1302,7 +1298,7 @@ impl IndexRequests<'_> {
         let id = streams.next_id;
         streams.next_id = id
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("native slot stream identifiers exhausted"))?;
+            .ok_or_else(|| anyhow::anyhow!("slot stream identifiers exhausted"))?;
         streams.active.insert(id, stream);
         wire::encode(&id)
     }
@@ -1647,7 +1643,7 @@ impl RequestHandler for IndexRequests<'_> {
                 anyhow::ensure!(
                     limits.max_records.get() <= MAX_LIVE_RESULT_PAGE_RECORDS
                         && limits.max_bytes.get() <= abi::MAX_MESSAGE_BYTES,
-                    "native live-result page exceeds the record or frame budget"
+                    "live-result page exceeds the record or frame budget"
                 );
                 let page = self
                     .resources
@@ -1757,7 +1753,7 @@ impl RequestHandler for IndexRequests<'_> {
                 anyhow::ensure!(
                     limits.max_records.get() <= MAX_OUTBOX_PAGE_RECORDS
                         && limits.max_bytes.get() <= abi::MAX_MESSAGE_BYTES,
-                    "native outbox page exceeds the record or frame budget"
+                    "outbox page exceeds the record or frame budget"
                 );
                 let page = self
                     .resources
@@ -2021,7 +2017,7 @@ impl RequestHandler for IndexRequests<'_> {
                 let stream = streams
                     .active
                     .get_mut(&id)
-                    .ok_or_else(|| anyhow::anyhow!("unknown native slot stream"))?;
+                    .ok_or_else(|| anyhow::anyhow!("unknown slot stream"))?;
                 match stream.next().await {
                     Some(Ok(element)) => wire::encode(&Some(element.as_ref())),
                     Some(Err(error)) => Err(index_error_to_failure(&error).into()),
@@ -2065,7 +2061,7 @@ impl RequestHandler for IndexRequests<'_> {
                     .map_err(|error| index_error_to_failure(&error))?;
                 wire::encode(&())
             }
-            _ => anyhow::bail!("unsupported native indexed processing request"),
+            _ => anyhow::bail!("unsupported indexed processing request"),
         }
     }
 }

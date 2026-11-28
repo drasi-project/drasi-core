@@ -30,7 +30,7 @@ impl ConsumerMode {
             metadata.role == drasi_contracts::ComponentRole::Sink
                 && metadata.completion == Some(drasi_contracts::SinkCompletion::Handled)
                 && metadata.capabilities.snapshot_inputs.is_empty(),
-            "native consumer requires a handled, non-snapshot sink"
+            "consumer requires a handled, non-snapshot sink"
         );
         anyhow::ensure!(
             self != Self::Transactional
@@ -113,7 +113,7 @@ impl ConsumerState {
         let scope = request
             .scope
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("native consumer requires graph scope"))?;
+            .ok_or_else(|| anyhow::anyhow!("consumer requires graph scope"))?;
         let scope = DeliveryScope::new(
             scope.instance_id.clone(),
             scope.graph_id.clone(),
@@ -139,7 +139,7 @@ impl ConsumerState {
     pub(crate) fn check_ready(&self) -> Result<(), Failure> {
         if self.damaged.load(Ordering::Acquire) {
             return Err(Failure::failed(
-                "native consumer panicked; reconstruct the component",
+                "consumer panicked; reconstruct the component",
             ));
         }
         if self.interrupted.load(Ordering::Acquire) {
@@ -148,7 +148,7 @@ impl ConsumerState {
             // retrying the input.
             return Err(Failure::new(
                 abi::status::CLOSED,
-                "native consumer requires completed cleanup",
+                "consumer requires completed cleanup",
             ));
         }
         Ok(())
@@ -207,20 +207,17 @@ impl ConsumerState {
         )?;
         anyhow::ensure!(
             batch.identity() == &input.identity,
-            "native consumer batch identity/content mismatch"
+            "consumer batch identity/content mismatch"
         );
         let mut slot = self
             .batch
             .lock()
-            .map_err(|_| anyhow::anyhow!("native consumer batch poisoned"))?;
-        anyhow::ensure!(
-            slot.batch.is_none(),
-            "native consumer has an unreleased batch"
-        );
+            .map_err(|_| anyhow::anyhow!("consumer batch poisoned"))?;
+        anyhow::ensure!(slot.batch.is_none(), "consumer has an unreleased batch");
         slot.generation = slot
             .generation
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("native consumer batch generation exhausted"))?;
+            .ok_or_else(|| anyhow::anyhow!("consumer batch generation exhausted"))?;
         slot.batch = Some(Arc::new(batch));
         wire::encode(&slot.generation)
     }
@@ -228,10 +225,10 @@ impl ConsumerState {
         let mut slot = self
             .batch
             .lock()
-            .map_err(|_| anyhow::anyhow!("native consumer batch poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("consumer batch poisoned"))?;
         anyhow::ensure!(
             generation != 0 && generation == slot.generation && slot.batch.is_some(),
-            "native consumer batch is stale"
+            "consumer batch is stale"
         );
         slot.batch = None;
         Ok(())
@@ -239,7 +236,7 @@ impl ConsumerState {
     pub(crate) fn clear(&self) -> anyhow::Result<()> {
         self.batch
             .lock()
-            .map_err(|_| anyhow::anyhow!("native consumer batch poisoned"))?
+            .map_err(|_| anyhow::anyhow!("consumer batch poisoned"))?
             .batch = None;
         self.interrupted.store(false, Ordering::Release);
         Ok(())
@@ -256,7 +253,7 @@ impl ConsumerState {
             let slot = self
                 .batch
                 .lock()
-                .map_err(|_| Failure::failed("native consumer batch poisoned"))?;
+                .map_err(|_| Failure::failed("consumer batch poisoned"))?;
             if request.generation == 0 || request.generation != slot.generation {
                 return Err(Failure::closed());
             }
@@ -264,9 +261,7 @@ impl ConsumerState {
         };
         let item = batch.item(request.index).map_err(Failure::from)?;
         if item.id.as_str() != request.id {
-            return Err(Failure::protocol(
-                "native consumer operation identity mismatch",
-            ));
+            return Err(Failure::protocol("consumer operation identity mismatch"));
         }
         let result = match component {
             Component::Consumer(handler)
@@ -277,12 +272,11 @@ impl ConsumerState {
             Component::TransactionalConsumer(handler)
                 if self.mode == ConsumerMode::Transactional =>
             {
-                let context = context.ok_or_else(|| {
-                    Failure::protocol("native consumer requires the host transaction")
-                })?;
+                let context = context
+                    .ok_or_else(|| Failure::protocol("consumer requires the host transaction"))?;
                 handler.handle(item, context).await
             }
-            _ => return Err(Failure::protocol("native consumer handling mode mismatch")),
+            _ => return Err(Failure::protocol("consumer handling mode mismatch")),
         };
         // A `DeliveryFailure` in the error keeps its class across the ABI.
         result.map(|()| Vec::new()).map_err(Failure::from)

@@ -11,14 +11,14 @@ struct Counts {
 }
 
 struct Fixture {
-    native: sdk::ExportedPlugin,
+    exported: sdk::ExportedPlugin,
     counts: Mutex<Option<Arc<Counts>>>,
 }
 
 fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| Fixture {
-        native: sdk::ExportedPlugin::new(
+        exported: sdk::ExportedPlugin::new(
             source_definition(false, Arc::new(State::default())).unwrap(),
         )
         .unwrap(),
@@ -118,11 +118,9 @@ unsafe extern "C" fn create(
         let index = request.configuration["table"].as_u64().unwrap() as usize;
         let mut raw = BootstrapCoordinatorHandle::null();
         unsafe {
-            take_status(
-                (*fixture().native.bootstrap_coordination()).create.unwrap()(
-                    factory, input, progress, &mut raw,
-                ),
-            )?;
+            take_status((*fixture().exported.bootstrap_coordination())
+                .create
+                .unwrap()(factory, input, progress, &mut raw))?;
         }
         let counts = Arc::new(Counts::default());
         *fixture().counts.lock().unwrap() = Some(counts.clone());
@@ -140,19 +138,19 @@ unsafe extern "C" fn create(
 }
 
 unsafe extern "C" fn metadata() -> *const abi::Metadata {
-    fixture().native.metadata()
+    fixture().exported.metadata()
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
-    transport::status_boundary(|| unsafe { fixture().native.entry(out) })
+    transport::status_boundary(|| unsafe { fixture().exported.entry(out) })
 }
 unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecoveryV1 {
-    fixture().native.recovery()
+    fixture().exported.recovery()
 }
 unsafe extern "C" fn extension() -> *const PluginBootstrapCoordinationV1 {
     static TABLE: OnceLock<PluginBootstrapCoordinationV1> = OnceLock::new();
     TABLE.get_or_init(|| PluginBootstrapCoordinationV1 {
         create: Some(create),
-        ..unsafe { *fixture().native.bootstrap_coordination() }
+        ..unsafe { *fixture().exported.bootstrap_coordination() }
     })
 }
 

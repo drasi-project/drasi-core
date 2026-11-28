@@ -487,9 +487,9 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
     server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let server = server.signed_by(&key, &ca, &ca_key)?;
     let container = Mysql::default()
-        .with_copy_to("/tmp/native-ca.pem", ca.pem().into_bytes())
-        .with_copy_to("/tmp/native-server.pem", server.pem().into_bytes())
-        .with_copy_to("/tmp/native-key.pem", key.serialize_pem().into_bytes())
+        .with_copy_to("/tmp/plugin-ca.pem", ca.pem().into_bytes())
+        .with_copy_to("/tmp/plugin-server.pem", server.pem().into_bytes())
+        .with_copy_to("/tmp/plugin-key.pem", key.serialize_pem().into_bytes())
         .with_env_var("MYSQL_DATABASE", "test")
         .with_env_var("MYSQL_ROOT_PASSWORD", "root")
         .with_cmd(vec![
@@ -498,9 +498,9 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
             "--binlog-row-image=FULL",
             "--binlog-row-metadata=FULL",
             "--server-id=1",
-            "--ssl-ca=/tmp/native-ca.pem",
-            "--ssl-cert=/tmp/native-server.pem",
-            "--ssl-key=/tmp/native-key.pem",
+            "--ssl-ca=/tmp/plugin-ca.pem",
+            "--ssl-cert=/tmp/plugin-server.pem",
+            "--ssl-key=/tmp/plugin-key.pem",
         ])
         .start()
         .await?;

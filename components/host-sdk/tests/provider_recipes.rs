@@ -55,7 +55,7 @@ fn load(package: &str) -> Result<Arc<PluginLibrary>> {
         ));
     anyhow::ensure!(
         path.is_file(),
-        "missing native plugin at {}; run make build-test-plugins",
+        "missing plugin at {}; run make build-test-plugins",
         path.display()
     );
     computation::load(&path).with_context(|| format!("load {}", path.display()))

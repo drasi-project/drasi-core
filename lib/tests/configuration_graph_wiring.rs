@@ -38,13 +38,13 @@ impl ApplicationFactory {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new(
                     if role == ComponentRole::Source {
-                        "test/managed-native-source"
+                        "test/managed-plugin-source"
                     } else {
-                        "test/managed-native-reaction"
+                        "test/managed-plugin-reaction"
                     },
                     "1",
                 )
-                .expect("configuration native wiring fixture"),
+                .expect("configuration wiring fixture"),
                 role,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
@@ -132,7 +132,7 @@ impl ComponentFactory for ApplicationFactory {
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let construct = || -> anyhow::Result<_> {
-            let capacity = NonZeroUsize::new(8).expect("configuration native wiring fixture");
+            let capacity = NonZeroUsize::new(8).expect("configuration wiring fixture");
             if self.descriptor.role == ComponentRole::Source {
                 let (source, handle) = ApplicationSource::channel(
                     context.instance_id.to_string(),
@@ -144,7 +144,7 @@ impl ComponentFactory for ApplicationFactory {
                 assert!(self
                     .source
                     .lock()
-                    .expect("configuration native wiring fixture")
+                    .expect("configuration wiring fixture")
                     .replace(handle)
                     .is_none());
                 Ok(ConstructedComponent::source(Box::new(source)))
@@ -157,7 +157,7 @@ impl ComponentFactory for ApplicationFactory {
                 assert!(self
                     .reaction
                     .lock()
-                    .expect("configuration native wiring fixture")
+                    .expect("configuration wiring fixture")
                     .replace(receiver)
                     .is_none());
                 Ok(ConstructedComponent::sink(Box::new(reaction)))
@@ -171,11 +171,11 @@ fn edge(from: &ComponentId, to: &ComponentId) -> EdgeDefinition {
     EdgeDefinition::new(
         Endpoint::new(
             from.clone(),
-            PortId::try_new("out").expect("configuration native wiring fixture"),
+            PortId::try_new("out").expect("configuration wiring fixture"),
         ),
         Endpoint::new(
             to.clone(),
-            PortId::try_new("in").expect("configuration native wiring fixture"),
+            PortId::try_new("in").expect("configuration wiring fixture"),
         ),
     )
 }
@@ -231,7 +231,7 @@ async fn add_application(
     let id = receipt
         .creation
         .as_ref()
-        .expect("configuration native wiring fixture")
+        .expect("configuration wiring fixture")
         .components[0]
         .id
         .clone();
@@ -332,15 +332,15 @@ async fn managed_wiring() -> anyhow::Result<()> {
     let input = source_factory
         .source
         .lock()
-        .expect("configuration native wiring fixture")
+        .expect("configuration wiring fixture")
         .take()
-        .expect("configuration native wiring fixture");
+        .expect("configuration wiring fixture");
     let mut output = reaction_factory
         .reaction
         .lock()
-        .expect("configuration native wiring fixture")
+        .expect("configuration wiring fixture")
         .take()
-        .expect("configuration native wiring fixture");
+        .expect("configuration wiring fixture");
     let generations = [source.generation(), query.generation(), reaction.generation()];
 
     for value in [7, 8] {
@@ -412,12 +412,12 @@ async fn managed_wiring() -> anyhow::Result<()> {
 async fn managed_wiring_current_thread() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), managed_wiring())
         .await
-        .context("managed native wiring timed out on current-thread runtime")?
+        .context("managed wiring timed out on current-thread runtime")?
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn managed_wiring_multi_thread() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), managed_wiring())
         .await
-        .context("managed native wiring timed out on multi-thread runtime")?
+        .context("managed wiring timed out on multi-thread runtime")?
 }

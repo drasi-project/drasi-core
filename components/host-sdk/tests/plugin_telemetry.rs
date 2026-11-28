@@ -29,13 +29,13 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
     let logging = ComponentLogRuntime::new(LogPolicy::new("info")?)?;
     let metrics = RecordingMetrics::default();
     let graph = graph(
-        "native-spans",
+        "plugin-spans",
         &metrics,
         logging.clone(),
         Some(collector.clone()),
         true,
     )?;
-    let bound = binding(&graph, "native-spans", 1, logging.clone())?;
+    let bound = binding(&graph, "plugin-spans", 1, logging.clone())?;
     let mut component = create(&plugin, &bound, 5)?;
     component.initialize(&hooks::initialize_ctx()).await?;
     component.start(&hooks::start_ctx()).await?;
@@ -59,19 +59,25 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
     collector.flush(Duration::from_secs(2)).await?;
     provider.force_flush()?;
     let values = exporter.get_finished_spans()?;
-    let native = values
+    let observed = values
         .iter()
         .find(|span| span.name == "plugin.decode")
-        .expect("native span exported");
-    assert_eq!(native.parent_span_id.to_bytes(), expected_parent.span_id());
+        .expect("span exported");
     assert_eq!(
-        native.span_context.trace_id().to_bytes(),
+        observed.parent_span_id.to_bytes(),
+        expected_parent.span_id()
+    );
+    assert_eq!(
+        observed.span_context.trace_id().to_bytes(),
         expected_parent.trace_id()
     );
     let recorded = observations()?;
     let original: TraceContextV1 = serde_json::from_value(recorded[0]["context"].clone())?;
-    assert_eq!(native.span_context.span_id().to_bytes(), original.span_id());
-    assert!(native.end_time >= native.start_time);
+    assert_eq!(
+        observed.span_context.span_id().to_bytes(),
+        original.span_id()
+    );
+    assert!(observed.end_time >= observed.start_time);
     assert_eq!(
         values
             .iter()
@@ -87,13 +93,13 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
         1
     );
     assert!(
-        native
+        observed
             .attributes
             .iter()
             .any(|value| value.key.as_str() == "instance_id"
-                && value.value.as_str() == "native-spans")
+                && value.value.as_str() == "plugin-spans")
     );
-    assert!(!native.events.events.is_empty());
+    assert!(!observed.events.events.is_empty());
     let unsampled = ExecutionContext::new(TraceContextV1::new([8; 16], [9; 8], 0, None)?);
     run(&mut component, unsampled).await?;
     collector.flush(Duration::from_secs(2)).await?;
@@ -216,7 +222,7 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
     );
     assert_eq!(processor.roots.load(std::sync::atomic::Ordering::SeqCst), 8);
     let observations = observations()?;
-    for value in observations.as_array().expect("native observations") {
+    for value in observations.as_array().expect("observations") {
         let context: TraceContextV1 = serde_json::from_value(value["context"].clone())?;
         assert!(context.sampled());
         assert_eq!(context.trace_state(), Some("host=sampled"));

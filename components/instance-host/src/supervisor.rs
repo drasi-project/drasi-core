@@ -853,7 +853,7 @@ impl Worker {
                             && package_version == env!("CARGO_PKG_VERSION")
                             && capabilities
                                 .iter()
-                                .any(|value| value == "native-management-v1")
+                                .any(|value| value == "plugin-management-v1")
                             && capabilities
                                 .iter()
                                 .any(|value| value == "ordered-composition-stop-v1"),

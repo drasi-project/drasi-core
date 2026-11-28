@@ -538,9 +538,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
             .expect(
                 "same factory metadata from a different PluginState cannot adopt a coordinator",
             );
-        assert!(foreign_error
-            .to_string()
-            .contains("another actual native factory"));
+        assert!(foreign_error.to_string().contains("another actual factory"));
 
         let foreign = owner("query");
         let foreign_group = Arc::new(ConsumerProgressSet::new(

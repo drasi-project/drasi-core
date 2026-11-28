@@ -46,7 +46,7 @@ pub fn decode_context(
     anyhow::ensure!(
         record.owner.is_some() == record.lease.is_some()
             && (record.owner.is_none() || record.unavailable.is_none()),
-        "invalid native timing carrier"
+        "invalid timing carrier"
     );
     let mut context = record.trace.map(ExecutionContext::new).unwrap_or_default();
     if let Some(owner) = record.owner {
@@ -54,10 +54,7 @@ pub fn decode_context(
             owner,
             lease: record.lease.expect("validated"),
         };
-        anyhow::ensure!(
-            owner != [0; 16] && token.lease > 0,
-            "invalid native timing token"
-        );
+        anyhow::ensure!(owner != [0; 16] && token.lease > 0, "invalid timing token");
         let acquired = match transport.acquire(token) {
             Ok(context) => context,
             Err(TelemetryError::Capacity(_)) => {
@@ -80,7 +77,7 @@ pub fn decode_context(
                 && output.producer_epoch != [0; 16]
                 && output.sequence > 0
                 && output.required_rows > 0,
-            "invalid native timing output identity"
+            "invalid timing output identity"
         );
         if context
             .handled_branch()
@@ -222,7 +219,7 @@ impl Client {
                 && host.release_context.is_some()
                 && host.acquire.is_some()
                 && host.release.is_some(),
-            "invalid native timing callback table"
+            "invalid timing callback table"
         );
         unsafe { host.retain_context.expect("validated")(host.context) };
         Ok(Arc::new(Self {
@@ -258,18 +255,14 @@ impl HandledBranchTransport for Client {
                 },
             }))),
             abi::status::CLOSED => Err(TelemetryError::Retired),
-            abi::status::BUSY => Err(TelemetryError::Capacity("native timing ownership")),
-            _ => Err(TelemetryError::Invalid(
-                "rejected native timing token".into(),
-            )),
+            abi::status::BUSY => Err(TelemetryError::Capacity("timing ownership")),
+            _ => Err(TelemetryError::Invalid("rejected timing token".into())),
         }
     }
     fn keep_reply(&self, contexts: &[ExecutionContext]) -> Result<()> {
         let mut replies = self.replies.lock().map_err(|_| TelemetryError::Poisoned)?;
         if !replies.is_empty() {
-            return Err(TelemetryError::Invalid(
-                "native timing reply encoded twice".into(),
-            ));
+            return Err(TelemetryError::Invalid("timing reply encoded twice".into()));
         }
         replies.extend_from_slice(contexts);
         Ok(())
@@ -299,7 +292,7 @@ impl Drop for TimingLease {
             self.host.0.release.expect("validated")(self.host.0.context, to_abi(self.token))
         };
         if status != abi::status::OK {
-            log::error!("Native timing lease release failed: {status}");
+            log::error!("Timing lease release failed: {status}");
         }
     }
 }

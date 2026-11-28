@@ -63,7 +63,7 @@ fn plugin_binding(owner: &Arc<ComponentObservations>) -> PluginTelemetry {
     super::plugin_telemetry::bind(
         owner,
         owner.telemetry().scope().unwrap().clone(),
-        "native-query",
+        "plugin-query",
         None,
     )
     .unwrap()
@@ -160,7 +160,7 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
     assert!(QueryTransactionScope::current().is_none());
     let observer = observer.unwrap();
     let memory = InMemoryComputationProvider
-        .create_indexes("native", &crate::test_helpers::named_component_id("query"))
+        .create_indexes("plugin", &crate::test_helpers::named_component_id("query"))
         .await
         .unwrap();
     let indexes = memory.indexes();

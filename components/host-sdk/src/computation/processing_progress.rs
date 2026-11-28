@@ -111,7 +111,7 @@ impl Epoch {
     fn ensure_current(&self) -> Result<()> {
         anyhow::ensure!(
             !self.revoked.load(Ordering::Acquire),
-            "native committed progress view is revoked"
+            "committed progress view is revoked"
         );
         Ok(())
     }
@@ -155,24 +155,24 @@ impl SourceProgressUpdates for Updates {
     fn snapshot(&mut self) -> Result<Arc<SourceProgressSnapshot>> {
         anyhow::ensure!(
             !self.revoked.load(Ordering::Acquire),
-            "native committed progress subscription is revoked"
+            "committed progress subscription is revoked"
         );
         let snapshot = self.receiver.borrow_and_update().clone();
         anyhow::ensure!(
             !self.revoked.load(Ordering::Acquire),
-            "native committed progress subscription is revoked"
+            "committed progress subscription is revoked"
         );
         Ok(snapshot)
     }
     async fn changed(&mut self) -> Result<()> {
         anyhow::ensure!(
             !self.revoked.load(Ordering::Acquire),
-            "native committed progress subscription is revoked"
+            "committed progress subscription is revoked"
         );
         self.receiver.changed().await?;
         anyhow::ensure!(
             !self.revoked.load(Ordering::Acquire),
-            "native committed progress subscription is revoked"
+            "committed progress subscription is revoked"
         );
         Ok(())
     }
@@ -327,12 +327,11 @@ impl Progress {
         *self
             .current
             .lock()
-            .map_err(|_| anyhow::anyhow!("native progress epoch poisoned"))? =
-            Arc::new(Epoch::new(
-                self.graph.clone(),
-                self.component.clone(),
-                self.publication.clone(),
-            )?);
+            .map_err(|_| anyhow::anyhow!("progress epoch poisoned"))? = Arc::new(Epoch::new(
+            self.graph.clone(),
+            self.component.clone(),
+            self.publication.clone(),
+        )?);
         Ok(())
     }
 
@@ -383,7 +382,7 @@ impl Progress {
         Ok(self
             .current
             .lock()
-            .map_err(|_| anyhow::anyhow!("native progress epoch poisoned"))?
+            .map_err(|_| anyhow::anyhow!("progress epoch poisoned"))?
             .clone())
     }
 
@@ -396,7 +395,7 @@ impl Progress {
         epoch.ensure_current()?;
         anyhow::ensure!(
             epoch.snapshot()?.failure.is_none(),
-            "native committed progress is fenced"
+            "committed progress is fenced"
         );
         Ok(Call {
             epoch,
@@ -450,12 +449,11 @@ impl Progress {
         *self
             .current
             .lock()
-            .map_err(|_| anyhow::anyhow!("native progress epoch poisoned"))? =
-            Arc::new(Epoch::new(
-                self.graph.clone(),
-                self.component.clone(),
-                self.publication.clone(),
-            )?);
+            .map_err(|_| anyhow::anyhow!("progress epoch poisoned"))? = Arc::new(Epoch::new(
+            self.graph.clone(),
+            self.component.clone(),
+            self.publication.clone(),
+        )?);
         Ok(())
     }
 
@@ -516,7 +514,7 @@ impl Draft {
         epoch.ensure_current()?;
         anyhow::ensure!(
             epoch.snapshot()?.failure.is_none(),
-            "native committed progress is fenced"
+            "committed progress is fenced"
         );
         Ok(Self {
             progress: progress.clone(),

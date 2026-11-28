@@ -150,7 +150,7 @@ pub fn file_definition() -> ConfigDefinition {
             "tables",
             ConfigType::Array,
             false,
-            "Tables to read; empty reads every ordinary table. Must equal the served source's \
+            "Tables to read; empty reads every regular table. Must equal the served source's \
              selection (checked when the provider's edge binds); a query's labels narrow it.",
         )
         .default(json!([])),

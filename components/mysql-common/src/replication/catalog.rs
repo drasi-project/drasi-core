@@ -22,7 +22,7 @@ pub type Tables = BTreeMap<String, Vec<Column>>;
 pub fn require_replication_version(connection: &Connection) -> Result<()> {
     if connection.version < (8, 0, 20) {
         return Err(super::errors::unsupported(
-            "native replication requires MySQL 8.0.20 or newer",
+            "replication requires MySQL 8.0.20 or newer",
         ));
     }
     Ok(())
@@ -131,7 +131,7 @@ pub async fn inspect_profile(
         && field(settings, if positional { 3 } else { 4 })? == "CRC32")
     {
         return Err(super::errors::unsupported(
-            "native MySQL requires binlog_format=ROW, binlog_row_image=FULL, \
+            "MySQL requires binlog_format=ROW, binlog_row_image=FULL, \
              binlog_checksum=CRC32 and (except positional mode) binlog_row_metadata=FULL",
         ));
     }
@@ -289,7 +289,7 @@ async fn read_tables_with(
             super::settings::validate_identifier("table", &table)?;
             anyhow::ensure!(
                 !transactional || field(&row, 6)? == "InnoDB",
-                "native MySQL coordinated snapshots and whole transactions require InnoDB"
+                "MySQL coordinated snapshots and whole transactions require InnoDB"
             );
             let charset = row
                 .get(5)
@@ -353,7 +353,7 @@ async fn read_tables_with(
                     || keys
                         .iter()
                         .all(|key| columns.iter().any(|column| &column.name == key)),
-                "native MySQL key columns must exist"
+                "MySQL key columns must exist"
             );
             Ok(())
         });
@@ -392,17 +392,17 @@ async fn read_tables_with(
                 tables.remove(&table);
                 problems.insert(
                     table,
-                    "native MySQL requires full-column primary keys or explicit tableKeys".into(),
+                    "MySQL requires full-column primary keys or explicit tableKeys".into(),
                 );
             } else {
                 anyhow::bail!(
-                    "native MySQL requires full-column primary keys (table {table}); configure tableKeys"
+                    "MySQL requires full-column primary keys (table {table}); configure tableKeys"
                 );
             }
         }
     }
     for (table, problem) in &problems {
-        log::warn!("Native MySQL skips table {table} in its database-wide selection: {problem}");
+        log::warn!("MySQL skips table {table} in its database-wide selection: {problem}");
     }
     Ok((tables, problems.into_keys().collect()))
 }
@@ -660,7 +660,7 @@ fn wire_types(sql_type: &str) -> Result<&'static [mysql_common::constants::Colum
             "geometry" | "point" | "linestring" | "polygon" | "multipoint" | "multilinestring"
             | "multipolygon" | "geometrycollection" | "geomcollection" => &[MYSQL_TYPE_GEOMETRY],
             "vector" => &[MYSQL_TYPE_VECTOR],
-            _ => anyhow::bail!("unsupported native MySQL column type {sql_type}"),
+            _ => anyhow::bail!("unsupported MySQL column type {sql_type}"),
         },
     )
 }

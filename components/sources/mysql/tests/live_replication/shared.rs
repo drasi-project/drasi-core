@@ -425,7 +425,7 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
         ("source_progress", Some(ResourceCapabilities::VOLATILE)),
         ("consumer_progress", None),
     ] {
-        let owners = owners("native-mysql");
+        let owners = owners("plugin-mysql");
         let mut settings = config(9, MySqlOutput::Transactions);
         settings.replay = Some(MySqlRetention::Server);
         settings.start = MySqlStartPosition::Position {
@@ -440,7 +440,7 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
             drasi_source_mysql::MYSQL_TRANSACTIONS
         })?;
         let handle = if slot == "consumer_progress" {
-            ResourceHandle::new(ResourceRole::Checkpoint, group("native-mysql", &owners))
+            ResourceHandle::new(ResourceRole::Checkpoint, group("plugin-mysql", &owners))
         } else {
             ResourceHandle::new(
                 ResourceRole::Checkpoint,
@@ -456,7 +456,7 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
             .dependencies
             .insert(Arc::from(slot), vec![ResourceId::try_new("progress")?]);
         let builder = resource(
-            ComputationGraph::builder("native-mysql"),
+            ComputationGraph::builder("plugin-mysql"),
             "progress",
             ResourceRole::Checkpoint,
             handle,

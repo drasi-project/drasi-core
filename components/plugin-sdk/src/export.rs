@@ -213,31 +213,31 @@ impl ServiceBindings {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.source_progress.is_none() || services.source_progress,
-            "native factory does not declare source progress"
+            "factory does not declare source progress"
         );
         anyhow::ensure!(
             self.admission.is_none() || services.source_admission,
-            "native factory does not declare source admission"
+            "factory does not declare source admission"
         );
         anyhow::ensure!(
             self.output_snapshots.is_none() || services.output_snapshot_reads,
-            "native factory does not declare output snapshot reads"
+            "factory does not declare output snapshot reads"
         );
         anyhow::ensure!(
             self.credentials.is_none() || services.credentials,
-            "native factory does not declare on-demand credentials"
+            "factory does not declare on-demand credentials"
         );
         anyhow::ensure!(
             self.state.is_none() || services.component_state,
-            "native factory does not declare component state"
+            "factory does not declare component state"
         );
         anyhow::ensure!(
             self.consumer_progress.is_some() == services.consumer_progress,
-            "native producer requires exactly its declared consumer progress binding"
+            "producer requires exactly its declared consumer progress binding"
         );
         anyhow::ensure!(
             self.processing.is_some() == indexed_processing,
-            "native transformer requires exactly its declared indexed processing binding"
+            "transformer requires exactly its declared indexed processing binding"
         );
         Ok(())
     }
@@ -286,7 +286,7 @@ impl Component {
         match self {
             Self::Transformer(value) => Ok(value.as_mut()),
             Self::Transactional(value) => Ok(value.as_mut()),
-            _ => anyhow::bail!("component is not a native transformer"),
+            _ => anyhow::bail!("component is not a transformer"),
         }
     }
 }
@@ -337,7 +337,7 @@ impl PluginDefinition {
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !factories.is_empty() || !bootstrap_factories.is_empty(),
-            "native plugin has no component or bootstrap factories"
+            "plugin has no component or bootstrap factories"
         );
         Self::build(id, version, factories, schemas)?.with_bootstrap_factories(bootstrap_factories)
     }
@@ -351,7 +351,7 @@ impl PluginDefinition {
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !providers.is_empty(),
-            "native plugin has no component, bootstrap or provider factories"
+            "plugin has no component, bootstrap or provider factories"
         );
         Self::build(id, version, Vec::new(), Vec::new())?.with_providers(providers)
     }
@@ -379,7 +379,7 @@ impl PluginDefinition {
                             .plugin
                             .as_ref()
                             .is_none_or(|value| value == &plugin),
-                        "native factory declared conflicting plugin provenance"
+                        "factory declared conflicting plugin provenance"
                     );
                     metadata.implementation.plugin = Some(plugin.clone());
                     Ok(metadata)
@@ -395,7 +395,7 @@ impl PluginDefinition {
         for (factory, metadata) in factories.iter().zip(&metadata.factories) {
             validate_declared_implementations(factory.as_ref(), metadata).with_context(|| {
                 format!(
-                    "native factory {} is inconsistent with its declaration",
+                    "factory {} is inconsistent with its declaration",
                     metadata.implementation.name
                 )
             })?;
@@ -409,7 +409,7 @@ impl PluginDefinition {
                     let details = factory.configuration_details();
                     if let Some(field) = details.undescribed_field(&metadata.configuration) {
                         anyhow::bail!(
-                            "native factory {} does not describe configuration field {field}",
+                            "factory {} does not describe configuration field {field}",
                             metadata.implementation.name
                         );
                     }
@@ -440,7 +440,7 @@ impl PluginDefinition {
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !self.factories.is_empty() || !factories.is_empty() || !self.providers.is_empty(),
-            "native plugin has no component or bootstrap factories"
+            "plugin has no component or bootstrap factories"
         );
         let mut identities = std::collections::BTreeSet::new();
         let metadata = factories
@@ -484,7 +484,7 @@ impl PluginDefinition {
             !self.factories.is_empty()
                 || !self.bootstrap_factories.is_empty()
                 || !providers.is_empty(),
-            "native plugin has no component, bootstrap or provider factories"
+            "plugin has no component, bootstrap or provider factories"
         );
         let mut identities = std::collections::BTreeSet::new();
         let metadata = providers
@@ -725,7 +725,7 @@ impl ExportedPlugin {
         let manifest = serde_json::to_vec(&definition.metadata)?.into_boxed_slice();
         anyhow::ensure!(
             manifest.len() <= abi::MAX_METADATA_BYTES,
-            "native metadata exceeds size limit"
+            "metadata exceeds size limit"
         );
         let codec = Arc::new(wire::codec(&definition.schemas)?);
         definition.configurations.validate(&definition.metadata)?;
@@ -733,7 +733,7 @@ impl ExportedPlugin {
             serde_json::to_vec(&definition.configurations)?.into_boxed_slice();
         anyhow::ensure!(
             configuration_manifest.len() <= abi::MAX_METADATA_BYTES,
-            "native configuration descriptions exceed size limit"
+            "configuration descriptions exceed size limit"
         );
         definition
             .info
@@ -860,14 +860,14 @@ impl ExportedPlugin {
 
 fn require_output<T>(out: *mut T) -> Result<(), Failure> {
     if out.is_null() {
-        Err(Failure::protocol("null native output pointer"))
+        Err(Failure::protocol("null output pointer"))
     } else {
         Ok(())
     }
 }
 unsafe fn state_ref<'a, T>(state: *mut c_void) -> Result<&'a T, Failure> {
     if state.is_null() {
-        return Err(Failure::protocol("null native handle"));
+        return Err(Failure::protocol("null handle"));
     }
     Ok(unsafe { &*state.cast::<T>() })
 }
@@ -928,7 +928,7 @@ unsafe extern "C" fn batching_policy(state: *mut c_void) -> Reply {
             )
         })?;
         let Component::Sink(sink) = &*component else {
-            return Err(Failure::protocol("batching requires an ordinary sink"));
+            return Err(Failure::protocol("batching requires a plain sink"));
         };
         let policy =
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.batching())) {
@@ -994,9 +994,7 @@ unsafe extern "C" fn end_consumer_batch(raw: *mut c_void, generation: u64) -> St
         instance
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| {
-                Failure::new(abi::status::BUSY, "native consumer operation still active")
-            })?;
+            .map_err(|_| Failure::new(abi::status::BUSY, "consumer operation still active"))?;
         let _guard = BusyGuard(instance.clone());
         instance
             .consumer
@@ -1084,7 +1082,7 @@ unsafe fn begin_consumer_operation(
                 && transaction.is_null())
         {
             return Err(Failure::protocol(
-                "invalid native consumer operation or transaction",
+                "invalid consumer operation or transaction",
             ));
         }
         let limit = if code == abi::consumer::BEGIN_BATCH {
@@ -1101,12 +1099,7 @@ unsafe fn begin_consumer_operation(
         instance
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| {
-                Failure::new(
-                    abi::status::BUSY,
-                    "native consumer operation already active",
-                )
-            })?;
+            .map_err(|_| Failure::new(abi::status::BUSY, "consumer operation already active"))?;
         let guard = BusyGuard(instance.clone());
         let runtime = instance.factory_state.plugin.io.runtime()?;
         let damaged = instance.damaged.clone();
@@ -1193,7 +1186,7 @@ unsafe extern "C" fn describe_bootstrap(
             .definition
             .bootstrap_metadata
             .get(index as usize)
-            .ok_or_else(|| Failure::protocol("unknown native bootstrap factory"))?;
+            .ok_or_else(|| Failure::protocol("unknown bootstrap factory"))?;
         let configuration: serde_json::Value = crate::bootstrap::decode(unsafe {
             transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
         })
@@ -1222,7 +1215,7 @@ unsafe extern "C" fn create_bootstrap(
             .definition
             .bootstrap_metadata
             .get(index as usize)
-            .ok_or_else(|| Failure::protocol("unknown native bootstrap factory"))?;
+            .ok_or_else(|| Failure::protocol("unknown bootstrap factory"))?;
         let crate::BootstrapCreateRequest { request, session } = crate::bootstrap::decode(unsafe {
             transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
         })
@@ -1246,7 +1239,7 @@ unsafe extern "C" fn create_bootstrap(
         }
         if metadata.source_progress == progress.is_null() {
             return Err(Failure::protocol(
-                "native bootstrap source progress binding mismatch",
+                "bootstrap source progress binding mismatch",
             ));
         }
         let progress = if progress.is_null() {
@@ -1321,7 +1314,7 @@ fn validate_create_request(state: &FactoryState, request: &CreateRequest) -> any
     anyhow::ensure!(
         !request.activation_credentials_bound
             || metadata.capabilities.services.activation_credentials,
-        "native factory does not declare activation credentials"
+        "factory does not declare activation credentials"
     );
     if let Some(directive) = &request.update_directive {
         directive.validate()?;
@@ -1330,13 +1323,13 @@ fn validate_create_request(state: &FactoryState, request: &CreateRequest) -> any
                 .capabilities
                 .update_modes
                 .contains(&crate::ComponentUpdateMode::Recreate),
-            "native factory does not declare reconstruction update support"
+            "factory does not declare reconstruction update support"
         );
     }
     anyhow::ensure!(
         request.implementation == metadata.implementation
             && request.configuration_version == metadata.configuration_version,
-        "native implementation/configuration version mismatch"
+        "implementation/configuration version mismatch"
     );
     metadata.configuration.validate(&request.configuration)?;
     if let Some(details) = factory_configuration_details(state) {
@@ -1355,7 +1348,7 @@ unsafe extern "C" fn get_factory(
         if index as usize >= plugin.definition.factories.len() {
             return Err(Failure::new(
                 abi::status::INVALID_ARGUMENT,
-                "unknown native factory index",
+                "unknown factory index",
             ));
         }
         unsafe {
@@ -1384,7 +1377,7 @@ unsafe extern "C" fn validate_record(state: *mut c_void, input: BorrowedBytes) -
             .schemas
             .iter()
             .find(|schema| schema.descriptor() == &request.schema)
-            .ok_or_else(|| Failure::protocol("undeclared native record schema"))?;
+            .ok_or_else(|| Failure::protocol("undeclared record schema"))?;
         let identity = request.identity().map_err(Failure::from)?;
         match request.image {
             None => {
@@ -1400,7 +1393,7 @@ unsafe extern "C" fn validate_record(state: *mut c_void, input: BorrowedBytes) -
                     0 => RecordImage::Full,
                     1 => RecordImage::Patch,
                     2 => RecordImage::Partial,
-                    _ => return Err(Failure::protocol("unknown native record image")),
+                    _ => return Err(Failure::protocol("unknown record image")),
                 };
                 Record::try_new(
                     schema,
@@ -1427,21 +1420,19 @@ unsafe extern "C" fn describe_component(raw: *mut c_void, input: BorrowedBytes) 
     transport::reply_boundary(|| {
         let state = unsafe { state_ref::<FactoryState>(raw)? };
         let bytes = unsafe { transport::borrowed_bytes(input, abi::MAX_METADATA_BYTES)? };
-        let request: crate::wire::DescribeRequest =
-            serde_json::from_slice(bytes).map_err(|error| {
-                Failure::protocol(format!("invalid native describe request: {error}"))
-            })?;
+        let request: crate::wire::DescribeRequest = serde_json::from_slice(bytes)
+            .map_err(|error| Failure::protocol(format!("invalid describe request: {error}")))?;
         let description = state.plugin.definition.factories[state.index]
             .describe(&request)
             .map_err(Failure::from)?;
         description
             .validate(&request.descriptor)
-            .map_err(|reason| Failure::protocol(format!("invalid native description: {reason}")))?;
+            .map_err(|reason| Failure::protocol(format!("invalid description: {reason}")))?;
         let bytes = serde_json::to_vec(&description)
             .map_err(anyhow::Error::from)
             .map_err(Failure::from)?;
         if bytes.len() > abi::MAX_METADATA_BYTES {
-            return Err(Failure::protocol("native description exceeds size limit"));
+            return Err(Failure::protocol("description exceeds size limit"));
         }
         Ok(bytes)
     })
@@ -1491,13 +1482,13 @@ fn source_recovery(
         source
             .recovery_reader()
             .is_some_and(|reader| reader.same_owner(progress)),
-        "native source must use its actual negotiated progress reader"
+        "source must use its actual negotiated progress reader"
     );
     let retention = match source.replay_retention() {
         Some((retention, consumer)) => {
             anyhow::ensure!(
                 &consumer == progress.component_id(),
-                "native replay retention names a different progress owner"
+                "replay retention names a different progress owner"
             );
             Some(retention)
         }
@@ -1524,7 +1515,7 @@ fn consumer_recovery(
     if let Component::Source(source) = component {
         anyhow::ensure!(
             source.recovery_reader().is_none() && source.replay_retention().is_none(),
-            "native producer cannot combine consumer and single-owner progress"
+            "producer cannot combine consumer and single-owner progress"
         );
     }
     anyhow::ensure!(
@@ -1532,7 +1523,7 @@ fn consumer_recovery(
             .base()
             .consumer_progress_reader()
             .is_some_and(|reader| reader.same_binding(progress)),
-        "native producer must use its actual negotiated consumer progress reader"
+        "producer must use its actual negotiated consumer progress reader"
     );
     Ok(crate::consumer_progress::InstanceProgress {
         version: abi::consumer_progress::VERSION,
@@ -1552,7 +1543,7 @@ fn validate_position_policy(
             (Some(expected), Some(actual)) => expected.is_policy(actual),
             _ => false,
         },
-        "native producer changed its captured input position policy"
+        "producer changed its captured input position policy"
     );
     Ok(())
 }
@@ -1567,7 +1558,7 @@ fn validate_snapshot_inputs(
     for port in &metadata.capabilities.snapshot_inputs {
         anyhow::ensure!(
             declared.insert(port),
-            "native sink declares snapshot input {port} more than once"
+            "sink declares snapshot input {port} more than once"
         );
     }
     let mut actual = std::collections::BTreeSet::new();
@@ -1578,7 +1569,7 @@ fn validate_snapshot_inputs(
     }
     anyhow::ensure!(
         declared == actual,
-        "native sink snapshot handlers do not match its declared snapshot inputs"
+        "sink snapshot handlers do not match its declared snapshot inputs"
     );
     Ok(())
 }
@@ -1595,7 +1586,7 @@ unsafe extern "C" fn create_component(
         let state = unsafe { state_ref::<FactoryState>(state)? };
         let bindings = *unsafe { transport::checked_table(bindings)? };
         if bindings.reserved != 0 || bindings.consumer > 1 {
-            return Err(Failure::protocol("invalid native service bindings"));
+            return Err(Failure::protocol("invalid service bindings"));
         }
         let metadata = &state.plugin.definition.metadata.factories[state.index];
         let (request, execution_scope, contextual) = crate::telemetry_transport::decode_creation(
@@ -1613,7 +1604,7 @@ unsafe extern "C" fn create_component(
             let consumer_bound = bindings.consumer == 1;
             anyhow::ensure!(
                 consumer_bound == declared.consumer.is_some(),
-                "native consumer requires exactly its declared host-owned delivery service"
+                "consumer requires exactly its declared host-owned delivery service"
             );
             let consumer_mode = declared.consumer;
             let services = ServiceBindings {
@@ -1657,7 +1648,7 @@ unsafe extern "C" fn create_component(
             if let Some(processing) = &services.processing {
                 anyhow::ensure!(
                     metadata.capabilities.scheduled_processing == processing.scheduling().is_some(),
-                    "native scheduling requires its explicitly declared processing extension"
+                    "scheduling requires its explicitly declared processing extension"
                 );
             }
             let progress = services
@@ -1671,7 +1662,7 @@ unsafe extern "C" fn create_component(
                         .as_ref()
                         .is_some_and(|scope| scope.graph_id == reader.graph_id())
                         && &request.id != reader.component_id(),
-                    "native progress belongs to a different graph or to the source itself"
+                    "progress belongs to a different graph or to the source itself"
                 );
             }
             let consumer_progress = services
@@ -1685,7 +1676,7 @@ unsafe extern "C" fn create_component(
                         .as_ref()
                         .is_some_and(|scope| scope.graph_id == reader.graph_id())
                         && &request.id == reader.producer_id(),
-                    "native consumer progress belongs to a different graph or producer"
+                    "consumer progress belongs to a different graph or producer"
                 );
             }
             let admission = services.admission.is_some();
@@ -1694,7 +1685,7 @@ unsafe extern "C" fn create_component(
             } else {
                 anyhow::ensure!(
                     declared.bootstrap_coordination,
-                    "native factory does not declare source/bootstrap coordination"
+                    "factory does not declare source/bootstrap coordination"
                 );
                 Some(unsafe {
                     bootstrap_coordination::source_lease(bindings.coordinator, state, &request)?
@@ -1727,14 +1718,14 @@ unsafe extern "C" fn create_component(
                     || (component.base().consumer_progress_reader().is_none()
                         && component.base().consumer_replay_retention().is_none()
                         && component.base().input_position_policy().is_none()),
-                "native consumer progress requires its negotiated service"
+                "consumer progress requires its negotiated service"
             );
             metadata.validate_instance(component.base().descriptor(), &request.id)?;
             let role = match &mut component {
                 Component::Source(source) => {
                     anyhow::ensure!(
                         progress.is_some() || source.recovery_reader().is_none(),
-                        "native source progress requires its negotiated recovery service"
+                        "source progress requires its negotiated recovery service"
                     );
                     drasi_contracts::ComponentRole::Source
                 }
@@ -1744,13 +1735,13 @@ unsafe extern "C" fn create_component(
                 Component::Sink(sink) => {
                     anyhow::ensure!(
                         metadata.completion == Some(sink.completion()),
-                        "native sink completion mismatch"
+                        "sink completion mismatch"
                     );
                     validate_snapshot_inputs(metadata, sink.as_mut())?;
                     let batching = sink.batching()?;
                     anyhow::ensure!(
                         declared.sink_batching || batching.is_none(),
-                        "native sink has undeclared batching"
+                        "sink has undeclared batching"
                     );
                     if let Some(batching) = batching {
                         batching.validate()?;
@@ -1764,7 +1755,7 @@ unsafe extern "C" fn create_component(
             };
             anyhow::ensure!(
                 metadata.role == role,
-                "native factory returned the wrong component role"
+                "factory returned the wrong component role"
             );
             let actual_mode = match &component {
                 Component::Consumer(_) => Some(crate::ConsumerMode::External),
@@ -1773,25 +1764,25 @@ unsafe extern "C" fn create_component(
             };
             anyhow::ensure!(
                 actual_mode == consumer_mode,
-                "native consumer mode differs from factory declaration"
+                "consumer mode differs from factory declaration"
             );
             anyhow::ensure!(
                 metadata.capabilities.transactional
                     == matches!(&component, Component::Transactional(_)),
-                "native transactional interface does not match metadata"
+                "transactional interface does not match metadata"
             );
             anyhow::ensure!(
                 created.control_handler.is_some() == metadata.capabilities.control,
-                "native control handler does not match metadata"
+                "control handler does not match metadata"
             );
             anyhow::ensure!(
                 component.base_mut().management().is_some() == metadata.capabilities.management,
-                "native management capability mismatch"
+                "management capability mismatch"
             );
             anyhow::ensure!(
                 component.base_mut().input_bindings().is_some()
                     == metadata.capabilities.input_binding_updates,
-                "native input-binding handler does not match its declared capability"
+                "input-binding handler does not match its declared capability"
             );
             if let Ok(transformer) = component.transformer_mut() {
                 use drasi_contracts::BootstrapAcceptance;
@@ -1806,11 +1797,11 @@ unsafe extern "C" fn create_component(
                             .capabilities
                             .bootstrap_input()
                             .map(|(profile, _)| profile),
-                    "native bootstrap handler does not match its declared bootstrap input"
+                    "bootstrap handler does not match its declared bootstrap input"
                 );
                 anyhow::ensure!(
                     transformer.durable_output().is_some() == metadata.capabilities.durable_output,
-                    "native durable output handler does not match its declared capability"
+                    "durable output handler does not match its declared capability"
                 );
             }
             let wakeup = component
@@ -1818,14 +1809,14 @@ unsafe extern "C" fn create_component(
                 .and_then(|value| value.wakeup_source());
             anyhow::ensure!(
                 wakeup.is_some() == metadata.capabilities.wakeups,
-                "native wakeup capability mismatch"
+                "wakeup capability mismatch"
             );
             anyhow::ensure!(
                 metadata.capabilities.continuations
                     || !component
                         .transformer()
                         .is_some_and(|value| value.has_pending_emissions()),
-                "native component has undeclared continuations"
+                "component has undeclared continuations"
             );
             if let Component::Transactional(step) = &component {
                 let input = metadata
@@ -1841,7 +1832,7 @@ unsafe extern "C" fn create_component(
                 anyhow::ensure!(
                     step.transaction_input_schema().descriptor() == input.schema()
                         && step.transaction_output_schema().descriptor() == output.schema(),
-                    "native transactional schemas differ from factory ports"
+                    "transactional schemas differ from factory ports"
                 );
             }
             let configuration = component.base().configuration()?;
@@ -2065,7 +2056,7 @@ unsafe extern "C" fn bind_control(state: *mut c_void, control: *const abi::Contr
         if !instance.factory.capabilities.control {
             return Err(Failure::new(
                 abi::status::UNSUPPORTED,
-                "native component has no control interface",
+                "component has no control interface",
             ));
         }
         if instance.administration.state()?.retiring {
@@ -2120,7 +2111,7 @@ unsafe extern "C" fn supports_query_factory(state: *mut c_void, out: *mut u32) -
             .definition
             .factories
             .get(state.index)
-            .ok_or_else(|| Failure::protocol("invalid native query factory index"))?;
+            .ok_or_else(|| Failure::protocol("invalid query factory index"))?;
         let supported = factory.supports_query_instrumentation();
         let metadata = &state.plugin.definition.metadata.factories[state.index];
         if supported
@@ -2210,7 +2201,7 @@ unsafe fn begin_operation(
         }
         if code == abi::operation::APPLY {
             return Err(Failure::protocol(
-                "native APPLY is issued only through the management table",
+                "APPLY is issued only through the management table",
             ));
         }
         let transaction = if transaction.is_null() {
@@ -2300,12 +2291,12 @@ fn start_contextual_operation(
     if !allowed {
         return Err(Failure::new(
             abi::status::UNSUPPORTED,
-            "unsupported native component operation",
+            "unsupported component operation",
         ));
     }
     let context = if is_lifecycle(code) {
-        let mut context: wire::LifecycleRequest = wire::decode(&input)
-            .map_err(|_| Failure::protocol("invalid native lifecycle context"))?;
+        let mut context: wire::LifecycleRequest =
+            wire::decode(&input).map_err(|_| Failure::protocol("invalid lifecycle context"))?;
         if let Some(update) = context.update.as_mut() {
             update::validate_apply(&instance, update).map_err(Failure::from)?;
         }
@@ -2322,7 +2313,7 @@ fn start_contextual_operation(
             .map_err(|_| {
                 Failure::new(
                     abi::status::BUSY,
-                    "native data/lifecycle operation is already active",
+                    "data/lifecycle operation is already active",
                 )
             })?;
         Some(BusyGuard(instance.clone()))
@@ -2578,7 +2569,7 @@ async fn execute_payload(
     ) {
         anyhow::ensure!(
             instance.running.load(Ordering::Acquire),
-            "native component has not started"
+            "component has not started"
         );
     }
     match code {
@@ -2597,7 +2588,7 @@ async fn execute_payload(
             if let Some(progress) = &instance.progress {
                 anyhow::ensure!(
                     Some(source_recovery(&component, progress)?) == instance.recovery,
-                    "native source changed its negotiated recovery contract"
+                    "source changed its negotiated recovery contract"
                 );
             }
             if let Some(progress) = &instance.consumer_progress {
@@ -2607,7 +2598,7 @@ async fn execute_payload(
                         progress,
                         instance.input_position_policy.is_some()
                     )?) == instance.consumer_recovery,
-                    "native producer changed its negotiated consumer progress contract"
+                    "producer changed its negotiated consumer progress contract"
                 );
                 validate_position_policy(&component, &instance.input_position_policy)?;
             }
@@ -2643,10 +2634,10 @@ async fn execute_payload(
                         })
                         .copied();
                     let redacted = match unsupported {
-                        Some(unsupported) => anyhow::anyhow!(
-                            "native activation with credentials failed: {unsupported}"
-                        ),
-                        None => anyhow::anyhow!("native activation with credentials failed"),
+                        Some(unsupported) => {
+                            anyhow::anyhow!("activation with credentials failed: {unsupported}")
+                        }
+                        None => anyhow::anyhow!("activation with credentials failed"),
                     };
                     match error.downcast::<crate::lifecycle::LifecycleError>() {
                         Ok(error) => anyhow::Error::from(crate::lifecycle::LifecycleError::new(
@@ -2663,7 +2654,7 @@ async fn execute_payload(
             if let Some(progress) = &instance.progress {
                 anyhow::ensure!(
                     Some(source_recovery(&component, progress)?) == instance.recovery,
-                    "native source changed its recovery contract during activation"
+                    "source changed its recovery contract during activation"
                 );
             }
             if let Some(progress) = &instance.consumer_progress {
@@ -2673,7 +2664,7 @@ async fn execute_payload(
                         progress,
                         instance.input_position_policy.is_some()
                     )?) == instance.consumer_recovery,
-                    "native producer changed its consumer progress contract during activation"
+                    "producer changed its consumer progress contract during activation"
                 );
                 validate_position_policy(&component, &instance.input_position_policy)?;
             }
@@ -2775,7 +2766,7 @@ async fn execute_payload(
                     instance.metadata.descriptor.ports().iter().any(|port| {
                         port.direction() == PortDirection::Input && port.id() == &binding.input_port
                     }),
-                    "native input-binding update names an undeclared input port"
+                    "input-binding update names an undeclared input port"
                 );
             }
             component
@@ -2788,7 +2779,7 @@ async fn execute_payload(
         BOOTSTRAP_INPUT => {
             anyhow::ensure!(
                 instance.bootstrapping.load(Ordering::Acquire),
-                "native transformer is not initializing"
+                "transformer is not initializing"
             );
             let input = wire::decode::<wire::Envelope>(input)?.into_input(&instance.codec)?;
             anyhow::ensure!(
@@ -2806,7 +2797,7 @@ async fn execute_payload(
         BOOTSTRAP_COMPLETE => {
             anyhow::ensure!(
                 instance.bootstrapping.load(Ordering::Acquire),
-                "native transformer is not awaiting bootstrap completion"
+                "transformer is not awaiting bootstrap completion"
             );
             let completion = if instance.factory.capabilities.quiescent_bootstrap.is_none() {
                 drasi_contracts::BootstrapCompletion::try_from(wire::decode::<
@@ -2831,14 +2822,14 @@ async fn execute_payload(
         BOOTSTRAP_STATUS => {
             anyhow::ensure!(
                 input.is_empty() && !instance.running.load(Ordering::Acquire),
-                "native transformer cannot inspect bootstrap requirements while running"
+                "transformer cannot inspect bootstrap requirements while running"
             );
             return wire::encode(&bootstrap_input(&mut component)?.bootstrap_status()?);
         }
         BOOTSTRAP_REBUILD => {
             anyhow::ensure!(
                 instance.bootstrapping.load(Ordering::Acquire),
-                "native transformer is not initializing"
+                "transformer is not initializing"
             );
             let crate::BootstrapInput::Durable(handler) = bootstrap_input(&mut component)? else {
                 anyhow::bail!("a rebuild requires a durable bootstrap input");
@@ -2848,7 +2839,7 @@ async fn execute_payload(
         BOOTSTRAP_RESET => {
             anyhow::ensure!(
                 input.is_empty() && instance.bootstrapping.load(Ordering::Acquire),
-                "native transformer is not initializing"
+                "transformer is not initializing"
             );
             match bootstrap_input(&mut component)? {
                 crate::BootstrapInput::Durable(input) => input.reset_bootstrap().await?,
@@ -2916,7 +2907,7 @@ async fn execute_payload(
             let pending = transformer.has_pending_emissions();
             anyhow::ensure!(
                 !pending || instance.factory.capabilities.continuations,
-                "native transformer produced undeclared continuation work"
+                "transformer produced undeclared continuation work"
             );
             for output in &outputs {
                 wire::check_port(
@@ -3011,13 +3002,10 @@ async fn execute_payload(
         }
         HANDLE_BATCH => {
             let Component::Sink(sink) = &mut *component else {
-                anyhow::bail!("batching requires an ordinary native sink");
+                anyhow::bail!("batching requires a plain sink");
             };
             let batch: Vec<wire::Envelope> = wire::decode(input)?;
-            anyhow::ensure!(
-                batch.len() <= 1024,
-                "native sink batch input limit exceeded"
-            );
+            anyhow::ensure!(batch.len() <= 1024, "sink batch input limit exceeded");
             if let Some(contexts) = contexts {
                 contexts.require_inputs(batch.len())?;
             }
@@ -3047,9 +3035,7 @@ async fn execute_payload(
         }
         HANDLE | SNAPSHOT => {
             let Component::Sink(sink) = &mut *component else {
-                anyhow::bail!(
-                    "native consumer operations require their negotiated delivery service"
-                );
+                anyhow::bail!("consumer operations require their negotiated delivery service");
             };
             let input = wire::decode::<wire::Envelope>(input)?
                 .into_input(&instance.codec)?
@@ -3072,10 +3058,10 @@ async fn execute_payload(
                         .capabilities
                         .snapshot_inputs
                         .contains(&port),
-                    "native sink input {port} has no registered snapshot capability"
+                    "sink input {port} has no registered snapshot capability"
                 );
                 let Some(consumer) = sink.snapshot_consumer(&port) else {
-                    anyhow::bail!("native sink input {port} does not support snapshot replacement");
+                    anyhow::bail!("sink input {port} does not support snapshot replacement");
                 };
                 consumer.replace_snapshot(input).await?;
             } else {
@@ -3095,7 +3081,7 @@ async fn execute_payload(
             let input = instance.codec.decode(input)?;
             anyhow::ensure!(
                 input.changes().schema() == step.transaction_input_schema().descriptor(),
-                "native transaction input schema mismatch"
+                "transaction input schema mismatch"
             );
             let context = HostTransactionContext::new(
                 instance.metadata.descriptor.id(),
@@ -3105,11 +3091,11 @@ async fn execute_payload(
             let output = step.transform_in_transaction(input, &context).await?;
             anyhow::ensure!(
                 output.changes().schema() == step.transaction_output_schema().descriptor(),
-                "native transaction output schema mismatch"
+                "transaction output schema mismatch"
             );
             return Ok(instance.codec.encode(&output)?);
         }
-        _ => anyhow::bail!("unsupported native operation"),
+        _ => anyhow::bail!("unsupported operation"),
     }
     Ok(Vec::new())
 }

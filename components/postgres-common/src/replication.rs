@@ -487,7 +487,7 @@ pub async fn validate_retention(
     }
     if field(row, 1)? != "false" {
         return Err(PostgresCdcError::Unsupported(
-            "native PostgreSQL requires a persistent replication slot".into(),
+            "PostgreSQL requires a persistent replication slot".into(),
         )
         .into());
     }

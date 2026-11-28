@@ -206,7 +206,7 @@ fn input(
             None,
             component,
             SystemMetadata::new(stream(&format!("{query}/out")), sequence),
-            &ResultNodeProjector::try_new(&format!("test/native-grpc-family/{query}/out"), None)?,
+            &ResultNodeProjector::try_new(&format!("test/plugin-grpc-family/{query}/out"), None)?,
             &results,
             QueryOutputMetadata {
                 query_id: component.clone(),

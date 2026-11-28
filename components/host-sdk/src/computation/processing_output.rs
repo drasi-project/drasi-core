@@ -215,7 +215,7 @@ impl Draft {
         anyhow::ensure!(
             delivered.unwrap_or(0) <= head.unwrap_or(0)
                 && head.unwrap_or(0) - delivered.unwrap_or(0) <= 1,
-            "invalid native output delivery progress"
+            "invalid output delivery progress"
         );
         if let Some(current) = self
             .output
@@ -313,7 +313,7 @@ impl Draft {
             sequence >= state.head.unwrap_or(0)
                 && sequence >= state.delivered.unwrap_or(0)
                 && sequence - state.delivered.unwrap_or(0) <= 1,
-            "native output cannot overwrite an unconfirmed result"
+            "output cannot overwrite an unconfirmed result"
         );
         state.head = Some(sequence);
         *self
@@ -330,7 +330,7 @@ impl Draft {
     ) -> Result<()> {
         anyhow::ensure!(
             !self.load(resources, component).await?.pending(),
-            "native output cannot trim an unconfirmed result"
+            "output cannot trim an unconfirmed result"
         );
         Ok(())
     }

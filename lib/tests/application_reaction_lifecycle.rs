@@ -116,7 +116,7 @@ fn graph(reaction: ApplicationReaction, source: OneEvent) -> ComputationGraphBui
         source.descriptor.id().clone(),
         PortId::try_new("out").expect("output port"),
     );
-    ComputationGraph::builder("native-application-lifecycle")
+    ComputationGraph::builder("plugin-application-lifecycle")
         .source(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),

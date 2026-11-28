@@ -69,14 +69,14 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             .await
             .unwrap();
         source.wait_created().await.unwrap();
-        core.add_query_with_handle(query("ordinary"))
+        core.add_query_with_handle(query("plain"))
             .await
             .unwrap()
             .wait_created()
             .await
             .unwrap();
         let query_graph = core
-            .inspect_query_computation_by_name(&name("ordinary"))
+            .inspect_query_computation_by_name(&name("plain"))
             .await
             .unwrap();
         let before = query_graph.snapshot();
@@ -125,7 +125,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
         let after = query_graph.snapshot();
         assert_eq!(after.desired.id, before.desired.id);
         assert!(after.desired.revision > before.desired.revision);
-        for id in ["ordinary", "first", "second"] {
+        for id in ["plain", "first", "second"] {
             assert!(after
                 .observed
                 .components
@@ -161,7 +161,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
         }
         loop {
             let rows = core
-                .get_query_results_by_name(&name("ordinary"))
+                .get_query_results_by_name(&name("plain"))
                 .await
                 .unwrap();
             if !rows.is_empty() {

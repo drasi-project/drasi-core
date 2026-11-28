@@ -129,8 +129,8 @@ pub async fn metrics_contract() -> Result<()> {
     clear()?;
     let metrics = RecordingMetrics::default();
     let logging = ComponentLogRuntime::new(LogPolicy::new("info")?)?;
-    let graph = graph("native-metrics", &metrics, logging.clone(), None, false)?;
-    let old = binding(&graph, "native-metrics", 1, logging.clone())?;
+    let graph = graph("plugin-metrics", &metrics, logging.clone(), None, false)?;
+    let old = binding(&graph, "plugin-metrics", 1, logging.clone())?;
     let mut a = create(&plugin, &old, 100)?;
     a.initialize(&hooks::initialize_ctx()).await?;
     a.start(&hooks::start_ctx()).await?;
@@ -140,17 +140,17 @@ pub async fn metrics_contract() -> Result<()> {
         100
     );
     a.stop(&hooks::stop_ctx()).await?;
-    let new = binding(&graph, "native-metrics", 2, logging.clone())?;
+    let new = binding(&graph, "plugin-metrics", 2, logging.clone())?;
     let mut b = create(&plugin, &new, 10)?;
     b.initialize(&hooks::initialize_ctx()).await?;
     b.start(&hooks::start_ctx()).await?;
     run(&mut b, Default::default()).await?;
-    update("native-metrics", 2, true, 10)?;
-    update("native-metrics", 2, true, 8)?;
-    update("native-metrics", 2, false, 5)?;
-    update("native-metrics", 2, true, 15)?;
-    update("native-metrics", 2, true, 20)?;
-    update("native-metrics", 1, true, 120)?;
+    update("plugin-metrics", 2, true, 10)?;
+    update("plugin-metrics", 2, true, 8)?;
+    update("plugin-metrics", 2, false, 5)?;
+    update("plugin-metrics", 2, true, 15)?;
+    update("plugin-metrics", 2, true, 20)?;
+    update("plugin-metrics", 1, true, 120)?;
     assert_eq!(
         metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
         120
@@ -169,14 +169,14 @@ pub async fn metrics_contract() -> Result<()> {
             .map(|_| {
                 threads.spawn(|| -> Result<()> {
                     for _ in 0..25 {
-                        update("native-metrics", 2, false, 1)?;
+                        update("plugin-metrics", 2, false, 1)?;
                     }
                     Ok(())
                 })
             })
             .collect();
         for worker in workers {
-            worker.join().expect("native update worker")?;
+            worker.join().expect("update worker")?;
         }
         Ok::<_, anyhow::Error>(())
     })?;
@@ -186,7 +186,7 @@ pub async fn metrics_contract() -> Result<()> {
     );
     logging.flush().await?;
     let key = ComponentLogKey::new(
-        "native-metrics",
+        "plugin-metrics",
         ComponentLogType::Service,
         ComponentId::try_new(PROBE_ID)?,
     );
@@ -204,13 +204,13 @@ pub async fn metrics_contract() -> Result<()> {
             .last(),
         Some(&0.0)
     );
-    update("native-metrics", 2, false, 1)?;
+    update("plugin-metrics", 2, false, 1)?;
     assert_eq!(
         metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
         220
     );
     clear()?;
-    let renewed = binding(&graph, "native-metrics", 2, logging.clone())?;
+    let renewed = binding(&graph, "plugin-metrics", 2, logging.clone())?;
     let mut restarted = create(&plugin, &renewed, 3)?;
     restarted.initialize(&hooks::initialize_ctx()).await?;
     restarted.start(&hooks::start_ctx()).await?;

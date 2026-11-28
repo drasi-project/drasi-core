@@ -52,7 +52,7 @@ struct Calls {
 struct ResourceCleanupFailure;
 
 #[derive(Debug, thiserror::Error)]
-#[error("incomplete native cleanup")]
+#[error("incomplete cleanup")]
 struct PluginCleanupFailure;
 
 #[async_trait]
@@ -85,7 +85,7 @@ impl ComputationComponent for Source {
         _context: &drasi_lib::computation::v1::StartContext,
     ) -> anyhow::Result<()> {
         self.calls.starts.fetch_add(1, Ordering::SeqCst);
-        tracing::info!("native source started");
+        tracing::info!("source started");
         Ok(())
     }
     async fn stop(
@@ -169,7 +169,7 @@ fn components(
         )
         .expect("resource")
         .source(
-            ComponentName::try_new("native-source").unwrap(),
+            ComponentName::try_new("plugin-source").unwrap(),
             Box::new(Source {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b1")
@@ -182,7 +182,7 @@ fn components(
             }),
         )
         .sink(
-            ComponentName::try_new("native-sink").unwrap(),
+            ComponentName::try_new("plugin-sink").unwrap(),
             Box::new(Sink {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b2")
@@ -199,7 +199,7 @@ fn components(
                     .expect("fixture UUID"),
                 "out",
             ),
-            stream("native-source"),
+            stream("plugin-source"),
         )
         .connect(
             edge(
@@ -223,7 +223,7 @@ async fn roundtrip(
         .send(output(root(
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000001b1")
                 .expect("fixture UUID"),
-            "native-source",
+            "plugin-source",
             sequence,
             &[1],
         )))
@@ -253,7 +253,7 @@ async fn instance_lifecycle() {
         .expect("instance");
     let handle = drasi.computation_control().expect("instance controller");
     let graph_source_name =
-        drasi_core_types::ComponentName::try_new("native-source").expect("fixture component name");
+        drasi_core_types::ComponentName::try_new("plugin-source").expect("fixture component name");
     let (_, mut logs) = drasi
         .subscribe_computation_logs_by_name(
             drasi_lib::channels::ComponentType::Source,
@@ -263,7 +263,7 @@ async fn instance_lifecycle() {
         .expect("scoped logs");
     drasi
         .component_by_name(
-            &drasi_core_types::ComponentName::try_new("native-source")
+            &drasi_core_types::ComponentName::try_new("plugin-source")
                 .expect("fixture component name"),
         )
         .unwrap()
@@ -279,7 +279,7 @@ async fn instance_lifecycle() {
     drasi.start().await.expect("start instance");
     let message = tokio::time::timeout(Duration::from_secs(5), logs.recv())
         .await
-        .expect("missing native log")
+        .expect("missing log")
         .expect("log");
     assert_eq!(message.instance_id, "managed-instance");
     roundtrip(&input, &mut output_rx, 1).await;
@@ -344,7 +344,7 @@ impl ComputationComponent for RoleLogger {
         &mut self,
         _context: &drasi_lib::computation::v1::StartContext,
     ) -> anyhow::Result<()> {
-        tracing::info!("native role started");
+        tracing::info!("role started");
         Ok(())
     }
     async fn stop(
@@ -580,7 +580,7 @@ async fn role_logs(instance_id: &str) {
             .await
             .unwrap_or_else(|_| {
                 panic!(
-                    "native {category:?} log for {id} was dropped: {:?}",
+                    "{category:?} log for {id} was dropped: {:?}",
                     core.computation_control()
                         .unwrap()
                         .observed()
@@ -592,7 +592,7 @@ async fn role_logs(instance_id: &str) {
         assert_eq!(message.instance_id, instance_id);
         assert_eq!(message.component_id, id);
         assert_eq!(message.component_type, category);
-        assert_eq!(message.message, "native role started");
+        assert_eq!(message.message, "role started");
     }
     for (id, category) in categories {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
@@ -618,7 +618,7 @@ async fn role_logs(instance_id: &str) {
     assert_eq!(
         get_or_init_global_registry().log_count_by_key(&key).await,
         0,
-        "native removal must clear the actual role's log history"
+        "removal must clear the actual role's log history"
     );
     core.shutdown().await.unwrap();
 }
@@ -627,14 +627,14 @@ async fn role_logs(instance_id: &str) {
 async fn roles_preserve_log_history_and_streams_on_current_thread() {
     tokio::time::timeout(Duration::from_secs(15), role_logs("role-logs-current"))
         .await
-        .expect("native log qualification stalled");
+        .expect("log qualification stalled");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn roles_preserve_log_history_and_streams_on_multiple_threads() {
     tokio::time::timeout(Duration::from_secs(15), role_logs("role-logs-multi"))
         .await
-        .expect("native log qualification stalled");
+        .expect("log qualification stalled");
 }
 
 #[tokio::test]
@@ -718,12 +718,12 @@ async fn component_batches_share_identity_and_preserve_existing_instance_members
             GraphSelection::Exact(vec![component(433), component(434)]),
         )
         .await
-        .expect("manual native activation");
+        .expect("manual activation");
     roundtrip(&input, &mut output_rx, 1).await;
     drasi
         .apply_desired_state(
             drasi.desired_configuration().unwrap().revision,
-            "remove-native-batch",
+            "remove-plugin-batch",
             original_configuration,
         )
         .await
@@ -733,7 +733,7 @@ async fn component_batches_share_identity_and_preserve_existing_instance_members
     assert!(drasi.is_running().await);
     assert!(drasi
         .component_by_name(
-            &drasi_core_types::ComponentName::try_new("native-source")
+            &drasi_core_types::ComponentName::try_new("plugin-source")
                 .expect("fixture component name")
         )
         .is_err());

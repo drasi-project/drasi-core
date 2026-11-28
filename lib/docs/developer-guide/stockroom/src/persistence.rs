@@ -769,7 +769,7 @@ mod tests {
             state: &TransactionContext<'_>,
         ) -> anyhow::Result<()> {
             let ChangeOperation::Added { after, .. } = item.operation else {
-                anyhow::bail!("legacy fixture expects an addition");
+                anyhow::bail!("the fixture expects an addition");
             };
             state
                 .put(&reorder_key(after.identity()), ElementValue::Integer(3))

@@ -37,7 +37,7 @@ fn load() -> Result<Arc<PluginLibrary>> {
             .parent()
             .context("test executable directory")?
             .parent()
-            .context("native library directory")?
+            .context("library directory")?
             .join("plugins"),
     };
     let library = directory.join(format!(
@@ -154,7 +154,7 @@ async fn process(
     assert_eq!(output.envelope.system().stream().as_str(), "view/out");
     assert_eq!(output.envelope.system().sequence(), sequence);
     let progress = GraphProducerProgress::from_envelope(&output.envelope)?
-        .context("view output lost its producer progress across the native boundary")?;
+        .context("view output lost its producer progress across the boundary")?;
     assert!(!progress.identity().persistent());
     assert_eq!(progress.sequence(), sequence);
     Ok((
@@ -171,7 +171,7 @@ async fn loaded_view_case() -> Result<()> {
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == FACTORY)
-        .context("view factory missing from the actual native library")?;
+        .context("view factory missing from the actual library")?;
     let capabilities = &factory.metadata().capabilities;
     let out = PortId::try_new("out")?;
     assert_eq!(capabilities.output_snapshots, vec![out.clone()]);
@@ -393,5 +393,5 @@ async fn loaded_view_case() -> Result<()> {
 async fn loaded_view_transforms_and_snapshots_obey_host_lifecycle_fences() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(10), loaded_view_case())
         .await
-        .context("native view Host-boundary proof timed out")?
+        .context("view Host-boundary proof timed out")?
 }

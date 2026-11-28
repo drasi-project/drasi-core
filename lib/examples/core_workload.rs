@@ -102,7 +102,7 @@ impl Options {
             "payload must not exceed 1048576 bytes"
         );
         ensure!(
-            matches!(options.execution.as_str(), "ordinary" | "native"),
+            matches!(options.execution.as_str(), "plain" | "plugin"),
             "unknown execution"
         );
         ensure!(
@@ -122,8 +122,8 @@ impl Options {
             "unknown workload"
         );
         ensure!(
-            options.workload != "persistent-aggregate" || options.execution == "native",
-            "persistent-aggregate requires native execution"
+            options.workload != "persistent-aggregate" || options.execution == "plugin",
+            "persistent-aggregate requires execution"
         );
         Ok(options)
     }
@@ -176,15 +176,15 @@ impl Options {
 }
 
 enum Input {
-    Ordinary(ApplicationSourceHandle),
-    Native(mpsc::Sender<SourceChange>),
+    Application(ApplicationSourceHandle),
+    Plugins(mpsc::Sender<SourceChange>),
 }
 
 impl Input {
     async fn send(&self, change: SourceChange) -> Result<()> {
         match self {
-            Self::Ordinary(input) => input.send(change).await,
-            Self::Native(input) => input.send(change).await.context("native input closed"),
+            Self::Application(input) => input.send(change).await,
+            Self::Plugins(input) => input.send(change).await.context("input closed"),
         }
     }
 }
@@ -366,7 +366,7 @@ fn query_plugin() -> Result<Arc<drasi_host_sdk::computation::PluginLibrary>> {
     drasi_host_sdk::computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
 }
 
-async fn ordinary(options: &Options) -> Result<Value> {
+async fn run_application(options: &Options) -> Result<Value> {
     let ids: Vec<_> = (0..options.queries).map(query_name).collect();
     let (output, receiver) = mpsc::channel(options.window * options.queries);
     let reaction = ApplicationReaction::callback(
@@ -425,7 +425,7 @@ async fn ordinary(options: &Options) -> Result<Value> {
     }
     core.add_components(reaction_batch.build()?).await?;
     core.start().await?;
-    let measured = exercise(options, Input::Ordinary(input), receiver).await;
+    let measured = exercise(options, Input::Application(input), receiver).await;
     let stop = Instant::now();
     core.shutdown().await?;
     let mut measured = measured?;
@@ -544,7 +544,7 @@ fn endpoint(id: &str, port: &str) -> Result<Endpoint> {
     ))
 }
 
-async fn native(options: &Options) -> Result<Value> {
+async fn run_plugins(options: &Options) -> Result<Value> {
     let directory = if options.workload == "persistent-aggregate" {
         Some(tempfile::tempdir()?)
     } else {
@@ -649,7 +649,7 @@ async fn native(options: &Options) -> Result<Value> {
     let run = graph.start()?;
     let control = run.control();
     let (running, measured) = tokio::join!(run, async {
-        let measured = exercise(options, Input::Native(input), results).await;
+        let measured = exercise(options, Input::Plugins(input), results).await;
         let stop = Instant::now();
         control.cancel();
         (measured, stop)
@@ -658,7 +658,7 @@ async fn native(options: &Options) -> Result<Value> {
     graph.dispose().await?;
     ensure!(
         matches!(running, Ok(()) | Err(GraphError::Cancelled)),
-        "native graph failed: {running:?}"
+        "graph failed: {running:?}"
     );
     let (measured, stop) = measured;
     let mut measured = measured.with_context(|| {
@@ -667,7 +667,7 @@ async fn native(options: &Options) -> Result<Value> {
             .iter()
             .filter_map(|(id, node)| node.failure.as_ref().map(|failure| (id, failure)))
             .collect();
-        format!("native component failures: {failures:?}")
+        format!("component failures: {failures:?}")
     })?;
     measured["shutdown_ns"] = json!(stop.elapsed().as_nanos() as u64);
     Ok(measured)
@@ -683,10 +683,10 @@ fn main() -> Result<()> {
         tokio::runtime::Builder::new_current_thread()
     };
     let value = runtime.enable_all().build()?.block_on(async {
-        if options.execution == "native" {
-            native(&options).await
+        if options.execution == "plugin" {
+            run_plugins(&options).await
         } else {
-            ordinary(&options).await
+            run_application(&options).await
         }
     })?;
     println!("{value}");

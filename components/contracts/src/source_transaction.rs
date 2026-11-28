@@ -1320,10 +1320,10 @@ mod tests {
             SourceTransactionCodec::replay_progress(&derived).unwrap(),
             None
         );
-        let ordinary =
+        let plain =
             GraphChangeCodec::encode_changes(&[change(SOURCE_ID, "0")], stream(), 1, None).unwrap();
         assert_eq!(
-            SourceTransactionCodec::replay_progress(&ordinary).unwrap(),
+            SourceTransactionCodec::replay_progress(&plain).unwrap(),
             None
         );
     }
@@ -1521,12 +1521,12 @@ mod tests {
         let changes = GraphChangeCodec::decode_changes(&input).unwrap();
 
         // The same standard records without a marker are an ordinary batch.
-        let ordinary =
+        let plain =
             GraphChangeCodec::encode_changes(&changes, stream(), 7, Some(timestamp())).unwrap();
-        assert!(!SourceTransactionCodec::is_complete_transaction(&ordinary));
-        assert_eq!(SourceTransactionCodec::metadata(&ordinary).unwrap(), None);
+        assert!(!SourceTransactionCodec::is_complete_transaction(&plain));
+        assert_eq!(SourceTransactionCodec::metadata(&plain).unwrap(), None);
         assert!(matches!(
-            SourceTransactionCodec::decode(&ordinary, limits(8, 4096)),
+            SourceTransactionCodec::decode(&plain, limits(8, 4096)),
             Err(SourceTransactionError::Unmarked)
         ));
 

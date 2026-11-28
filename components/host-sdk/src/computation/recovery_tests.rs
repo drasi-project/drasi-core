@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-const GRAPH: &str = "native-recovery";
+const GRAPH: &str = "plugin-recovery";
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 fn component_id(value: u128) -> ComponentId {
@@ -99,7 +99,7 @@ pub(crate) fn recovery_fixture() -> Result<Arc<super::super::PluginLibrary>> {
     );
     super::super::load(path)
 }
-const REST_TOKEN: &str = "native-recovery-rest-token";
+const REST_TOKEN: &str = "plugin-recovery-rest-token";
 
 /// The separately built standard SQLite source library's replaying factory.
 fn sqlite_replay_factory() -> Result<Arc<PluginComponentFactory>> {

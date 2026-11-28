@@ -104,7 +104,7 @@ impl sdk::PluginSource for Source {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         assert!(
             self.admission.is_none(),
-            "native admission source must not be polled"
+            "admission source must not be polled"
         );
         Ok(None)
     }
@@ -276,11 +276,7 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
             OperationSummary::Completed,
             "{deployment:?}"
         );
-        let service = captured()
-            .lock()
-            .unwrap()
-            .take()
-            .expect("injected native service");
+        let service = captured().lock().unwrap().take().expect("injected service");
         // Producer metadata is served while the source is not yet active, so
         // a client can resolve an uncertain outcome during a Pause, but no
         // input is admitted without an activation.

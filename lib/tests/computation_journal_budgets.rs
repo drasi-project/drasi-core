@@ -1063,7 +1063,7 @@ mod durable {
         assert_eq!(channel.progress().await?.earliest_available, Some(2));
         assert!(
             channel.publish(&positioned(1)).await.is_err(),
-            "pruned legacy retries must not reapply"
+            "pruned retries must not reapply"
         );
         channel.shutdown().await?;
         Ok(())

@@ -51,7 +51,7 @@ async fn main() -> Result<()> {
     if failures.is_empty() {
         Ok(())
     } else {
-        Err(OperationFailures::new("native pipeline example failed", failures).into())
+        Err(OperationFailures::new("pipeline example failed", failures).into())
     }
 }
 
@@ -139,7 +139,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
     let first = first.context("primary reader closed")??;
     let second = second.context("observer reader closed")??;
     anyhow::ensure!(first.results == second.results, "query results differ");
-    println!("Both native queries produced: {:?}", second.results);
+    println!("Both queries produced: {:?}", second.results);
     println!(
         "Instance computation revision: {:?}",
         drasi.computation_info().await?.revision

@@ -36,7 +36,7 @@ pub fn encode_key(key: &SourceProgressKey) -> anyhow::Result<Vec<u8>> {
     };
     anyhow::ensure!(
         name.len() <= abi::consumer_progress::MAX_PROGRESS_BYTES,
-        "native input position key exceeds the progress byte limit"
+        "input position key exceeds the progress byte limit"
     );
     Key::from(key).into_key()?;
     encode(&Identity {
@@ -49,7 +49,7 @@ pub fn decode_key(bytes: &[u8]) -> anyhow::Result<SourceProgressKey> {
     let identity: Identity = decode(bytes)?;
     anyhow::ensure!(
         identity.version == VERSION,
-        "unsupported native input position policy version"
+        "unsupported input position policy version"
     );
     identity.key.into_key()
 }
@@ -93,7 +93,7 @@ impl ExportedInputPositionPolicy {
 
 unsafe fn state<'a>(context: *mut c_void) -> Result<&'a State, Failure> {
     if context.is_null() {
-        return Err(Failure::protocol("null native input position policy"));
+        return Err(Failure::protocol("null input position policy"));
     }
     Ok(unsafe { &*context.cast::<State>() })
 }

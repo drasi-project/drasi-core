@@ -169,13 +169,10 @@ struct CoordinatorReleaseGuard {
 impl CoordinatorReleaseGuard {
     unsafe fn new(raw: BootstrapCoordinatorHandle) -> anyhow::Result<Self> {
         let table = unsafe { checked_table(raw.vtable)? };
-        anyhow::ensure!(
-            !raw.state.is_null(),
-            "null native bootstrap coordinator state"
-        );
-        let release = table.release.ok_or_else(|| {
-            anyhow::anyhow!("native bootstrap coordinator has no release callback")
-        })?;
+        anyhow::ensure!(!raw.state.is_null(), "null bootstrap coordinator state");
+        let release = table
+            .release
+            .ok_or_else(|| anyhow::anyhow!("bootstrap coordinator has no release callback"))?;
         Ok(Self {
             raw: Some(raw),
             release,
@@ -206,7 +203,7 @@ unsafe fn coordinator_table(
             && table.describe.is_some()
             && table.open.is_some()
             && table.stop.is_some(),
-        "incomplete native bootstrap coordinator table"
+        "incomplete bootstrap coordinator table"
     );
     Ok(table)
 }
@@ -307,7 +304,7 @@ impl PluginSourceBootstrapResource {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             Arc::ptr_eq(&self._plugin, plugin) && self.factory_state == state as usize,
-            "source bootstrap belongs to another actual native factory"
+            "source bootstrap belongs to another actual factory"
         );
         Ok(())
     }
@@ -435,7 +432,7 @@ impl ResourceCleanup for PluginSourceBootstrapResource {
         *pending = None;
         anyhow::ensure!(
             result?.is_empty(),
-            "native bootstrap coordinator stop returned an unexpected payload"
+            "bootstrap coordinator stop returned an unexpected payload"
         );
         let mut lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
         lifecycle.stopped = true;

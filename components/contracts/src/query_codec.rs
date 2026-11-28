@@ -1519,7 +1519,7 @@ mod projection_tests {
             element: Element::Node { metadata, .. },
         }] = decoded.as_slice()
         else {
-            panic!("a query row is one ordinary graph node insert");
+            panic!("a query row is one plain graph node insert");
         };
         assert_eq!(metadata.labels.as_ref(), [Arc::from("Comfort")]);
         assert_eq!(metadata.reference.namespace.as_ref(), "scope/a");
@@ -1672,9 +1672,9 @@ mod projection_tests {
         };
         assert_eq!(before.image(), RecordImage::Full);
 
-        let legacy = QueryChangeCodec::to_query_result(&envelope).unwrap();
-        assert_eq!(legacy.query_id, component("query"));
-        assert_eq!(legacy.results.len(), 4);
+        let query_result = QueryChangeCodec::to_query_result(&envelope).unwrap();
+        assert_eq!(query_result.query_id, component("query"));
+        assert_eq!(query_result.results.len(), 4);
     }
 
     #[test]

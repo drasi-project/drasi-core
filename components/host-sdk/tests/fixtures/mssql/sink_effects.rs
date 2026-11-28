@@ -36,7 +36,7 @@ fn input(
         None,
         &id(query),
         SystemMetadata::new(stream(query), sequence),
-        &ResultNodeProjector::try_new(&format!("test/native-mssql-sink/{query}"), None)?,
+        &ResultNodeProjector::try_new(&format!("test/plugin-mssql-sink/{query}"), None)?,
         &results,
         QueryOutputMetadata {
             query_id: id(query),
@@ -69,8 +69,8 @@ fn template(db: &Database, kind: &str, side: &str, before: &str, after: &str) ->
 
 pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
     let mut db = Database::new().await?;
-    let native = plugins(dynamic)?;
-    let factory = &native[2].factories()[0];
+    let plugin = plugins(dynamic)?;
+    let factory = &plugin[2].factories()[0];
     let data =
         json!({"u":u64::MAX,"nullable":null,"text":"雪💾 O'Brien","payload":{"a":[null,true,"λ"]}});
     let add = |kind: &str| {
@@ -237,8 +237,8 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
 /// redelivery after restart commits the effect once.
 pub(super) async fn retained_work(dynamic: bool) -> Result<()> {
     let mut db = Database::new().await?;
-    let native = plugins(dynamic)?;
-    let factory = &native[2].factories()[0];
+    let plugin = plugins(dynamic)?;
+    let factory = &plugin[2].factories()[0];
     db.sql("DELETE FROM {{schema}}.Signals WHERE name=N'release-procedure'")?;
     let row = 201;
     let (mut sink, _sink_state) = crate::create_sink(

@@ -157,7 +157,7 @@ impl ConfigFieldDetails {
     fn validate_value(&self, name: &str, value: &Value) -> Result<()> {
         ensure!(
             self.allowed_values.is_empty() || self.allowed_values.contains(value),
-            "native configuration field {name} is not one of its supported values"
+            "configuration field {name} is not one of its supported values"
         );
         if let Some(minimum) = self.minimum {
             let valid = match value.as_i64() {
@@ -166,20 +166,14 @@ impl ConfigFieldDetails {
                     .as_u64()
                     .is_some_and(|value| minimum <= 0 || value >= minimum as u64),
             };
-            ensure!(
-                valid,
-                "native configuration field {name} is below its minimum"
-            );
+            ensure!(valid, "configuration field {name} is below its minimum");
         }
         if let Some(maximum) = self.maximum {
             let valid = match value.as_u64() {
                 Some(value) => value <= maximum,
                 None => value.as_i64().is_some_and(|value| value < 0),
             };
-            ensure!(
-                valid,
-                "native configuration field {name} exceeds its maximum"
-            );
+            ensure!(valid, "configuration field {name} exceeds its maximum");
         }
         if let (Some(object), false) = (value.as_object(), self.fields.is_empty()) {
             for (member, details) in &self.fields {
@@ -321,7 +315,7 @@ impl ConfigDetails {
     pub fn validate(&self, configuration: &Value) -> Result<()> {
         let object = configuration
             .as_object()
-            .ok_or_else(|| anyhow::anyhow!("native component configuration must be an object"))?;
+            .ok_or_else(|| anyhow::anyhow!("component configuration must be an object"))?;
         for (name, details) in &self.fields {
             if let Some(value) = object.get(name) {
                 details.validate_value(name, value)?;
@@ -347,7 +341,7 @@ impl ConfigDetails {
             self.validate(configuration)?;
         }
         let (Some(left), Some(right)) = (left.as_object(), right.as_object()) else {
-            anyhow::bail!("native component configuration must be an object");
+            anyhow::bail!("component configuration must be an object");
         };
         Ok(left.keys().chain(right.keys()).all(|name| {
             let default = self
@@ -607,22 +601,20 @@ impl ConfigurationMetadata {
     pub fn validate(&self, plugin: &PluginMetadata) -> Result<()> {
         ensure!(
             self.version == abi::configuration::VERSION,
-            "unsupported native configuration-description version"
+            "unsupported configuration-description version"
         );
         let mut seen = std::collections::BTreeSet::new();
         for configuration in &self.factories {
             ensure!(
                 seen.insert(&configuration.implementation),
-                "duplicate native configuration description"
+                "duplicate configuration description"
             );
             let factory = plugin
                 .factories
                 .iter()
                 .find(|factory| factory.implementation == configuration.implementation)
                 .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "configuration description does not match a declared native factory"
-                    )
+                    anyhow::anyhow!("configuration description does not match a declared factory")
                 })?;
             configuration
                 .details

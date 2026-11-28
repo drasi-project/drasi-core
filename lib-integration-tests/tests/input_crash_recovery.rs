@@ -43,7 +43,7 @@ use std::{
 };
 use tokio::sync::mpsc;
 
-const GRAPH: &str = "native-input-crash";
+const GRAPH: &str = "plugin-input-crash";
 const INPUT_ID: &str = "36bbff64-a43d-5834-93f0-396c286c5ee9";
 const PROCESSOR_ID: &str = "c9bf8e0e-d052-578e-a23d-c3b99fa9aacd";
 const WORKER: &str = "input_crash_worker";
@@ -538,7 +538,7 @@ async fn fixture(
             id: journal_resource.clone(),
             role: ResourceRole::StateStore,
             ownership: ResourceOwnership::Borrowed,
-            binding: "native-input".into(),
+            binding: "plugin-input".into(),
         })?
         .provide_resource(journal_resource.clone(), journal.resource())?
         .declare_resource(ResourceSpecification {
@@ -1250,7 +1250,7 @@ async fn verify_committed_crash_state(path: &Path, plan: Plan) -> Result<()> {
 }
 
 #[test]
-#[ignore = "executed explicitly in subprocesses by the native input crash tests"]
+#[ignore = "executed explicitly in subprocesses by the input crash tests"]
 fn input_crash_worker() -> Result<()> {
     let path = PathBuf::from(std::env::var_os("DRASI_CHILD_STATE").context("worker state")?);
     let phase = std::env::var("DRASI_CHILD_PHASE")?;
@@ -1297,7 +1297,7 @@ fn outputs(path: &Path) -> Result<Vec<Value>> {
 fn qualify(profile: Profile) -> Result<()> {
     for (current_thread, paged) in [(true, false), (false, false), (true, true), (false, true)] {
         let root = tempfile::Builder::new()
-            .prefix(".native-input-crash-")
+            .prefix(".plugin-input-crash-")
             .tempdir_in(std::env::current_dir()?)?;
         let oracle_path = root.path().join("oracle");
         std::fs::create_dir(&oracle_path)?;
@@ -1372,7 +1372,7 @@ fn qualify(profile: Profile) -> Result<()> {
                 expected,
                 "exact stable identities and payloads"
             );
-            eprintln!("native {profile:?} {boundary:?}, current_thread={current_thread}, paged={paged}: SIGKILL pid {}, recovered pid {}, accepted {TOTAL}, prefix {PREFIX}, exact {TOTAL} outputs", child.id(), recovery.id());
+            eprintln!("{profile:?} {boundary:?}, current_thread={current_thread}, paged={paged}: SIGKILL pid {}, recovered pid {}, accepted {TOTAL}, prefix {PREFIX}, exact {TOTAL} outputs", child.id(), recovery.id());
         }
     }
     Ok(())

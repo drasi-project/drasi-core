@@ -22,7 +22,7 @@ use std::{
 };
 use tokio::sync::{mpsc, Semaphore};
 
-const INSTANCE: &str = "native-mysql-family";
+const INSTANCE: &str = "plugin-mysql-family";
 #[path = "fixtures/mysql/database.rs"]
 mod database;
 #[path = "fixtures/mysql/identity.rs"]
@@ -306,7 +306,7 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
             .parent()
             .context("test executable directory")?
             .parent()
-            .context("native library directory")?
+            .context("library directory")?
             .join("plugins"),
     };
     [
@@ -453,32 +453,32 @@ async fn family(dynamic: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut database = Database::new().await?;
     database.initialize().await?;
-    let native = libraries(dynamic)?;
-    let source_factory = native[0]
+    let plugin_libraries = libraries(dynamic)?;
+    let source_factory = plugin_libraries[0]
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == drasi_source_mysql::MYSQL_SHARED_CHANGES
         })
-        .context("native row source")?
+        .context("row source")?
         .clone();
-    let bootstrap = native[1]
+    let bootstrap = plugin_libraries[1]
         .bootstrap_factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == drasi_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
         })
-        .context("native row bootstrap")?;
-    let sink_factory = native[2]
+        .context("row bootstrap")?;
+    let sink_factory = plugin_libraries[2]
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
-        .context("native procedure sink")?
+        .context("procedure sink")?
         .clone();
     let owners = ["left", "right"].map(|name| {
         Arc::new(
@@ -682,7 +682,7 @@ async fn family(dynamic: bool) -> Result<()> {
         tokio::time::timeout(Duration::from_secs(30),core.start()).await??;
         for query in &results { assert_eq!(rows(query)?,[json!({"id":1,"value":"initial"})]); }
         let schema = tokio::time::timeout(Duration::from_secs(1),core.get_source_schema_by_name(&name("source")))
-            .await??.context("actual native MySQL catalog schema")?;
+            .await??.context("actual MySQL catalog schema")?;
         assert_eq!(schema.nodes.len(),1);
         assert_eq!(schema.nodes[0].label,"items");
         assert_eq!(schema.nodes[0].properties.iter().map(|property| property.name.as_str()).collect::<Vec<_>>(),
@@ -770,10 +770,7 @@ async fn family(dynamic: bool) -> Result<()> {
     if errors.is_empty() {
         Ok(())
     } else {
-        Err(
-            drasi_lib::error::OperationFailures::new("native MySQL family proof failed", errors)
-                .into(),
-        )
+        Err(drasi_lib::error::OperationFailures::new("MySQL family proof failed", errors).into())
     }
 }
 
@@ -864,7 +861,7 @@ struct TrackedGraph {
 
 async fn tracked_graph(
     database: &Database,
-    native: &[Arc<PluginLibrary>],
+    plugin_libraries: &[Arc<PluginLibrary>],
     path: &Path,
     mode: TrackedMode,
     gate: Arc<Semaphore>,
@@ -887,25 +884,25 @@ async fn tracked_graph(
             drasi_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
         }
     };
-    let source_factory = native[0]
+    let source_factory = plugin_libraries[0]
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == source_name)
-        .context("native transaction source")?
+        .context("transaction source")?
         .clone();
-    let bootstrap = native[1]
+    let bootstrap = plugin_libraries[1]
         .bootstrap_factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == bootstrap_name)
-        .context("native transaction bootstrap")?;
-    let sink_factory = native[2]
+        .context("transaction bootstrap")?;
+    let sink_factory = plugin_libraries[2]
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
-        .context("native transaction result sink")?
+        .context("transaction result sink")?
         .clone();
     let mut settings = database.source_settings();
     settings["retention"] = json!("untilProcessed");
@@ -1072,7 +1069,7 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
     let mut database = Database::new().await?;
     database.initialize().await?;
     database.sql("INSERT INTO items VALUES(2,'second')").await?;
-    let native = libraries(dynamic)?;
+    let plugin_libraries = libraries(dynamic)?;
     let path = tempfile::tempdir()?;
     let mode = if shared {
         TrackedMode::SharedTransactions
@@ -1081,7 +1078,7 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
     };
     let mut graph = tracked_graph(
         &database,
-        &native,
+        &plugin_libraries,
         path.path(),
         mode,
         // The shared right member runs freely until the proof holds it.
@@ -1221,13 +1218,13 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
     graph.gate.close();
     let cleanup = graph.core.shutdown().await.map_err(anyhow::Error::from);
     drop(graph);
-    combine("first native MySQL transaction graph", [proof, cleanup])?;
+    combine("first MySQL transaction graph", [proof, cleanup])?;
     database
         .sql("UPDATE items SET value='offline' WHERE id=1")
         .await?;
     let mut recovered = tracked_graph(
         &database,
-        &native,
+        &plugin_libraries,
         path.path(),
         mode,
         Arc::new(Semaphore::new(64)),
@@ -1273,7 +1270,7 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
     ).await;
     let removed = database.cleanup();
     combine(
-        "recovered native MySQL transaction graph",
+        "recovered MySQL transaction graph",
         [proof, cleanup, sessions, removed],
     )
 }
@@ -1285,7 +1282,7 @@ async fn persistent_rows(dynamic: bool) -> Result<()> {
 async fn persistent_rows_profile(dynamic: bool, positional: bool) -> Result<()> {
     let mut database = Database::start(false, positional).await?;
     database.initialize().await?;
-    let native = libraries(dynamic)?;
+    let plugin_libraries = libraries(dynamic)?;
     let path = tempfile::tempdir()?;
     let mode = if positional {
         TrackedMode::PositionalRows
@@ -1294,7 +1291,7 @@ async fn persistent_rows_profile(dynamic: bool, positional: bool) -> Result<()> 
     };
     let mut graph = tracked_graph(
         &database,
-        &native,
+        &plugin_libraries,
         path.path(),
         mode,
         Arc::new(Semaphore::new(if positional { 2 } else { 1 })),
@@ -1376,13 +1373,13 @@ async fn persistent_rows_profile(dynamic: bool, positional: bool) -> Result<()> 
     graph.gate.close();
     let cleanup = graph.core.shutdown().await.map_err(anyhow::Error::from);
     drop(graph);
-    combine("persistent native MySQL rows", [proof, cleanup])?;
+    combine("persistent MySQL rows", [proof, cleanup])?;
     database
         .sql("UPDATE items SET value='offline' WHERE id=1")
         .await?;
     let mut recovered = tracked_graph(
         &database,
-        &native,
+        &plugin_libraries,
         path.path(),
         mode,
         Arc::new(Semaphore::new(64)),
@@ -1425,13 +1422,13 @@ async fn persistent_rows_profile(dynamic: bool, positional: bool) -> Result<()> 
     ).await;
     let removed = database.cleanup();
     combine(
-        "cold native MySQL row recovery",
+        "cold MySQL row recovery",
         [proof, cleanup, sessions, removed],
     )
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn mysql_positional_recovery_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         persistent_rows_profile(dynamic, true).await?;
@@ -1440,7 +1437,7 @@ async fn mysql_positional_recovery_current_thread_static_and_dynamic() -> Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn mysql_positional_recovery_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         persistent_rows_profile(dynamic, true).await?;
@@ -1451,11 +1448,11 @@ async fn mysql_positional_recovery_multi_thread_static_and_dynamic() -> Result<(
 async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
     let mut database = Database::new().await?;
     database.initialize().await?;
-    let native = libraries(dynamic)?;
+    let plugin_libraries = libraries(dynamic)?;
     let path = tempfile::tempdir()?;
     let mut graph = tracked_graph(
         &database,
-        &native,
+        &plugin_libraries,
         path.path(),
         TrackedMode::SingleTransactions,
         Arc::new(Semaphore::new(64)),
@@ -1476,10 +1473,7 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
     .await;
     let cleanup = graph.core.shutdown().await.map_err(anyhow::Error::from);
     drop(graph);
-    combine(
-        "native MySQL checkpoint before history change",
-        [proof, cleanup],
-    )?;
+    combine("MySQL checkpoint before history change", [proof, cleanup])?;
     if schema_change {
         // A selected key type change is incompatible with the committed
         // cursor's binding (non-key column changes are not).
@@ -1505,7 +1499,7 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
     }
     let recovered = tracked_graph(
         &database,
-        &native,
+        &plugin_libraries,
         path.path(),
         TrackedMode::SingleTransactions,
         Arc::new(Semaphore::new(64)),
@@ -1513,7 +1507,7 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
     .await?;
     let started = tokio::time::timeout(Duration::from_secs(20), recovered.core.start()).await;
     let proof = (|| {
-        let error = started?.expect_err("changed native history must not silently resume");
+        let error = started?.expect_err("changed history must not silently resume");
         let message = format!("{error:#}");
         let expected = if schema_change {
             "source schema changed incompatibly"
@@ -1534,7 +1528,7 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
     ).await;
     let removed = database.cleanup();
     combine(
-        "native MySQL strict changed-history recovery",
+        "MySQL strict changed-history recovery",
         [proof, cleanup, sessions, removed],
     )
 }
@@ -1559,26 +1553,26 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             )
             .await?;
     }
-    let native = libraries(dynamic)?;
+    let plugin_libraries = libraries(dynamic)?;
     let source_name = if transactions {
         drasi_source_mysql::MYSQL_UNTRACKED_TRANSACTIONS
     } else {
         drasi_source_mysql::MYSQL_CHANGES
     };
-    let source_factory = native[0]
+    let source_factory = plugin_libraries[0]
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == source_name)
-        .context("native untracked source")?
+        .context("untracked source")?
         .clone();
-    let sink_factory = native[2]
+    let sink_factory = plugin_libraries[2]
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
-        .context("native untracked output sink")?
+        .context("untracked output sink")?
         .clone();
     let mut settings = database.source_settings();
     let settings_object = settings.as_object_mut().context("source settings")?;
@@ -1695,14 +1689,11 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()","0",
     ).await;
     let removed = database.cleanup();
-    combine(
-        "native untracked MySQL graph",
-        [proof, cleanup, sessions, removed],
-    )
+    combine("untracked MySQL graph", [proof, cleanup, sessions, removed])
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_family_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         family(dynamic).await?;
@@ -1710,7 +1701,7 @@ async fn mysql_family_current_thread_static_and_dynamic() -> Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_family_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         family(dynamic).await?;
@@ -1719,7 +1710,7 @@ async fn mysql_family_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_single_transactions_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         transactions(dynamic, false).await?;
@@ -1728,7 +1719,7 @@ async fn mysql_single_transactions_current_thread_static_and_dynamic() -> Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_single_transactions_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         transactions(dynamic, false).await?;
@@ -1737,7 +1728,7 @@ async fn mysql_single_transactions_multi_thread_static_and_dynamic() -> Result<(
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_shared_transactions_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         transactions(dynamic, true).await?;
@@ -1746,7 +1737,7 @@ async fn mysql_shared_transactions_current_thread_static_and_dynamic() -> Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_shared_transactions_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         transactions(dynamic, true).await?;
@@ -1755,7 +1746,7 @@ async fn mysql_shared_transactions_multi_thread_static_and_dynamic() -> Result<(
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_persistent_rows_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         persistent_rows(dynamic).await?;
@@ -1764,7 +1755,7 @@ async fn mysql_persistent_rows_current_thread_static_and_dynamic() -> Result<()>
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_persistent_rows_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         persistent_rows(dynamic).await?;
@@ -1773,7 +1764,7 @@ async fn mysql_persistent_rows_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_strict_history_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for schema_change in [false, true] {
@@ -1784,7 +1775,7 @@ async fn mysql_strict_history_current_thread_static_and_dynamic() -> Result<()> 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_strict_history_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for schema_change in [false, true] {
@@ -1795,7 +1786,7 @@ async fn mysql_strict_history_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_untracked_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for transactions in [false, true] {
@@ -1808,7 +1799,7 @@ async fn mysql_untracked_current_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and three rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_untracked_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         for transactions in [false, true] {
@@ -1821,7 +1812,7 @@ async fn mysql_untracked_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn mysql_storedproc_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         storedproc::proofs(dynamic).await?;
@@ -1830,7 +1821,7 @@ async fn mysql_storedproc_current_thread_static_and_dynamic() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt native MySQL libraries"]
+#[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn mysql_storedproc_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         storedproc::proofs(dynamic).await?;

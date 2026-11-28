@@ -38,7 +38,7 @@ pub(super) fn install(entry: abi::logging::InstallFn) -> anyhow::Result<()> {
         set_max_level: None,
     };
     unsafe { take_status(entry(&table.0, &mut plugin)) }
-        .map_err(|failure| anyhow::anyhow!("native logging extension refused: {failure}"))?;
+        .map_err(|failure| anyhow::anyhow!("logging extension refused: {failure}"))?;
     plugin
         .header
         .validate::<abi::logging::PluginLoggerV1>()

@@ -410,7 +410,7 @@ impl DrasiLib {
             .start_graph_components(self.management.get().is_some())
             .await
         {
-            failures.push(error.context("native components"));
+            failures.push(error.context("components"));
         }
         if self.is_shutdown.load(std::sync::atomic::Ordering::Acquire) {
             failures.push(

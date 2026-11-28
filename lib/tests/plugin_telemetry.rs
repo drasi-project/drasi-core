@@ -154,7 +154,7 @@ async fn log_metadata_preserves_original_time_target_fields_and_scope() -> anyho
         messages[0].timestamp.timestamp_nanos_opt(),
         Some(1_234_567_890)
     );
-    let metadata = messages[0].metadata.as_ref().expect("native log metadata");
+    let metadata = messages[0].metadata.as_ref().expect("log metadata");
     assert_eq!(metadata.target, record.target);
     assert_eq!(metadata.context, Some(context));
     assert_eq!(metadata.attributes, record.attributes);

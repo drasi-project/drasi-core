@@ -690,7 +690,7 @@ impl Harness {
         let state = Arc::new(ProbeState::default());
         let consumer = options.consumer;
         let exported = ExportedPlugin::new(PluginDefinition::new(
-            "fixture/native-lifecycle",
+            "fixture/plugin-lifecycle",
             "1",
             vec![Arc::new(ProbeFactory {
                 state: state.clone(),
@@ -934,7 +934,7 @@ impl RawComponent {
     ) -> Result<transport::ReceivedBytes, Failure> {
         tokio::time::timeout(Duration::from_secs(5), operation?)
             .await
-            .expect("native operation must settle")
+            .expect("operation must settle")
     }
 
     async fn call(&self, code: u32, input: &[u8]) -> Result<transport::ReceivedBytes, Failure> {
@@ -1257,11 +1257,11 @@ async fn borrowed_transact_preserves_lifecycle_fences_busy_revocation_and_cancel
     let component = harness.create()?;
     let rpc = BorrowedRpc::new(true);
     let transaction = rpc.table();
-    let ordinary = Harness::new(Options {
+    let plain = Harness::new(Options {
         role: ComponentRole::Transformer,
         ..Options::default()
     })?;
-    let plain_component = ordinary.create()?;
+    let plain_component = plain.create()?;
     assert_eq!(
         plain_component
             .begin_with_transaction(TRANSACT, &input, &transaction)
@@ -2178,7 +2178,7 @@ async fn worker_panic_fails_the_activation() -> anyhow::Result<()> {
     assert!(
         failure
             .message
-            .contains("native worker panicked: injected worker panic"),
+            .contains("worker panicked: injected worker panic"),
         "{failure:?}"
     );
     // Only the activation failed: the object is not quarantined, keeps

@@ -12,7 +12,7 @@ use drasi_index_rocksdb::{
 };
 use std::path::Path;
 
-const GRAPH: &str = "native-consumer";
+const GRAPH: &str = "plugin-consumer";
 
 #[tokio::test]
 async fn disposing_an_unstarted_consumer_releases_constructor_owned_storage() -> anyhow::Result<()>
@@ -569,12 +569,12 @@ async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> any
         .insert("consumer".into(), vec![resource.clone()]);
     factory.validate(&specification)?;
     // A sink that does not declare Host-owned delivery refuses the binding.
-    let ordinary = super::plugin().factories()[2].clone();
-    let mut plain_specification = ordinary.specification(id(424), json!({}))?;
+    let plain = super::plugin().factories()[2].clone();
+    let mut plain_specification = plain.specification(id(424), json!({}))?;
     plain_specification
         .dependencies
         .insert("consumer".into(), vec![resource.clone()]);
-    let error = ordinary
+    let error = plain
         .validate(&plain_specification)
         .expect_err("an undeclared consumer binding is refused");
     assert!(error.to_string().contains("'consumer'"), "{error:#}");
@@ -1130,7 +1130,7 @@ fn volatile_batch(incarnation: &str) -> anyhow::Result<InputEnvelope> {
         None,
         &query,
         SystemMetadata::new(StreamId::try_new("query/out")?, 1),
-        &ResultNodeProjector::try_new("test/native-consumer-volatile/out", None)?,
+        &ResultNodeProjector::try_new("test/plugin-consumer-volatile/out", None)?,
         &(0..3)
             .map(|index| QueryPartEvaluationContext::Adding {
                 after: [("value".into(), VariableValue::Integer(index.into()))].into(),

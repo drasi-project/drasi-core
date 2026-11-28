@@ -704,7 +704,7 @@ impl Database {
 fn progress() -> Result<std::sync::Arc<drasi_lib::computation::v1::QuerySourceProgress>> {
     Ok(std::sync::Arc::new(
         drasi_lib::computation::v1::QuerySourceProgress::new(
-            "native-mysql",
+            "plugin-mysql",
             ComponentId::try_new("b0e6fdc2-2ec6-5c2c-ad55-b7f65a302c81")?,
         )?,
     ))
@@ -1004,7 +1004,7 @@ async fn query_with_recovery(
     use drasi_lib::computation::v1::*;
     LiveQuery::new(
         ContinuousQueryDefinition {
-            graph_id: "native-mysql".into(),
+            graph_id: "plugin-mysql".into(),
             id: ComponentId::try_new("b0e6fdc2-2ec6-5c2c-ad55-b7f65a302c81")?,
             query: "MATCH (n:items) RETURN n.id AS id, n.value AS value".into(),
             language: ComputationQueryLanguage::Cypher,
@@ -1262,7 +1262,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 &source_id,
                 &database.settings,
                 "changes",
-                "native-mysql",
+                "plugin-mysql",
                 drasi_host_sdk::computation::PluginSourceBootstrapProgress::Single(owner.clone()),
             )?;
             anyhow::ensure!(providers.len() == 1, "one paired provider per owner");
@@ -1287,7 +1287,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         let endpoint = |component: &ComponentId, port: &str| {
             Endpoint::new(component.clone(), PortId::try_new(port).unwrap())
         };
-        let graph = ComputationGraph::builder("native-mysql")
+        let graph = ComputationGraph::builder("plugin-mysql")
             .transformer(
                 drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
                     .expect("fixture component name"),
@@ -1326,7 +1326,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
             // records the failure on the source node, which never starts.
             let mut invalid = spec.clone();
             invalid.dependencies.clear();
-            let refused = declare(ComputationGraph::builder("native-mysql"))?
+            let refused = declare(ComputationGraph::builder("plugin-mysql"))?
                 .provide_resource(settings.clone(), secrets())?
                 .component(
                     drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")

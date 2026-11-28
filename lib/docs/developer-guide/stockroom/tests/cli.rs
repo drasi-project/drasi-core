@@ -145,7 +145,7 @@ fn missing_plugin_reports_the_loading_operation_and_path() -> anyhow::Result<()>
         .output()?;
     let error = String::from_utf8(output.stderr)?;
     assert!(!output.status.success());
-    assert!(error.contains("load trusted native library"), "{error}");
+    assert!(error.contains("load trusted library"), "{error}");
     assert!(error.contains(&missing.display().to_string()), "{error}");
     assert!(error.contains("drasi_source_http"), "{error}");
     Ok(())

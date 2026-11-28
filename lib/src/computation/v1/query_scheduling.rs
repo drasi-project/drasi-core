@@ -658,7 +658,7 @@ mod tests {
         .with_function_registry(functions)
         .build()
         .await;
-        let mut native = ContinuousQueryTransformer::new(
+        let mut query_transformer = ContinuousQueryTransformer::new(
             ContinuousQueryDefinition {
                 graph_id: "scheduled-order".into(),
                 id: crate::test_helpers::component_id(46),
@@ -671,7 +671,10 @@ mod tests {
         )
         .await
         .unwrap();
-        native.start(&lifecycle_contexts::start()).await.unwrap();
+        query_transformer
+            .start(&lifecycle_contexts::start())
+            .await
+            .unwrap();
         for (sequence, name) in ["one", "two", "three"].into_iter().enumerate() {
             let change = change(name, true, true);
             assert!(reference
@@ -679,7 +682,7 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty());
-            assert!(native
+            assert!(query_transformer
                 .transform(InputEnvelope {
                     execution_context: Default::default(),
                     port: PortId::try_new("in").unwrap(),
@@ -805,7 +808,7 @@ mod tests {
                 }
             }
             let (envelope, _, _) = delivered.into_parts();
-            let mut output = native
+            let mut output = query_transformer
                 .transform(InputEnvelope {
                     execution_context: Default::default(),
                     port: PortId::try_new("in").unwrap(),
@@ -821,10 +824,10 @@ mod tests {
                             .results,
                     );
                 }
-                if !native.has_pending_emissions() {
+                if !query_transformer.has_pending_emissions() {
                     break;
                 }
-                output = native.continue_transform().await.unwrap();
+                output = query_transformer.continue_transform().await.unwrap();
                 assert!(
                     output.len() <= 1,
                     "scheduled batches must stream bounded emissions"
@@ -840,7 +843,10 @@ mod tests {
         assert!(
             matches!(&actual[2], ResultDiff::Delete { data, .. } if data == &serde_json::json!({"name":"two"}))
         );
-        native.stop(&lifecycle_contexts::stop()).await.unwrap();
+        query_transformer
+            .stop(&lifecycle_contexts::stop())
+            .await
+            .unwrap();
     }
 
     #[allow(dead_code)]

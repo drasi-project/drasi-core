@@ -28,7 +28,7 @@ async fn snapshot(query: &PluginComponentProxy) -> Result<BTreeMap<Box<str>, Var
         .ports()
         .get(&PortId::try_new("out")?)
         .and_then(|port| port.snapshot())
-        .context("missing native snapshot")?
+        .context("missing snapshot")?
         .snapshot()
         .await?;
     assert_eq!(snapshot.records().len(), 1);

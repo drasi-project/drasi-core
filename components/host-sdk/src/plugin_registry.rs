@@ -56,7 +56,7 @@ impl PluginRegistry {
         let id = computation_plugin_id(plugin.metadata());
         anyhow::ensure!(
             !self.computation_plugins.contains_key(&id),
-            "native plugin {id} is already registered"
+            "plugin {id} is already registered"
         );
         let mut factories = self.computation_factory_registry()?;
         plugin.register_factories(&mut factories)?;
@@ -64,7 +64,7 @@ impl PluginRegistry {
         for factory in plugin.bootstrap_factories() {
             anyhow::ensure!(
                 !existing.contains_key(&factory.metadata().implementation),
-                "native bootstrap factory is already registered"
+                "bootstrap factory is already registered"
             );
         }
         self.provider_registry()?
@@ -162,7 +162,7 @@ impl PluginRegistry {
                     factories
                         .insert(factory.metadata().implementation.clone(), factory.clone())
                         .is_none(),
-                    "duplicate native bootstrap factory"
+                    "duplicate bootstrap factory"
                 );
             }
         }

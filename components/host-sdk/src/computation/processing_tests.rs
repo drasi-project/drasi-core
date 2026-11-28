@@ -46,7 +46,7 @@ async fn transaction_case() -> anyhow::Result<()> {
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -223,7 +223,7 @@ async fn indexed_processing_trims_large_output_after_projection_without_invalida
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::consumer_tests::provider(directory.path())?,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -308,7 +308,7 @@ async fn indexed_processing_rejects_atomic_state_pages_over_budget() -> anyhow::
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::consumer_tests::provider(directory.path())?,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -374,7 +374,7 @@ async fn indexed_processing_exposes_slots_joins_archive_and_future_queue() -> an
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -464,7 +464,7 @@ async fn indexed_processing_failed_join_configuration_fences_owner() -> anyhow::
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -554,7 +554,7 @@ async fn indexed_processing_cancelled_work_fences_its_owner() -> anyhow::Result<
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -652,7 +652,7 @@ async fn indexed_processing_close_cancels_started_work() -> anyhow::Result<()> {
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "native-consumer".into(),
+        "plugin-consumer".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -967,7 +967,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let owner = ComputationTransaction::try_new(
         provider
             .create_indexes(
-                "native-consumer",
+                "plugin-consumer",
                 &drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
                     .expect("fixture UUID"),
             )
@@ -1018,7 +1018,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let owner = ComputationTransaction::try_new(
         provider
             .create_indexes(
-                "native-consumer",
+                "plugin-consumer",
                 &drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
                     .expect("fixture UUID"),
             )
@@ -1135,7 +1135,7 @@ async fn graph_case() -> anyhow::Result<()> {
         .insert("processing".into(), vec![resource.clone()]);
     factory.validate(&specification)?;
     let received = Arc::new(Notify::new());
-    let mut graph = ComputationGraph::builder("native-consumer")
+    let mut graph = ComputationGraph::builder("plugin-consumer")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -1197,7 +1197,7 @@ async fn graph_case() -> anyhow::Result<()> {
     if run_result.is_err() {
         let observed = graph.observed();
         tokio::time::timeout(Duration::from_secs(10), graph.shutdown()).await??;
-        anyhow::bail!("native processing graph did not finish: {observed:?}");
+        anyhow::bail!("processing graph did not finish: {observed:?}");
     }
     run_result??;
     tokio::time::timeout(Duration::from_secs(10), received.notified()).await?;
@@ -1205,7 +1205,7 @@ async fn graph_case() -> anyhow::Result<()> {
     let owner = ComputationTransaction::try_new(
         provider
             .create_indexes(
-                "native-consumer",
+                "plugin-consumer",
                 &drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
                     .expect("fixture UUID"),
             )

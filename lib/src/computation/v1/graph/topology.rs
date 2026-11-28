@@ -153,7 +153,7 @@ impl FactoryRegistry {
                 .is_some_and(|standard| Arc::ptr_eq(existing, standard))
             {
                 return Err(topology(
-                    "ordinary and managed query factories disagree on an implementation identity",
+                    "configured and managed query factories disagree on an implementation identity",
                 ));
             }
         }

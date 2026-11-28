@@ -15,7 +15,7 @@ use drasi_lib::computation::v1::*;
 use drasi_mysql_common::replication::rows::RowPosition;
 use std::sync::Arc;
 
-const GRAPH: &str = "native-mysql";
+const GRAPH: &str = "plugin-mysql";
 
 fn numeric(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).unwrap()

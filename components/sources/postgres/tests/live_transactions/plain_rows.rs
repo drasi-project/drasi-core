@@ -12,7 +12,7 @@ use drasi_postgres_common::replication::rows::RowPosition;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::{json, Value};
 
-const INSTANCE: &str = "postgres-native-libraries";
+const INSTANCE: &str = "postgres-plugin-libraries";
 
 struct Ingress {
     descriptor: ComponentDescriptor,
@@ -126,7 +126,7 @@ async fn row_graph(
         .find(|factory| {
             factory.metadata().implementation.name.as_ref() == drasi_source_postgres::POSTGRES_ROWS
         })
-        .context("ordinary row factory")?
+        .context("plain row factory")?
         .clone();
     let owner = ResourceId::try_new("progress")?;
     let settings = ResourceId::try_new("settings")?;
@@ -282,7 +282,7 @@ async fn row_graph(
     if let Err(error) = started {
         core.shutdown()
             .await
-            .context("ordinary PostgreSQL graph cleanup")?;
+            .context("plain PostgreSQL graph cleanup")?;
         return Err(error);
     }
     Ok((core, progress, results, received))

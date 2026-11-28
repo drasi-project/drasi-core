@@ -19,7 +19,7 @@ fn load_factory(
 ) -> anyhow::Result<Arc<drasi_host_sdk::computation::PluginComponentFactory>> {
     let path = library(directory, package);
     let plugin = drasi_host_sdk::computation::load(&path)
-        .with_context(|| format!("load trusted native library {}", path.display()))?;
+        .with_context(|| format!("load trusted library {}", path.display()))?;
     plugin
         .factories()
         .iter()
@@ -28,7 +28,7 @@ fn load_factory(
                 && factory.metadata().implementation.version.as_ref() == "1"
         })
         .cloned()
-        .with_context(|| format!("native library does not export {implementation} version 1"))
+        .with_context(|| format!("library does not export {implementation} version 1"))
 }
 
 // ANCHOR_END: load-native-factory

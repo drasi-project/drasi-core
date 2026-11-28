@@ -719,7 +719,7 @@ async fn replay_configuration_is_opt_in_immutable_and_durability_checked() {
     assert_eq!(
         channel.progress().await.unwrap().accepted,
         2,
-        "ordinary mode still uses transport identity"
+        "plain mode still uses transport identity"
     );
     assert!(channel.state.lock().await.metadata.replay.is_none());
     channel.shutdown().await.unwrap();

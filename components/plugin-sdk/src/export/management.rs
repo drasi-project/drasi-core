@@ -28,7 +28,7 @@ unsafe extern "C" fn assess(state: *mut c_void, input: BorrowedBytes) -> Reply {
         if !instance.factory.capabilities.management {
             return Err(Failure::new(
                 abi::status::UNSUPPORTED,
-                "native component does not export management",
+                "component does not export management",
             ));
         }
         let request = unsafe { update::decode_update_request(input)? };
@@ -47,7 +47,7 @@ unsafe extern "C" fn assess(state: *mut c_void, input: BorrowedBytes) -> Reply {
 fn busy() -> Failure {
     Failure::new(
         abi::status::BUSY,
-        "native data/lifecycle operation is already active",
+        "data/lifecycle operation is already active",
     )
 }
 
@@ -71,10 +71,7 @@ pub(super) async fn execute_apply(instance: Arc<Instance>, call: Call) -> anyhow
     let mut component = instance.component.lock().await;
     let (update, attempted, configuration) = {
         let state = instance.administration.state()?;
-        let pending = state
-            .update
-            .as_ref()
-            .context("missing accepted native update")?;
+        let pending = state.update.as_ref().context("missing accepted update")?;
         (
             pending.request.clone(),
             pending.attempted,
@@ -83,11 +80,11 @@ pub(super) async fn execute_apply(instance: Arc<Instance>, call: Call) -> anyhow
     };
     anyhow::ensure!(
         !attempted,
-        "a previous native apply did not complete; stop and dispose the component"
+        "a previous apply did not complete; stop and dispose the component"
     );
     anyhow::ensure!(
         component.base().configuration()? == configuration,
-        "native component configuration changed outside the approved update"
+        "component configuration changed outside the approved update"
     );
     if let Err(error) = update::recheck_apply(&instance, &mut component, &update) {
         instance.administration.state()?.update = None;
@@ -105,7 +102,7 @@ pub(super) async fn execute_apply(instance: Arc<Instance>, call: Call) -> anyhow
     let management = component
         .base_mut()
         .management()
-        .context("native component stopped exporting management")?;
+        .context("component stopped exporting management")?;
     let watch = deadline_watch(&scope);
     let applied = management.apply(&context, &update).await;
     if let Some(watch) = watch {
@@ -136,7 +133,7 @@ pub(super) async fn execute_apply(instance: Arc<Instance>, call: Call) -> anyhow
     };
     anyhow::ensure!(
         matches,
-        "native apply did not expose the approved proposed configuration"
+        "apply did not expose the approved proposed configuration"
     );
     let queries = output_reads::updated_queries(
         &instance.factory,

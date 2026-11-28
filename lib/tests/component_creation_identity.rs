@@ -313,7 +313,7 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
                 )
                 .query("MATCH (n) RETURN n")
                 .from_input_by_name(
-                    drasi_core_types::ComponentName::try_new("native")
+                    drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                 )
                 .enable_bootstrap(false)
@@ -334,10 +334,10 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
         )?;
         core.add_computation_component(
             ComponentAddition::new(
-                name("native"),
+                name("plugin"),
                 ConstructedComponent::source(Box::new(PluginFeed(descriptor))),
             )
-            .bind_stream(port, StreamId::try_new("native-stream")?)
+            .bind_stream(port, StreamId::try_new("plugin-stream")?)
             .auto_start(false),
         )
         .await?;
@@ -350,7 +350,7 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
         );
         core.rename_component_by_id(
             &id,
-            drasi_core_types::ComponentName::try_new("renamed-native")
+            drasi_core_types::ComponentName::try_new("renamed-plugin")
                 .expect("fixture component name"),
         )
         .await?;
@@ -493,7 +493,7 @@ async fn scoped_factory_and_batch_permissions_cannot_be_reused() -> anyhow::Resu
     let factory = ServiceFactory::new();
     core.register_component_factory(factory.clone()).await?;
     let created = core
-        .create_computation_component(factory.definition("native"))
+        .create_computation_component(factory.definition("plugin"))
         .await?;
     created.wait_created().await?;
     let old_id = created.id().clone();

@@ -50,7 +50,7 @@ impl QueryClient {
                 && table.in_scope.is_some()
                 && table.finish.is_some()
                 && table.event.is_some(),
-            "incompatible native query observation callbacks"
+            "incompatible query observation callbacks"
         );
         unsafe { table.retain.expect("validated")(table.context) };
         Ok(Arc::new(Self(table)))
@@ -191,7 +191,7 @@ impl Drop for Observation {
             outcome: QueryObservationOutcome::Cancelled,
             result_count: None,
         }) {
-            log::error!("Cancelling native query transport observation: {error}");
+            log::error!("Cancelling query transport observation: {error}");
         }
     }
 }

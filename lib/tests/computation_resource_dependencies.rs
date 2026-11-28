@@ -215,10 +215,7 @@ async fn actual_dependencies_order_construction_replacement_and_shutdown() -> Re
     let old = state.owner("z-root");
     assert_eq!(state.owner("a-leaf").dependencies.len(), 1);
     let snapshot = core.snapshot_computation_configuration().await?;
-    let topology = &snapshot
-        .graph_components
-        .expect("native resources")
-        .topology;
+    let topology = &snapshot.graph_components.expect("resources").topology;
     assert_eq!(
         topology.resource_dependencies,
         definition(0).topology.resource_dependencies

@@ -21,7 +21,7 @@ mod bootstrap;
 #[path = "shared_transactions.rs"]
 mod transactions;
 
-const INSTANCE: &str = "postgres-native-libraries";
+const INSTANCE: &str = "postgres-plugin-libraries";
 type Events = Arc<Mutex<Vec<ChangeEnvelope>>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

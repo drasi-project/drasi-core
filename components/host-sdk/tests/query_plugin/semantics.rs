@@ -20,7 +20,7 @@ async fn semantics() -> Result<()> {
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
             })
-            .context("native indexed factory")?;
+            .context("indexed factory")?;
         for persistent in [false, true] {
             for case in [
                 cases::disconnected(ComputationQueryLanguage::Cypher)?,

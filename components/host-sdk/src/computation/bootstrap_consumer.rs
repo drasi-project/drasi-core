@@ -419,7 +419,7 @@ impl BootstrapBinding {
 impl Drop for BootstrapBinding {
     fn drop(&mut self) {
         if self.cleanup_required {
-            log::error!("native bootstrap binding dropped before awaited provider cleanup");
+            log::error!("bootstrap binding dropped before awaited provider cleanup");
         }
     }
 }

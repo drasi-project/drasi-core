@@ -163,12 +163,12 @@ async fn remove_graph_components(
     settle_managed(core).await
 }
 
-async fn query_mutations(native: bool) -> Result<()> {
+async fn query_mutations(plugin: bool) -> Result<()> {
     let (left, left_input) = graph_source("left", "00000000-0000-0000-0000-0000000007a1")?;
     let (right, right_input) = graph_source("right", "00000000-0000-0000-0000-0000000007a2")?;
     let core = lib_integration_tests::query_builder()
         .with_allow_external_component_ids(true)
-        .with_id(format!("mutation-{native}"))
+        .with_id(format!("mutation-{plugin}"))
         .with_components(left)
         .with_components(right)
         .build()
@@ -354,14 +354,11 @@ async fn query_mutations(native: bool) -> Result<()> {
     assert!(rows.contains(&json!({"value":7})));
     assert!(rows.contains(&json!({"value":13})));
 
-    if native {
+    if plugin {
         assert!(
-            remove_graph_components(
-                &core,
-                graph_items.as_ref().expect("native query component set"),
-            )
-            .await
-            .is_err(),
+            remove_graph_components(&core, graph_items.as_ref().expect("query component set"),)
+                .await
+                .is_err(),
             "live dependents must protect their query"
         );
     } else {
@@ -390,12 +387,8 @@ async fn query_mutations(native: bool) -> Result<()> {
         &core,
         &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
     )?;
-    if native {
-        remove_graph_components(
-            &core,
-            graph_items.as_ref().expect("native query component set"),
-        )
-        .await?;
+    if plugin {
+        remove_graph_components(&core, graph_items.as_ref().expect("query component set")).await?;
     } else {
         core.remove_query_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name"),

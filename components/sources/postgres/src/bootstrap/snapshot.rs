@@ -671,7 +671,7 @@ async fn snapshot_tables(
         ).await?;
         anyhow::ensure!(
             !rows.is_empty(),
-            "coordinated PostgreSQL snapshots require ordinary non-partitioned tables"
+            "coordinated PostgreSQL snapshots require regular non-partitioned tables"
         );
         let columns = rows
             .iter()

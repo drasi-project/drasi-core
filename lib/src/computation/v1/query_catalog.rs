@@ -414,11 +414,13 @@ impl QueryResultsCatalog {
                     .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?
                     .subscribers
                     .remove(&key);
-                log::trace!("Retired a closed native query output subscription");
+                log::trace!("Retired a closed query output subscription");
             }
         }
         if self.0.events.send(message.envelope).is_err() {
-            log::trace!("Native query publication has no live subscribers; retained results remain available");
+            log::trace!(
+                "Query publication has no live subscribers; retained results remain available"
+            );
         }
         Ok(())
     }
@@ -527,7 +529,7 @@ impl QueryResultsCatalog {
             .get(&id)?
             .ok_or_else(|| anyhow::anyhow!("query is not registered"))?;
         let super::query_api::QueryApiOutput::Local(output) = query.output.as_ref() else {
-            anyhow::bail!("native query generation reads require an active component");
+            anyhow::bail!("query generation reads require an active component");
         };
         Ok(QueryOutputGenerationReader {
             query: id,
@@ -828,7 +830,7 @@ impl QueryResultsCatalog {
     ) -> std::result::Result<crate::query_results::OutboxResponse, crate::query_results::FetchError>
     {
         let view = self.query_view(id, timeout).await.map_err(|error| {
-            log::warn!("Native outbox is not available: {error:#}");
+            log::warn!("Outbox is not available: {error:#}");
             if error
                 .downcast_ref::<tokio::time::error::Elapsed>()
                 .is_some()

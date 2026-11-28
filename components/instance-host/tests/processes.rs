@@ -264,7 +264,7 @@ fn fixture() -> Result<PathBuf> {
     Ok(path)
 }
 
-fn native(
+fn fixture_component(
     config: &mut HostConfig,
     mode: &str,
     marker: &Path,
@@ -282,7 +282,7 @@ fn native(
     });
     add(
         config,
-        ComponentName::try_new("native")?,
+        ComponentName::try_new("plugin")?,
         ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(id(466), Vec::new())?
                 .with_plugin_identity(implementation.plugin.clone().expect("fixture provenance"))?,
@@ -325,7 +325,7 @@ fn gone(pid: u32) -> Result<()> {
 fn same_normal_host_hierarchy_uses_child_only_library_and_stable_namespaces() -> Result<()> {
     let directory = Directory::new()?;
     let mut grandchild = HostConfig::empty("grandchild", directory.join("c"));
-    native(&mut grandchild, "healthy", &directory.join("native"), 0, 0)?;
+    fixture_component(&mut grandchild, "healthy", &directory.join("plugin"), 0, 0)?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
     child(
         &mut child_config,
@@ -387,7 +387,7 @@ fn same_normal_host_hierarchy_uses_child_only_library_and_stable_namespaces() ->
 fn initialization_failure_is_not_readiness_and_keeps_desired_definition() -> Result<()> {
     let directory = Directory::new()?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
-    native(
+    fixture_component(
         &mut child_config,
         "start-error",
         &directory.join("failed"),
@@ -417,7 +417,7 @@ fn initialization_failure_is_not_readiness_and_keeps_desired_definition() -> Res
     assert!(observation.components.iter().any(|component| component
         .failure
         .as_deref()
-        .is_some_and(|failure| failure.contains("deliberate native initialization failure"))));
+        .is_some_and(|failure| failure.contains("deliberate initialization failure"))));
     let credentials = Credentials::load(&child_config.state_dir)?;
     let client = ControlClient::new(credentials);
     let ControlReply::Configuration { configuration } =
@@ -441,7 +441,7 @@ fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() 
     let directory = Directory::new()?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
     child_config.runtime.operation_timeout_ms = 300;
-    native(
+    fixture_component(
         &mut child_config,
         "pending-stop",
         &directory.join("pending"),
@@ -546,7 +546,7 @@ fn abrupt_parent_death_terminates_noncooperative_grandchild_without_graph_heartb
     let directory = Directory::new()?;
     let mut grandchild = HostConfig::empty("grandchild", directory.join("c"));
     grandchild.runtime.worker_threads = 1;
-    native(&mut grandchild, "block", &directory.join("busy"), 0, 0)?;
+    fixture_component(&mut grandchild, "block", &directory.join("busy"), 0, 0)?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
     child(
         &mut child_config,
@@ -568,7 +568,7 @@ fn abrupt_parent_death_terminates_noncooperative_grandchild_without_graph_heartb
     }
     ensure!(
         directory.join("busy.blocked").exists(),
-        "fixture did not enter genuine noncooperative native run"
+        "fixture did not enter genuine noncooperative run"
     );
     let grandchild_pid: u32 = std::fs::read_to_string(directory.join("busy.blocked"))?.parse()?;
     let child_pid = ControlClient::new(Credentials::load(&child_config.state_dir)?)
@@ -635,7 +635,7 @@ fn persisted_normal_management_keeps_waiting_and_failed_state_and_excludes_dupli
             );
             id(797).to_string()
         } else {
-            native(&mut changed, mode, &directory.join("native"), 0, 0)?;
+            fixture_component(&mut changed, mode, &directory.join("plugin"), 0, 0)?;
             config.plugins = changed.plugins.clone();
             id(466).to_string()
         };
@@ -791,7 +791,7 @@ fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
         "drasi.standard/middleware" => "drasi-transformer-middleware",
         "drasi.standard/arithmetic" => "drasi-transformer-arithmetic",
         "drasi.standard/capture" => "drasi-reaction-capture",
-        _ => anyhow::bail!("unknown native test implementation {implementation}"),
+        _ => anyhow::bail!("unknown test implementation {implementation}"),
     };
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_drasi-instance-host"));
     let directory = std::env::var_os("DRASI_PLUGIN_DIR")
@@ -805,7 +805,7 @@ fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
     ));
     ensure!(
         path.is_file(),
-        "build the native component library: cargo build -p {package} --features dynamic-plugin"
+        "build the component library: cargo build -p {package} --features dynamic-plugin"
     );
     Ok((package, path))
 }

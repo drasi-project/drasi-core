@@ -144,11 +144,11 @@ impl OutputSnapshotsConfig {
     ) -> Result<()> {
         anyhow::ensure!(
             specification.role == ResourceRole::OutputCatalogue,
-            "native output snapshots require an output-catalogue resource declaration"
+            "output snapshots require an output-catalogue resource declaration"
         );
         anyhow::ensure!(
             dependencies.is_empty(),
-            "native output snapshots are an immutable policy and declare no dependencies"
+            "output snapshots are an immutable policy and declare no dependencies"
         );
         self.policy()?;
         Ok(())
@@ -194,7 +194,7 @@ pub(super) fn consumer_provider(
     Arc::new(ConsumerProvider {
         provider,
         graph: graph.into(),
-        scope: format!("native-consumer/{}/{instance}/{graph}", instance.len()),
+        scope: format!("plugin-consumer/{}/{instance}/{graph}", instance.len()),
     })
 }
 
@@ -218,7 +218,7 @@ impl drasi_core::computation::ComputationIndexProvider for ConsumerProvider {
             return Err(drasi_core::interface::IndexError::other(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    "native consumer indexes belong to another graph",
+                    "consumer indexes belong to another graph",
                 ),
             ));
         }

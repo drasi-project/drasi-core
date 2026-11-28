@@ -99,7 +99,7 @@ fn plugin() -> Result<Vec<Arc<PluginLibrary>>> {
                     let path = plugin_path(name);
                     if !path.is_file() {
                         return Err(format!(
-                            "missing native plugin at {}; first run make build-native-standard-plugins (or set DRASI_PLUGIN_DIR)",
+                            "missing plugin at {}; first run make build-plugin-standard-plugins (or set DRASI_PLUGIN_DIR)",
                             path.display()
                         ));
                     }
@@ -147,10 +147,10 @@ fn factory(plugin: &[Arc<PluginLibrary>], name: &str) -> Result<Arc<PluginCompon
         .flat_map(|plugin| plugin.factories())
         .find(|factory| factory.metadata().implementation.name.as_ref() == name)
         .cloned()
-        .with_context(|| format!("missing native factory {name}"))
+        .with_context(|| format!("missing factory {name}"))
 }
 fn directory() -> Result<tempfile::TempDir> {
-    let root = workspace().join("target/native-computation-tests");
+    let root = workspace().join("target/plugin-computation-tests");
     std::fs::create_dir_all(&root)?;
     Ok(tempfile::Builder::new()
         .prefix("pipeline-")
@@ -215,7 +215,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let output_path = directory.path().join("managed.jsonl");
     let source = factory(&plugin, COUNTER)?;
     let sink = factory(&plugin, CAPTURE)?;
-    let graph = ComputationGraph::builder("managed-native")
+    let graph = ComputationGraph::builder("managed-plugin")
         .component(
             name("counter"),
             source.specification(
@@ -661,7 +661,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
             shared.metadata().plugin.version
         )
     );
-    let summary = scan_plugin_metadata(&path).context("native metadata-only scan")?;
+    let summary = scan_plugin_metadata(&path).context("metadata-only scan")?;
     assert_eq!(summary.plugin_id, qualified_id);
     assert_eq!(summary.abi_family, "computation");
     assert_eq!(summary.abi_version, drasi_plugin_abi::ABI_VERSION);
@@ -683,7 +683,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     let LoadedPlugin {
         file_path,
         plugin: discovered,
-    } = batch.loaded.pop().context("discovered native library")?;
+    } = batch.loaded.pop().context("discovered library")?;
     assert_eq!(file_path, path);
     assert_eq!(discovered.metadata(), shared.metadata());
 
@@ -883,7 +883,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
     }],"pipeline":["rename"]});
     let host_outputs = Arc::new(Mutex::new(Vec::new()));
     let stopped = Arc::new(AtomicBool::new(false));
-    let mut graph = ComputationGraph::builder("native-pipeline")
+    let mut graph = ComputationGraph::builder("plugin-pipeline")
         .component(
             name("counter"),
             source.specification(id("counter"), source_config.clone())?,
@@ -975,7 +975,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         .context("counter definition")?
         .construction
     else {
-        anyhow::bail!("native component lost its factory recipe");
+        anyhow::bail!("component lost its factory recipe");
     };
     assert_eq!(
         original.configuration.len(),
@@ -1246,7 +1246,7 @@ fn transaction_definition(
         .implementation
         .clone();
     Ok(TransactionTransformerDefinition {
-        graph_id: "native-transactions".into(), id: id("transaction"), output_stream: stream("transaction/out"),
+        graph_id: "plugin-transactions".into(), id: id("transaction"), output_stream: stream("transaction/out"),
         steps: [
             ("first", json!({"stream":"first/out","add":2,"multiply":1,"counterProperty":"first_count"})),
             ("second", json!({"stream":"second/out","add":0,"multiply":4,"counterProperty":"second_count"})),
@@ -1753,7 +1753,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
     let journal_root = directory.path().join("journal");
     let recipe =
         json!({"kind":"rocksdbIndexes","path":root,"enable_archive":false,"direct_io":false});
-    let journal_recipe = json!({"kind":"indexedEnvelopeStore","path":journal_root,"graph_id":"native-transactions",
+    let journal_recipe = json!({"kind":"indexedEnvelopeStore","path":journal_root,"graph_id":"plugin-transactions",
         "component_id":id("delivery"),"key":"delivery","capacity":8,"retention":"Backpressure",
         "schemas":[GraphChangeCodec::schema().descriptor()]});
     let specification =
@@ -1771,7 +1771,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
             id: participants.clone(),
             role: ResourceRole::Component,
             ownership: ResourceOwnership::Borrowed,
-            binding: "native-participants".into(),
+            binding: "plugin-participants".into(),
         })?
         .provide_resource(
             participants.clone(),
@@ -1945,11 +1945,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
     )?;
     source.initialize(&crate::hooks::initialize_ctx()).await?;
     source.start(&crate::hooks::start_ctx()).await?;
-    let envelope = source
-        .next()
-        .await?
-        .context("native source event")?
-        .envelope;
+    let envelope = source.next().await?.context("source event")?.envelope;
     source.stop(&crate::hooks::stop_ctx()).await?;
     {
         let handle = resources
@@ -1976,10 +1972,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         .pipe(specification.id.clone(), "sink")
         .create_with_resources(&[(specification.id.clone(), handle.clone())].into())?;
     let mut receiver = pipe.pipe.take_receiver()?;
-    let delivery = receiver
-        .receive()
-        .await?
-        .context("retained native record")?;
+    let delivery = receiver.receive().await?.context("retained record")?;
     assert_eq!(values(&[delivery.envelope().clone()])?, [7]);
     delivery
         .into_parts()

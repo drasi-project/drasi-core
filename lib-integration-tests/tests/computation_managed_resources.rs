@@ -166,13 +166,13 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
     core.apply_desired_state(0, "initial", desired(2)?).await?;
     assert!(core.reconcile_desired_state().await?.converged());
     let configuration = core.snapshot_computation_configuration().await?;
-    let native = configuration
+    let plugin = configuration
         .graph_components
         .as_ref()
         .context("resource-only configuration")?;
-    assert!(native.topology.components.is_empty());
-    assert_eq!(native.topology.resources.len(), 1);
-    assert!(native
+    assert!(plugin.topology.components.is_empty());
+    assert_eq!(plugin.topology.resources.len(), 1);
+    assert!(plugin
         .topology
         .resource_configurations
         .contains_key(&ResourceId::try_new("journal")?));

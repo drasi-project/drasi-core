@@ -106,7 +106,7 @@ impl PluginComponentProxy {
             current.descriptor == self.descriptor
                 && proposed.descriptor == self.descriptor
                 && current.dependencies == proposed.dependencies,
-            "native retained-object update cannot change identity, ports or resource bindings"
+            "retained-object update cannot change identity, ports or resource bindings"
         );
         let implementation = self.update_implementation()?;
         anyhow::ensure!(
@@ -115,7 +115,7 @@ impl PluginComponentProxy {
                 && current.configuration_version == proposed.configuration_version
                 && (self.query_construction.is_some()
                     || current.configuration_version == self.metadata.configuration_version),
-            "native retained-object update cannot change its factory or configuration version"
+            "retained-object update cannot change its factory or configuration version"
         );
         let current_configuration = match self.update_configuration(current)? {
             Some(configuration) => configuration,
@@ -123,7 +123,7 @@ impl PluginComponentProxy {
         };
         anyhow::ensure!(
             current_configuration == base.configuration,
-            "native update's previous configuration is stale"
+            "update's previous configuration is stale"
         );
         let mut next = base.clone();
         next.configuration = match self.update_configuration(proposed)? {
@@ -178,7 +178,7 @@ impl PluginComponentProxy {
         *self
             .assessment
             .lock()
-            .map_err(|_| anyhow::anyhow!("native assessment cache is poisoned"))? =
+            .map_err(|_| anyhow::anyhow!("assessment cache is poisoned"))? =
             Some((request, assessment.clone()));
         Ok(Some(assessment))
     }
@@ -191,7 +191,7 @@ impl PluginComponentProxy {
         let payload = serde_json::to_vec(request)?;
         anyhow::ensure!(
             payload.len() <= abi::MAX_METADATA_BYTES,
-            "native update request exceeds size limit"
+            "update request exceeds size limit"
         );
         let response = unsafe {
             take_reply(management.assess.expect("validated management")(
@@ -211,13 +211,13 @@ impl PluginComponentProxy {
         };
         anyhow::ensure!(
             response.len() <= abi::MAX_METADATA_BYTES,
-            "native assessment exceeds size limit"
+            "assessment exceeds size limit"
         );
         let assessment: Assessment = serde_json::from_slice(&response)?;
         if let Some(plan) = assessment.plan() {
             anyhow::ensure!(
                 self.metadata.capabilities.update_modes.contains(&plan.mode),
-                "native instance returned an undeclared update boundary"
+                "instance returned an undeclared update boundary"
             );
         }
         Ok(Some(assessment))
@@ -233,7 +233,7 @@ impl PluginComponentProxy {
         let cached = self
             .assessment
             .lock()
-            .map_err(|_| anyhow::anyhow!("native assessment cache is poisoned"))?
+            .map_err(|_| anyhow::anyhow!("assessment cache is poisoned"))?
             .take();
         let assessment = match cached {
             Some((assessed, assessment)) if assessed == *request => Some(assessment),
@@ -281,13 +281,13 @@ impl PluginComponentProxy {
             if existing.is_some() {
                 if update.request.request != request || update.request.plan != context.plan {
                     return Err(ApplyError::Failed(anyhow::anyhow!(
-                        "native update operation ID was reused for a different request"
+                        "update operation ID was reused for a different request"
                     )));
                 }
             } else {
                 if !update.permits_activation() {
                     return Err(ApplyError::Failed(anyhow::anyhow!(
-                        "native component still owns an unfinished or damaging update"
+                        "component still owns an unfinished or damaging update"
                     )));
                 }
                 *self.update.get_mut() = None;
@@ -323,7 +323,7 @@ impl PluginComponentProxy {
                 if !update.preparing {
                     if !(self.stop.get_mut().completed && self.stop.get_mut().cleanup_complete) {
                         return Err(ApplyError::Failed(anyhow::anyhow!(
-                            "native restart update requires completed stop and cleanup"
+                            "restart update requires completed stop and cleanup"
                         )));
                     }
                     update.preparing = true;
@@ -367,7 +367,7 @@ impl PluginComponentProxy {
                     if bytes.is_empty() {
                         Ok(())
                     } else {
-                        Err(Failure::protocol("native update returned unexpected data"))
+                        Err(Failure::protocol("update returned unexpected data"))
                     }
                 }));
             }
@@ -378,7 +378,7 @@ impl PluginComponentProxy {
             }
             self.stop.get_mut().cleanup_complete = true;
         }
-        if let Err(failure) = update.result.as_ref().expect("finished native update") {
+        if let Err(failure) = update.result.as_ref().expect("finished update") {
             update.completed = true;
             if apply_unchanged(failure) {
                 if let Some(reads) = &self.output_reads {
@@ -404,30 +404,30 @@ impl PluginComponentProxy {
                     .capabilities
                     .update_modes
                     .contains(&context.plan.mode),
-            "native instance cannot apply the requested update mode"
+            "instance cannot apply the requested update mode"
         );
         anyhow::ensure!(
             self.management.is_some(),
-            "native component does not export management"
+            "component does not export management"
         );
         anyhow::ensure!(
             !self.inner.retiring.load(Ordering::Acquire)
                 && !self.inner.stopping.load(Ordering::Acquire),
-            "native update requires completed lifecycle work"
+            "update requires completed lifecycle work"
         );
         anyhow::ensure!(
             context.proposed.component_id == *self.descriptor.id(),
-            "native retained-object update cannot change identity, ports or resource bindings"
+            "retained-object update cannot change identity, ports or resource bindings"
         );
         let scope = self
             .construction_scope
             .as_ref()
-            .context("native managed update requires its actual construction scope")?;
+            .context("managed update requires its actual construction scope")?;
         anyhow::ensure!(
             scope.instance_id == context.proposed.instance_id.as_ref()
                 && scope.graph_id == context.proposed.graph_id.as_ref()
                 && scope.generation == context.proposed.generation.0,
-            "native update belongs to a different object lifetime"
+            "update belongs to a different object lifetime"
         );
         Ok(())
     }
@@ -440,7 +440,7 @@ impl PluginComponentProxy {
                 && actual.capabilities == self.metadata.capabilities
                 && actual.state_reads == self.state_reads
                 && actual.queries.keys().eq(self.query_descriptions.keys()),
-            "native update changed an immutable descriptor or capability"
+            "update changed an immutable descriptor or capability"
         );
         self.metadata
             .configuration
@@ -457,7 +457,7 @@ impl PluginComponentProxy {
             let description = actual
                 .queries
                 .get(&PortId::try_new("out")?)
-                .context("updated ordinary query omitted its output description")?;
+                .context("updated configured query omitted its output description")?;
             binding.construction.definition.outbox_capacity = description.outbox_capacity;
         }
         self.query_descriptions = actual.queries;

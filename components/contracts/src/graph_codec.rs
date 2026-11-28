@@ -64,7 +64,7 @@ pub enum GraphCodecError {
     Patch(Box<ElementPatchError>),
     #[error("invalid source metadata: {0}")]
     Metadata(#[from] serde_json::Error),
-    #[error("legacy boundary conversion failed: {0}")]
+    #[error("SourceChange boundary conversion failed: {0}")]
     Boundary(#[source] anyhow::Error),
     #[error("graph record operation or image is incompatible with SourceChange")]
     Operation,

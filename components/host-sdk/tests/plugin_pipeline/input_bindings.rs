@@ -113,7 +113,7 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "fixture/input-bindings")
-        .context("missing input-binding transformer in native recovery fixture")?
+        .context("missing input-binding transformer in recovery fixture")?
         .clone();
     assert!(factory.metadata().capabilities.input_binding_updates);
     assert!(!factory.metadata().capabilities.binds_inputs);
@@ -123,7 +123,7 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
     let (right, right_sender) = BindingSource::new("right")?;
     let left_id = left.descriptor().id().clone();
     let right_id = right.descriptor().id().clone();
-    let mut graph = ComputationGraph::builder("native-input-bindings")
+    let mut graph = ComputationGraph::builder("plugin-input-bindings")
         .source(
             drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
@@ -258,7 +258,7 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
         .find(|factory| {
             factory.metadata().implementation.name.as_ref() == "fixture/input-binding-consumer"
         })
-        .context("missing input-binding consumer in native recovery fixture")?;
+        .context("missing input-binding consumer in recovery fixture")?;
     let directory = directory()?;
     let path = directory.path().join("consumer-bindings.json");
     let mut consumer = factory
@@ -322,7 +322,7 @@ fn transaction_steps_reject_required_input_binding_updates() -> Result<()> {
     assert!(
         error
             .to_string()
-            .contains("native transaction steps cannot receive graph input-binding updates"),
+            .contains("transaction steps cannot receive graph input-binding updates"),
         "{error:#}"
     );
     Ok(())

@@ -236,10 +236,10 @@ mod tests {
                 .is_err(),
             "the served source comes from the graph relation"
         );
-        let mut legacy = request.configuration.clone();
-        legacy["source"] = serde_json::json!(SOURCE_ID);
+        let mut retired = request.configuration.clone();
+        retired["source"] = serde_json::json!(SOURCE_ID);
         assert!(StandalonePostgresBootstrapFactory
-            .describe(&legacy)
+            .describe(&retired)
             .is_err());
         Ok(())
     }

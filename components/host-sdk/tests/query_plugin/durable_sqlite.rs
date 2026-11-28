@@ -276,7 +276,7 @@ impl Graph {
                 .get(&implementation)
                 .context("standard query results outlet factory missing")?
                 .clone();
-            let resource = ResourceId::try_new("native-query-results")?;
+            let resource = ResourceId::try_new("plugin-query-results")?;
             let mut specification = factory.specification_from_config(
                 ComponentId::try_new("c5195203-257d-50d6-941a-1b16e2e08fc0")?,
                 json!({}),
@@ -297,7 +297,7 @@ impl Graph {
                             id: resource,
                             role: ResourceRole::QueryCatalog,
                             ownership: ResourceOwnership::Graph,
-                            binding: "native-query-results".into(),
+                            binding: "plugin-query-results".into(),
                         },
                         ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
                     ),
@@ -489,7 +489,7 @@ async fn snapshot_live_reopen() -> Result<()> {
             .await?;
         anyhow::ensure!(
             report.issues.is_empty(),
-            "actual native recovery path is incomplete: {report:?}"
+            "actual recovery path is incomplete: {report:?}"
         );
         graph.start().await?;
         let initial = graph.snapshot().await?;

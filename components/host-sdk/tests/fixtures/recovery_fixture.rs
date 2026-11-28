@@ -17,7 +17,7 @@ use drasi_plugin_sdk::{self as sdk, Factory};
 use std::sync::Arc;
 
 sdk::export_computation_plugin!(sdk::PluginDefinition::new(
-    "fixture/native-recovery",
+    "fixture/plugin-recovery",
     env!("CARGO_PKG_VERSION"),
     vec![
         Arc::new(consumer_fixture::Factory(sdk::ConsumerMode::External)) as Arc<dyn Factory>,

@@ -81,7 +81,7 @@ impl PluginBootstrapFactory {
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             self.metadata.pairing.is_none() || extension.is_some(),
-            "paired native bootstrap factory requires its library's source coordination"
+            "paired bootstrap factory requires its library's source coordination"
         );
         self.coordination = extension.filter(|_| self.metadata.pairing.is_some());
         Ok(self)
@@ -110,7 +110,7 @@ impl PluginBootstrapFactory {
         let describe = self
             .extension
             .describe
-            .ok_or_else(|| anyhow::anyhow!("native bootstrap factory has no describer"))?;
+            .ok_or_else(|| anyhow::anyhow!("bootstrap factory has no describer"))?;
         let reply = unsafe {
             take_reply(describe(
                 self.plugin.state(),
@@ -203,7 +203,7 @@ impl PluginBootstrapFactory {
         self.metadata.validate_request(&request)?;
         anyhow::ensure!(
             source.is_some() == self.requires_source_bootstrap(),
-            "native bootstrap source coordinator binding mismatch"
+            "bootstrap source coordinator binding mismatch"
         );
         if let (Some(source), Some(pairing)) = (&source, &self.metadata.pairing) {
             anyhow::ensure!(
@@ -215,7 +215,7 @@ impl PluginBootstrapFactory {
         }
         anyhow::ensure!(
             self.metadata.source_progress == progress.is_some(),
-            "native bootstrap source progress binding mismatch"
+            "bootstrap source progress binding mismatch"
         );
         if let Some(progress) = &progress {
             let scope = request
@@ -285,7 +285,7 @@ impl PluginBootstrapFactory {
                 && vtable.release.is_some()
                 && vtable.begin.is_some()
                 && vtable.cancel_snapshot.is_some(),
-            "incomplete native bootstrap provider table"
+            "incomplete bootstrap provider table"
         );
         Ok(Arc::new(PluginBootstrapProxy {
             inner: Arc::new(Remote {
@@ -346,11 +346,11 @@ impl Remote {
     ) -> anyhow::Result<OperationFuture> {
         anyhow::ensure!(
             self.lifecycle.load(Ordering::Acquire) != RETIRED,
-            "native bootstrap resource is retired"
+            "bootstrap resource is retired"
         );
         anyhow::ensure!(
             code == STOP || !self.cleanup_required.load(Ordering::Acquire),
-            "native bootstrap requires cleanup before reuse"
+            "bootstrap requires cleanup before reuse"
         );
         self.stopped.store(false, Ordering::Release);
         let mut raw = abi::OperationHandle::null();
@@ -384,7 +384,7 @@ impl Remote {
                 generation,
             ))
         } {
-            tracing::error!(%error, "native bootstrap cancellation request failed; cleanup remains required");
+            tracing::error!(%error, "bootstrap cancellation request failed; cleanup remains required");
         }
     }
     fn guard(self: &Arc<Self>) -> anyhow::Result<CallGuard> {
@@ -396,7 +396,7 @@ impl Remote {
                 } else {
                     drasi_plugin_sdk::transport::Failure::new(
                         abi::status::BUSY,
-                        "native bootstrap host operation already active",
+                        "bootstrap host operation already active",
                     )
                 }
             })?;
@@ -516,7 +516,7 @@ impl RequestHandler for StateRequests<'_> {
                 self.0.write(value.into_vec().into()).await?;
                 wire::encode(&())
             }
-            _ => anyhow::bail!("unsupported native bootstrap state operation"),
+            _ => anyhow::bail!("unsupported bootstrap state operation"),
         }
     }
 }
@@ -597,7 +597,7 @@ impl PluginBootstrapProxy {
             .await?;
         if started.generation == 0 {
             self.inner.cancel();
-            anyhow::bail!("native bootstrap returned an invalid stream generation");
+            anyhow::bail!("bootstrap returned an invalid stream generation");
         }
         self.inner
             .current_snapshot
@@ -627,7 +627,7 @@ impl ComputationBootstrapProvider for PluginBootstrapProxy {
             self.inner.stopped.load(Ordering::Acquire)
                 && !self.inner.cleanup_required.load(Ordering::Acquire)
                 && self.inner.current_snapshot.load(Ordering::Acquire) == 0,
-            "native bootstrap must complete stop before retirement"
+            "bootstrap must complete stop before retirement"
         );
         self.inner.lifecycle.store(HELD, Ordering::Release);
         Ok(Box::new(Retirement {
@@ -643,12 +643,12 @@ impl ComputationBootstrapProvider for PluginBootstrapProxy {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.inner.lifecycle.load(Ordering::Acquire) != RETIRED,
-            "native bootstrap resource is retired"
+            "bootstrap resource is retired"
         );
         if let Some((scope, owner)) = &self.query_scope {
             anyhow::ensure!(
                 scope.instance_id == instance && scope.graph_id == graph && owner == component,
-                "native bootstrap belongs to another instance/graph/query"
+                "bootstrap belongs to another instance/graph/query"
             );
         }
         Ok(())
@@ -679,7 +679,7 @@ impl ComputationBootstrapProvider for PluginBootstrapProxy {
         self.pending
             .lock()
             .map_err(|_| anyhow::anyhow!("bootstrap preparation poisoned"))?
-            .ok_or_else(|| anyhow::anyhow!("native bootstrap has not been prepared"))
+            .ok_or_else(|| anyhow::anyhow!("bootstrap has not been prepared"))
     }
     async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
         self.snapshot_inner(None).await
@@ -714,7 +714,7 @@ impl ComputationBootstrapProvider for PluginBootstrapProxy {
             .lock()
             .map_err(|_| anyhow::anyhow!("bootstrap completion poisoned"))?
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("native bootstrap completion has not finished"))
+            .ok_or_else(|| anyhow::anyhow!("bootstrap completion has not finished"))
     }
 }
 

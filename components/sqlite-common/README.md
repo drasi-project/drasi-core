@@ -55,8 +55,7 @@ generation only through a new request after successful startup.
 The optional `rest` feature supplies the shared HTTP routes and parameterized SQL
 generation through `SqliteRestClient`. Legacy clients and the native SQL handle
 implement that interface; REST does not select another connection or convert
-native events into legacy Source callbacks. `run_rest_api` keeps the legacy
-route set (unauthenticated, unpaged). `rest_api::router` builds the same routes
+native events into legacy Source callbacks. `rest_api::router` builds the routes
 with `RestOptions`: bearer authentication, a body limit, a request deadline, a
 pause gate (503 with `Retry-After`), paging and the optional `/api/sql` route.
 

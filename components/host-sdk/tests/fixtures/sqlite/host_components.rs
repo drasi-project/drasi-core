@@ -21,7 +21,7 @@ use std::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const INSTANCE: &str = "native-sqlite-components";
+const INSTANCE: &str = "plugin-sqlite-components";
 const DEADLINE: Duration = Duration::from_secs(10);
 
 #[path = "coordinated.rs"]
@@ -156,7 +156,7 @@ fn load(package: &str) -> Result<Arc<PluginLibrary>> {
             .parent()
             .context("test executable directory")?
             .parent()
-            .context("native library directory")?
+            .context("library directory")?
             .join("plugins"),
     };
     let library = directory.join(format!(
@@ -575,7 +575,7 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
                         .expect("fixture component name"),
                 )
                 .await?
-                .context("public native source schema")?;
+                .context("public source schema")?;
             anyhow::ensure!(
                 schema.nodes.len() == 1 && schema.nodes[0].label == "items",
                 "DrasiLib inspection did not use actual SQLite data schema"
@@ -600,7 +600,7 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
                         )
                         .expect("fixture UUID")
                     )),
-                "native SQLite was omitted from public graph schema"
+                "SQLite was omitted from public graph schema"
             );
             let tables: Value = client
                 .get(format!("{url}/api/tables"))
@@ -1079,10 +1079,7 @@ async fn persistent_replay(shared: bool) -> Result<()> {
             .await??;
             for owner in &owners {
                 let progress = owner.snapshot();
-                anyhow::ensure!(
-                    progress.persistent,
-                    "native replay lost persistent ownership"
-                );
+                anyhow::ensure!(progress.persistent, "replay lost persistent ownership");
                 let position = progress
                     .checkpoints
                     .get(&SourceProgressKey::Source(
@@ -1173,7 +1170,7 @@ async fn persistent_replay(shared: bool) -> Result<()> {
 
 fn journal_tables(path: &Path) -> Result<usize> {
     Ok(rusqlite::Connection::open(path)?.query_row(
-        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name LIKE '\\_\\_drasi\\_native\\_%' ESCAPE '\\'",
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name LIKE '\\_\\_drasi\\_plugin\\_%' ESCAPE '\\'",
         [],
         |row| row.get(0),
     )?)
@@ -1267,7 +1264,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
 /// refusal and initSql, bearer authentication, body limits, /api/sql and
 /// pause gating with Retry-After.
 async fn loaded_security_pause_and_memory() -> Result<()> {
-    const TOKEN: &str = "native-sqlite-test-token";
+    const TOKEN: &str = "plugin-sqlite-test-token";
     for dynamic in [false, true] {
         let plugins = plugins(dynamic)?;
         let factory = plugins
@@ -1460,7 +1457,7 @@ async fn shared_stop_drains_accepted_sql() -> Result<()> {
                     state.components.get(&id("source")).is_some_and(|source| {
                         source.lifecycle == ComponentLifecycle::Stopping
                     })
-                })).await.context("native source never entered stop")??;
+                })).await.context("source never entered stop")??;
                 tokio::task::yield_now().await;
                 request.write_all(body.as_bytes()).await?;
                 let mut response = Vec::new();
@@ -1476,9 +1473,9 @@ async fn shared_stop_drains_accepted_sql() -> Result<()> {
             );
             request?;
             let stop = stop?;
-            anyhow::ensure!(stop.summary == OperationSummary::Completed, "native source stop failed: {stop:?}");
+            anyhow::ensure!(stop.summary == OperationSummary::Completed, "source stop failed: {stop:?}");
             let start = control.start_components(revision, GraphSelection::Exact(vec![id("source")])).await?;
-            anyhow::ensure!(start.summary == OperationSummary::Completed, "native source restart failed: {start:?}");
+            anyhow::ensure!(start.summary == OperationSummary::Completed, "source restart failed: {start:?}");
             wait_values(&graph.results, &[json!({"id":1,"value":"accepted-during-stop"})]).await?;
             Ok::<_, anyhow::Error>(())
         }.await;
@@ -1634,7 +1631,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
                 )
                 .await
                 .is_err(),
-                "in-flight native stop completed without draining the request"
+                "in-flight stop completed without draining the request"
             );
         } else {
             let start = tokio::time::Instant::now();
@@ -1657,7 +1654,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
         let response = String::from_utf8(response)?;
         anyhow::ensure!(
             response.starts_with("HTTP/1.1 200 OK"),
-            "accepted native REST request failed: {response}"
+            "accepted REST request failed: {response}"
         );
         source.stop(&crate::hooks::stop_ctx()).await?;
         let released = tokio::net::TcpListener::bind(&address).await?;
@@ -1702,9 +1699,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
         StreamId::try_new("sqlite/out")?,
         settings(&path),
     )?;
-    let reader = source
-        .source_schema_reader()
-        .context("native schema reader")?;
+    let reader = source.source_schema_reader().context("schema reader")?;
     anyhow::ensure!(
         reader.describe_schema().await.is_err(),
         "schema read opened an unstarted source"
@@ -1715,7 +1710,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
             &reader,
             &source.source_schema_reader().context("schema reader")?
         ),
-        "native getter replaced its captured reader"
+        "getter replaced its captured reader"
     );
     let schema = {
         let next = source.next();
@@ -1729,7 +1724,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
     };
     anyhow::ensure!(
         schema.nodes.len() == 1 && schema.nodes[0].label == "items",
-        "native schema is not actual table metadata"
+        "schema is not actual table metadata"
     );
     let sql = source.handle();
     let (entered, started) = tokio::sync::oneshot::channel();
@@ -1754,7 +1749,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
         tokio::time::timeout(Duration::from_millis(20), &mut pending)
             .await
             .is_err(),
-        "ordinary metadata entered an active transaction"
+        "plain metadata entered an active transaction"
     );
     source.stop(&crate::hooks::sdk::stop_ctx()).await?;
     anyhow::ensure!(
