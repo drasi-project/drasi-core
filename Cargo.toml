@@ -120,7 +120,7 @@ drasi-core = { version = "0.5.10", path = "core" }
 drasi-core-types = { version = "0.11.3", path = "core-types" }
 drasi-functions-cypher = { version = "0.5.10", path = "functions-cypher" }
 drasi-functions-gql = { version = "0.5.10", path = "functions-gql" }
-drasi-middleware = { version = "0.5.11", path = "middleware", default-features = false }
+drasi-middleware = { version = "0.5.11", path = "middleware" }
 drasi-lib = { version = "0.9.3", path = "lib" }
 drasi-computation-plugin-abi = { version = "0.11.3", path = "components/computation-plugin-abi" }
 drasi-computation-contracts = { version = "0.11.3", path = "components/computation-contracts" }

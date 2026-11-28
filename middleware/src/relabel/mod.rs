@@ -14,9 +14,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-#[cfg(feature = "engine-adapter")]
 use async_trait::async_trait;
-#[cfg(feature = "engine-adapter")]
 use drasi_core_types::interface::{ElementIndex, SourceMiddleware, SourceMiddlewareFactory};
 use drasi_core_types::{
     interface::{MiddlewareError, MiddlewareSetupError},
@@ -206,7 +204,6 @@ impl crate::stateless::StatelessMiddlewareFactory for RelabelMiddlewareFactory {
     }
 }
 
-#[cfg(feature = "engine-adapter")]
 #[async_trait]
 impl SourceMiddleware for RelabelMiddleware {
     async fn process(
@@ -218,7 +215,6 @@ impl SourceMiddleware for RelabelMiddleware {
     }
 }
 
-#[cfg(feature = "engine-adapter")]
 impl SourceMiddlewareFactory for RelabelMiddlewareFactory {
     fn name(&self) -> String {
         RelabelMiddlewareFactory::name(self)

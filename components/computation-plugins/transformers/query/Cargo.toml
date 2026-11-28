@@ -44,7 +44,7 @@ ordered-float = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["time"] }
-drasi-middleware = { workspace = true, features = ["engine-adapter"] }
+drasi-middleware = { workspace = true }
 
 [dev-dependencies]
 drasi-computation-plugin-sdk = { workspace = true, features = ["test-support"] }

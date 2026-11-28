@@ -14,19 +14,15 @@ readme = "../readme.md"
 workspace = true
 
 [features]
-default = ["engine-adapter"]
-# Shared middleware interface adapters; no query-evaluator dependency.
-engine-adapter = []
-
 # Individual middleware features
-jq = ["engine-adapter", "dep:jq-rs"]
+jq = ["dep:jq-rs"]
 bundled-jq = ["jq", "jq-rs/bundled"]
-decoder = ["engine-adapter"]
+decoder = []
 map = []
-parse_json = ["engine-adapter"]
-promote = ["engine-adapter"]
+parse_json = []
+promote = []
 relabel = []
-unwind = ["engine-adapter"]
+unwind = []
 
 # Convenience feature to enable all middleware
 all = ["jq", "decoder", "map", "parse_json", "promote", "relabel", "unwind"]

@@ -21,7 +21,7 @@ drasi-computation-sink-bridge = { workspace = true }
 drasi-lib = { workspace = true }
 drasi-index-rocksdb = { workspace = true }
 drasi-config-store-redb = { workspace = true }
-drasi-middleware = { workspace = true, features = ["engine-adapter", "map", "relabel"] }
+drasi-middleware = { workspace = true, features = ["map", "relabel"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

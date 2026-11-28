@@ -19,9 +19,7 @@ use std::{
     sync::Arc,
 };
 
-#[cfg(feature = "engine-adapter")]
 use async_trait::async_trait;
-#[cfg(feature = "engine-adapter")]
 use drasi_core_types::interface::{ElementIndex, SourceMiddleware, SourceMiddlewareFactory};
 use drasi_core_types::{
     interface::{MiddlewareError, MiddlewareSetupError},
@@ -376,7 +374,6 @@ impl crate::stateless::StatelessMiddlewareFactory for MapFactory {
     }
 }
 
-#[cfg(feature = "engine-adapter")]
 #[async_trait]
 impl SourceMiddleware for Map {
     async fn process(
@@ -388,7 +385,6 @@ impl SourceMiddleware for Map {
     }
 }
 
-#[cfg(feature = "engine-adapter")]
 impl SourceMiddlewareFactory for MapFactory {
     fn name(&self) -> String {
         MapFactory::name(self)

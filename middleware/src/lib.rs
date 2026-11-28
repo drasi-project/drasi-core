@@ -38,7 +38,6 @@ pub mod unwind;
 
 /// Existing middleware implementations enabled in this build. Their interfaces
 /// depend only on shared data/index contracts, not on the query evaluator.
-#[cfg(feature = "engine-adapter")]
 pub fn source_middleware_factories(
 ) -> Vec<std::sync::Arc<dyn drasi_core_types::interface::SourceMiddlewareFactory>> {
     vec![
