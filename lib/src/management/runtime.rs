@@ -1789,7 +1789,12 @@ pub(super) fn normalize_for_store(
     mut desired: DesiredInstance,
     guarantees: ConfigurationStoreGuarantees,
 ) -> Result<DesiredInstance> {
-    anyhow::ensure!(desired.version == 2, "unsupported desired instance version; use fresh UUID configuration and state, without migrating or deleting the old data");
+    if desired.version != super::DESIRED_INSTANCE_VERSION {
+        return Err(super::UnsupportedDesiredInstanceVersion {
+            found: Some(u64::from(desired.version)),
+        }
+        .into());
+    }
     if let Some(authorization) = &desired.retirement {
         authorization.validate_removed(&desired.topology)?;
     }

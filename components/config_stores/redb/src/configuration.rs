@@ -31,8 +31,10 @@ const SNAPSHOTS: TableDefinition<&str, &[u8]> =
     TableDefinition::new("drasi.configuration.snapshots");
 const METADATA: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.configuration.metadata");
 const MAX_RECORD_BYTES: usize = 64 * 1024 * 1024;
-const UUID_CONFIGURATION_FORMAT: u32 = 7;
-const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 8;
+// Formats 9 and 10 store desired instances without legacy source and reaction
+// records; databases in formats 7 and 8 or earlier are refused, not migrated.
+const UUID_CONFIGURATION_FORMAT: u32 = 9;
+const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 10;
 
 mod housekeeping;
 pub use housekeeping::ConfigurationStoreOptions;
@@ -165,7 +167,7 @@ impl RedbConfigurationStore {
                         version,
                         UUID_CONFIGURATION_FORMAT | UUID_EXPIRING_CONFIGURATION_FORMAT
                     ),
-                    "unsupported configuration database format {version}; use a fresh database for UUID identities and accepted update recovery"
+                    "unsupported configuration database format {version}; this release reads formats {UUID_CONFIGURATION_FORMAT} and {UUID_EXPIRING_CONFIGURATION_FORMAT}. Databases written by earlier releases, including legacy source and reaction records, are not migrated: use a fresh database"
                 );
                 version
             } else {
@@ -842,7 +844,7 @@ mod tests {
 
     #[tokio::test]
     async fn previous_configuration_formats_are_rejected_without_rewriting_records() -> Result<()> {
-        for version in [1u32, 2, 3, 4, 5, 6] {
+        for version in [1u32, 2, 3, 4, 5, 6, 7, 8] {
             let directory = tempfile::tempdir()?;
             let path = directory.path().join("old-format.redb");
             let (marker, current_bytes) = {
@@ -870,6 +872,9 @@ mod tests {
             let error = RedbConfigurationStore::new(&path, [19; 32])
                 .err()
                 .expect("old identity format must reject");
+            assert!(error.to_string().contains(&format!(
+                "unsupported configuration database format {version}; this release reads formats 9 and 10"
+            )));
             assert!(error.to_string().contains("use a fresh database"));
             let database = Database::create(&path)?;
             let transaction = database.begin_read()?;
@@ -969,7 +974,7 @@ mod tests {
         assert_eq!(session.load().await?.desired, changed);
         session.close().await?;
         let mut invalid = changed.clone();
-        invalid.version = 3;
+        invalid.version = drasi_lib::management::DESIRED_INSTANCE_VERSION + 1;
         assert!(store
             .initialize_if_absent("third", "invalid", &invalid)
             .await

@@ -26,7 +26,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 pub(crate) use runtime::{compose_definition, equivalent};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::computation::v1::{
     ComponentId, ComponentName, DesiredTopology, FactoryRegistry, ImplementationIdentity,
@@ -51,10 +51,31 @@ pub struct ComponentDefinition {
     pub lifecycle: LifecyclePolicy,
 }
 
+/// The stored format of [`DesiredInstance`] this release reads and writes.
+///
+/// Version 3 removed the legacy source and reaction records. Configuration
+/// written in an earlier format is refused, not migrated.
+pub const DESIRED_INSTANCE_VERSION: u32 = 3;
+
+/// A stored desired configuration uses a format this release does not read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "unsupported desired instance version {}; this release reads version {DESIRED_INSTANCE_VERSION}. \
+     Configuration written by earlier releases, including legacy source and reaction records, \
+     is not migrated: use fresh configuration and state without deleting the old data",
+    found.map_or_else(|| "(missing)".to_owned(), |version| version.to_string())
+)]
+pub struct UnsupportedDesiredInstanceVersion {
+    /// The version the record declares, if it declares one.
+    pub found: Option<u64>,
+}
+
 /// Declaratively managed components in a DrasiLib instance. Generated query
 /// infrastructure and instance-provided services are not reconstruction recipes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+///
+/// Decoding checks [`DESIRED_INSTANCE_VERSION`] before any other field, so a
+/// record in another format fails with [`UnsupportedDesiredInstanceVersion`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DesiredInstance {
     pub version: u32,
     pub topology: DesiredTopology,
@@ -68,10 +89,77 @@ pub struct DesiredInstance {
     pub retirement: Option<RecoveryRetirementAuthorization>,
 }
 
+impl<'de> Deserialize<'de> for DesiredInstance {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        const FIELDS: &[&str] = &["version", "topology", "queries", "retirement"];
+
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = DesiredInstance;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a desired instance record")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                use serde::de::Error;
+                let unsupported =
+                    |found| A::Error::custom(UnsupportedDesiredInstanceVersion { found });
+                // Records are written with their version first, so an earlier
+                // format is refused before any of its other fields is decoded.
+                let mut version = None;
+                let mut topology = None;
+                let mut queries = None;
+                let mut retirement = None;
+                let mut unknown = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "version" => {
+                            let found = map.next_value::<u64>()?;
+                            if found != u64::from(DESIRED_INSTANCE_VERSION) {
+                                return Err(unsupported(Some(found)));
+                            }
+                            version = Some(DESIRED_INSTANCE_VERSION);
+                        }
+                        "topology" if topology.is_none() => topology = Some(map.next_value()?),
+                        "queries" if queries.is_none() => queries = Some(map.next_value()?),
+                        "retirement" if retirement.is_none() => {
+                            retirement = Some(map.next_value()?)
+                        }
+                        "topology" | "queries" | "retirement" => {
+                            return Err(A::Error::custom(format!("duplicate field `{key}`")));
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                            unknown.get_or_insert(key);
+                        }
+                    }
+                }
+                let version = version.ok_or_else(|| unsupported(None))?;
+                if let Some(key) = unknown {
+                    return Err(A::Error::unknown_field(&key, FIELDS));
+                }
+                Ok(DesiredInstance {
+                    version,
+                    topology: topology.ok_or_else(|| A::Error::missing_field("topology"))?,
+                    queries: queries.unwrap_or_default(),
+                    retirement: retirement.unwrap_or_default(),
+                })
+            }
+        }
+
+        deserializer.deserialize_struct("DesiredInstance", FIELDS, Visitor)
+    }
+}
+
 impl Default for DesiredInstance {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: DESIRED_INSTANCE_VERSION,
             retirement: None,
             queries: Vec::new(),
             topology: crate::computation::v1::ComputationGraph::empty(
@@ -91,7 +179,7 @@ impl From<DesiredTopology> for DesiredInstance {
     fn from(mut topology: DesiredTopology) -> Self {
         topology.graph_id = crate::computation::components::INSTANCE_GRAPH_ID.into();
         Self {
-            version: 2,
+            version: DESIRED_INSTANCE_VERSION,
             topology,
             retirement: None,
             queries: Vec::new(),
@@ -479,5 +567,63 @@ impl crate::DrasiLib {
             .restore_snapshot(name.into(), expected_revision, request_id.into())
             .await
             .map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_written_before_the_current_format_are_refused_by_version() {
+        let mut record = serde_json::to_value(DesiredInstance::default()).unwrap();
+        record["version"] = 2.into();
+        record["ordinary"] = serde_json::json!([{
+            "id": "00000000-0000-0000-0000-000000000001",
+            "name": "orders",
+            "autoStart": true,
+            "component": {"type": "source", "kind": "postgres", "configuration": {}}
+        }]);
+        let error = serde_json::from_value::<DesiredInstance>(record.clone()).unwrap_err();
+        assert!(
+            error.to_string().starts_with(
+                "unsupported desired instance version 2; this release reads version 3"
+            ),
+            "{error}"
+        );
+        let committed = serde_json::json!({
+            "revision": 4,
+            "desired": record,
+            "pending_updates": []
+        });
+        let error = serde_json::from_value::<CommittedConfiguration>(committed).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported desired instance version 2"),
+            "{error}"
+        );
+        record.as_object_mut().unwrap().remove("version");
+        let error = serde_json::from_value::<DesiredInstance>(record).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .starts_with("unsupported desired instance version (missing)"),
+            "{error}"
+        );
+
+        let current = DesiredInstance::default();
+        assert_eq!(current.version, DESIRED_INSTANCE_VERSION);
+        assert_eq!(
+            serde_json::from_value::<DesiredInstance>(serde_json::to_value(&current).unwrap())
+                .unwrap(),
+            current
+        );
+        let mut unknown = serde_json::to_value(&current).unwrap();
+        unknown["ordinary"] = serde_json::json!([]);
+        assert!(serde_json::from_value::<DesiredInstance>(unknown)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field"));
     }
 }

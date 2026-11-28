@@ -664,10 +664,10 @@ mod tests {
         let mut false_permission = authorization.clone();
         false_permission.allow_data_loss = false;
         assert!(false_permission.validate_removed(&next.topology).is_err());
-        let legacy = serde_json::to_value(&next).unwrap();
-        assert!(legacy.get("retirement").is_none());
+        let without_retirement = serde_json::to_value(&next).unwrap();
+        assert!(without_retirement.get("retirement").is_none());
         assert_eq!(
-            serde_json::from_value::<DesiredInstance>(legacy).unwrap(),
+            serde_json::from_value::<DesiredInstance>(without_retirement).unwrap(),
             next
         );
         next.retirement = Some(authorization);

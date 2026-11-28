@@ -233,27 +233,31 @@ async fn unsupported_persisted_configuration_version_rejects_restore_without_ove
     )?);
     let session = store.open("instance").await?;
     let mut future = changed();
-    future.version = 3;
+    future.version = drasi_lib::management::DESIRED_INSTANCE_VERSION + 1;
     session
         .commit(0, "future-version", &future, None, &[])
         .await?;
     session.close().await?;
-    assert!(drasi_lib::DrasiLib::builder()
-        .with_id("instance")
-        .with_configuration_store(store.clone())
-        .build()
-        .await
-        .is_err());
+    let unsupported = format!("unsupported desired instance version {}", future.version);
+    assert!(format!(
+        "{:#}",
+        drasi_lib::DrasiLib::builder()
+            .with_id("instance")
+            .with_configuration_store(store.clone())
+            .build()
+            .await
+            .err()
+            .expect("an unsupported version must refuse the restore")
+    )
+    .contains(&unsupported));
+    // The refused record is retained, not overwritten by a fresh definition.
     let retained = store.open("instance").await?;
-    assert_eq!(retained.load().await?.desired, future);
-    assert_eq!(
-        retained
-            .receipt("future-version")
-            .await?
-            .expect("preserved receipt")
-            .revision,
-        1
-    );
+    assert!(format!("{:#}", retained.load().await.unwrap_err()).contains(&unsupported));
+    assert!(format!(
+        "{:#}",
+        retained.receipt("future-version").await.unwrap_err()
+    )
+    .contains(&unsupported));
     retained.close().await?;
     Ok(())
 }

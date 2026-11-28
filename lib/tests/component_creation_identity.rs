@@ -1187,8 +1187,9 @@ fn identity_authoring_is_explicit_and_untrusted_flags_are_rejected() -> anyhow::
     );
     let mut old = serde_json::to_value(DesiredInstance::default())?;
     old["version"] = 1.into();
-    assert!(serde_json::from_value::<DesiredInstance>(old)?
-        .normalized()
-        .is_err());
+    assert!(serde_json::from_value::<DesiredInstance>(old).is_err());
+    let mut future = DesiredInstance::default();
+    future.version += 1;
+    assert!(future.normalized().is_err());
     Ok(())
 }
