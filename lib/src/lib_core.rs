@@ -1618,7 +1618,6 @@ mod tests {
         }
 
         #[tokio::test]
-        #[ignore = "gap: the configuration snapshot omits query-to-graph-reaction edges"]
         async fn snapshot_includes_query_to_reaction_edge() {
             let core = build_core_with_components().await;
             let snapshot = core.snapshot_configuration().await.unwrap();
@@ -1637,14 +1636,26 @@ mod tests {
                 .id
                 .clone();
 
-            // Check query→reaction edge exists
-            let has_query_to_reaction = snapshot.edges.iter().any(|e| {
-                e.from == crate::computation::v1::GraphEntityId::Component(query_id.clone())
-                    && e.to == crate::computation::v1::GraphEntityId::Component(reaction_id.clone())
-            });
-            assert!(
-                has_query_to_reaction,
-                "Should have edge from q1 to http-reaction"
+            let edge = |from: &crate::ComponentId, to: &crate::ComponentId| {
+                snapshot
+                    .edges
+                    .iter()
+                    .filter(|e| {
+                        e.from == crate::computation::v1::GraphEntityId::Component(from.clone())
+                            && e.to == crate::computation::v1::GraphEntityId::Component(to.clone())
+                    })
+                    .map(|e| e.relationship.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                edge(&query_id, &reaction_id),
+                vec![crate::component_graph::RelationshipKind::Feeds],
+                "Should have one edge from q1 to http-reaction"
+            );
+            assert_eq!(
+                edge(&reaction_id, &query_id),
+                vec![crate::component_graph::RelationshipKind::SubscribesTo],
+                "http-reaction should subscribe to q1"
             );
         }
 

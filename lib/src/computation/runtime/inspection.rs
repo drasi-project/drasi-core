@@ -125,6 +125,25 @@ impl Runtime {
             == ComponentSemanticKind::Query
     }
 
+    /// The queries that feed `id` directly through graph data edges.
+    fn query_dependencies_at(
+        publication: &GraphRegistrySnapshot,
+        id: &ComponentId,
+    ) -> BTreeSet<ComponentId> {
+        publication
+            .desired
+            .data_dependencies(id)
+            .into_iter()
+            .filter(|dependency| {
+                publication
+                    .desired
+                    .nodes
+                    .iter()
+                    .any(|node| node.descriptor.id() == dependency && Self::is_query_node(node))
+            })
+            .collect()
+    }
+
     pub(crate) fn public_component_kind(
         snapshot: &GraphSnapshot,
         node: &NodeSnapshot,
@@ -507,17 +526,8 @@ impl Runtime {
         let state = self.component_observation_at(publication, id, "reaction")?;
         let (reaction_type, properties) =
             self.native_component_properties(publication, id, "reaction")?;
-        let queries = publication
-            .desired
-            .data_dependencies(&id.clone())
+        let queries = Self::query_dependencies_at(publication, id)
             .into_iter()
-            .filter(|id| {
-                publication
-                    .desired
-                    .nodes
-                    .iter()
-                    .any(|node| node.descriptor.id() == id && Self::is_query_node(node))
-            })
             .map(crate::config::ComponentReference::by_id)
             .collect();
         Ok(ReactionRuntime {
@@ -882,6 +892,7 @@ impl Runtime {
     pub(crate) async fn configuration_snapshot(
         &self,
     ) -> anyhow::Result<crate::config::snapshot::ConfigurationSnapshot> {
+        use crate::component_graph::{GraphEdge, RelationshipKind};
         let publication = self.control()?.registry_snapshot();
         let mut snapshot = self.configuration_snapshot_at(&publication).await?;
         for node in publication.desired.nodes.iter() {
@@ -922,6 +933,27 @@ impl Runtime {
                         &self.config.id,
                         &GraphEntityId::Component(id.clone()),
                     ));
+                    // A graph reaction reads its queries through data edges; a
+                    // subscription between the same pair already has its Feeds edge.
+                    for query in Self::query_dependencies_at(&publication, id) {
+                        if !publication
+                            .desired
+                            .subscriptions
+                            .iter()
+                            .any(|(from, to)| from == &query && to == id)
+                        {
+                            snapshot.edges.push(GraphEdge {
+                                from: GraphEntityId::Component(query.clone()),
+                                to: GraphEntityId::Component(id.clone()),
+                                relationship: RelationshipKind::Feeds,
+                            });
+                        }
+                        snapshot.edges.push(GraphEdge {
+                            from: GraphEntityId::Component(id.clone()),
+                            to: GraphEntityId::Component(query),
+                            relationship: RelationshipKind::SubscribesTo,
+                        });
+                    }
                 }
                 _ => {}
             }
