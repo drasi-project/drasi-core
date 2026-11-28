@@ -113,25 +113,12 @@ jobs:
           export DRASI_INSTANCE_HOST_FIXTURE="$DRASI_NATIVE_PLUGIN_DIR/examples/libinstance_host_fixture.so"
           test -s "$DRASI_INSTANCE_HOST_FIXTURE"
           cargo llvm-cov clean --profraw-only
+          # Retired-family plugin crates still build but are no longer tested.
+          read -r -a retired_plugin_excludes <<< "$(python3 ci/retired_plugin_crates.py --exclude-args)"
           cargo llvm-cov --locked --workspace \
             --exclude drasi-host-sdk \
-            --exclude drasi-source-postgres --exclude drasi-source-http --exclude drasi-source-grpc \
-            --exclude drasi-source-platform --exclude drasi-source-application --exclude drasi-source-mock \
-            --exclude drasi-source-mssql \
-            --exclude drasi-reaction-http \
-            --exclude drasi-reaction-a2a \
-            --exclude drasi-reaction-grpc \
-            --exclude drasi-reaction-sse --exclude drasi-reaction-platform \
-            --exclude drasi-reaction-profiler --exclude drasi-reaction-application \
-            --exclude drasi-reaction-log \
-            --exclude drasi-reaction-storedproc-mssql --exclude drasi-reaction-storedproc-mysql \
-            --exclude drasi-reaction-storedproc-postgres \
-            --exclude drasi-bootstrap-postgres --exclude drasi-bootstrap-platform \
-            --exclude drasi-bootstrap-scriptfile \
-            --exclude drasi-bootstrap-noop --exclude drasi-bootstrap-mssql \
-            --exclude drasi-identity-azure --exclude drasi-identity-aws \
+            "${retired_plugin_excludes[@]}" \
             --exclude drasi-index-rocksdb --exclude drasi-index-garnet \
-            --exclude drasi-state-store-redb \
             --exclude drasi-ffi-primitives --exclude drasi-plugin-sdk \
             --exclude drasi-mssql-common \
             --exclude xtask --exclude query-perf --exclude query-example \
@@ -242,17 +229,6 @@ jobs:
           done <<< "$native_packages"
           cargo llvm-cov clean --profraw-only
           cargo llvm-cov --locked \
-            -p drasi-source-postgres \
-            -p drasi-source-http \
-            -p drasi-source-grpc \
-            -p drasi-source-mssql \
-            -p drasi-source-application \
-            -p drasi-reaction-http \
-            -p drasi-reaction-a2a \
-            -p drasi-reaction-grpc \
-            -p drasi-reaction-log \
-            -p drasi-reaction-sse \
-            -p drasi-bootstrap-postgres \
             -p drasi-plugin-sdk \
             "${native_package_args[@]}" \
             --no-report

@@ -32,10 +32,13 @@ build_dir="$target_dir/debug"
 plugin_dir="$build_dir/plugins"
 mkdir -p "$plugin_dir/examples"
 
+# Earlier-ABI plugin libraries that host-sdk's loader tests still load
+# (integration_test, bootstrap_ffi_test, initialization_failure,
+# secret_store_integration_test, ffi_layout_mismatch_test). They go with that
+# loader; no other plugin of their family is built.
 plugins=(
     drasi-source-mock
     drasi-source-http
-    drasi-reaction-http
     drasi-reaction-log
     drasi-reaction-sse
     drasi-reaction-snapshot-test

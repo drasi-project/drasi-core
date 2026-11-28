@@ -101,27 +101,6 @@ struct PluginArtifactMetadata {
     license: Option<String>,
 }
 
-/// Parse plugin type and kind from crate name.
-/// e.g., "drasi-source-postgres" → ("source", "postgres")
-///       "drasi-reaction-storedproc-mssql" → ("reaction", "storedproc-mssql")
-///       "drasi-bootstrap-mssql" → ("bootstrap", "mssql")
-fn parse_plugin_type_kind(crate_name: &str) -> Option<(String, String)> {
-    let stripped = crate_name.strip_prefix("drasi-")?;
-    for prefix in &[
-        "source-",
-        "reaction-",
-        "bootstrap-",
-        "identity-",
-        "secret-store-",
-    ] {
-        if let Some(kind) = stripped.strip_prefix(prefix) {
-            let plugin_type = prefix.trim_end_matches('-');
-            return Some((plugin_type.to_string(), kind.to_string()));
-        }
-    }
-    None
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct ComputationPluginDeclaration {
@@ -166,15 +145,9 @@ fn dynamic_plugin_info(package: Package) -> Result<Option<PluginInfo>, String> {
             abi_version: Some(declaration.abi_version),
         }));
     }
-    Ok(
-        parse_plugin_type_kind(&package.name).map(|(plugin_type, kind)| PluginInfo {
-            package,
-            plugin_type,
-            kind,
-            abi_family: None,
-            abi_version: None,
-        }),
-    )
+    // Packages without a plugin declaration are not built or published as
+    // plugins, whatever their name.
+    Ok(None)
 }
 
 fn host_target_triple() -> String {
@@ -509,13 +482,41 @@ fn main() {
     }
 }
 
-fn list_integration_test_matrix() {
-    let metadata = load_cargo_metadata(true);
-    let packages = metadata.packages.into_iter().filter_map(|package| {
+/// Plugin crate directories (under `components/`) of the retired plugin
+/// family, as in `ci/retired_plugin_crates.py`: the crates still build, but
+/// their tests no longer run.
+const RETIRED_PLUGIN_DIRECTORIES: &[&str] = &[
+    "sources",
+    "reactions",
+    "bootstrappers",
+    "identity",
+    "secret_stores",
+    "state_stores",
+    "wals",
+    "kubernetes-common",
+    "neo4j-common",
+    "oracle-common",
+];
+
+/// Workspace packages whose integration tests run, with their directories.
+fn integration_test_packages(metadata: CargoMetadata) -> impl Iterator<Item = (String, PathBuf)> {
+    let components = metadata.workspace_root.join("components");
+    metadata.packages.into_iter().filter_map(move |package| {
+        if RETIRED_PLUGIN_DIRECTORIES.iter().any(|directory| {
+            package
+                .manifest_path
+                .starts_with(components.join(directory))
+        }) {
+            return None;
+        }
         let dir = package.manifest_path.parent()?.to_path_buf();
         Some((package.name, dir))
-    });
-    let jobs = integration_matrix::discover_jobs(packages);
+    })
+}
+
+fn list_integration_test_matrix() {
+    let jobs =
+        integration_matrix::discover_jobs(integration_test_packages(load_cargo_metadata(true)));
     integration_matrix::print_matrix(&jobs);
 }
 
@@ -1935,25 +1936,14 @@ mod tests {
 
     #[test]
     fn discovers_ignored_container_integration_tests_in_workspace() {
-        let metadata = load_cargo_metadata(true);
-        let packages = metadata.packages.into_iter().filter_map(|package| {
-            let dir = package.manifest_path.parent()?.to_path_buf();
-            Some((package.name, dir))
-        });
-        let jobs = integration_matrix::discover_jobs(packages);
+        let jobs =
+            integration_matrix::discover_jobs(integration_test_packages(load_cargo_metadata(true)));
         let keys: BTreeSet<(String, String)> = jobs
             .iter()
             .map(|job| (job.package.clone(), job.test.clone()))
             .collect();
 
         for expected in [
-            ("drasi-source-postgres", "integration_tests"),
-            ("drasi-source-mysql", "integration_test"),
-            ("drasi-source-mssql", "integration_test"),
-            ("drasi-source-kafka", "integration"),
-            ("drasi-source-neo4j", "integration_tests"),
-            ("drasi-source-oracle", "integration_test"),
-            ("drasi-reaction-storedproc-postgres", "delivery"),
             ("drasi-index-garnet", "outbox_live_results_tests"),
             ("drasi-index-garnet", "scenario_tests"),
             ("drasi-index-garnet", "computation_resources"),
@@ -1963,7 +1953,6 @@ mod tests {
             ("drasi-host-sdk", "native_paired_crash"),
             ("drasi-computation-source-postgres", "native_transactions"),
             ("drasi-computation-source-mysql", "native_live"),
-            ("lib-integration-tests", "computation_postgres_recovery"),
             ("lib-integration-tests", "computation_garnet_recovery"),
         ] {
             assert!(
@@ -1979,9 +1968,12 @@ mod tests {
         assert!(!keys
             .iter()
             .any(|(package, test)| package.contains("storedproc") && test == "recovery_e2e"));
-        assert!(!keys
-            .iter()
-            .any(|(package, _)| package == "drasi-reaction-eventgrid"));
+        // Retired-family plugin crates keep container tests that no longer run.
+        assert!(!keys.iter().any(|(package, _)| {
+            ["drasi-source-", "drasi-reaction-", "drasi-bootstrap-"]
+                .iter()
+                .any(|prefix| package.starts_with(prefix))
+        }));
 
         let mysql = jobs
             .iter()
@@ -2098,14 +2090,10 @@ mod tests {
     }
 
     #[test]
-    fn legacy_plugin_discovery_keeps_existing_names_and_has_no_native_abi_metadata() {
-        let mut legacy = package("drasi-source-mock", true, vec![]);
-        legacy.features.insert("dynamic-plugin".into(), vec![]);
-        let info = dynamic_plugin_info(legacy).unwrap().expect("legacy plugin");
-        assert_eq!(info.plugin_type, "source");
-        assert_eq!(info.kind, "mock");
-        assert!(info.abi_family.is_none());
-        assert!(info.abi_version.is_none());
+    fn packages_without_a_plugin_declaration_are_not_discovered() {
+        let mut undeclared = package("drasi-source-mock", true, vec![]);
+        undeclared.features.insert("dynamic-plugin".into(), vec![]);
+        assert!(dynamic_plugin_info(undeclared).unwrap().is_none());
     }
 
     #[test]

@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).with_name("build-test-plugins.sh").resolve()
 NATIVE = "drasi-computation-source-counter"
 LEGACY = {
-    "drasi-source-mock", "drasi-source-http", "drasi-reaction-http",
+    "drasi-source-mock", "drasi-source-http",
     "drasi-reaction-log", "drasi-reaction-sse", "drasi-reaction-snapshot-test",
     "drasi-identity-test", "drasi-bootstrap-scriptfile", "drasi-secret-store-file",
 }

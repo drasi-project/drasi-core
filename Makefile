@@ -67,7 +67,7 @@ clippy-fix:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)" --fix
 
 # Build the cdylib plugins required by host-sdk integration tests.
-# Legacy plugins are built individually to avoid feature unification issues.
+# Plugins are built individually to avoid feature unification issues.
 # Plugins are copied to target/debug/plugins/ to match xtask build-plugins layout.
 PLUGIN_TARGET_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 PLUGIN_OUT_DIR := $(PLUGIN_TARGET_DIR)/debug/plugins
@@ -79,22 +79,14 @@ NATIVE_MSSQL_PACKAGES := drasi-computation-source-mssql \
                         drasi-computation-sink-storedproc-mssql
 NATIVE_SQLITE_PACKAGES := drasi-computation-bootstrap-sqlite drasi-computation-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
-# Reaction crates whose end-to-end tests feed queries from sources that can no
-# longer do so; the sink plugins' tests cover those behaviours (host-sdk
-# native_network_loopback sink_crash and sse, lib-integration-tests
-# native_application_admission). Their other tests still run.
-QUERY_FED_REACTIONS := drasi-reaction-application drasi-reaction-http \
-                       drasi-reaction-log drasi-reaction-profiler drasi-reaction-sse
-QUERY_FED_REACTION_EXCLUDES := $(foreach crate,$(QUERY_FED_REACTIONS),--exclude $(crate))
-QUERY_FED_REACTION_PACKAGES := $(foreach crate,$(QUERY_FED_REACTIONS),-p $(crate))
+# Plugin crates of the retired plugin family: they still build while other
+# crates link them, but their own tests no longer run (ci/retired_plugin_crates.py).
+RETIRED_PLUGIN_EXCLUDES = $(shell python3 ci/retired_plugin_crates.py --exclude-args)
 
 test:
 	cargo test --locked -p drasi-core-types -p drasi-computation-contracts -p drasi-computation-plugin-abi -p drasi-computation-plugin-sdk --lib
 	$(MAKE) build-test-plugins
-	cargo test --locked --workspace --exclude drasi-host-sdk $(QUERY_FED_REACTION_EXCLUDES) --no-fail-fast -- --test-threads=1
-	cargo test --locked $(QUERY_FED_REACTION_PACKAGES) --lib --no-fail-fast -- --test-threads=1
-	cargo test --locked $(QUERY_FED_REACTION_PACKAGES) --doc --no-fail-fast
-	cargo test --locked -p drasi-reaction-http --test integration_tests --test output_schema --no-fail-fast -- --test-threads=1 --skip end_to_end_through_drasilib
+	cargo test --locked --workspace --exclude drasi-host-sdk $(RETIRED_PLUGIN_EXCLUDES) --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test logging_policy --test native_query_observability -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency -- --test-threads=1
