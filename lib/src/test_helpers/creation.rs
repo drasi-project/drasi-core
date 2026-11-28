@@ -11,7 +11,6 @@ use std::collections::HashMap;
 pub(crate) struct SourceFixture<S> {
     name: ComponentName,
     auto_start: bool,
-    lifecycle: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     create: Box<dyn FnOnce(ComponentId) -> anyhow::Result<S> + Send>,
 }
 
@@ -24,31 +23,16 @@ impl<S> SourceFixture<S> {
         Self {
             name,
             auto_start,
-            lifecycle: None,
             create: Box::new(create),
         }
     }
 
     pub(crate) fn auto_start(&self) -> bool {
-        self.lifecycle
-            .as_ref()
-            .map_or(self.auto_start, |read| read())
-    }
-
-    pub(crate) fn construct(self, id: ComponentId) -> anyhow::Result<S> {
-        (self.create)(id)
+        self.auto_start
     }
 
     pub(crate) fn name(&self) -> &ComponentName {
         &self.name
-    }
-
-    pub(crate) fn with_lifecycle(
-        mut self,
-        read: impl Fn() -> bool + Send + Sync + 'static,
-    ) -> Self {
-        self.lifecycle = Some(Box::new(read));
-        self
     }
 
     pub(crate) fn map(mut self, map: impl FnOnce(S) -> S + Send + 'static) -> Self
@@ -85,13 +69,14 @@ impl<R> ReactionFixture<R> {
     pub(crate) fn auto_start(&self) -> bool {
         self.auto_start
     }
-    pub(crate) fn with_auto_start(mut self, auto_start: bool) -> Self {
-        self.auto_start = auto_start;
-        self
-    }
-    pub(crate) fn construct(self, id: ComponentId, inputs: Vec<ComponentId>) -> anyhow::Result<R> {
-        (self.create)(id, inputs)
-    }
+}
+
+/// A test-built graph component with a caller-chosen ID, added by name.
+pub(crate) trait ComponentFixture: Send + 'static {
+    /// The component as a one-member batch, for builder declaration.
+    fn batch(self) -> crate::computation::v1::ComponentBatch;
+    /// The component as a run-time addition.
+    fn addition(self) -> crate::computation::v1::ComponentAddition;
 }
 
 /// Graph-native application input that a query can read through its graph output port.
@@ -164,15 +149,17 @@ pub(crate) trait BuilderFixtures {
     {
         self.with_application_source(name).0
     }
-    fn with_source_fixture_metadata<S: Source + 'static>(
-        self,
-        fixture: SourceFixture<S>,
-        metadata: HashMap<String, String>,
-    ) -> Self;
     fn with_reaction_fixture<R: Reaction + 'static>(self, fixture: ReactionFixture<R>) -> Self;
+    /// Declare a [`ComponentFixture`]; preconstructed components need external IDs.
+    fn with_component_fixture(self, fixture: impl ComponentFixture) -> Self;
 }
 
 impl BuilderFixtures for DrasiLibBuilder {
+    fn with_component_fixture(self, fixture: impl ComponentFixture) -> Self {
+        self.with_allow_external_component_ids(true)
+            .with_components(fixture.batch())
+    }
+
     fn with_application_source(
         self,
         name: &str,
@@ -198,17 +185,6 @@ impl BuilderFixtures for DrasiLibBuilder {
             fixture.create,
         )
     }
-
-    fn with_source_fixture_metadata<S: Source + 'static>(
-        self,
-        fixture: SourceFixture<S>,
-        metadata: HashMap<String, String>,
-    ) -> Self {
-        let auto_start = fixture.auto_start();
-        self.with_source_factory_async(fixture.name, None, auto_start, move |id| async move {
-            Ok(((fixture.create)(id)?, metadata))
-        })
-    }
 }
 
 pub(crate) trait CoreFixtures {
@@ -219,6 +195,28 @@ pub(crate) trait CoreFixtures {
     ) -> crate::Result<crate::application::ApplicationSourceHandle>;
     /// Like `add_application_source`, returning the graph component handle.
     async fn add_graph_source(&self, name: &str) -> crate::Result<ComponentHandle>;
+    /// Add a [`ComponentFixture`]; the instance must permit external IDs.
+    async fn add_component_fixture(
+        &self,
+        fixture: impl ComponentFixture,
+    ) -> crate::Result<ComponentHandle>;
+    /// Add a built-in application reaction named `name` reading the outputs of
+    /// `queries`; the instance must permit external IDs.
+    async fn add_graph_reaction(
+        &self,
+        name: &str,
+        queries: &[&str],
+        auto_start: bool,
+    ) -> crate::Result<(
+        ComponentHandle,
+        tokio::sync::mpsc::Receiver<crate::computation::v1::InputEnvelope>,
+    )>;
+    /// Remove the referenced source and add `fixture` in its place.
+    async fn replace_component_fixture(
+        &self,
+        reference: ComponentReference,
+        fixture: impl ComponentFixture,
+    ) -> crate::Result<ComponentHandle>;
     async fn add_source_fixture<S: Source + 'static>(
         &self,
         fixture: SourceFixture<S>,
@@ -227,16 +225,6 @@ pub(crate) trait CoreFixtures {
         &self,
         fixture: SourceFixture<S>,
     ) -> crate::Result<ComponentHandle>;
-    async fn add_source_fixture_with_metadata<S: Source + 'static>(
-        &self,
-        fixture: SourceFixture<S>,
-        metadata: HashMap<String, String>,
-    ) -> crate::Result<()>;
-    async fn replace_source_fixture<S: Source + 'static>(
-        &self,
-        reference: ComponentReference,
-        fixture: SourceFixture<S>,
-    ) -> crate::Result<()>;
     async fn add_reaction_fixture<R: Reaction + 'static>(
         &self,
         fixture: ReactionFixture<R>,
@@ -245,16 +233,6 @@ pub(crate) trait CoreFixtures {
         &self,
         fixture: ReactionFixture<R>,
     ) -> crate::Result<ComponentHandle>;
-    async fn add_reaction_fixture_with_metadata<R: Reaction + 'static>(
-        &self,
-        fixture: ReactionFixture<R>,
-        metadata: HashMap<String, String>,
-    ) -> crate::Result<()>;
-    async fn replace_reaction_fixture<R: Reaction + 'static>(
-        &self,
-        reference: ComponentReference,
-        fixture: ReactionFixture<R>,
-    ) -> crate::Result<()>;
 }
 
 impl CoreFixtures for DrasiLib {
@@ -270,6 +248,69 @@ impl CoreFixtures for DrasiLib {
     async fn add_graph_source(&self, name: &str) -> crate::Result<ComponentHandle> {
         let handle = self.add_application_source(name).await?;
         self.component_by_id(handle.source_id())
+    }
+
+    async fn add_component_fixture(
+        &self,
+        fixture: impl ComponentFixture,
+    ) -> crate::Result<ComponentHandle> {
+        self.add_computation_component(fixture.addition()).await
+    }
+
+    async fn add_graph_reaction(
+        &self,
+        name: &str,
+        queries: &[&str],
+        auto_start: bool,
+    ) -> crate::Result<(
+        ComponentHandle,
+        tokio::sync::mpsc::Receiver<crate::computation::v1::InputEnvelope>,
+    )> {
+        use crate::computation::v1::{
+            BoundedPipeConfig, ComponentBatch, EdgeDefinition, Endpoint, LifecyclePolicy, PortId,
+            QueryChangeCodec,
+        };
+        let (reaction, receiver) = crate::application::ApplicationReaction::channel(
+            ComponentId::generate(),
+            QueryChangeCodec::schema().descriptor().clone(),
+            std::num::NonZeroUsize::new(64).expect("reaction capacity"),
+        )
+        .expect("application reaction");
+        let reaction = reaction.with_properties(HashMap::new());
+        let input = reaction.input();
+        let mut batch = ComponentBatch::builder()
+            .lifecycle_policy(input.component.clone(), LifecyclePolicy { auto_start })
+            .sink(
+                ComponentName::try_new(name).expect("fixture component name"),
+                Box::new(reaction),
+            );
+        for query in queries {
+            let query =
+                self.component_by_name(&ComponentName::try_new(*query).expect("query name"))?;
+            batch = batch.connect(
+                EdgeDefinition::new(
+                    Endpoint::new(query.id().clone(), PortId::try_new("out").expect("port")),
+                    input.clone(),
+                ),
+                Box::new(BoundedPipeConfig { capacity: 64 }),
+            );
+        }
+        self.add_components(batch.build().expect("reaction batch"))
+            .await?;
+        self.reconcile_desired_state().await?;
+        let handle =
+            self.component_by_name(&ComponentName::try_new(name).expect("fixture component name"))?;
+        Ok((handle, receiver))
+    }
+
+    async fn replace_component_fixture(
+        &self,
+        reference: ComponentReference,
+        fixture: impl ComponentFixture,
+    ) -> crate::Result<ComponentHandle> {
+        let id = fixture_identity(self, reference)?;
+        self.remove_source_by_id(&id, false).await?;
+        self.add_component_fixture(fixture).await
     }
 
     async fn add_source_fixture<S: Source + 'static>(
@@ -288,29 +329,6 @@ impl CoreFixtures for DrasiLib {
         let auto_start = fixture.auto_start();
         self.create_source(fixture.name, auto_start, fixture.create)
             .await
-    }
-
-    async fn add_source_fixture_with_metadata<S: Source + 'static>(
-        &self,
-        fixture: SourceFixture<S>,
-        metadata: HashMap<String, String>,
-    ) -> crate::Result<()> {
-        let auto_start = fixture.auto_start();
-        self.create_source_async(fixture.name, None, auto_start, move |id| async move {
-            Ok(((fixture.create)(id)?, metadata))
-        })
-        .await
-        .map(|_| ())
-    }
-
-    async fn replace_source_fixture<S: Source + 'static>(
-        &self,
-        reference: ComponentReference,
-        fixture: SourceFixture<S>,
-    ) -> crate::Result<()> {
-        let id = fixture_identity(self, reference)?;
-        self.remove_source_by_id(&id, false).await?;
-        self.add_source_fixture(fixture).await
     }
 
     async fn add_reaction_fixture<R: Reaction + 'static>(
@@ -333,32 +351,6 @@ impl CoreFixtures for DrasiLib {
             fixture.create,
         )
         .await
-    }
-
-    async fn add_reaction_fixture_with_metadata<R: Reaction + 'static>(
-        &self,
-        fixture: ReactionFixture<R>,
-        metadata: HashMap<String, String>,
-    ) -> crate::Result<()> {
-        self.create_reaction_async(
-            fixture.name,
-            None,
-            fixture.inputs,
-            fixture.auto_start,
-            move |id, inputs| async move { Ok(((fixture.create)(id, inputs)?, metadata)) },
-        )
-        .await
-        .map(|_| ())
-    }
-
-    async fn replace_reaction_fixture<R: Reaction + 'static>(
-        &self,
-        reference: ComponentReference,
-        fixture: ReactionFixture<R>,
-    ) -> crate::Result<()> {
-        let id = fixture_identity(self, reference)?;
-        self.remove_reaction_by_id(&id, false).await?;
-        self.add_reaction_fixture(fixture).await
     }
 }
 

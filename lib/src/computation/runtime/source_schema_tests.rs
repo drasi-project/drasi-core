@@ -224,28 +224,13 @@ struct Fixture {
 }
 
 async fn fixture() -> Fixture {
-    let (legacy, legacy_control) = ControlledSource::fixture(
-        drasi_core_types::ComponentName::try_new("legacy").expect("fixture component name"),
-    );
-    *legacy_control.schema.lock().unwrap() = Some(schema("Legacy"));
     let core = Arc::new(
         builder()
             .with_allow_external_component_ids(true)
-            .with_source_fixture(legacy)
             .build()
             .await
             .unwrap(),
     );
-    // Initialization reports resources, which advance the topology revision.
-    bounded(
-        core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("legacy").expect("fixture component name"),
-        )
-        .unwrap()
-        .wait_created(),
-    )
-    .await
-    .unwrap();
     let sink = core
         .add_computation_component(
             ComponentAddition::new(
@@ -301,23 +286,13 @@ async fn discovery() {
         .unwrap(),
         Some(schema("Native"))
     );
+    let name = ComponentName::try_new("native").expect("fixture component name");
     assert_eq!(
-        core.get_source_schema_by_name(
-            &drasi_core_types::ComponentName::try_new("legacy").expect("fixture component name")
-        )
-        .await
-        .unwrap(),
-        Some(schema("Legacy"))
+        bounded(core.source_manager().get_source_schema_by_name(&name))
+            .await
+            .unwrap(),
+        Some(schema("Native"))
     );
-    for (id, label) in [("native", "Native"), ("legacy", "Legacy")] {
-        let name = ComponentName::try_new(id).expect("fixture component name");
-        assert_eq!(
-            bounded(core.source_manager().get_source_schema_by_name(&name))
-                .await
-                .unwrap(),
-            Some(schema(label))
-        );
-    }
     assert!(core
         .list_sources()
         .await
@@ -393,11 +368,6 @@ async fn discovery() {
     assert!(graph.nodes["Native"].sources.contains(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
             .expect("fixture UUID")
-    ));
-    assert!(graph.nodes["Legacy"].sources.contains(
-        core.component_by_name(&ComponentName::try_new("legacy").unwrap())
-            .unwrap()
-            .id()
     ));
     assert!(!graph.nodes.contains_key("ConfigurationOnly"));
     assert!(graph.sources_without_schema.contains(

@@ -483,17 +483,13 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn standalone_retirement_matches_actual_provider_not_its_path() {
-        use crate::computation::v1::LegacyIndexProviderAdapter;
         use drasi_core::computation::{ComputationIndexProvider, ComputationTransaction};
-        use drasi_index_rocksdb::RocksDbIndexProvider;
 
         let directory = tempfile::tempdir().unwrap();
-        let provider: Arc<dyn ComputationIndexProvider> = LegacyIndexProviderAdapter::new(
-            Arc::new(RocksDbIndexProvider::new(directory.path(), false, false)),
-        );
-        let foreign: Arc<dyn ComputationIndexProvider> = LegacyIndexProviderAdapter::new(Arc::new(
-            RocksDbIndexProvider::new(directory.path(), false, false),
-        ));
+        let provider: Arc<dyn ComputationIndexProvider> =
+            crate::test_helpers::rocks_provider(directory.path());
+        let foreign: Arc<dyn ComputationIndexProvider> =
+            crate::test_helpers::rocks_provider(directory.path());
         let query_id = crate::test_helpers::component_id(46);
         let transaction = Arc::new(
             ComputationTransaction::try_new(

@@ -6,8 +6,8 @@ use crate::computation::v1::{
     ChangeEnvelope, ChangeOperation, ChangeSet, ComponentDescriptor, ComputationComponent,
     ComputationGraph, EdgeDefinition, Endpoint, EnvelopeSink, EnvelopeSource, FailurePhase,
     GraphChangeCodec, GraphError, GraphProducerIdentity, GraphProducerProgress, GraphState,
-    LegacyIndexProviderAdapter, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
-    QosChannel, QosChannelDefinition, ResourceCleanup, ResourceId, ResourceOwnership, ResourceRole,
+    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, QosChannel,
+    QosChannelDefinition, ResourceCleanup, ResourceId, ResourceOwnership, ResourceRole,
     ResourceSpecification, RetentionPolicy, SinkCompletion, SubscriptionStart,
 };
 use drasi_core::{
@@ -15,7 +15,6 @@ use drasi_core::{
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use std::time::Duration;
 use std::{
     collections::HashSet,
@@ -124,14 +123,10 @@ fn input(producer: &GraphProducerIdentity, sequence: u64, count: usize) -> Input
 async fn indexes(path: &Path) -> ComputationIndexes {
     let consumer_id = crate::test_helpers::component_id(423);
     // Crash-test inputs and effects must stay outside the versioned database directory.
-    LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-        path.join("indexes"),
-        false,
-        false,
-    )))
-    .create_indexes("delivery", &consumer_id)
-    .await
-    .expect("indexes")
+    crate::test_helpers::rocks_provider(path.join("indexes"))
+        .create_indexes("delivery", &consumer_id)
+        .await
+        .expect("indexes")
 }
 
 async fn runner(path: &Path) -> DeliveryRunner {
@@ -311,14 +306,9 @@ async fn retirement_requires_loaded_completion_and_excludes_reopening() -> anyho
     {
         let directory = tempfile::tempdir()?;
         let provider: Arc<dyn ComputationIndexProvider> =
-            LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-                directory.path().join("indexes"),
-                false,
-                false,
-            )));
-        let foreign: Arc<dyn ComputationIndexProvider> = LegacyIndexProviderAdapter::new(Arc::new(
-            RocksDbIndexProvider::new(directory.path().join("indexes"), false, false),
-        ));
+            crate::test_helpers::rocks_provider(directory.path().join("indexes"));
+        let foreign: Arc<dyn ComputationIndexProvider> =
+            crate::test_helpers::rocks_provider(directory.path().join("indexes"));
         let consumer_id = crate::test_helpers::component_id(423);
         let mut delivery = DeliveryRunner::new(
             scope(),
@@ -601,11 +591,7 @@ async fn uncertain_progress_commits_reconstruct_without_skipping_unfinished_effe
     for after in [false, true] {
         let directory = tempfile::tempdir()?;
         let provider: Arc<dyn ComputationIndexProvider> =
-            LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-                directory.path().join("indexes"),
-                false,
-                false,
-            )));
+            crate::test_helpers::rocks_provider(directory.path().join("indexes"));
         let consumer_id = crate::test_helpers::component_id(423);
         let original = provider.create_indexes("delivery", &consumer_id).await?;
         let armed = Arc::new(AtomicBool::new(false));
@@ -837,13 +823,9 @@ async fn graph(
         )]),
     };
     let pipe_id = crate::test_helpers::component_id(777);
-    let pipe_indexes = LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-        path.join("indexes"),
-        false,
-        false,
-    )))
-    .create_indexes("delivery", &pipe_id)
-    .await?;
+    let pipe_indexes = crate::test_helpers::rocks_provider(path.join("indexes"))
+        .create_indexes("delivery", &pipe_id)
+        .await?;
     let channel =
         QosChannel::persistent(definition.clone(), pipe_indexes, codec(), "journal").await?;
     let resource = ResourceId::try_new("pipe")?;

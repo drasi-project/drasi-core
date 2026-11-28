@@ -7,7 +7,6 @@ use drasi_core::{
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use std::sync::atomic::AtomicU8;
 use tokio::sync::watch;
 
@@ -79,14 +78,10 @@ impl Fixture {
     }
 
     async fn open(path: &std::path::Path, gate: Arc<CommitGate>) -> Arc<QosChannel> {
-        let original = LegacyIndexProviderAdapter::new(Arc::new(
-            RocksDbIndexProvider::new(path, false, false)
-                .with_memory_budget_bytes(32 << 20)
-                .unwrap(),
-        ))
-        .create_indexes("graph", &source_id())
-        .await
-        .unwrap();
+        let original = crate::test_helpers::rocks_provider(path)
+            .create_indexes("graph", &source_id())
+            .await
+            .unwrap();
         let set = original.indexes();
         let control: Arc<dyn SessionControl> = Arc::new(GatedSession {
             inner: set.session_control.clone(),

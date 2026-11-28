@@ -49,6 +49,23 @@ pub(crate) mod managers;
 mod runtime_behavior;
 pub(crate) mod updates;
 
+/// A RocksDB computation index provider at `path` with a bounded memory budget.
+pub(crate) fn rocks_provider(
+    path: impl Into<std::path::PathBuf>,
+) -> std::sync::Arc<drasi_index_rocksdb::computation::RocksDbComputationProvider> {
+    std::sync::Arc::new(
+        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+            path,
+            drasi_index_rocksdb::RocksIndexOptions::new(
+                false,
+                false,
+                drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
+                    .expect("bounded test storage"),
+            ),
+        ),
+    )
+}
+
 /// Stable fixture UUID selected independently of the component's name.
 pub(crate) fn component_id(value: u128) -> crate::config::ComponentId {
     crate::config::ComponentId::from_uuid(uuid::Uuid::from_u128(value))

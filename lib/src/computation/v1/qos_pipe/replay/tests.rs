@@ -8,7 +8,6 @@ use drasi_core::{
     evaluation::context::QueryPartEvaluationContext,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use std::{path::Path, time::Duration};
 
 const JOURNAL: &str = "journal";
@@ -52,7 +51,7 @@ fn codec() -> EnvelopeCodec {
 
 async fn resources(path: &Path) -> ComputationIndexes {
     let channel_id = crate::test_helpers::component_id(297);
-    LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false)))
+    crate::test_helpers::rocks_provider(path)
         .create_indexes("replay", &channel_id)
         .await
         .unwrap()
