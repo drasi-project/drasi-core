@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Public inspection and plugin status contracts retained after the mutable
-//! ComponentGraph implementation was removed.
+//! Public inspection contracts retained after the mutable ComponentGraph
+//! implementation was removed.
 
 #[path = "support/mod.rs"]
 mod fixture_support;
@@ -21,105 +21,13 @@ mod fixture_support;
 mod query_support;
 
 use drasi_lib::{
-    channels::{ComponentStatusHandle, ComponentUpdate},
     component_graph::{ComponentKind, RelationshipKind},
     computation::v1::GraphEntityId,
     ComponentGraphView, ComponentStatus, DrasiLib, Query,
 };
 use std::time::Duration;
-use tokio::{sync::mpsc, time::timeout};
+use tokio::time::timeout;
 
-#[tokio::test]
-async fn status_handle_defaults_to_stopped_and_clones_share_updates() {
-    let handle = ComponentStatusHandle::new(
-        drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
-    );
-    let clone = handle.clone();
-    assert_eq!(handle.get_status().await, ComponentStatus::Stopped);
-    assert_eq!(clone.get_status().await, ComponentStatus::Stopped);
-    let mut watch = clone.subscribe_status();
-    handle.set_status(ComponentStatus::Running, None).await;
-    watch.changed().await.unwrap();
-    assert_eq!(*watch.borrow_and_update(), ComponentStatus::Running);
-    assert_eq!(clone.get_status().await, ComponentStatus::Running);
-    clone.set_status(ComponentStatus::Stopped, None).await;
-    assert_eq!(handle.get_status().await, ComponentStatus::Stopped);
-}
-
-#[tokio::test]
-async fn wired_status_handle_preserves_id_status_and_error_message() {
-    let (sender, mut receiver) = mpsc::channel(1);
-    let handle = ComponentStatusHandle::new_wired(
-        drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
-        sender,
-    );
-    handle
-        .set_status(ComponentStatus::Error, Some("injected failure".into()))
-        .await;
-    assert!(matches!(
-        receiver.recv().await,
-        Some(ComponentUpdate::Status { component_id, status: ComponentStatus::Error, message })
-            if component_id == drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d").expect("fixture UUID") && message.as_deref() == Some("injected failure")
-    ));
-    assert_eq!(handle.get_status().await, ComponentStatus::Error);
-}
-
-#[tokio::test]
-async fn unwired_status_changes_are_local_and_late_wiring_only_takes_effect_once() {
-    let handle = ComponentStatusHandle::new(
-        drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
-    );
-    handle.set_status(ComponentStatus::Starting, None).await;
-    assert_eq!(handle.get_status().await, ComponentStatus::Starting);
-    let (first, mut first_receiver) = mpsc::channel(2);
-    let (second, mut second_receiver) = mpsc::channel(2);
-    handle.wire(first).await;
-    handle.clone().wire(second).await;
-    assert!(first_receiver.try_recv().is_err());
-    handle.set_status(ComponentStatus::Running, None).await;
-    assert!(matches!(
-        first_receiver.recv().await,
-        Some(ComponentUpdate::Status {
-            status: ComponentStatus::Running,
-            ..
-        })
-    ));
-    assert!(second_receiver.try_recv().is_err());
-}
-
-#[tokio::test]
-async fn plugin_status_reporting_waits_for_capacity_without_losing_updates() {
-    let (sender, mut receiver) = mpsc::channel(1);
-    let handle = ComponentStatusHandle::new_wired(
-        drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-            .expect("fixture UUID"),
-        sender,
-    );
-    handle.set_status(ComponentStatus::Starting, None).await;
-    let next = handle.set_status(ComponentStatus::Running, None);
-    tokio::pin!(next);
-    assert!(futures::poll!(&mut next).is_pending());
-    assert!(matches!(
-        receiver.recv().await,
-        Some(ComponentUpdate::Status {
-            status: ComponentStatus::Starting,
-            ..
-        })
-    ));
-    next.await;
-    assert!(matches!(
-        receiver.recv().await,
-        Some(ComponentUpdate::Status {
-            status: ComponentStatus::Running,
-            ..
-        })
-    ));
-}
-
-/// A built-in application source named `name`, ready to add to an instance.
 fn application_source(
     name: &str,
     id: &str,

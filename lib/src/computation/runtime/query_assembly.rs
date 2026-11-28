@@ -710,7 +710,7 @@ impl Runtime {
                 .computation_backend(config.storage_backend.as_ref())?;
             let mut builder = ComputationPipelineBuilder::new(
                 &publication.desired.id,
-                self.services.clone(),
+                Arc::from(self.config.id.as_str()),
                 self.middleware.clone(),
                 self.config.index_factory.clone(),
                 self.config.default_recovery_policy.unwrap_or_default(),

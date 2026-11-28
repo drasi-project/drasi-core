@@ -103,13 +103,6 @@ impl LogPolicy {
         self.maximum
     }
 
-    pub fn legacy_max_level(&self) -> LoggingResult<log::LevelFilter> {
-        self.legacy_targets
-            .as_ref()
-            .map_err(|error| LoggingError::LegacyFilter(error.clone()))?;
-        Ok(self.maximum)
-    }
-
     fn allows_target(&self, target: &str, level: LogLevel) -> LoggingResult<bool> {
         let targets = self
             .legacy_targets
@@ -170,20 +163,6 @@ pub(super) struct RuntimeInner {
 impl RuntimeInner {
     pub(super) fn max_level(&self) -> log::LevelFilter {
         self.policy.max_level()
-    }
-
-    pub(super) fn legacy_max_level(&self) -> LoggingResult<log::LevelFilter> {
-        if !self.open.load(Ordering::Acquire) || self.sender.is_closed() {
-            return Err(LoggingError::Closed);
-        }
-        self.policy.legacy_max_level()
-    }
-
-    pub(super) fn submit_target(&self, target: &str, message: LogMessage) -> LoggingResult<bool> {
-        if !self.policy.allows_target(target, message.level)? {
-            return Ok(true);
-        }
-        Ok(self.submit(message))
     }
 
     pub(super) fn submit(&self, message: LogMessage) -> bool {

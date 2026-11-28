@@ -19,14 +19,10 @@
 //! Per-component `ComponentName` selectors are exact current names; use the paired
 //! `_by_id` methods for explicit [`crate::config::ComponentId`] selection.
 
-use std::collections::HashMap;
-
 use crate::config::ComponentId;
 use crate::error::Result;
 use crate::lib_core::DrasiLib;
-use crate::metrics::{
-    LifecycleMetricsSnapshot, QueryOutputMetricsSnapshot, ReactionMetricsSnapshot,
-};
+use crate::metrics::QueryOutputMetricsSnapshot;
 use crate::ComponentName;
 
 impl DrasiLib {
@@ -88,64 +84,5 @@ impl DrasiLib {
         self.inspection
             .get_query_output_metrics_by_id(query_id)
             .await
-    }
-
-    /// Get per-reaction metrics for a specific reaction.
-    ///
-    /// Returns a map from query_id to its `ReactionMetricsSnapshot`.
-    ///
-    /// # Errors
-    /// Returns `DrasiError::ComponentNotFound` if the reaction does not exist.
-    /// Returns `DrasiError::InvalidState` if the system is not initialized.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let metrics = core.get_reaction_metrics_by_name(&drasi_lib::ComponentName::try_new("my_reaction")?).await?;
-    /// for (query_id, snapshot) in &metrics {
-    ///     println!("  Query '{}': dedup_skip={}", query_id, snapshot.dedup_skip_count);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_reaction_metrics_by_name(
-        &self,
-        reaction_name: &ComponentName,
-    ) -> Result<HashMap<ComponentId, ReactionMetricsSnapshot>> {
-        let reaction_id = self.resolve_component_name(reaction_name, "reaction")?;
-        self.get_reaction_metrics_by_id(&reaction_id).await
-    }
-
-    /// Get reaction metrics by immutable UUID.
-    pub async fn get_reaction_metrics_by_id(
-        &self,
-        reaction_id: &ComponentId,
-    ) -> Result<HashMap<ComponentId, ReactionMetricsSnapshot>> {
-        self.inspection
-            .get_reaction_metrics_by_id(reaction_id)
-            .await
-    }
-
-    /// Get global lifecycle metrics.
-    ///
-    /// These track startup rejections, auto-reset completions, and config hash mismatches
-    /// across all reactions managed by this instance.
-    ///
-    /// # Errors
-    /// Returns `DrasiError::InvalidState` if the system is not initialized.
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let lifecycle = core.get_lifecycle_metrics().await?;
-    /// println!("Hash mismatches: {}", lifecycle.hash_mismatch_count);
-    /// println!("Auto-reset completions: {}", lifecycle.auto_reset_completions);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_lifecycle_metrics(&self) -> Result<LifecycleMetricsSnapshot> {
-        self.inspection.get_lifecycle_metrics().await
     }
 }

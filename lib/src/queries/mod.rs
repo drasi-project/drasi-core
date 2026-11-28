@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Ordinary query APIs and the result-reading types used by existing consumers.
+//! Query APIs and the result-reading types used by existing consumers.
 //!
 //! Use [`crate::Query`] to configure a query and [`crate::DrasiLib`] to operate it.
 //! The manager delegates to the instance graph's native query component.
@@ -24,7 +24,6 @@
 pub mod label_extractor;
 pub mod manager;
 pub use crate::query_results as output_state;
-pub mod priority_queue;
 pub mod traits;
 
 #[cfg(test)]
@@ -39,5 +38,4 @@ pub use output_state::{
     output_epoch_hash, FetchError, KeyedSnapshotRow, OutboxGap, OutboxResponse, OutboxStream,
     QueryResultSubscription, SnapshotResponse, SnapshotStream,
 };
-pub use priority_queue::*;
 pub use traits::Query;

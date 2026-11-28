@@ -15,14 +15,13 @@
 use std::sync::{Arc, OnceLock};
 
 use super::{
-    ComponentFactory, ComputationTopologyFactory, FactoryRegistry, LegacyReactionFactory,
-    LegacySourceFactory, MiddlewareTransformerFactory, QueryReplayFactory,
-    QueryResultsOutletFactory, ReactionPluginAdapterFactory, SourcePluginAdapterFactory,
-    SourceTimeMergeFactory, TransactionTransformerFactory, WalReplaySourceFactory,
+    ComponentFactory, ComputationTopologyFactory, FactoryRegistry, MiddlewareTransformerFactory,
+    QueryReplayFactory, QueryResultsOutletFactory, SourceTimeMergeFactory,
+    TransactionTransformerFactory,
 };
 
 impl FactoryRegistry {
-    /// Built-in native components and legacy plugin adapters.
+    /// Built-in graph components.
     pub fn standard() -> Self {
         static STANDARD: OnceLock<FactoryRegistry> = OnceLock::new();
         STANDARD
@@ -31,13 +30,8 @@ impl FactoryRegistry {
                     Arc::new(MiddlewareTransformerFactory::default()),
                     Arc::new(TransactionTransformerFactory::default()),
                     Arc::new(SourceTimeMergeFactory::default()),
-                    Arc::new(LegacySourceFactory::default()),
-                    Arc::new(SourcePluginAdapterFactory::default()),
-                    Arc::new(LegacyReactionFactory::default()),
-                    Arc::new(ReactionPluginAdapterFactory::default()),
                     Arc::new(QueryReplayFactory::default()),
                     Arc::new(QueryResultsOutletFactory::default()),
-                    Arc::new(WalReplaySourceFactory::default()),
                     Arc::new(ComputationTopologyFactory::default()),
                     Arc::new(super::QueryScheduledSourceFactory::default()),
                 ];

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Recovery policy and error types for checkpoint-based recovery.
+//! Recovery policy for checkpoint-based query recovery.
 //!
 //! See the design doc at
 //! <https://github.com/drasi-project/design-documents/tree/main/drasi-lib/Source-Checkpoints>
@@ -35,49 +35,6 @@ pub enum RecoveryPolicy {
     /// Automatically wipe the query's persistent index and perform a full
     /// re-bootstrap on gap detection. Favors availability over consistency.
     AutoReset,
-}
-
-/// Behavior when a reaction's checkpoint falls behind the query outbox.
-///
-/// Configured per-reaction via `ReactionBaseParams::recovery_policy` or by
-/// overriding `Reaction::default_recovery_policy()`. Unlike the query-side
-/// `RecoveryPolicy`, reactions support an additional `AutoSkipGap` variant.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[repr(u8)]
-pub enum ReactionRecoveryPolicy {
-    /// Fail startup if the outbox cannot satisfy the checkpoint position.
-    /// Requires manual intervention. Favors correctness over availability.
-    #[default]
-    Strict,
-    /// Wipe checkpoint and re-bootstrap from a full snapshot.
-    /// Favors availability; the reaction re-processes everything from scratch.
-    AutoReset,
-    /// Skip the gap and resume from the latest available outbox entry.
-    /// Accepts potential data loss in exchange for minimal disruption.
-    AutoSkipGap,
-}
-
-/// Errors specific to checkpoint-based recovery.
-#[derive(Debug, thiserror::Error)]
-pub enum RecoveryError {
-    /// A persistent query requires all of its sources to support positional
-    /// replay, but one or more do not (e.g., transient HTTP source with WAL
-    /// disabled).
-    #[error("Incompatible source '{source_id}' for persistent query '{query_id}': {reason}")]
-    IncompatibleSource {
-        query_id: crate::ComponentId,
-        source_id: crate::ComponentId,
-        reason: String,
-    },
-
-    /// The `AutoReset` recovery policy fired: the query's index has been
-    /// wiped and a full bootstrap will follow.
-    #[error("Auto-reset triggered for query '{query_id}': {reason}")]
-    AutoResetTriggered {
-        query_id: crate::ComponentId,
-        reason: String,
-    },
 }
 
 #[cfg(test)]
@@ -110,74 +67,6 @@ mod tests {
         for policy in [RecoveryPolicy::Strict, RecoveryPolicy::AutoReset] {
             let yaml = serde_yaml::to_string(&policy).unwrap();
             let back: RecoveryPolicy = serde_yaml::from_str(&yaml).unwrap();
-            assert_eq!(back, policy);
-        }
-    }
-
-    #[test]
-    fn incompatible_source_message() {
-        let err = RecoveryError::IncompatibleSource {
-            query_id: drasi_core_types::ComponentId::try_new(
-                "00000000-0000-0000-0000-00000000002b",
-            )
-            .expect("fixture UUID"),
-            source_id: drasi_core_types::ComponentId::try_new(
-                "00000000-0000-0000-0000-00000000004e",
-            )
-            .expect("fixture UUID"),
-            reason: "no WAL".into(),
-        };
-        let msg = err.to_string();
-        assert!(msg.contains("00000000-0000-0000-0000-00000000002b"));
-        assert!(msg.contains("00000000-0000-0000-0000-00000000004e"));
-        assert!(msg.contains("no WAL"));
-    }
-
-    #[test]
-    fn auto_reset_message() {
-        let err = RecoveryError::AutoResetTriggered {
-            query_id: drasi_core_types::ComponentId::try_new(
-                "00000000-0000-0000-0000-00000000002b",
-            )
-            .expect("fixture UUID"),
-            reason: "gap".into(),
-        };
-        let msg = err.to_string();
-        assert!(msg.contains("00000000-0000-0000-0000-00000000002b"));
-        assert!(msg.contains("gap"));
-    }
-
-    #[test]
-    fn reaction_default_is_strict() {
-        assert_eq!(
-            ReactionRecoveryPolicy::default(),
-            ReactionRecoveryPolicy::Strict
-        );
-    }
-
-    #[test]
-    fn reaction_json_round_trip() {
-        for (policy, expected_json) in [
-            (ReactionRecoveryPolicy::Strict, "\"strict\""),
-            (ReactionRecoveryPolicy::AutoReset, "\"auto_reset\""),
-            (ReactionRecoveryPolicy::AutoSkipGap, "\"auto_skip_gap\""),
-        ] {
-            let json = serde_json::to_string(&policy).unwrap();
-            assert_eq!(json, expected_json);
-            let back: ReactionRecoveryPolicy = serde_json::from_str(&json).unwrap();
-            assert_eq!(back, policy);
-        }
-    }
-
-    #[test]
-    fn reaction_yaml_round_trip() {
-        for policy in [
-            ReactionRecoveryPolicy::Strict,
-            ReactionRecoveryPolicy::AutoReset,
-            ReactionRecoveryPolicy::AutoSkipGap,
-        ] {
-            let yaml = serde_yaml::to_string(&policy).unwrap();
-            let back: ReactionRecoveryPolicy = serde_yaml::from_str(&yaml).unwrap();
             assert_eq!(back, policy);
         }
     }

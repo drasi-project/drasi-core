@@ -11,6 +11,7 @@ use super::*;
 use drasi_core_types::data_value::DataValue;
 use std::collections::{BTreeMap as Map, VecDeque};
 use std::num::NonZeroUsize;
+use std::sync::atomic::Ordering;
 
 type ReadResult<T> = std::result::Result<T, OutputReadError>;
 
@@ -1724,9 +1725,6 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
         Default::default(),
         None,
         None,
-        None,
-        None,
-        None,
     );
     let mut core = DrasiLib::new_with_middleware(Arc::new(config), Arc::new(middleware));
     core.register_query_factory(crate::computation::v1::test_query_factory())
@@ -2124,9 +2122,6 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
             ..Default::default()
         },
         std::collections::HashMap::from([("persistent".into(), provider)]),
-        None,
-        None,
-        None,
         instance_policy,
         Some(crate::indexes::StorageBackendRef::Named(
             "persistent".into(),

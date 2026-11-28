@@ -36,8 +36,7 @@ pub(crate) enum AuthoringOperation {
         generation: ComponentGeneration,
         configuration: crate::config::AssignedQueryConfig,
     },
-    Local {
-        definitions: Vec<crate::computation::runtime::LocalDefinition>,
+    Initial {
         queries: Vec<crate::config::QueryConfig>,
         native: Vec<Arc<crate::computation::instance::PendingComponents>>,
         native_factories: Vec<crate::computation::components::ComponentBatchDeclaration>,
@@ -108,7 +107,6 @@ pub(crate) struct Management {
     running: Arc<RwLock<bool>>,
     confirmed: Arc<AtomicBool>,
     guarantees: ConfigurationStoreGuarantees,
-    constructs_ordinary: bool,
 }
 
 struct ManagementTask {
@@ -197,7 +195,6 @@ struct Driver {
     shutdown: Arc<AtomicBool>,
     factories: FactoryRegistry,
     resolver: Arc<dyn ManagementResourceResolver>,
-    ordinary_resolver: Arc<dyn OrdinaryComponentResolver>,
     runtime: Arc<crate::computation::runtime::Runtime>,
     store: Arc<dyn ConfigurationSession>,
     guarantees: ConfigurationStoreGuarantees,
@@ -272,10 +269,6 @@ impl Management {
         self.guarantees.durable
     }
 
-    pub(crate) fn constructs_ordinary(&self) -> bool {
-        self.constructs_ordinary
-    }
-
     pub(crate) async fn open(
         instance_id: String,
         graph: Arc<InstanceGraph>,
@@ -292,7 +285,6 @@ impl Management {
             .unwrap_or_else(|| Arc::new(super::memory::MemoryConfigStore::default()));
         let guarantees = provider.guarantees();
         guarantees.validate()?;
-        let constructs_ordinary = options.ordinary.constructs_components();
         let store = provider.open(&instance_id).await?;
         let current = match store.load().await {
             Ok(current) => current,
@@ -320,7 +312,6 @@ impl Management {
             shutdown,
             factories: options.factories,
             resolver: options.resources,
-            ordinary_resolver: options.ordinary,
             runtime,
             store,
             guarantees,
@@ -347,7 +338,6 @@ impl Management {
             running,
             confirmed,
             guarantees,
-            constructs_ordinary,
         };
         // Declarations and failures are visible on return, without requiring
         // successful component realization to open a persisted instance.
@@ -474,7 +464,7 @@ impl Management {
                     anyhow::bail!("accepted component {id} could not be declared: {error}");
                 }
                 anyhow::ensure!(
-                    super::ordinary::identities(&self.desired.borrow().desired)
+                    super::declarations::identities(&self.desired.borrow().desired)
                         .iter()
                         .any(|entry| &entry.id == id),
                     "accepted component {id} was removed before declaration"
@@ -576,20 +566,6 @@ impl Management {
             expected,
             request,
             ConfigurationRequest::adding([NewComponentDefinition::Native(definition)]),
-        )
-        .await
-    }
-
-    pub(crate) async fn create_ordinary(
-        &self,
-        expected: u64,
-        request: String,
-        definition: OrdinaryComponentDefinition,
-    ) -> Result<AcceptanceReceipt> {
-        self.apply_configuration(
-            expected,
-            request,
-            ConfigurationRequest::adding([NewComponentDefinition::Ordinary(definition)]),
         )
         .await
     }
@@ -934,7 +910,6 @@ impl Driver {
             external.extend(pending.external_bindings().await?);
         }
         if !retry {
-            self.runtime.validate_local_records(&desired, &provided)?;
             let publication = self.graph.get().await?.control().registry_snapshot();
             for node in &desired.topology.components {
                 if let ComponentConstruction::External { binding } = &node.construction {
@@ -972,7 +947,7 @@ impl Driver {
                 }
                 .into());
             }
-            super::ordinary::validate_transition(&self.current.desired, &desired)?;
+            super::declarations::validate_transition(&self.current.desired, &desired)?;
             if let Err(error) = self
                 .resolver
                 .validate_transition(&self.current.desired.topology, &desired.topology)
@@ -993,7 +968,7 @@ impl Driver {
         let updates = match &prior_receipt {
             Some(receipt) => receipt.updates.clone(),
             None => {
-                self.plan_updates(&desired, &request, &provided, required_transition.as_ref())
+                self.plan_updates(&desired, &request, required_transition.as_ref())
                     .await?
             }
         };
@@ -1016,7 +991,7 @@ impl Driver {
         let admission =
             check_instance_ownership(&control, &self.applied, &desired).and_then(|()| {
                 anyhow::ensure!(
-                    super::ordinary::identities(&desired)
+                    super::declarations::identities(&desired)
                         .iter()
                         .all(|node| node.id.as_str() != self.instance_id),
                     "instance identity is reserved"
@@ -1090,7 +1065,6 @@ impl Driver {
             .iter()
             .chain(&desired.topology.components)
             .map(|node| node.descriptor.id().clone())
-            .chain(desired.ordinary.iter().map(|record| record.id.clone()))
             .chain(desired.queries.iter().map(|record| record.id.clone()))
             .collect();
         let resources = self
@@ -1204,22 +1178,17 @@ impl Driver {
                     ..Default::default()
                 },
             };
-            let ordinary = self
+            let queries = self
                 .runtime
                 .managed_components(
-                    crate::computation::runtime::managed::ManagedRecipes {
-                        ordinary: &configuration.ordinary,
-                        queries: &configuration.queries,
-                    },
+                    &configuration.queries,
                     &configuration.topology,
                     &self.applied,
                     &factories,
-                    self.ordinary_resolver.clone(),
-                    &pending_resources,
                     &self.current.pending_updates,
                 )
                 .await?;
-            crate::computation::runtime::managed::merge(&mut compiled, ordinary)?;
+            crate::computation::runtime::managed::merge(&mut compiled, queries)?;
             compiled.definition.resolve_required_relationships();
             let owners = std::mem::take(&mut self.pending_bindings);
             for pending in &owners {
@@ -1227,9 +1196,7 @@ impl Driver {
                 compiled.bindings.merge(pending.bindings)?;
             }
             let desired = &compiled.definition;
-            let updates = self
-                .update_bindings(configuration, desired, &pending_resources)
-                .await?;
+            let updates = self.update_bindings(configuration, desired).await?;
             let id = &desired.graph_id;
             let mut bindings = compiled.bindings;
             let mut changed_resources = control.retired_resources().await?;
@@ -1260,8 +1227,7 @@ impl Driver {
                     continue;
                 }
                 let Some(configuration) = desired.resource_configurations.get(&resource.id) else {
-                    // Generated ordinary resources carry their constructors/bindings;
-                    // unavailable source bindings remain explicit graph dependencies.
+                    // Generated query resources carry their constructors/bindings.
                     continue;
                 };
                 bindings.resource_constructors.insert(
@@ -1727,7 +1693,7 @@ fn observed_definition(
     desired: &DesiredInstance,
 ) -> Result<Option<DesiredTopology>> {
     let publication = control.registry_snapshot();
-    let mut ids: BTreeSet<_> = super::ordinary::identities(desired)
+    let mut ids: BTreeSet<_> = super::declarations::identities(desired)
         .into_iter()
         .map(|identity| identity.id)
         .collect();
@@ -1862,15 +1828,7 @@ pub(super) fn normalize_for_store(
         );
         canonical_graph(topology);
     }
-    super::ordinary::normalize(&mut desired)?;
-    anyhow::ensure!(
-        !guarantees.requires_reconstructible_definitions
-            || desired
-                .ordinary
-                .iter()
-                .all(|record| !matches!(record.component, OrdinaryComponent::ProcessLocal { .. })),
-        "process-local definitions are not reconstructible"
-    );
+    super::declarations::normalize(&mut desired)?;
     Ok(desired)
 }
 
@@ -1886,7 +1844,7 @@ fn check_instance_ownership(
         .iter()
         .map(|node| node.descriptor.id())
         .collect();
-    for identity in super::ordinary::identities(desired) {
+    for identity in super::declarations::identities(desired) {
         if current.desired.component_by_id(&identity.id).is_some() && !owned.contains(&identity.id)
         {
             control.check_new_component(&identity.id, &identity.name, true)?;

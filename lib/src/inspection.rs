@@ -770,39 +770,6 @@ impl InspectionAPI {
             .map_err(|error| classify_component_error(error, "query", query_id, "get_metrics"))
     }
 
-    /// Get per-reaction metrics for a specific reaction.
-    ///
-    /// Returns a map from query_id to its `ReactionMetricsSnapshot`.
-    ///
-    /// # Errors
-    /// Returns `DrasiError::ComponentNotFound` if the reaction does not exist.
-    /// Returns `DrasiError::InvalidState` if the system is not initialized.
-    pub async fn get_reaction_metrics_by_id(
-        &self,
-        reaction_id: &ComponentId,
-    ) -> crate::error::Result<
-        std::collections::HashMap<ComponentId, crate::metrics::ReactionMetricsSnapshot>,
-    > {
-        self.state_guard.require_initialized()?;
-        self.computation
-            .reaction_metrics(reaction_id)
-            .await
-            .map_err(|error| {
-                classify_component_error(error, "reaction", reaction_id, "get_metrics")
-            })
-    }
-
-    /// Get global lifecycle metrics.
-    ///
-    /// # Errors
-    /// Returns `DrasiError::InvalidState` if the system is not initialized.
-    pub async fn get_lifecycle_metrics(
-        &self,
-    ) -> crate::error::Result<crate::metrics::LifecycleMetricsSnapshot> {
-        self.state_guard.require_initialized()?;
-        Ok(self.computation.lifecycle_metrics.snapshot())
-    }
-
     pub async fn get_source_info_by_name(
         &self,
         name: &ComponentName,
@@ -1012,19 +979,6 @@ impl InspectionAPI {
         self.state_guard.require_initialized()?;
         let id = self.computation.component_id_by_name(name, Some("query"))?;
         self.get_query_output_metrics_by_id(&id).await
-    }
-
-    pub async fn get_reaction_metrics_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> crate::error::Result<
-        std::collections::HashMap<ComponentId, crate::metrics::ReactionMetricsSnapshot>,
-    > {
-        self.state_guard.require_initialized()?;
-        let id = self
-            .computation
-            .component_id_by_name(name, Some("reaction"))?;
-        self.get_reaction_metrics_by_id(&id).await
     }
 }
 

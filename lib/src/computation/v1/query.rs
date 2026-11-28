@@ -493,7 +493,7 @@ impl ComponentFactory for ContinuousQueryFactory {
                     }
                     .into());
                 }
-                super::plugin_services::validate_service(
+                validate_service(
                     spec,
                     resources,
                     "backend",
@@ -623,4 +623,32 @@ impl ComponentFactory for ContinuousQueryFactory {
         let construction = super::QueryConstruction::prepare(context)?;
         self.constructor.create_query(construction).await
     }
+}
+
+/// Check that a declared service dependency binds the same instance its host holds.
+fn validate_service<T: std::any::Any + Send + Sync, S: ?Sized>(
+    spec: &ComponentSpecification,
+    resources: &BTreeMap<super::ResourceId, super::ResourceHandle>,
+    name: &str,
+    expected: Option<&Arc<S>>,
+    inner: impl Fn(&T) -> &Arc<S>,
+) -> anyhow::Result<()> {
+    let ids = spec
+        .dependencies
+        .get(name)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    match (expected, ids) {
+        (Some(expected), [id]) => {
+            if let Some(handle) = resources.get(id) {
+                let resource = handle.get::<T>()?;
+                if !Arc::ptr_eq(expected, inner(resource.as_ref())) {
+                    anyhow::bail!("service dependency {name} differs from its host");
+                }
+            }
+        }
+        (None, []) => {}
+        _ => anyhow::bail!("service dependency {name} must match its host"),
+    }
+    Ok(())
 }

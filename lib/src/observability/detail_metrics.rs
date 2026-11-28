@@ -165,6 +165,7 @@ struct ProgressState {
 pub(crate) struct QueryProgressObservations(Mutex<ProgressState>);
 
 impl QueryProgressObservations {
+    #[cfg(test)]
     pub(crate) fn bind(
         &self,
         subscription: &Arc<ReactionSubscriptionMetrics>,
@@ -220,9 +221,6 @@ pub(crate) struct ReactionSubscriptionMetrics {
     config: GraphTelemetry,
     labels: Vec<(String, String)>,
     rows: Counter,
-    dedup: Counter,
-    gaps: Counter,
-    recovery: [Counter; 3],
     checkpoint: Mutex<CheckpointState>,
 }
 
@@ -233,6 +231,7 @@ impl ReactionSubscriptionMetrics {
             .allows_metric("drasi.reaction.checkpoint_lag_events")
     }
 
+    #[cfg(test)]
     pub(crate) fn new(
         owner: &Arc<ComponentObservations>,
         config: &GraphTelemetry,
@@ -246,31 +245,13 @@ impl ReactionSubscriptionMetrics {
             })?;
         let labels =
             vec![("reaction_id".into(), reaction.to_string()), ("query_id".into(), query.into())];
-        let mut recovery = [Counter::noop(), Counter::noop(), Counter::noop()];
-        for (handle, policy) in recovery
-            .iter_mut()
-            .zip(["strict", "auto_reset", "auto_skip_gap"])
-        {
-            let mut labels = labels.clone();
-            labels.push(("policy".into(), policy.into()));
-            *handle = config
-                .register("drasi.reaction.recovery_triggers", labels)?
-                .counter()?;
-        }
         Ok(Arc::new(Self {
             owner: Arc::downgrade(owner),
             config: config.clone(),
             rows: config
                 .register("drasi.reaction.results_processed", labels.clone())?
                 .counter()?,
-            dedup: config
-                .register("drasi.reaction.dedup_skips", labels.clone())?
-                .counter()?,
-            gaps: config
-                .register("drasi.reaction.gaps_detected", labels.clone())?
-                .counter()?,
             labels,
-            recovery,
             checkpoint: Mutex::new(CheckpointState::default()),
         }))
     }
@@ -284,29 +265,7 @@ impl ReactionSubscriptionMetrics {
         }
     }
 
-    pub(crate) fn dedup(&self) {
-        if let Some(owner) = self.owner.upgrade() {
-            owner.update(|| self.dedup.increment(1));
-        }
-    }
-
-    pub(crate) fn gap(&self) {
-        if let Some(owner) = self.owner.upgrade() {
-            owner.update(|| self.gaps.increment(1));
-        }
-    }
-
-    pub(crate) fn recovery(&self, policy: crate::recovery::ReactionRecoveryPolicy) {
-        let index = match policy {
-            crate::recovery::ReactionRecoveryPolicy::Strict => 0,
-            crate::recovery::ReactionRecoveryPolicy::AutoReset => 1,
-            crate::recovery::ReactionRecoveryPolicy::AutoSkipGap => 2,
-        };
-        if let Some(owner) = self.owner.upgrade() {
-            owner.update(|| self.recovery[index].increment(1));
-        }
-    }
-
+    #[cfg(test)]
     fn bind_epoch(&self, epoch: QueryEpoch) -> Result<(), TelemetryError> {
         let mut state = self
             .checkpoint
@@ -328,6 +287,7 @@ impl ReactionSubscriptionMetrics {
         self.publish_lag(&mut state)
     }
 
+    #[cfg(test)]
     pub(crate) fn checkpoint(&self, sequence: u64, config_hash: u64) -> Result<(), TelemetryError> {
         let mut state = self
             .checkpoint

@@ -16,7 +16,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, OnceLock, RwLock, Weak,
+        Arc, RwLock,
     },
 };
 
@@ -211,170 +211,11 @@ impl ConsumerProgressStore for MemoryConsumerProgress {
     }
 }
 
-/// A graph/consumer-scoped view over an explicitly supplied state store.
-/// Handler side effects and checkpoint persistence are not one external transaction.
-/// Views sharing the same provider and partition serialize writes in-process.
-/// Unidentified legacy records and unknown versions fail instead of seeding a cursor.
-pub struct StateStoreConsumerProgress {
-    provider: Arc<dyn crate::state_store::StateStoreProvider>,
-    partition: crate::StorePartition,
-    lock: Arc<Mutex<()>>,
-}
-
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckpointRecord {
     version: u32,
     checkpoint: ConsumerCheckpoint,
-}
-
-fn state_store_lock(
-    provider: &Arc<dyn crate::state_store::StateStoreProvider>,
-    partition: &crate::StorePartition,
-) -> anyhow::Result<Arc<Mutex<()>>> {
-    type Locks = HashMap<(usize, crate::StorePartition), Weak<Mutex<()>>>;
-    static LOCKS: OnceLock<std::sync::Mutex<Locks>> = OnceLock::new();
-    let mut locks = LOCKS
-        .get_or_init(Default::default)
-        .lock()
-        .map_err(|_| anyhow::anyhow!("consumer progress lock registry poisoned"))?;
-    locks.retain(|_, lock| lock.strong_count() > 0);
-    let key = (
-        Arc::as_ptr(provider) as *const () as usize,
-        partition.to_owned(),
-    );
-    if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
-        return Ok(lock);
-    }
-    let lock = Arc::new(Mutex::new(()));
-    locks.insert(key, Arc::downgrade(&lock));
-    Ok(lock)
-}
-
-impl StateStoreConsumerProgress {
-    pub fn new(
-        graph: &str,
-        consumer: &super::ComponentId,
-        provider: Arc<dyn crate::state_store::StateStoreProvider>,
-    ) -> anyhow::Result<Self> {
-        super::data::validate_identifier("graph", graph)?;
-        let encode = |value: &str| {
-            value
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        };
-        let partition = crate::StorePartition::Component {
-            scope: crate::StorageScope::new(format!("computation-consumer:{}", encode(graph))),
-            id: consumer.clone(),
-        };
-        let lock = state_store_lock(&provider, &partition)?;
-        Ok(Self {
-            provider,
-            partition,
-            lock,
-        })
-    }
-    async fn read(&self, key: &str) -> anyhow::Result<Option<u64>> {
-        self.provider
-            .get(&self.partition, key)
-            .await?
-            .map(|bytes| {
-                Ok(u64::from_be_bytes(bytes.try_into().map_err(|_| {
-                    ConsumerRecoveryError::InvalidCheckpoint("invalid producer sequence".into())
-                })?))
-            })
-            .transpose()
-    }
-
-    async fn write_checkpoint(
-        &self,
-        query: &super::ComponentId,
-        checkpoint: ConsumerCheckpoint,
-    ) -> anyhow::Result<()> {
-        self.provider
-            .set(
-                &self.partition,
-                &format!("handled:{query}"),
-                serde_json::to_vec(&CheckpointRecord {
-                    version: 2,
-                    checkpoint,
-                })?,
-            )
-            .await?;
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl ConsumerProgressStore for StateStoreConsumerProgress {
-    fn durability(&self) -> drasi_core::computation::StorageDurability {
-        self.provider.durability()
-    }
-
-    async fn load(&self, query: &super::ComponentId) -> anyhow::Result<Option<ConsumerCheckpoint>> {
-        self.provider
-            .get(&self.partition, &format!("handled:{query}"))
-            .await?
-            .map(|bytes| {
-                if bytes.len() == 16 {
-                    return Err(ConsumerRecoveryError::InvalidCheckpoint(
-                        "unidentified legacy cursor requires explicit removal".into(),
-                    )
-                    .into());
-                }
-                let record: CheckpointRecord = serde_json::from_slice(&bytes)
-                    .map_err(|error| ConsumerRecoveryError::InvalidCheckpoint(error.to_string()))?;
-                if record.version != 2 {
-                    return Err(ConsumerRecoveryError::InvalidCheckpoint(format!(
-                        "unsupported record version {}",
-                        record.version
-                    ))
-                    .into());
-                }
-                record.checkpoint.validate(query)?;
-                Ok(record.checkpoint)
-            })
-            .transpose()
-    }
-    async fn commit_handled(
-        &self,
-        query: &super::ComponentId,
-        checkpoint: ConsumerCheckpoint,
-    ) -> anyhow::Result<()> {
-        checkpoint.validate(query)?;
-        let _lock = self.lock.lock().await;
-        validate_commit(self.load(query).await?.as_ref(), &checkpoint, false)?;
-        self.write_checkpoint(query, checkpoint).await
-    }
-    async fn commit_recovery(
-        &self,
-        query: &super::ComponentId,
-        previous: Option<ConsumerCheckpoint>,
-        checkpoint: ConsumerCheckpoint,
-    ) -> anyhow::Result<()> {
-        checkpoint.validate(query)?;
-        let _lock = self.lock.lock().await;
-        if self.load(query).await? != previous {
-            return Err(ConsumerRecoveryError::CheckpointConflict.into());
-        }
-        validate_commit(previous.as_ref(), &checkpoint, true)?;
-        self.write_checkpoint(query, checkpoint).await
-    }
-    async fn allocate_sequence(&self, stream: &StreamId) -> anyhow::Result<u64> {
-        let _lock = self.lock.lock().await;
-        let key = format!("producer:{stream}");
-        let sequence = self
-            .read(&key)
-            .await?
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("replay sequence exhausted"))?;
-        self.provider
-            .set(&self.partition, &key, sequence.to_be_bytes().to_vec())
-            .await?;
-        Ok(sequence)
-    }
 }
 
 /// Consumer progress kept in a computation index provider (for example

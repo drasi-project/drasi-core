@@ -95,13 +95,14 @@ pub struct ShutdownOutcome {
 /// use drasi_lib::{DrasiLib, Query};
 ///
 /// # async fn example(
-/// #     my_source: impl drasi_lib::Source + 'static,
-/// #     my_reaction: impl drasi_lib::Reaction + 'static,
+/// #     components: drasi_lib::computation::v1::ComponentBatch,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// // `components` holds an "events" source and a "notifications" reaction
+/// // reading "my-query", e.g. built-in application components or plugins.
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
 ///     .with_allow_external_component_ids(true)
-///     .with_source(drasi_lib::ComponentName::try_new("events")?, my_source)  // Pre-built source instance
+///     .with_components(components)
 ///     .with_query(
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n:Person) RETURN n.name, n.age")
@@ -109,7 +110,6 @@ pub struct ShutdownOutcome {
 ///             .auto_start(true)
 ///             .build()?
 ///     )
-///     .with_reaction(drasi_lib::ComponentName::try_new("notifications")?, my_reaction)  // Pre-built reaction instance
 ///     .build()
 ///     .await?;
 ///
@@ -132,7 +132,9 @@ pub struct ShutdownOutcome {
 /// ```no_run
 /// use drasi_lib::{DrasiLib, Query};
 ///
-/// # async fn example(new_source_instance: impl drasi_lib::Source + 'static) -> Result<(), Box<dyn std::error::Error>> {
+/// # async fn example(
+/// #     new_source: drasi_lib::computation::v1::ComponentBatch,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let core = DrasiLib::builder()
 ///     .with_id("dynamic-server")
 ///     .with_allow_external_component_ids(true)
@@ -141,8 +143,8 @@ pub struct ShutdownOutcome {
 ///
 /// core.start().await?;
 ///
-/// // Add components at runtime
-/// core.add_source(drasi_lib::ComponentName::try_new("new-source")?, new_source_instance).await?;
+/// // Add components at runtime; `new_source` declares a source named "new-source"
+/// core.add_components(new_source).await?;
 ///
 /// core.add_query(
 ///     Query::cypher(drasi_lib::ComponentName::try_new("new-query")?)
@@ -188,9 +190,9 @@ pub struct ShutdownOutcome {
 pub struct DrasiLib {
     pub(crate) config: Arc<RuntimeConfig>,
     observability: crate::observability::RuntimeObservability,
-    pub(crate) source_manager: Arc<crate::sources::SourceManager>,
+    pub(crate) source_manager: Arc<crate::managers::SourceManager>,
     pub(crate) query_manager: Arc<QueryManager>,
-    pub(crate) reaction_manager: Arc<crate::reactions::ReactionManager>,
+    pub(crate) reaction_manager: Arc<crate::managers::ReactionManager>,
     pub(crate) running: Arc<RwLock<bool>>,
     pub(crate) is_shutdown: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) state_guard: StateGuard,
@@ -250,22 +252,12 @@ impl DrasiLib {
         config: Arc<RuntimeConfig>,
         middleware_registry: Arc<MiddlewareTypeRegistry>,
     ) -> Self {
-        Self::new_with_services(config, middleware_registry, None)
-    }
-
-    #[cfg(test)]
-    fn new_with_services(
-        config: Arc<RuntimeConfig>,
-        middleware_registry: Arc<MiddlewareTypeRegistry>,
-        wal: Option<Arc<dyn crate::wal::WalProvider>>,
-    ) -> Self {
-        Self::new_with_observability(config, middleware_registry, wal, Default::default())
+        Self::new_with_observability(config, middleware_registry, Default::default())
     }
 
     pub(crate) fn new_with_observability(
         config: Arc<RuntimeConfig>,
         middleware_registry: Arc<MiddlewareTypeRegistry>,
-        wal: Option<Arc<dyn crate::wal::WalProvider>>,
         observability: crate::observability::RuntimeObservability,
     ) -> Self {
         let log_registry = observability
@@ -281,14 +273,13 @@ impl DrasiLib {
             config.clone(),
             middleware_registry.clone(),
             log_registry.clone(),
-            wal,
             observability.clone(),
         );
-        let source_manager = Arc::new(crate::sources::SourceManager::new(
+        let source_manager = Arc::new(crate::managers::SourceManager::new(
             computation_runtime.clone(),
         ));
         let query_manager = Arc::new(QueryManager::new(computation_runtime.clone()));
-        let reaction_manager = Arc::new(crate::reactions::ReactionManager::new(
+        let reaction_manager = Arc::new(crate::managers::ReactionManager::new(
             computation_runtime.clone(),
         ));
         let state_guard = StateGuard::new();
@@ -951,12 +942,12 @@ impl DrasiLib {
     }
 
     /// Access graph-backed source operations without creating another runtime.
-    pub fn source_manager(&self) -> &crate::sources::SourceManager {
+    pub fn source_manager(&self) -> &crate::managers::SourceManager {
         &self.source_manager
     }
 
     /// Access graph-backed reaction operations without creating another runtime.
-    pub fn reaction_manager(&self) -> &crate::reactions::ReactionManager {
+    pub fn reaction_manager(&self) -> &crate::managers::ReactionManager {
         &self.reaction_manager
     }
 
@@ -1048,9 +1039,8 @@ impl DrasiLib {
 
     /// Create a builder for configuring a new DrasiLib instance.
     ///
-    /// The builder provides a fluent API for adding queries and source/reaction instances.
-    /// Note: Sources and reactions are now instance-based. Use `with_source()` and `with_reaction()`
-    /// to add pre-built instances.
+    /// The builder provides a fluent API for adding queries and graph components
+    /// (sources, transformers and reactions) through `with_components()`.
     ///
     /// # Example
     /// ```no_run
@@ -1065,8 +1055,6 @@ impl DrasiLib {
     ///             .from_input_by_name(drasi_lib::ComponentName::try_new("events")?)
     ///             .build()?
     ///     )
-    ///     // Use .with_source(crate::Source::id(&source_instance).to_owned(), source_instance) and .with_reaction(crate::Reaction::id(&reaction_instance).to_owned(), reaction_instance)
-    ///     // for pre-built source and reaction instances
     ///     .build()
     ///     .await?;
     ///
@@ -1820,24 +1808,6 @@ mod tests {
             assert!(
                 !reaction.auto_start,
                 "Reaction auto_start should be captured as false"
-            );
-        }
-
-        #[tokio::test]
-        async fn snapshot_source_without_bootstrap_has_none() {
-            let core = build_core_with_components().await;
-
-            let snapshot = core.snapshot_configuration().await.unwrap();
-
-            let src = snapshot
-                .sources
-                .iter()
-                .find(|s| s.name.as_str() == "pg-source")
-                .expect("pg-source should be in snapshot");
-
-            assert!(
-                src.bootstrap_provider.is_none(),
-                "Source without bootstrap should have bootstrap_provider=None"
             );
         }
 

@@ -1,21 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-#![cfg(test)]
+#![cfg(all(test, feature = "otel-context"))]
 
 mod computation_support;
-#[cfg(feature = "otel-context")]
 #[path = "query_support/mod.rs"]
 mod query_support;
 
-use drasi_lib::{
-    channels::{
-        BroadcastChangeDispatcher, ChangeDispatcher, ChangeMessage, ChannelChangeDispatcher,
-        PriorityQueue, ReplayThenLiveReceiver, SourceEvent, SourceEventWrapper,
-    },
-    observability::{ExecutionContext, ExecutionScope, TraceContextV1},
-};
-use std::{collections::VecDeque, sync::Arc};
+use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContextV1};
+use std::sync::Arc;
 
 fn id(name: &str) -> drasi_lib::ComponentId {
     computation_support::component(match name {
@@ -31,95 +24,6 @@ fn context(id: u8, sampled: bool) -> ExecutionContext {
     ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], u8::from(sampled), None).unwrap())
 }
 
-fn event(sequence: u64) -> Arc<SourceEventWrapper> {
-    Arc::new(SourceEventWrapper::new(
-        id("source"),
-        SourceEvent::Change(drasi_core::models::SourceChange::Delete {
-            metadata: drasi_core::models::ElementMetadata {
-                reference: drasi_core::models::ElementReference::new(
-                    "source",
-                    &sequence.to_string(),
-                ),
-                labels: Arc::from([]),
-                effective_from: sequence,
-            },
-        }),
-        chrono::Utc::now(),
-        sequence,
-    ))
-}
-
-#[tokio::test]
-async fn ordinary_dispatch_and_replay_keep_only_live_context() -> anyhow::Result<()> {
-    use drasi_lib::channels::ChangeReceiver;
-    for dispatcher in [
-        Box::new(ChannelChangeDispatcher::new(1)) as Box<dyn ChangeDispatcher<SourceEventWrapper>>,
-        Box::new(BroadcastChangeDispatcher::new(1)),
-    ] {
-        let live = dispatcher.create_receiver().await?;
-        ExecutionScope::new(context(1, false))
-            .scope(dispatcher.dispatch_change(event(2)))
-            .await?;
-        let mut receiver = ReplayThenLiveReceiver::new(VecDeque::from([event(1)]), live);
-        assert!(receiver.recv_message().await?.execution_context.is_empty());
-        assert_eq!(
-            receiver.recv_message().await?.execution_context,
-            context(1, false)
-        );
-        dispatcher
-            .dispatch_message(ChangeMessage::new(event(3), Default::default()))
-            .await?;
-        assert!(receiver.recv_message().await?.execution_context.is_empty());
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn priority_queue_context_is_not_an_ordering_key_or_persisted_payload() {
-    let queue = PriorityQueue::new(2);
-    let first = event(1);
-    let original = first.clone();
-    queue
-        .enqueue_message_wait(ChangeMessage::new(event(2), context(2, true)))
-        .await;
-    queue
-        .enqueue_message_wait(ChangeMessage::new(first, context(1, false)))
-        .await;
-    let first = queue.dequeue_message().await;
-    assert_eq!(first.payload.sequence, 1);
-    assert_eq!(first.execution_context, context(1, false));
-    assert!(Arc::ptr_eq(&first.payload, &original));
-    assert_eq!(
-        queue.dequeue_message().await.execution_context,
-        context(2, true)
-    );
-    assert_eq!(queue.depth().await, 0);
-}
-
-#[tokio::test]
-async fn blocked_ordinary_enqueue_keeps_the_waiting_items_context() {
-    let queue = PriorityQueue::new(1);
-    queue
-        .enqueue_message_wait(ChangeMessage::new(event(1), context(1, true)))
-        .await;
-    {
-        let waiting = ExecutionScope::new(context(2, false)).scope(queue.enqueue_wait(event(2)));
-        tokio::pin!(waiting);
-        assert!(futures::poll!(&mut waiting).is_pending());
-        assert_eq!(
-            queue.dequeue_message().await.execution_context,
-            context(1, true)
-        );
-        waiting.await;
-    }
-    let message = queue.dequeue_message().await;
-    assert_eq!(message.execution_context, context(2, false));
-    assert_eq!(message.payload.sequence, 2);
-    queue.enqueue_wait(event(3)).await;
-    assert!(queue.dequeue_message().await.execution_context.is_empty());
-}
-
-#[cfg(feature = "otel-context")]
 mod traces {
     use super::*;
     use async_trait::async_trait;

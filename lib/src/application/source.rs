@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Graph-polled, in-process application input without a SourceBase or dispatcher.
+//! Graph-polled, in-process application input.
 
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 

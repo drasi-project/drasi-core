@@ -509,17 +509,13 @@ pub enum ResourceRole {
     IndexBackend,
     SecretStore,
     StateStore,
-    Wal,
     Pipe,
     Checkpoint,
     Outbox,
     LiveResults,
     FutureQueue,
-    LegacySource,
-    SourceSubscription,
     QueryCatalog,
     OutputCatalogue,
-    LegacyReaction,
     Component,
 }
 

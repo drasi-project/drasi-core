@@ -758,6 +758,7 @@ async fn prepare(
     secrets: MemorySecrets,
 ) -> Result<ComponentBatch> {
     let resolver = Arc::new(host_resources(secrets).await?);
+    let instance = core.get_current_config().await?.id;
     let mut bindings = TopologyBindings {
         factories,
         ..Default::default()
@@ -767,7 +768,7 @@ async fn prepare(
             specification.id.clone(),
             drasi_lib::management::resource_constructor(
                 resolver.clone(),
-                core.computation_plugin_services()?.scope.to_string(),
+                instance.clone(),
                 definition.graph_id.clone(),
                 specification.clone(),
                 definition.resource_configurations[&specification.id].clone(),

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::schema::{NodeSchema, SourceSchema};
+use std::sync::atomic::Ordering;
 
 #[derive(Debug, thiserror::Error)]
 #[error("native catalog discovery failed")]
@@ -302,13 +303,6 @@ async fn discovery() {
             |entry| entry.name == crate::ComponentName::try_new("native").unwrap()
                 && entry.status == ComponentStatus::Running
         ));
-    assert!(core
-        .source_instance(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
-                .expect("fixture UUID")
-        )
-        .await
-        .is_err());
     assert_eq!(
         core.get_source_info_by_name(
             &drasi_core_types::ComponentName::try_new("native").expect("fixture component name")
@@ -1456,7 +1450,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
     assert_eq!(current.operation, captured.operation);
     assert!(observations
         .iter()
-        .any(|observation| observation.stage == "ordinary-fallback-completed"));
+        .any(|observation| observation.stage == "no-reader"));
     assert!(!observations
         .iter()
         .any(|observation| observation.stage == "currency-rejected"));

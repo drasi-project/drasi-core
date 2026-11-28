@@ -16,13 +16,9 @@ pub use transitions::{
 };
 mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
-mod ordinary;
+mod declarations;
 mod queries;
 mod updates;
-pub use ordinary::{
-    OrdinaryComponent, OrdinaryComponentDefinition, OrdinaryComponentRecord,
-    OrdinaryComponentResolver, OrdinaryComponentUpdateContext, ProcessLocalComponentKind,
-};
 pub use queries::{QueryDefinition, QueryRecord};
 pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
 
@@ -62,10 +58,6 @@ pub struct ComponentDefinition {
 pub struct DesiredInstance {
     pub version: u32,
     pub topology: DesiredTopology,
-    /// Ordinary recipes, including pending and failed declarations. These are
-    /// authoritative settings, not snapshots of constructed plugin objects.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ordinary: Vec<OrdinaryComponentRecord>,
     /// Query recipes, including pending and failed declarations. The registered
     /// query factory compiles them; they are not snapshots of constructed queries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -81,7 +73,6 @@ impl Default for DesiredInstance {
         Self {
             version: 2,
             retirement: None,
-            ordinary: Vec::new(),
             queries: Vec::new(),
             topology: crate::computation::v1::ComputationGraph::empty(
                 crate::computation::components::INSTANCE_GRAPH_ID,
@@ -103,7 +94,6 @@ impl From<DesiredTopology> for DesiredInstance {
             version: 2,
             topology,
             retirement: None,
-            ordinary: Vec::new(),
             queries: Vec::new(),
         }
     }
@@ -221,7 +211,6 @@ pub struct ManagementOptions {
     pub factories: FactoryRegistry,
     pub resources: Arc<dyn ManagementResourceResolver>,
     pub store: Option<Arc<dyn ConfigurationStore>>,
-    pub ordinary: Arc<dyn OrdinaryComponentResolver>,
 }
 
 impl Default for ManagementOptions {
@@ -230,7 +219,6 @@ impl Default for ManagementOptions {
             factories: FactoryRegistry::standard(),
             resources: Arc::new(NoManagementResources),
             store: None,
-            ordinary: Arc::new(ordinary::NoOrdinaryComponents),
         }
     }
 }
@@ -327,19 +315,6 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Assign and accept an ordinary recipe before construction. Retry the same
-    /// request ID and original input to recover its original UUID/receipt.
-    pub async fn create_managed_ordinary_component(
-        &self,
-        expected_revision: u64,
-        request_id: impl Into<String>,
-        definition: OrdinaryComponentDefinition,
-    ) -> crate::Result<AcceptanceReceipt> {
-        self.management()?
-            .create_ordinary(expected_revision, request_id.into(), definition)
-            .await
-            .map_err(Into::into)
-    }
     /// Assign and accept a query recipe before construction. Retry the same
     /// request ID and original input to recover its original UUID/receipt.
     pub async fn create_managed_query(
@@ -372,14 +347,6 @@ impl crate::DrasiLib {
     /// Whether this instance has initialized its configuration owner.
     pub fn has_managed_configuration(&self) -> bool {
         self.management.get().is_some()
-    }
-
-    /// Whether ordinary sources and reactions are constructed from managed
-    /// definitions, so they can be created and updated by definition.
-    pub fn constructs_ordinary_components(&self) -> bool {
-        self.management
-            .get()
-            .is_some_and(Management::constructs_ordinary)
     }
 
     /// Whether accepted configuration is backed by an external durable store.

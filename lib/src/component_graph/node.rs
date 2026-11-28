@@ -18,11 +18,6 @@ use std::collections::HashMap;
 use crate::component_events::{ComponentStatus, ComponentType};
 use crate::{computation::v1::GraphEntityId, ComponentName};
 
-// Preserve existing plugin import paths without owning their status protocol.
-pub use crate::channels::{
-    ComponentStatusHandle, ComponentUpdate, ComponentUpdateReceiver, ComponentUpdateSender,
-};
-
 // ============================================================================
 // Graph Type Definitions
 // ============================================================================

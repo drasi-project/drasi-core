@@ -310,7 +310,6 @@ async fn relationship_direction() -> Result<()> {
                 None,
             )
             .await?;
-        assert!(app.core.borrow_computation_source_by_id(&drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000071").expect("fixture UUID")).await.is_err());
         let expected = BTreeSet::from([
             app.source.id().clone(),
             forward.id.clone(),
@@ -331,9 +330,6 @@ async fn relationship_direction() -> Result<()> {
                 .collect::<BTreeSet<_>>(),
             expected
         );
-        assert!(!app.core.computation_control()?.desired_snapshot().specifications.values().any(
-            |spec| spec.implementation == SourcePluginAdapterFactory::default().descriptor().implementation
-        ));
         for (id, name) in [("alice", "Alice"), ("bob", "Bob")] {
             app.input
                 .send_node_insert(

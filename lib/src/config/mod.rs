@@ -31,6 +31,6 @@ pub use schema::*;
 
 // Re-export snapshot types
 pub use snapshot::{
-    BootstrapSnapshot, ComponentConfigurationUnavailable, ConfigurationSnapshot,
-    QueryConfigurationSnapshot, ReactionSnapshot, SourceSnapshot,
+    ComponentConfigurationUnavailable, ConfigurationSnapshot, QueryConfigurationSnapshot,
+    ReactionSnapshot, SourceSnapshot,
 };

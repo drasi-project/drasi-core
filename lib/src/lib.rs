@@ -22,15 +22,15 @@
 //!
 //! | Task | Start here |
 //! |---|---|
-//! | Embed Drasi and configure ordinary queries | [`DrasiLib`], [`DrasiLibBuilder`], [`Query`], [`config`] |
-//! | Assemble in-process native components | [`computation::v1`]: component traits, factories, ports, resources and graph control |
+//! | Embed Drasi and configure queries | [`DrasiLib`], [`DrasiLibBuilder`], [`Query`], [`config`] |
+//! | Assemble in-process components | [`computation::v1`]: component traits, factories, ports, resources and graph control |
 //! | Exchange data with application code in process | [`application`]: built-in source, reaction and bootstrap provider |
 //! | Read component state, logs or events | [`component_graph::ComponentGraphView`], [`observability`], [`metrics`] |
-//! | Supply host-owned storage or configuration services | [`indexes`], [`management`], [`state_store`], [`wal`] |
-//! | Maintain an ordinary Source/Reaction plugin | [`sources`], [`reactions`], [`bootstrap`], [`channels`], [`context`] |
+//! | Supply host-owned storage or configuration services | [`indexes`], [`management`] |
 //!
-//! A dynamically loaded **native plugin** implements the traits in the
-//! [native plugin SDK](https://docs.rs/drasi-computation-plugin-sdk), not this
+//! Sources, reactions, bootstrap providers, secret stores, identity providers
+//! and index providers are plugins. A plugin implements the traits in the
+//! [plugin SDK](https://docs.rs/drasi-computation-plugin-sdk), not this
 //! crate's graph-owning traits. Its shared messages and codecs come from
 //! [`drasi_computation_contracts`]; values come from `drasi-core-types`.
 //! The Host SDK connects those plugin operations to this runtime. Do not pass
@@ -47,33 +47,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! ### Existing ordinary plugin interfaces
+//! ### Selecting components
 //!
-//! Ordinary [`Source`], [`Reaction`] and [`BootstrapProvider`] contracts remain
-//! available while native migration proceeds. Their base helpers and contexts
-//! are documented in the corresponding modules; they are not the native
-//! dynamic-plugin interface. The old import paths and root exports are identical:
-//!
-//! ```
-//! use drasi_lib::{BootstrapProvider, Reaction, Source};
-//!
-//! fn source_api<T: Source + ?Sized>(value: &T) {
-//!     fn same_trait<T: drasi_lib::sources::Source + ?Sized>(_: &T) {}
-//!     same_trait(value);
-//! }
-//! fn reaction_api<T: Reaction + ?Sized>(value: &T) {
-//!     fn same_trait<T: drasi_lib::reactions::Reaction + ?Sized>(_: &T) {}
-//!     same_trait(value);
-//! }
-//! fn bootstrap_api<T: BootstrapProvider + ?Sized>(value: &T) {
-//!     fn same_trait<T: drasi_lib::bootstrap::BootstrapProvider + ?Sized>(_: &T) {}
-//!     same_trait(value);
-//! }
-//! ```
-//!
-//! ### Selecting ordinary components
-//!
-//! Ordinary source, query and reaction `_by_name` methods take `&ComponentName` and select the
+//! Source, query and reaction `_by_name` methods take `&ComponentName` and select the
 //! exact current component name. A name whose text looks like a UUID is still a
 //! name; these methods never parse or fall back to an identity. The name is
 //! resolved once before the operation awaits, so a later rename or reuse of the
@@ -117,7 +93,7 @@
 //!
 //! ## Error Handling
 //!
-//! Ordinary [`DrasiLib`] operations use [`error::Result`], which carries
+//! [`DrasiLib`] operations use [`error::Result`], which carries
 //! [`DrasiError`]. Use [`DrasiError::classification`] for the public category and
 //! [`DrasiError::downcast_ref`] for retained typed causes. Graph APIs expose
 //! [`computation::v1::GraphError`] and plugin/provider traits use their documented
@@ -142,23 +118,11 @@ pub mod builder;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 
-/// Runtime context types for plugin service injection
-pub mod context;
-
 /// Component lifecycle status and status-change events.
 pub mod component_events;
 
 /// Owned background workers: spawning, cancellation and joined cleanup.
 pub mod workers;
-
-/// State store provider for persistent plugin state
-pub mod state_store;
-
-/// Secret store provider for resolving named secrets at runtime
-pub mod secret_store;
-
-/// Write-Ahead Log plugin contract for transient source crash recovery
-pub mod wal;
 
 /// Error types for drasi-lib
 pub mod error;
@@ -170,19 +134,14 @@ pub mod computation;
 /// Optional desired-configuration management and host-supplied storage contracts.
 pub mod management;
 
-/// Identity providers for authentication credentials
-pub mod identity;
-
 /// Recovery policy and error types for checkpoint-based recovery
 pub mod recovery;
 
 // ============================================================================
-// Public ordinary integration modules
+// Public integration modules
 // ============================================================================
 
-/// Ordinary bootstrap providers and their snapshot request/context types.
-pub mod bootstrap;
-/// Ordinary source/reaction messages, status and dispatch contracts.
+/// Component status, source-event and query-result exchange types.
 pub mod channels;
 /// Public implementation helpers retained for existing callers; prefer `DrasiLib`.
 #[cfg_attr(not(test), doc(hidden))]
@@ -197,13 +156,11 @@ pub mod lib_core;
 pub mod queries;
 /// Query snapshot, outbox and live result exchange types.
 pub mod query_results;
-/// Ordinary reaction traits, base helpers and result-snapshot interfaces.
-pub mod reactions;
-/// Ordinary source traits, base helpers and subscription interfaces.
-pub mod sources;
 
 // Sub-modules for lib_core operations (split for maintainability)
 mod lib_core_ops;
+/// Per-kind source and reaction operations on the instance graph.
+pub mod managers;
 /// Public initialization helper retained for existing callers, not a native service.
 #[cfg_attr(not(test), doc(hidden))]
 pub mod state_guard;
@@ -260,16 +217,13 @@ pub use lib_core::{ShutdownCompletion, ShutdownOutcome};
 pub use error::{DrasiError, Result};
 
 /// Recovery policy and error types for checkpoint-based recovery
-pub use recovery::{ReactionRecoveryPolicy, RecoveryError, RecoveryPolicy};
+pub use recovery::RecoveryPolicy;
 
 /// Component status type for monitoring component states
 pub use component_events::ComponentStatus;
 
 /// Component event for tracking lifecycle changes
 pub use component_events::{ComponentEvent, ComponentType};
-
-/// Subscription response for source subscriptions
-pub use channels::SubscriptionResponse;
 
 /// Dispatch mode for configuring event routing (Broadcast or Channel)
 pub use config::DispatchMode;
@@ -290,9 +244,9 @@ pub use observability::{
 pub use config::snapshot::QueryConfigurationSnapshot;
 /// Configuration types
 pub use config::{
-    AssignedQueryConfig, BootstrapSnapshot, ConfigurationSnapshot, DrasiLibConfig, QueryConfig,
-    QueryInputConfig, QueryLanguage, QueryResultConfig, QueryRuntime, ReactionRuntime,
-    ReactionSnapshot, RuntimeConfig, SourceRuntime, SourceSnapshot, SourceSubscriptionSettings,
+    AssignedQueryConfig, ConfigurationSnapshot, DrasiLibConfig, QueryConfig, QueryInputConfig,
+    QueryLanguage, QueryResultConfig, QueryRuntime, ReactionRuntime, ReactionSnapshot,
+    RuntimeConfig, SourceRuntime, SourceSnapshot,
 };
 
 /// Schema discovery types.
@@ -307,55 +261,6 @@ pub use schema::{
 
 /// Storage backend configuration types
 pub use indexes::{StorageBackendConfig, StorageBackendRef, StorageBackendSpec};
-
-// ============================================================================
-// Ordinary plugin and host-provider traits (not the native dynamic SDK)
-// ============================================================================
-
-/// Source trait for implementing source plugins
-pub use sources::Source;
-
-/// Structured error type for source operations (e.g., replay position unavailable)
-pub use sources::SourceError;
-
-/// Reaction traits for implementing reaction plugins
-pub use reactions::Reaction;
-
-/// Bootstrap provider trait for implementing bootstrap plugins
-pub use bootstrap::BootstrapProvider;
-
-/// Index backend plugin trait for implementing storage backends
-pub use indexes::IndexBackendPlugin;
-
-/// State store provider traits and default implementation
-pub use state_store::{
-    MemoryStateStoreProvider, StateStoreError, StateStoreProvider, StateStoreResult,
-};
-
-/// Secret store provider traits and default implementation
-pub use secret_store::{MemorySecretStoreProvider, SecretStoreProvider};
-
-/// Write-Ahead Log plugin contract and configuration types
-pub use wal::{
-    CapacityPolicy, DurabilityConfig, WalError, WalProvider, WriteAheadLogConfig, MIN_MAX_EVENTS,
-};
-
-/// Runtime context types for plugin initialization
-pub use context::{
-    ComponentDirectory, InputBinding, QueryRuntimeContext, ReactionRuntimeContext,
-    SourceRuntimeContext,
-};
-
-/// Checkpoint type for durable reaction progress tracking
-pub use reactions::ReactionCheckpoint;
-/// Runtime snapshot fetcher trait for on-demand query access
-pub use reactions::SnapshotFetcher;
-/// Base implementations for reaction plugins
-pub use reactions::{ReactionBase, ReactionBaseParams};
-/// Position comparison trait for per-subscriber replay filtering
-pub use sources::{ByteLexPositionComparator, PositionComparator};
-/// Base implementations for source plugins
-pub use sources::{SourceBase, SourceBaseParams};
 
 // ============================================================================
 // Builder Types (for fluent configuration)

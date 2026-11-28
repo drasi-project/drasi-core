@@ -169,15 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn test_event_channels_creation() {
-        let (channels, receivers) = EventChannels::new();
-
-        // Verify channels are constructed
-        drop(channels);
-        drop(receivers.control_signal_rx);
-    }
-
-    #[test]
     fn test_component_status_variants() {
         let statuses = [
             ComponentStatus::Starting,

@@ -19,12 +19,12 @@
 //! snapshot for inspection and use known plugin configuration contracts when
 //! reconstructing an instance.
 //!
-//! **Important:** Sources and reactions are trait objects — their properties are
-//! captured but they cannot be automatically deserialized back into instances.
+//! **Important:** Source and reaction properties are the components' captured
+//! configuration; they cannot be automatically deserialized back into instances.
 //! The host must supply compatible plugin factories and complete construction
 //! settings to reconstruct them. Properties alone do not prove an arbitrary
-//! application object is reconstructible. Factory-backed native definitions
-//! retain their explicit recipes in
+//! application object is reconstructible. Factory-backed definitions retain
+//! their explicit recipes in
 //! [`crate::computation::v1::GraphConfigurationSnapshot`]; its
 //! `reconstructible_topology` method never invents settings for opaque objects.
 
@@ -36,7 +36,7 @@ use crate::component_events::ComponentStatus;
 use crate::component_graph::GraphEdge;
 use crate::config::schema::AssignedQueryConfig as QueryConfig;
 
-/// An opaque ordinary constructor has not supplied real configuration yet.
+/// An opaque constructor has not supplied real configuration yet.
 /// Hosts must retain their supplied definition or wait; never persist placeholder
 /// plugin kinds and empty properties as if construction had succeeded.
 #[derive(Debug, thiserror::Error)]
@@ -98,24 +98,12 @@ pub struct SourceSnapshot {
     pub status: ComponentStatus,
     /// Whether the source was configured to auto-start
     pub auto_start: bool,
-    /// Configuration properties from [`crate::Source::properties()`], including secrets.
+    /// The component's captured configuration, including secrets.
     ///
-    /// For an ordinary plugin with a known construction contract, this is its
+    /// For a plugin with a known construction contract, this is its
     /// authoritative persisted configuration. An arbitrary application's
     /// properties do not by themselves identify a reconstruction factory.
-    /// It intentionally contains sensitive values — see the persistence contract
-    /// on [`crate::Source::properties()`] for details.
-    pub properties: HashMap<String, serde_json::Value>,
-    /// Bootstrap provider configuration, if one is attached to this source
-    pub bootstrap_provider: Option<BootstrapSnapshot>,
-}
-
-/// Snapshot of a bootstrap provider's configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BootstrapSnapshot {
-    /// Bootstrap provider kind (e.g., "postgres", "scriptfile", "noop")
-    pub kind: String,
-    /// Configuration properties for the bootstrap provider, including secrets.
+    /// It intentionally contains sensitive values; persist it accordingly.
     pub properties: HashMap<String, serde_json::Value>,
 }
 
@@ -150,13 +138,12 @@ pub struct ReactionSnapshot {
     pub auto_start: bool,
     /// Query IDs this reaction subscribes to
     pub queries: Vec<super::ComponentReference>,
-    /// Configuration properties from [`crate::Reaction::properties()`], including secrets.
+    /// The component's captured configuration, including secrets.
     ///
-    /// For an ordinary plugin with a known construction contract, this is its
+    /// For a plugin with a known construction contract, this is its
     /// authoritative persisted configuration. An arbitrary application's
     /// properties do not by themselves identify a reconstruction factory.
-    /// It intentionally contains sensitive values — see the persistence contract
-    /// on [`crate::Reaction::properties()`] for details.
+    /// It intentionally contains sensitive values; persist it accordingly.
     pub properties: HashMap<String, serde_json::Value>,
 }
 

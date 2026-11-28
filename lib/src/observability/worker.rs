@@ -35,14 +35,6 @@ impl WorkerTelemetry {
         }
     }
 
-    pub(crate) fn bind_queries(
-        &self,
-        queries: &[crate::ComponentId],
-    ) -> Result<(), TelemetryError> {
-        let queries: Vec<String> = queries.iter().map(ToString::to_string).collect();
-        self.owner.bind_reaction_queries(&queries)
-    }
-
     /// Begin actual effect work, separately from trace/checkpoint scope.
     pub fn reaction_work(&self) -> ReactionWork {
         if self.owner.telemetry().handled_branch_tracker().is_none() {
@@ -107,25 +99,6 @@ impl WorkerTelemetry {
                 timing,
             })
         }))
-    }
-
-    pub(crate) fn checkpoint(&self, query: &str, sequence: u64, hash: u64) {
-        if let Some(subscription) = self.owner.reaction_subscription(query) {
-            if let Err(error) = subscription.checkpoint(sequence, hash) {
-                log::warn!("Cannot observe reaction checkpoint for '{query}': {error}");
-            }
-        }
-    }
-
-    pub(crate) fn checkpoint_failed(&self) {
-        self.owner.checkpoint_failed();
-    }
-
-    pub(crate) fn subscription(
-        &self,
-        query: &str,
-    ) -> Option<Arc<super::ReactionSubscriptionMetrics>> {
-        self.owner.reaction_subscription(query)
     }
 
     pub async fn scope<T>(&self, future: impl Future<Output = T>) -> T {

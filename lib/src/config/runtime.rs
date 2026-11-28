@@ -19,10 +19,8 @@ use std::sync::Arc;
 use super::schema::QueryConfig;
 use super::{ComponentId, ComponentName};
 use crate::component_events::ComponentStatus;
-use crate::identity::IdentityProvider;
 use crate::indexes::IndexBackendPlugin;
 use crate::indexes::IndexFactory;
-use crate::state_store::{MemoryStateStoreProvider, StateStoreProvider};
 
 /// Identity, current name and status from one coherent inventory publication.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -256,13 +254,7 @@ pub struct RuntimeConfig {
     pub allow_external_component_ids: bool,
     /// Index factory for creating storage backend indexes for queries
     pub index_factory: Arc<IndexFactory>,
-    /// State store provider for plugin state persistence
-    pub state_store_provider: Arc<dyn StateStoreProvider>,
-    /// Optional identity provider for credential injection into sources/reactions
-    pub identity_provider: Option<Arc<dyn IdentityProvider>>,
-    /// Optional secret store provider for resolving `ConfigValue::Secret` references
-    pub secret_store_provider: Option<Arc<dyn crate::secret_store::SecretStoreProvider>>,
-    /// Query configurations (sources/reactions are now instance-only)
+    /// Builder query configurations
     pub queries: Vec<QueryConfig>,
     /// Original global priority queue capacity (before applying to queries)
     pub global_priority_queue_capacity: Option<usize>,
@@ -290,21 +282,6 @@ impl std::fmt::Debug for RuntimeConfig {
         f.debug_struct("RuntimeConfig")
             .field("id", &self.id)
             .field("index_factory", &self.index_factory)
-            .field("state_store_provider", &"<dyn StateStoreProvider>")
-            .field(
-                "identity_provider",
-                &self
-                    .identity_provider
-                    .as_ref()
-                    .map(|_| "<dyn IdentityProvider>"),
-            )
-            .field(
-                "secret_store_provider",
-                &self
-                    .secret_store_provider
-                    .as_ref()
-                    .map(|_| "<dyn SecretStoreProvider>"),
-            )
             .field("queries", &self.queries)
             .field(
                 "global_priority_queue_capacity",
@@ -331,31 +308,14 @@ impl std::fmt::Debug for RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    /// Create a new RuntimeConfig with optional index backend, state store, and identity providers.
+    /// Create a new RuntimeConfig with optional named index providers.
     ///
     /// When named index providers are supplied, queries referencing those names use
     /// the corresponding persistent backend for index creation. Without any provider,
     /// only in-memory storage backends can be used.
-    ///
-    /// When a state store provider is supplied, it will be used for plugin state
-    /// persistence. Without a provider, the default in-memory state store is used.
-    ///
-    /// When an identity provider is supplied, it will be injected into source and
-    /// reaction runtime contexts for credential acquisition.
-    ///
-    /// # Arguments
-    ///
-    /// * `config` - The DrasiLib configuration
-    /// * `index_providers` - Named index backend providers for persistent storage
-    /// * `state_store_provider` - Optional state store provider for plugin state
-    /// * `identity_provider` - Optional identity provider for credential injection
-    /// * `secret_store_provider` - Optional secret store provider for resolving secrets
     pub fn new(
         config: super::schema::DrasiLibConfig,
         index_providers: std::collections::HashMap<String, Arc<dyn IndexBackendPlugin>>,
-        state_store_provider: Option<Arc<dyn StateStoreProvider>>,
-        identity_provider: Option<Arc<dyn IdentityProvider>>,
-        secret_store_provider: Option<Arc<dyn crate::secret_store::SecretStoreProvider>>,
         default_recovery_policy: Option<crate::recovery::RecoveryPolicy>,
         default_index_backend: Option<crate::indexes::StorageBackendRef>,
     ) -> Self {
@@ -377,10 +337,6 @@ impl RuntimeConfig {
             default_index_backend,
         ));
 
-        // Use provided state store or default to in-memory
-        let state_store_provider: Arc<dyn StateStoreProvider> =
-            state_store_provider.unwrap_or_else(|| Arc::new(MemoryStateStoreProvider::new()));
-
         // Apply global defaults to queries
         let queries = config
             .queries
@@ -400,9 +356,6 @@ impl RuntimeConfig {
             id: config.id,
             allow_external_component_ids: config.allow_external_component_ids,
             index_factory,
-            state_store_provider,
-            identity_provider,
-            secret_store_provider,
             queries,
             global_priority_queue_capacity,
             global_dispatch_buffer_capacity,
@@ -421,14 +374,6 @@ impl RuntimeConfig {
 
 impl From<super::schema::DrasiLibConfig> for RuntimeConfig {
     fn from(config: super::schema::DrasiLibConfig) -> Self {
-        Self::new(
-            config,
-            std::collections::HashMap::new(),
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
+        Self::new(config, std::collections::HashMap::new(), None, None)
     }
 }

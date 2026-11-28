@@ -487,7 +487,6 @@ mod tests {
     use crate::{
         channels::{SourceControl, SourceEvent, SourceEventWrapper},
         profiling::ProfilingMetadata,
-        queries::priority_queue::QueryEventQueue,
     };
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -737,7 +736,14 @@ mod tests {
     async fn ranked_queues_match_time_declaration_rank_and_raw_sequence_with_all_metadata() {
         let scheduled = "scheduled";
         for sources in [["z-source", "a-source", "earlier"], ["a-source", "z-source", "earlier"]] {
-            let legacy = QueryEventQueue::new(16, sources.into_iter().map(source_id)).unwrap();
+            let order = [
+                (source_id("earlier"), 1),
+                (source_id(sources[0]), 1),
+                (source_id(sources[0]), 2),
+                (source_id(sources[1]), 1),
+                (source_id(sources[1]), 2),
+                (source_id("scheduled"), 1),
+            ];
             let queue_id = ResourceId::try_new("inbox").unwrap();
             let queue = RankedInputQueue::new(16).unwrap();
             let bindings = BTreeMap::from([(queue_id.clone(), queue.resource())]);
@@ -760,7 +766,6 @@ mod tests {
                 scheduled_event(1, 2_000),
             ];
             for (ordinal, frame) in frames.iter().enumerate() {
-                legacy.enqueue_wait(frame.clone()).await.unwrap();
                 let rank = names
                     .iter()
                     .position(|source| source_id(source) == frame.source_id)
@@ -784,8 +789,11 @@ mod tests {
             }
             let mut pending: FuturesUnordered<_> = receivers.iter_mut().map(receive).collect();
             let mut trace = Vec::new();
-            for _ in &frames {
-                let expected = legacy.dequeue().await;
+            for (id, sequence) in &order {
+                let expected = frames
+                    .iter()
+                    .find(|frame| &frame.source_id == id && frame.sequence == *sequence)
+                    .unwrap();
                 let (receiver, delivered) =
                     tokio::time::timeout(Duration::from_secs(2), pending.next())
                         .await
@@ -819,17 +827,7 @@ mod tests {
                 trace.push((metadata.source_id, metadata.sequence.unwrap()));
                 pending.push(receive(receiver));
             }
-            assert_eq!(
-                trace,
-                vec![
-                    (source_id("earlier"), 1),
-                    (source_id(sources[0]), 1),
-                    (source_id(sources[0]), 2),
-                    (source_id(sources[1]), 1),
-                    (source_id(sources[1]), 2),
-                    (source_id("scheduled"), 1),
-                ]
-            );
+            assert_eq!(trace, order);
         }
     }
 
@@ -884,7 +882,7 @@ mod tests {
                 .source_id,
             source_id("b")
         );
-        assert!(queue.state.lock().unwrap().heap.is_empty());
+        assert_eq!(queue.state.lock().unwrap().heap.len(), 0);
     }
 
     #[tokio::test]
@@ -933,7 +931,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_and_compatibility_queues_distinguish_colliding_source_from_scheduled_work() {
+    async fn ranked_queues_distinguish_colliding_source_from_scheduled_work() {
         let colliding_name = drasi_core_types::ComponentName::try_new("__future_queue__").unwrap();
         let data_source_id = crate::test_helpers::component_id(8);
         let scheduled_source_id = source_id("scheduled");
@@ -973,12 +971,6 @@ mod tests {
             1,
             None,
         ));
-        let compatibility = QueryEventQueue::new(2, [data_source_id.clone()]).unwrap();
-        compatibility.enqueue_wait(scheduled.clone()).await.unwrap();
-        compatibility.enqueue_wait(data.clone()).await.unwrap();
-        assert!(Arc::ptr_eq(&compatibility.dequeue().await, &data));
-        assert!(Arc::ptr_eq(&compatibility.dequeue().await, &scheduled));
-
         let queue_id = ResourceId::try_new("colliding-inputs").unwrap();
         let queue = RankedInputQueue::new(2).unwrap();
         let bindings = BTreeMap::from([(queue_id.clone(), queue.resource())]);

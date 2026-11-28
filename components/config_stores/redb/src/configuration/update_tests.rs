@@ -3,36 +3,31 @@
 
 use super::*;
 use drasi_lib::{
-    computation::v1::{
-        ComponentId, ComponentName, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
-    },
-    management::{ComponentUpdateDefinition, OrdinaryComponent, OrdinaryComponentDefinition},
+    computation::v1::{ComponentId, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan},
+    management::{ComponentUpdateDefinition, QueryDefinition},
+    ComponentName, Query,
 };
 
 fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate)> {
     let id = ComponentId::generate();
-    let before = OrdinaryComponentDefinition {
-        id: None,
-        name: ComponentName::try_new("source")?,
-        auto_start: false,
-        component: OrdinaryComponent::Source {
-            kind: "fixture".into(),
-            configuration: serde_json::json!({"interval": 1}),
-        },
-    }
-    .with_assigned_id(id.clone());
-    let mut after = before.clone();
-    after.component = OrdinaryComponent::Source {
-        kind: "fixture".into(),
-        configuration: serde_json::json!({"interval": 2}),
+    let query = |text: &str| -> Result<_> {
+        Ok(QueryDefinition::new(
+            Query::cypher(ComponentName::try_new("query")?)
+                .query(text)
+                .from_input_by_name(ComponentName::try_new("source")?)
+                .build()?,
+        )?
+        .with_assigned_id(id.clone()))
     };
+    let before = query("MATCH (n) RETURN n")?;
+    let after = query("MATCH (n:Item) RETURN n")?;
     Ok((
         DesiredInstance {
-            ordinary: vec![before.clone()],
+            queries: vec![before.clone()],
             ..Default::default()
         },
         DesiredInstance {
-            ordinary: vec![after.clone()],
+            queries: vec![after.clone()],
             ..Default::default()
         },
         AcceptedComponentUpdate {
@@ -42,8 +37,8 @@ fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate
                 mode: ComponentUpdateMode::Restart,
                 data: ComponentUpdateData::Preserve,
             },
-            current: ComponentUpdateDefinition::Ordinary(before),
-            proposed: ComponentUpdateDefinition::Ordinary(after),
+            current: ComponentUpdateDefinition::Query(before),
+            proposed: ComponentUpdateDefinition::Query(after),
         },
     ))
 }

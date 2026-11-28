@@ -160,12 +160,7 @@ pub(crate) struct QuerySubscriptionHead {
     pub(super) output: Arc<super::query_api::QueryApiOutput>,
 }
 
-impl QuerySubscriptionHead {
-    pub(super) fn belongs_to(&self, query: &CatalogQuery) -> bool {
-        // Linked parent/child catalogs assign different registration generations.
-        self.output.same_owner(&query.output)
-    }
-}
+impl QuerySubscriptionHead {}
 impl CatalogSubscription {
     pub(crate) fn head(&self) -> anyhow::Result<QuerySubscriptionHead> {
         self.head
@@ -266,9 +261,6 @@ pub(super) struct QueryRegistration {
     catalog: Weak<CatalogInner>,
     id: ComponentId,
     generation: u64,
-}
-pub(crate) struct CatalogLink {
-    _registration: QueryRegistration,
 }
 impl Drop for QueryRegistration {
     fn drop(&mut self) {
@@ -471,14 +463,6 @@ impl QueryResultsCatalog {
             .or_default()
             .clone())
     }
-    pub(crate) async fn subscribe_query(
-        &self,
-        id: &ComponentId,
-    ) -> anyhow::Result<CatalogSubscription> {
-        self.subscribe_query_at_head(id)
-            .await
-            .map(|(subscription, _)| subscription)
-    }
     pub(crate) async fn subscribe_query_at_head(
         &self,
         id: &ComponentId,
@@ -510,16 +494,6 @@ impl QueryResultsCatalog {
         Ok((receiver, sequence))
     }
 
-    pub(super) async fn query_head(
-        &self,
-        id: &ComponentId,
-    ) -> anyhow::Result<QuerySubscriptionHead> {
-        let query = self
-            .get(&id.clone())?
-            .ok_or_else(|| anyhow::anyhow!("query is not registered"))?;
-        Self::read_head(&query).await
-    }
-
     async fn read_head(query: &CatalogQuery) -> anyhow::Result<QuerySubscriptionHead> {
         let (sequence, generation, incarnation) = query.output.head().await?;
         query
@@ -539,13 +513,6 @@ impl QueryResultsCatalog {
             incarnation,
             output: query.output.clone(),
         })
-    }
-
-    pub(crate) fn output_is_persistent(&self, id: &ComponentId) -> anyhow::Result<bool> {
-        let query = self
-            .get(&id.clone())?
-            .ok_or_else(|| anyhow::anyhow!("query is not registered"))?;
-        query.output.is_persistent()
     }
 
     /// Capture while the query is registered. The reader retains only output
@@ -622,12 +589,6 @@ impl QueryResultsCatalog {
             .delivery
             .get(id)
             .map(|config| config.metrics.clone()))
-    }
-    pub(crate) async fn current_sequence(&self, id: &ComponentId) -> anyhow::Result<u64> {
-        let query = self
-            .get(&id.clone())?
-            .ok_or_else(|| anyhow::anyhow!("query is not registered"))?;
-        Ok(query.output.head().await?.0)
     }
 }
 
@@ -846,37 +807,8 @@ impl QueryResultsCatalog {
             generation,
         })
     }
-    pub(crate) fn link_query(
-        &self,
-        id: &ComponentId,
-        source: &Self,
-    ) -> anyhow::Result<CatalogLink> {
-        let id = id.clone();
-        let mut entry = source
-            .get(&id)?
-            .ok_or_else(|| anyhow::anyhow!("native query reader has not been created"))?;
-        let mut state = self
-            .0
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?;
-        let generation = state.next_generation;
-        state.next_generation = generation
-            .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("query generation exhausted"))?;
-        entry.generation = generation;
-        state.entries.insert(id.clone(), entry);
-        self.0.changed.send_modify(|version| *version += 1);
-        Ok(CatalogLink {
-            _registration: QueryRegistration {
-                catalog: Arc::downgrade(&self.0),
-                id,
-                generation,
-            },
-        })
-    }
     #[cfg(test)]
-    pub(crate) async fn legacy_snapshot(
+    pub(crate) async fn snapshot_response(
         &self,
         id: &ComponentId,
         timeout: Duration,
@@ -885,10 +817,10 @@ impl QueryResultsCatalog {
         if let Some(metrics) = self.configured_metrics(&id.clone())? {
             metrics.record_snapshot_fetch();
         }
-        super::plugin_reaction::snapshot_response_parts(id, &snapshot, hash)
+        super::query_api::snapshot_response_parts(id, &snapshot, hash)
     }
     #[cfg(test)]
-    pub(crate) async fn legacy_outbox(
+    pub(crate) async fn outbox_response(
         &self,
         id: &ComponentId,
         after: u64,
@@ -908,7 +840,7 @@ impl QueryResultsCatalog {
                 }
             }
         })?;
-        super::plugin_reaction::outbox_response(&view, after)
+        super::query_api::outbox_response(&view, after)
     }
     pub(super) fn get(&self, id: &ComponentId) -> anyhow::Result<Option<CatalogQuery>> {
         Ok(self
@@ -960,7 +892,7 @@ impl QueryResultsCatalog {
         &self,
         id: &ComponentId,
         timeout: Duration,
-    ) -> anyhow::Result<super::plugin_reaction::OutputView> {
+    ) -> anyhow::Result<drasi_computation_contracts::QueryOutputView> {
         tokio::time::timeout(timeout, async {
             let entry = self.ready(id, timeout).await?;
             let view = entry.output.view().await?;
@@ -1315,7 +1247,7 @@ mod tests {
         assert!(error.is::<tokio::time::error::Elapsed>());
         assert!(matches!(
             catalog
-                .legacy_outbox(
+                .outbox_response(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                         .expect("fixture UUID"),
                     0,
@@ -1484,103 +1416,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn output_persistence_requires_an_explicit_observation_and_is_shared_by_links() {
-        let catalog = QueryResultsCatalog::new("durability").unwrap();
-        let id = crate::test_helpers::component_id(46);
-        let mut query = ContinuousQueryTransformer::new(
-            ContinuousQueryDefinition {
-                graph_id: "durability".into(),
-                id: id.clone(),
-                query: "MATCH (n) RETURN n".into(),
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new("query/out").unwrap(),
-                outbox_capacity: NonZeroUsize::new(8).unwrap(),
-            },
-            Arc::new(drasi_core::computation::InMemoryComputationProvider),
-        )
-        .await
-        .unwrap()
-        .with_result_catalog(&catalog)
-        .unwrap();
-        let linked = QueryResultsCatalog::new("ordinary").unwrap();
-        let link = linked
-            .link_query(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID"),
-                &catalog,
-            )
-            .unwrap();
-        let entry = catalog.get(&id).unwrap().unwrap();
-        let super::super::query_api::QueryApiOutput::Local(output) = entry.output.as_ref() else {
-            panic!("expected a linked query");
-        };
-        let observation = output.output_persistence.clone();
-
-        assert!(!catalog
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .unwrap());
-        assert!(!linked
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .unwrap());
-        *observation.write().unwrap() = None;
-        assert!(catalog
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .is_err());
-        assert!(linked
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .is_err());
-        *observation.write().unwrap() = Some(true);
-        assert!(catalog
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .unwrap());
-        assert!(linked
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .unwrap());
-        *observation.write().unwrap() = Some(false);
-        assert!(!linked
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .unwrap());
-
-        drop(link);
-        assert!(linked
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .is_err());
-        query.stop(&lifecycle_contexts::stop()).await.unwrap();
-        drop(query);
-        assert!(catalog
-            .output_is_persistent(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .is_err());
-    }
-
-    #[tokio::test]
-    async fn legacy_outbox_head_lookup_preserves_catalog_head_and_gap_checks() {
+    async fn outbox_head_lookup_preserves_catalog_head_and_gap_checks() {
         use drasi_core::models::{
             Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
         };
@@ -1633,7 +1469,7 @@ mod tests {
                 .unwrap();
         }
         let snapshot = catalog
-            .legacy_snapshot(
+            .snapshot_response(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                     .expect("fixture UUID"),
                 Duration::from_secs(1),
@@ -1641,7 +1477,7 @@ mod tests {
             .await
             .unwrap();
         let head = catalog
-            .legacy_outbox(
+            .outbox_response(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                     .expect("fixture UUID"),
                 u64::MAX,
@@ -1656,7 +1492,7 @@ mod tests {
         assert_eq!(head.config_hash, snapshot.config_hash);
         assert!(matches!(
             catalog
-                .legacy_outbox(
+                .outbox_response(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                         .expect("fixture UUID"),
                     0,
@@ -1667,7 +1503,7 @@ mod tests {
         ));
         assert_eq!(
             catalog
-                .legacy_outbox(
+                .outbox_response(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                         .expect("fixture UUID"),
                     1,

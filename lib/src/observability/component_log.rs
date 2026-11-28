@@ -459,39 +459,13 @@ impl ComponentLogRegistry {
         })
     }
 
-    /// Conservative log-only forwarding limit for legacy callbacks.
+    /// Conservative log-only forwarding limit for log records.
     pub fn log_level(&self) -> Option<log::LevelFilter> {
         self.capture.get().map(|capture| {
             capture
                 .upgrade()
                 .map_or(log::LevelFilter::Off, |capture| capture.max_level())
         })
-    }
-
-    pub fn legacy_log_level(&self) -> super::LoggingResult<Option<log::LevelFilter>> {
-        self.capture
-            .get()
-            .map(|capture| {
-                capture
-                    .upgrade()
-                    .ok_or(super::LoggingError::Closed)?
-                    .legacy_max_level()
-            })
-            .transpose()
-    }
-
-    pub fn try_log_with_target(
-        &self,
-        target: &str,
-        message: LogMessage,
-    ) -> super::LoggingResult<bool> {
-        match self.capture.get() {
-            Some(capture) => capture
-                .upgrade()
-                .ok_or(super::LoggingError::Closed)?
-                .submit_target(target, message),
-            None => Ok(self.try_log(message)),
-        }
     }
 
     /// Get the log history for a component using composite key.

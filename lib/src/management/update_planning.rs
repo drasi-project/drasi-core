@@ -118,26 +118,15 @@ impl Driver {
         &mut self,
         desired: &DesiredInstance,
         compiled: &DesiredTopology,
-        pending: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<BTreeMap<ComponentId, crate::computation::v1::ComponentUpdateExecution>> {
-        let mut old_records = desired.ordinary.clone();
         let mut old_queries = desired.queries.clone();
-        let recipes = self.current.pending_updates.iter().any(|update| {
-            matches!(
-                update.current,
-                ComponentUpdateDefinition::Ordinary(_) | ComponentUpdateDefinition::Query(_)
-            )
-        });
+        let recipes = self
+            .current
+            .pending_updates
+            .iter()
+            .any(|update| matches!(update.current, ComponentUpdateDefinition::Query(_)));
         for update in &self.current.pending_updates {
             match &update.current {
-                ComponentUpdateDefinition::Ordinary(current) => {
-                    if let Some(record) = old_records
-                        .iter_mut()
-                        .find(|record| record.id == current.id)
-                    {
-                        *record = current.clone();
-                    }
-                }
                 ComponentUpdateDefinition::Query(current) => {
                     if let Some(record) = old_queries
                         .iter_mut()
@@ -154,15 +143,10 @@ impl Driver {
             Some(
                 self.runtime
                     .managed_components(
-                        crate::computation::runtime::managed::ManagedRecipes {
-                            ordinary: &old_records,
-                            queries: &old_queries,
-                        },
+                        &old_queries,
                         &desired.topology,
                         &self.applied,
                         &factories,
-                        self.ordinary_resolver.clone(),
-                        pending,
                         &[],
                     )
                     .await?,
@@ -185,7 +169,7 @@ impl Driver {
             };
             let mut current = match &update.current {
                 ComponentUpdateDefinition::Native(current) => current.clone(),
-                ComponentUpdateDefinition::Ordinary(_) | ComponentUpdateDefinition::Query(_) => {
+                ComponentUpdateDefinition::Query(_) => {
                     let node = old_batch
                         .as_ref()
                         .and_then(|batch| {
@@ -254,7 +238,7 @@ impl Driver {
             }
         }
         let control = public_control.management_control();
-        let wanted: BTreeSet<_> = super::super::ordinary::identities(&self.current.desired)
+        let wanted: BTreeSet<_> = super::super::declarations::identities(&self.current.desired)
             .into_iter()
             .map(|identity| identity.id)
             .collect();
@@ -433,7 +417,6 @@ impl Driver {
         &mut self,
         desired: &DesiredInstance,
         request: &str,
-        pending: &BTreeMap<ResourceId, ResourceHandle>,
         drained: Option<&RecoveryTransitionRequired>,
     ) -> Result<Vec<AcceptedComponentUpdate>> {
         let control = self.graph.get().await?.control();
@@ -441,71 +424,12 @@ impl Driver {
         let publication = control.registry_snapshot();
         let resource_users =
             self.assess_resource_updates(desired, &control, &publication, drained)?;
-        let names = super::super::ordinary::identities(desired)
+        let names = super::super::declarations::identities(desired)
             .into_iter()
             .map(|identity| (identity.name, identity.id))
             .collect();
         let mut updates = Vec::new();
         let mut query_changes = Vec::new();
-        for proposed in &desired.ordinary {
-            if drained.is_some_and(|drained| drained.components().contains(&proposed.id)) {
-                continue;
-            }
-            let Some(current) = self
-                .current
-                .desired
-                .ordinary
-                .iter()
-                .find(|current| current.id == proposed.id)
-            else {
-                continue;
-            };
-            let mut bound = current.clone();
-            bound.bind_names(&names)?;
-            if bound.same_construction(proposed) {
-                continue;
-            }
-            anyhow::ensure!(
-                !self
-                    .current
-                    .pending_updates
-                    .iter()
-                    .any(|pending| pending.component_id == proposed.id),
-                "component {} already has an incomplete accepted update",
-                proposed.id
-            );
-            let plan = match (&current.component, &proposed.component) {
-                (OrdinaryComponent::Source { kind: old, .. }, OrdinaryComponent::Source { kind, .. })
-                | (OrdinaryComponent::Reaction { kind: old, .. }, OrdinaryComponent::Reaction { kind, .. }) => {
-                    anyhow::ensure!(old == kind,
-                        "changing an ordinary implementation requires explicit removal and addition");
-                    control.assess_component_update(&proposed.id, ||
-                        self.ordinary_resolver.plan_update(&self.instance_id, current, proposed))?
-                }
-                _ => anyhow::bail!(
-                    "unregistered/process-local components do not support managed updates; disconnect, remove and add a new component"
-                ),
-            };
-            validate_plan(plan)?;
-            anyhow::ensure!(
-                plan.data == ComponentUpdateData::Preserve,
-                "ordinary source/reaction updates cannot reset query-owned state"
-            );
-            if plan.mode != ComponentUpdateMode::Recreate {
-                anyhow::ensure!(
-                    current.references()? == proposed.references()?,
-                    "retained ordinary updates cannot change bound inputs"
-                );
-            }
-            self.validate_live_update(&publication, &proposed.id, plan)?;
-            updates.push(AcceptedComponentUpdate {
-                component_id: proposed.id.clone(),
-                operation_id: operation_id(request, &proposed.id),
-                plan,
-                current: ComponentUpdateDefinition::Ordinary(current.clone()),
-                proposed: ComponentUpdateDefinition::Ordinary(proposed.clone()),
-            });
-        }
         for proposed in &desired.queries {
             if drained.is_some_and(|drained| drained.components().contains(&proposed.id)) {
                 continue;
@@ -557,30 +481,20 @@ impl Driver {
             let proposed_batch = self
                 .runtime
                 .managed_components(
-                    crate::computation::runtime::managed::ManagedRecipes {
-                        ordinary: &desired.ordinary,
-                        queries: &desired.queries,
-                    },
+                    &desired.queries,
                     &desired.topology,
                     &self.applied,
                     &factories,
-                    self.ordinary_resolver.clone(),
-                    pending,
                     &[],
                 )
                 .await?;
             let current_batch = self
                 .runtime
                 .managed_components(
-                    crate::computation::runtime::managed::ManagedRecipes {
-                        ordinary: &self.current.desired.ordinary,
-                        queries: &self.current.desired.queries,
-                    },
+                    &self.current.desired.queries,
                     &self.current.desired.topology,
                     &self.applied,
                     &factories,
-                    self.ordinary_resolver.clone(),
-                    pending,
                     &[],
                 )
                 .await?;
@@ -722,14 +636,6 @@ impl Driver {
     /// Components whose saved definition this request changes.
     fn changed_components(&self, desired: &DesiredInstance) -> BTreeSet<ComponentId> {
         let current = &self.current.desired;
-        let ordinary = desired.ordinary.iter().filter_map(|proposed| {
-            current
-                .ordinary
-                .iter()
-                .find(|record| record.id == proposed.id)
-                .filter(|record| *record != proposed)
-                .map(|_| proposed.id.clone())
-        });
         let queries = desired.queries.iter().filter_map(|proposed| {
             current
                 .queries
@@ -748,7 +654,7 @@ impl Driver {
                 .filter(|component| *component != proposed)
                 .map(|_| id.clone())
         });
-        ordinary.chain(queries).chain(components).collect()
+        queries.chain(components).collect()
     }
 
     fn validate_live_update(

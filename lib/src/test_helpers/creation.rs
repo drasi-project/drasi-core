@@ -4,68 +4,9 @@
 use crate::{
     computation::v1::ComponentHandle,
     config::{ComponentId, ComponentName, ComponentReference},
-    DrasiLib, DrasiLibBuilder, Reaction, Source,
+    DrasiLib, DrasiLibBuilder,
 };
 use std::collections::HashMap;
-
-pub(crate) struct SourceFixture<S> {
-    name: ComponentName,
-    auto_start: bool,
-    create: Box<dyn FnOnce(ComponentId) -> anyhow::Result<S> + Send>,
-}
-
-impl<S> SourceFixture<S> {
-    pub(crate) fn new(
-        name: ComponentName,
-        auto_start: bool,
-        create: impl FnOnce(ComponentId) -> anyhow::Result<S> + Send + 'static,
-    ) -> Self {
-        Self {
-            name,
-            auto_start,
-            create: Box::new(create),
-        }
-    }
-
-    pub(crate) fn auto_start(&self) -> bool {
-        self.auto_start
-    }
-
-    pub(crate) fn map(mut self, map: impl FnOnce(S) -> S + Send + 'static) -> Self
-    where
-        S: 'static,
-    {
-        let create = self.create;
-        self.create = Box::new(move |id| create(id).map(map));
-        self
-    }
-}
-
-pub(crate) struct ReactionFixture<R> {
-    name: ComponentName,
-    inputs: Vec<ComponentReference>,
-    auto_start: bool,
-    create: Box<dyn FnOnce(ComponentId, Vec<ComponentId>) -> anyhow::Result<R> + Send>,
-}
-
-impl<R> ReactionFixture<R> {
-    pub(crate) fn new(
-        name: ComponentName,
-        inputs: Vec<ComponentReference>,
-        auto_start: bool,
-        create: impl FnOnce(ComponentId, Vec<ComponentId>) -> anyhow::Result<R> + Send + 'static,
-    ) -> Self {
-        Self {
-            name,
-            inputs,
-            auto_start,
-            create: Box::new(create),
-        }
-    }
-    pub(crate) fn auto_start(&self) -> bool {
-        self.auto_start
-    }
-}
 
 /// A test-built graph component with a caller-chosen ID, added by name.
 pub(crate) trait ComponentFixture: Send + 'static {
@@ -130,7 +71,6 @@ pub(crate) fn graph_source_handle(
 }
 
 pub(crate) trait BuilderFixtures {
-    fn with_source_fixture<S: Source + 'static>(self, fixture: SourceFixture<S>) -> Self;
     /// Declare an [`application_source`]; preconstructed components need external IDs.
     fn with_application_source(
         self,
@@ -145,7 +85,6 @@ pub(crate) trait BuilderFixtures {
     {
         self.with_application_source(name).0
     }
-    fn with_reaction_fixture<R: Reaction + 'static>(self, fixture: ReactionFixture<R>) -> Self;
     /// Declare a [`ComponentFixture`]; preconstructed components need external IDs.
     fn with_component_fixture(self, fixture: impl ComponentFixture) -> Self;
 }
@@ -165,20 +104,6 @@ impl BuilderFixtures for DrasiLibBuilder {
             self.with_allow_external_component_ids(true)
                 .with_components(batch),
             handle,
-        )
-    }
-
-    fn with_source_fixture<S: Source + 'static>(self, fixture: SourceFixture<S>) -> Self {
-        let auto_start = fixture.auto_start();
-        self.with_source_factory(fixture.name, auto_start, fixture.create)
-    }
-
-    fn with_reaction_fixture<R: Reaction + 'static>(self, fixture: ReactionFixture<R>) -> Self {
-        self.with_reaction_inputs_factory(
-            fixture.name,
-            fixture.inputs,
-            fixture.auto_start,
-            fixture.create,
         )
     }
 }
@@ -221,22 +146,6 @@ pub(crate) trait CoreFixtures {
         &self,
         reference: ComponentReference,
         fixture: impl ComponentFixture,
-    ) -> crate::Result<ComponentHandle>;
-    async fn add_source_fixture<S: Source + 'static>(
-        &self,
-        fixture: SourceFixture<S>,
-    ) -> crate::Result<()>;
-    async fn add_source_fixture_with_handle<S: Source + 'static>(
-        &self,
-        fixture: SourceFixture<S>,
-    ) -> crate::Result<ComponentHandle>;
-    async fn add_reaction_fixture<R: Reaction + 'static>(
-        &self,
-        fixture: ReactionFixture<R>,
-    ) -> crate::Result<()>;
-    async fn add_reaction_fixture_with_handle<R: Reaction + 'static>(
-        &self,
-        fixture: ReactionFixture<R>,
     ) -> crate::Result<ComponentHandle>;
 }
 
@@ -329,46 +238,6 @@ impl CoreFixtures for DrasiLib {
         let id = fixture_identity(self, reference)?;
         self.remove_source_by_id(&id, false).await?;
         self.add_component_fixture(fixture).await
-    }
-
-    async fn add_source_fixture<S: Source + 'static>(
-        &self,
-        fixture: SourceFixture<S>,
-    ) -> crate::Result<()> {
-        self.add_source_fixture_with_handle(fixture)
-            .await
-            .map(|_| ())
-    }
-
-    async fn add_source_fixture_with_handle<S: Source + 'static>(
-        &self,
-        fixture: SourceFixture<S>,
-    ) -> crate::Result<ComponentHandle> {
-        let auto_start = fixture.auto_start();
-        self.create_source(fixture.name, auto_start, fixture.create)
-            .await
-    }
-
-    async fn add_reaction_fixture<R: Reaction + 'static>(
-        &self,
-        fixture: ReactionFixture<R>,
-    ) -> crate::Result<()> {
-        self.add_reaction_fixture_with_handle(fixture)
-            .await
-            .map(|_| ())
-    }
-
-    async fn add_reaction_fixture_with_handle<R: Reaction + 'static>(
-        &self,
-        fixture: ReactionFixture<R>,
-    ) -> crate::Result<ComponentHandle> {
-        self.create_reaction_with_inputs(
-            fixture.name,
-            fixture.inputs,
-            fixture.auto_start,
-            fixture.create,
-        )
-        .await
     }
 }
 

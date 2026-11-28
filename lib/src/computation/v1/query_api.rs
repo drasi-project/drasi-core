@@ -6,13 +6,15 @@ use std::{sync::Arc, time::Duration};
 use crate::{
     config::{AssignedQueryConfig, ResolvedQueryConfig as QueryConfig},
     metrics::QueryOutputMetrics,
-    query_results::{FetchError, OutboxResponse, SnapshotResponse},
+    query_results::{FetchError, OutboxGap, OutboxResponse, SnapshotResponse},
+    ComponentStatus,
 };
 
-use super::{query_catalog::LocalQueryOutput, QueryResultsCatalog};
+use super::{query_catalog::LocalQueryOutput, QueryChangeCodec, QueryResultsCatalog};
 use drasi_computation_contracts::{
-    ChangeEnvelope, ComponentId, OutputCursor, OutputReadError, QueryOutputObservation,
-    QueryOutputView, QueryResultSnapshot, QueryViewProvider, ResultNodeProjector,
+    exchange::ResultDiff, ChangeEnvelope, ComponentId, OutputCursor, OutputReadError,
+    QueryOutputObservation, QueryOutputView, QueryResultSnapshot, QueryViewProvider,
+    ResultNodeProjector, StreamId, SystemMetadata,
 };
 use drasi_query_common::QueryExecutionSettingsExt;
 #[cfg(test)]
@@ -45,8 +47,6 @@ pub struct QueryApi {
     pub(super) native_progress: Arc<std::sync::Mutex<Option<NativeQueryProgress>>>,
     pub(super) output: Arc<QueryApiOutput>,
     pub(super) _registration: Option<super::query_catalog::QueryRegistration>,
-    pub(super) links:
-        std::sync::Mutex<Vec<(QueryResultsCatalog, super::query_catalog::CatalogLink)>>,
 }
 
 impl QueryApi {
@@ -278,7 +278,6 @@ impl QueryApi {
             native_progress: Default::default(),
             output: Arc::new(QueryApiOutput::Native { reader, progress }),
             _registration: None,
-            links: std::sync::Mutex::new(Vec::new()),
         }))
     }
 
@@ -368,7 +367,6 @@ impl QueryApi {
             native_progress: self.native_progress.clone(),
             output: self.output.clone(),
             _registration: registration,
-            links: std::sync::Mutex::new(Vec::new()),
         }))
     }
 
@@ -450,34 +448,10 @@ impl QueryApi {
         }))
     }
 
-    pub(crate) fn link_catalog(&self, target: &QueryResultsCatalog) -> anyhow::Result<()> {
-        let source = self.catalog.as_ref().ok_or_else(|| {
-            anyhow::anyhow!(
-                "Query '{}' does not expose result subscriptions",
-                self.config.id
-            )
-        })?;
-        let mut links = self
-            .links
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue links poisoned"))?;
-        if !links
-            .iter()
-            .any(|(catalog, _)| catalog.same_registry(target))
-        {
-            links.push((target.clone(), target.link_query(&self.config.id, source)?));
-        }
-        Ok(())
-    }
-
     pub(crate) async fn snapshot(&self, timeout: Duration) -> anyhow::Result<SnapshotResponse> {
         let snapshot = tokio::time::timeout(timeout, self.output.snapshot()).await??;
         self.metrics.record_snapshot_fetch();
-        super::plugin_reaction::snapshot_response_parts(
-            &self.config.id,
-            &snapshot,
-            self.output.configuration_hash(),
-        )
+        snapshot_response_parts(&self.config.id, &snapshot, self.output.configuration_hash())
     }
 
     pub(crate) async fn outbox(
@@ -523,7 +497,7 @@ impl QueryApi {
                             }
                         }
                     })?;
-                return super::plugin_reaction::outbox_response_parts(
+                return outbox_response_parts(
                     &retained,
                     head,
                     generation,
@@ -547,7 +521,7 @@ impl QueryApi {
                 status: crate::ComponentStatus::Error,
             }
         })?;
-        super::plugin_reaction::outbox_response(&view, after)
+        outbox_response(&view, after)
     }
 
     pub(crate) fn is_persistent(&self) -> anyhow::Result<bool> {
@@ -654,6 +628,7 @@ impl QueryApiOutput {
         }
     }
 
+    #[cfg(test)]
     pub(super) async fn view(&self) -> anyhow::Result<QueryOutputView> {
         match self {
             Self::Local(output) => Ok(output.reader.query_view()?),
@@ -708,4 +683,108 @@ impl QueryApiOutput {
             .map_err(|_| anyhow::anyhow!("query persistence observation poisoned"))?
             .ok_or_else(|| anyhow::anyhow!("query output persistence is not yet known"))
     }
+}
+
+pub(super) fn snapshot_response_parts(
+    query_id: &ComponentId,
+    snapshot: &QueryResultSnapshot,
+    config_hash: u64,
+) -> anyhow::Result<SnapshotResponse> {
+    if snapshot.rows.is_empty() {
+        return Ok(
+            SnapshotResponse::new(im::HashMap::new(), snapshot.as_of_sequence, config_hash)
+                .with_output_generation(snapshot.generation),
+        );
+    }
+    let envelope = QueryChangeCodec::snapshot_envelope(
+        &snapshot.projector,
+        query_id,
+        snapshot,
+        &ComponentId::derive_owned(&query_id.clone(), "snapshot-bridge")?,
+        SystemMetadata::new(
+            StreamId::try_new("snapshot-bridge/out")?,
+            snapshot.as_of_sequence,
+        ),
+    )?;
+    let result = QueryChangeCodec::to_legacy_result(&envelope)?;
+    let mut rows = im::HashMap::new();
+    for row in result.results {
+        match row {
+            ResultDiff::Add {
+                data,
+                row_signature,
+            } => {
+                rows.insert(row_signature, data);
+            }
+            _ => anyhow::bail!("snapshot codec produced a non-add row"),
+        }
+    }
+    Ok(
+        SnapshotResponse::new(rows, snapshot.as_of_sequence, config_hash)
+            .with_output_generation(snapshot.generation),
+    )
+}
+
+pub(super) fn outbox_response(
+    view: &QueryOutputView,
+    after: u64,
+) -> std::result::Result<OutboxResponse, FetchError> {
+    outbox_response_parts(
+        &view.retained,
+        view.snapshot.as_of_sequence,
+        view.snapshot.generation,
+        view.config_hash,
+        after,
+    )
+}
+
+fn outbox_response_parts(
+    retained: &[ChangeEnvelope],
+    latest_sequence: u64,
+    generation: u64,
+    config_hash: u64,
+    after: u64,
+) -> std::result::Result<OutboxResponse, FetchError> {
+    if after == u64::MAX {
+        return Ok(OutboxResponse {
+            results: Vec::new(),
+            latest_sequence,
+            config_hash,
+            output_generation: generation,
+        });
+    }
+    let oldest = retained
+        .first()
+        .map(|event| event.system().sequence())
+        .unwrap_or(latest_sequence);
+    if after > latest_sequence
+        || after < latest_sequence && (retained.is_empty() || after < oldest.saturating_sub(1))
+    {
+        return Err(FetchError::OutboxGap(OutboxGap {
+            requested: after,
+            earliest_available: oldest,
+            latest_sequence,
+            config_hash,
+        }));
+    }
+    let results = retained
+        .iter()
+        .filter(|event| event.system().sequence() > after)
+        .map(|event| {
+            QueryChangeCodec::to_legacy_result(event)
+                .map(Arc::new)
+                .map_err(|error| {
+                    log::error!("Cannot decode native query history: {error}");
+                    FetchError::NotRunning {
+                        status: ComponentStatus::Error,
+                    }
+                })
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(OutboxResponse {
+        results,
+        latest_sequence,
+        config_hash,
+        output_generation: generation,
+    })
 }

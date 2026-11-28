@@ -14,21 +14,15 @@
 
 //! Observability metrics for the Resumable Reactions pipeline.
 //!
-//! Provides lock-free atomic metric counters organized into three categories:
+//! Provides lock-free atomic metric counters:
 //! - [`QueryOutputMetrics`] — per-query outbox, sequence, snapshot health
-//! - [`ReactionMetrics`] — per-reaction per-query checkpoint, dedup, recovery
-//! - [`LifecycleMetrics`] — startup rejections, resets, hash mismatches
 //!
 //! All structs use `Arc` sharing and `std::sync::atomic` for thread-safe,
 //! lock-free updates. Each provides a `.snapshot()` method returning a plain
 //! `Clone` + `Debug` struct for easy consumption.
 
-pub mod lifecycle_metrics;
 pub mod query_metrics;
-pub mod reaction_metrics;
 
-pub use lifecycle_metrics::{LifecycleMetrics, LifecycleMetricsSnapshot, StartupRejectionReason};
 pub use query_metrics::{
     QueryOutputMetrics, QueryOutputMetricsSnapshot, QueryProgressMetricsSnapshot,
 };
-pub use reaction_metrics::{ReactionMetrics, ReactionMetricsSnapshot, RecoveryPolicyKind};

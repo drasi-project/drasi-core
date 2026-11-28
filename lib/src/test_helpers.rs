@@ -46,7 +46,6 @@ use crate::channels::{ComponentEvent, ComponentStatus};
 pub(crate) mod creation;
 pub(crate) mod managers;
 mod runtime_behavior;
-pub(crate) mod updates;
 
 /// A RocksDB computation index provider at `path` with a bounded memory budget.
 pub(crate) fn rocks_provider(

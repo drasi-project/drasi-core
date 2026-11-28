@@ -115,10 +115,10 @@ impl IndexBackendPlugin for FactoryProvider {
     }
 }
 
-/// Assemble queries over graph inputs, and reactions, for a DrasiLib instance.
+/// Assemble queries over graph inputs for a DrasiLib instance.
 pub struct ComputationPipelineBuilder {
     graph_id: String,
-    services: LegacyPluginServices,
+    scope: Arc<str>,
     catalog: QueryResultsCatalog,
     middleware: Arc<MiddlewareTypeRegistry>,
     query_factory: Option<Arc<dyn ComponentFactory>>,
@@ -129,7 +129,6 @@ pub struct ComputationPipelineBuilder {
     native_sources: BTreeMap<ComponentId, Option<Endpoint>>,
     bootstraps: BTreeMap<ComponentId, Arc<dyn ComputationBootstrapProvider>>,
     queries: Vec<QueryConfig>,
-    reactions: Vec<(ComponentName, Arc<ReactionPluginHost>, bool)>,
     overrides: BTreeMap<ComponentId, (Arc<dyn ComputationIndexProvider>, QueryPublicationMode)>,
     #[cfg(feature = "test-support")]
     test_control: Option<crate::test_support::QueryTestControl>,
@@ -195,7 +194,7 @@ impl ComputationPipelineBuilder {
 
     pub(crate) fn new(
         graph_id: &str,
-        services: LegacyPluginServices,
+        scope: Arc<str>,
         middleware: Arc<MiddlewareTypeRegistry>,
         indexes: Arc<IndexFactory>,
         default_recovery: RecoveryPolicy,
@@ -204,7 +203,7 @@ impl ComputationPipelineBuilder {
     ) -> GraphResult<Self> {
         Ok(Self {
             graph_id: graph_id.to_owned(),
-            services,
+            scope,
             catalog: QueryResultsCatalog::new(graph_id)?,
             middleware,
             query_factory: None,
@@ -215,7 +214,6 @@ impl ComputationPipelineBuilder {
             native_sources: BTreeMap::new(),
             bootstraps: BTreeMap::new(),
             queries: Vec::new(),
-            reactions: Vec::new(),
             overrides: BTreeMap::new(),
             #[cfg(feature = "test-support")]
             test_control: None,
@@ -235,9 +233,6 @@ impl ComputationPipelineBuilder {
     pub(crate) fn with_catalog(mut self, catalog: QueryResultsCatalog) -> Self {
         self.catalog = catalog;
         self
-    }
-    pub fn services(&self) -> LegacyPluginServices {
-        self.services.clone()
     }
     pub(crate) fn index_resource_id(query: &ComponentId) -> GraphResult<ResourceId> {
         resource("query-indexes", query)
@@ -303,15 +298,6 @@ impl ComputationPipelineBuilder {
         self.queries.push(config);
         self
     }
-    pub fn reaction(
-        mut self,
-        name: ComponentName,
-        host: Arc<ReactionPluginHost>,
-        auto_start: bool,
-    ) -> Self {
-        self.reactions.push((name, host, auto_start));
-        self
-    }
     pub fn middleware_registry(mut self, registry: Arc<MiddlewareTypeRegistry>) -> Self {
         self.middleware = registry;
         self
@@ -349,9 +335,6 @@ impl ComputationPipelineBuilder {
     pub fn build_owned(self, ids: &mut ComponentIds) -> GraphResult<ComponentBatch> {
         for query in &self.queries {
             ids.require_owned(&query.id.clone())?;
-        }
-        for (_, host, _) in &self.reactions {
-            ids.require_owned(&host.id().clone())?;
         }
         self.build_inner(Some(ids))
     }
@@ -464,30 +447,7 @@ impl ComputationPipelineBuilder {
                 )));
             }
         }
-        let mut reaction_ids = BTreeSet::new();
-        for (_, host, _) in &self.reactions {
-            if !reaction_ids.insert(host.id()) {
-                return Err(invalid("duplicate reaction".into()));
-            }
-            if !host.catalog().same_registry(&self.catalog)
-                || host.is_owned() && !host.services().same_services(&self.services)
-            {
-                return Err(invalid(
-                    "reaction must use this pipeline's catalogue and scoped services".into(),
-                ));
-            }
-            if host.query_ids().is_empty()
-                || host.query_ids().iter().any(|id| !query_ids.contains(id))
-            {
-                return Err(invalid(format!(
-                    "reaction {} has unresolved query bindings",
-                    host.id()
-                )));
-            }
-        }
-        let mut builder = self
-            .services
-            .declare(ComputationGraph::builder(self.graph_id.as_str()))?;
+        let mut builder = ComputationGraph::builder(self.graph_id.as_str());
         let assembly = self.queries.first().map(|query| &query.id);
         let catalog_id = match assembly {
             Some(query) => resource("query-catalog", query)?,
@@ -780,7 +740,7 @@ impl ComputationPipelineBuilder {
                                 atomic_output,
                                 durability,
                             }),
-                            self.services.scope.clone(),
+                            self.scope.clone(),
                         )?;
                         (
                             provider.resource(),
@@ -944,86 +904,6 @@ impl ComputationPipelineBuilder {
                             .unwrap_or(self.output_capacity),
                     }),
                 );
-        }
-        let reaction_factory = builtin_factory::<ReactionPluginAdapterFactory>();
-        for (name, host, auto_start) in self.reactions {
-            let id = host.id().clone();
-            let host_id = resource("reaction-host", host.id())?;
-            builder = builder
-                .declare_resource(ResourceSpecification {
-                    id: host_id.clone(),
-                    role: ResourceRole::LegacyReaction,
-                    ownership: if host.is_owned() {
-                        ResourceOwnership::Graph
-                    } else {
-                        ResourceOwnership::Borrowed
-                    },
-                    binding: Arc::from(host_id.as_str()),
-                })?
-                .provide_resource(host_id.clone(), host.resource())?;
-            builder = builder
-                .component(
-                    name,
-                    ComponentSpecification {
-                        descriptor: ComponentDescriptor::try_new(
-                            id.clone(),
-                            vec![PortDescriptor::new(
-                                PortId::try_new("in")?,
-                                PortDirection::Input,
-                                QueryChangeCodec::schema().descriptor().clone(),
-                                PipeRequirements::default(),
-                            )],
-                        )?,
-                        role: ComponentRole::Sink,
-                        completion: Some(SinkCompletion::Accepted),
-                        implementation: reaction_factory.descriptor().implementation.clone(),
-                        configuration_version: 1,
-                        configuration: BTreeMap::new(),
-                        dependencies: [
-                            (Arc::from("reaction"), vec![host_id]),
-                            (Arc::from("catalog"), vec![catalog_id.clone()]),
-                        ]
-                        .into_iter()
-                        .chain(host.services().dependencies())
-                        .collect(),
-                    },
-                    reaction_factory.clone(),
-                )
-                .lifecycle_policy(id.clone(), LifecyclePolicy { auto_start });
-            for query in host.query_ids() {
-                let config = self
-                    .queries
-                    .iter()
-                    .find(|config| &config.id == query)
-                    .expect("validated query");
-                let edge = EdgeDefinition::new(
-                    endpoint(ComponentId::try_new(query.as_str())?, "out"),
-                    endpoint(id.clone(), "in"),
-                );
-                let capacity = config
-                    .dispatch_buffer_capacity
-                    .unwrap_or(self.output_capacity);
-                builder = if config.dispatch_mode == Some(crate::DispatchMode::Broadcast) {
-                    builder.connect(
-                        edge.clone(),
-                        Box::new(BroadcastPipeConfig {
-                            capacity,
-                            lag_policy: BroadcastLagPolicy::SkipWithNotification,
-                        }),
-                    )
-                } else {
-                    builder.connect(edge.clone(), Box::new(BoundedPipeConfig { capacity }))
-                };
-                if host.is_owned() {
-                    builder = builder.relationship_policy(
-                        edge,
-                        RelationshipPolicy {
-                            activation: ActivationCoupling::RequiresRunning,
-                            ..Default::default()
-                        },
-                    );
-                }
-            }
         }
         let graph = builder.build()?;
         let mut batch = graph.into_component_batch()?;

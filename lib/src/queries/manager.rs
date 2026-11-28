@@ -136,7 +136,7 @@ impl QueryManager {
     }
 
     pub async fn start_all(&self) -> Result<()> {
-        self.runtime.start_kind("query").await
+        self.runtime.start_queries().await
     }
 
     pub async fn stop_all(&self) -> Result<()> {

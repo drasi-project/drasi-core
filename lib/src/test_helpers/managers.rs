@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::test_helpers::creation::{CoreFixtures, ReactionFixture, SourceFixture};
+use crate::test_helpers::creation::CoreFixtures;
 use crate::{
     config::{ComponentId, ComponentName, DrasiLibConfig, RuntimeConfig},
-    DrasiLib, Source,
+    DrasiLib,
 };
 use std::{collections::HashMap, ops::Deref, sync::Arc};
 
@@ -33,9 +33,6 @@ pub(crate) async fn core(
             ..Default::default()
         },
         HashMap::new(),
-        None,
-        None,
-        None,
         recovery,
         None,
     );
@@ -58,26 +55,17 @@ pub(crate) async fn empty_core() -> Arc<DrasiLib> {
 
 pub(crate) struct SourceManager(pub Arc<DrasiLib>);
 impl Deref for SourceManager {
-    type Target = crate::sources::SourceManager;
+    type Target = crate::managers::SourceManager;
     fn deref(&self) -> &Self::Target {
         self.0.source_manager()
     }
 }
 impl SourceManager {
-    pub(crate) async fn add<S: Source + 'static>(
-        &self,
-        source: SourceFixture<S>,
-    ) -> anyhow::Result<()> {
-        Ok(self.0.add_source_fixture(source).await?)
-    }
     pub(crate) async fn add_application(
         &self,
         name: &str,
     ) -> anyhow::Result<crate::application::ApplicationSourceHandle> {
         Ok(self.0.add_application_source(name).await?)
-    }
-    pub(crate) async fn start_all(&self) -> anyhow::Result<()> {
-        self.0.computation_runtime.start_kind("source").await
     }
 }
 
@@ -89,24 +77,6 @@ impl Deref for QueryManager {
     }
 }
 
-pub(crate) struct ReactionManager(pub Arc<DrasiLib>);
-impl Deref for ReactionManager {
-    type Target = crate::reactions::ReactionManager;
-    fn deref(&self) -> &Self::Target {
-        self.0.reaction_manager()
-    }
-}
-impl ReactionManager {
-    pub(crate) async fn add(
-        &self,
-        reaction: ReactionFixture<impl crate::Reaction + 'static>,
-    ) -> anyhow::Result<()> {
-        Ok(self.0.add_reaction_fixture(reaction).await?)
-    }
-    pub(crate) async fn start_all(&self) -> anyhow::Result<()> {
-        self.0.computation_runtime.start_kind("reaction").await
-    }
-}
 impl QueryManager {
     pub(crate) async fn get_query_instance_by_name(
         &self,

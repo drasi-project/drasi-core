@@ -249,7 +249,6 @@ pub(crate) struct ComponentObservations {
     inputs: [Counter; 3],
     outputs: Counter,
     dispatched: [Counter; 2],
-    storage_errors: Counter,
     worker_owned: std::sync::atomic::AtomicBool,
     implementation: std::sync::OnceLock<Arc<str>>,
     query: std::sync::OnceLock<QueryMetrics>,
@@ -389,16 +388,6 @@ impl ComponentObservations {
                 }
             }
         }
-        let storage_errors = if config.scope().and_then(TelemetryScope::semantic_kind)
-            == Some(drasi_computation_contracts::ComponentSemanticKind::Reaction)
-        {
-            counter(
-                "drasi.errors",
-                vec![("error_kind".into(), "storage".into())],
-            )?
-        } else {
-            Counter::noop()
-        };
         up.set(0.0);
         Ok(Arc::new(Self {
             generation,
@@ -407,7 +396,6 @@ impl ComponentObservations {
             inputs,
             outputs,
             dispatched,
-            storage_errors,
             worker_owned: std::sync::atomic::AtomicBool::new(false),
             implementation: std::sync::OnceLock::new(),
             query: std::sync::OnceLock::new(),
@@ -601,6 +589,7 @@ impl ComponentObservations {
         });
     }
 
+    #[cfg(test)]
     pub(crate) fn bind_reaction_queries(
         self: &Arc<Self>,
         queries: &[String],
@@ -684,10 +673,6 @@ impl ComponentObservations {
                 }
             }
         });
-    }
-
-    pub(crate) fn checkpoint_failed(&self) {
-        self.update(|| self.storage_errors.increment(1));
     }
 
     fn owns_operation_errors(&self, operation: ObservedOperation) -> bool {

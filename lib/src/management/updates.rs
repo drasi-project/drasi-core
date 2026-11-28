@@ -1,15 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Durable author-assessed update intent, separate from ordinary authoring input.
+//! Durable author-assessed update intent, separate from authoring input.
 
 use serde::{Deserialize, Serialize};
 
-use crate::computation::v1::{
-    ComponentId, ComponentSpecification, ComponentUpdateDirective, ComponentUpdatePlan,
-};
+use crate::computation::v1::{ComponentId, ComponentSpecification, ComponentUpdatePlan};
 
-use super::{OrdinaryComponentRecord, QueryRecord};
+use super::QueryRecord;
 
 /// Authoring description retained to resolve an interrupted accepted update.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -22,8 +20,6 @@ use super::{OrdinaryComponentRecord, QueryRecord};
 pub enum ComponentUpdateDefinition {
     /// A native registered factory recipe, without resolved secrets or runtime handles.
     Native(ComponentSpecification),
-    /// An ordinary registered recipe, without generated runtime resources.
-    Ordinary(OrdinaryComponentRecord),
     /// A query recipe, without its generated graph members and resources.
     Query(QueryRecord),
 }
@@ -82,35 +78,6 @@ impl AcceptedComponentUpdate {
                 }
             }
             (
-                ComponentUpdateDefinition::Ordinary(current),
-                ComponentUpdateDefinition::Ordinary(proposed),
-            ) => {
-                anyhow::ensure!(
-                    current.id == self.component_id
-                        && proposed.id == self.component_id
-                        && current.kind() == proposed.kind()
-                        && !matches!(
-                            current.component,
-                            super::OrdinaryComponent::ProcessLocal { .. }
-                        )
-                        && !matches!(
-                            proposed.component,
-                            super::OrdinaryComponent::ProcessLocal { .. }
-                        ),
-                    "accepted ordinary update has no registered immutable identity"
-                );
-                if let Some(target) = desired
-                    .ordinary
-                    .iter()
-                    .find(|target| target.id == self.component_id)
-                {
-                    anyhow::ensure!(
-                        proposed.matches_bound_definition(target)?,
-                        "accepted ordinary update does not match the stored target"
-                    );
-                }
-            }
-            (
                 ComponentUpdateDefinition::Query(current),
                 ComponentUpdateDefinition::Query(proposed),
             ) => {
@@ -132,13 +99,6 @@ impl AcceptedComponentUpdate {
             _ => anyhow::bail!("accepted update cannot change its construction owner"),
         }
         Ok(())
-    }
-
-    pub(crate) fn directive(&self) -> ComponentUpdateDirective {
-        ComponentUpdateDirective {
-            operation_id: self.operation_id.clone().into(),
-            plan: self.plan,
-        }
     }
 
     pub(crate) fn completion(&self) -> ComponentUpdateCompletion {

@@ -16,7 +16,6 @@
 mod query_joins_tests {
     use crate::channels::*;
     use crate::config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig};
-    use crate::sources::convert_json_to_element_value;
     use crate::test_helpers::managers::{QueryManager, SourceManager};
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -87,7 +86,7 @@ mod query_joins_tests {
 
         let mut property_map = ElementPropertyMap::new();
         for (key, value) in properties {
-            let element_value = convert_json_to_element_value(&value);
+            let element_value = drasi_core::models::ElementValue::from(&value);
             property_map.insert(key, element_value);
         }
 

@@ -192,9 +192,7 @@ impl PublicationObserver for Events {
                 continue;
             };
             let old = previous.observed.components.get(id);
-            let replaced = old.is_some_and(|old| old.generation != observed.generation)
-                || old.is_some()
-                    && record_token(&previous.desired, id) != record_token(&current.desired, id);
+            let replaced = old.is_some_and(|old| old.generation != observed.generation);
             let status = observed_status(observed, ComponentStatus::Added);
             let emit = |status, message| {
                 self.record(ComponentEvent {

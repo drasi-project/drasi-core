@@ -18,10 +18,11 @@
 mod query_support;
 
 use anyhow::Result;
+use drasi_core::interface::IndexBackendPlugin;
 use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ComponentStatus;
-use drasi_lib::{DrasiLib, IndexBackendPlugin, Query, StorageBackendRef};
+use drasi_lib::{DrasiLib, Query, StorageBackendRef};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;

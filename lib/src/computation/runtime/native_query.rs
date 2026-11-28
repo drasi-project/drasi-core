@@ -454,7 +454,7 @@ impl Runtime {
             .get::<QueryMiddlewareResource>()?;
         let mut builder = ComputationPipelineBuilder::new(
             &publication.desired.id,
-            self.services.clone(),
+            Arc::from(self.config.id.as_str()),
             middleware.0.clone(),
             self.config.index_factory.clone(),
             self.config.default_recovery_policy.unwrap_or_default(),

@@ -7,23 +7,10 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::sync::Arc;
 
-use drasi_core_types::{ComponentId, StreamId};
-
-/// The logical producer whose sequence orders an event within its stream.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum OrderingStream {
-    Component(ComponentId),
-    Stream(StreamId),
-    Scheduled,
-}
-
 /// Ordering facts for both timestamped source events and native envelopes.
 pub(crate) trait QueueOrder {
     fn priority_time(&self) -> Option<chrono::DateTime<chrono::Utc>>;
     fn priority_rank(&self) -> Option<(usize, u64)> {
-        None
-    }
-    fn priority_stream(&self) -> Option<(OrderingStream, u64)> {
         None
     }
 }
@@ -76,13 +63,7 @@ where
     T: QueueOrder + Clone + Send + Sync + 'static,
 {
     fn cmp(&self, other: &Self) -> Ordering {
-        let sequence = |entry: &Self| {
-            entry
-                .event
-                .priority_rank()
-                .map(|(_, sequence)| sequence)
-                .or_else(|| entry.event.priority_stream().map(|(_, sequence)| sequence))
-        };
+        let sequence = |entry: &Self| entry.event.priority_rank().map(|(_, sequence)| sequence);
         sequence(other)
             .cmp(&sequence(self))
             .then_with(|| other.event.priority_time().cmp(&self.event.priority_time()))
@@ -95,7 +76,6 @@ where
 enum StreamKey {
     Unordered,
     Ranked(usize),
-    Producer(OrderingStream),
 }
 
 type Head = (
@@ -135,10 +115,7 @@ impl<T: QueueOrder + Clone + Send + Sync + 'static> OrderedHeap<T> {
     pub(crate) fn push(&mut self, event: Arc<T>, order: u64) {
         let key = match event.priority_rank() {
             Some((rank, _)) => StreamKey::Ranked(rank),
-            None => match event.priority_stream() {
-                Some((source, _)) => StreamKey::Producer(source),
-                None => StreamKey::Unordered,
-            },
+            None => StreamKey::Unordered,
         };
         let stream = self.streams.entry(key.clone()).or_default();
         if let Some(head) = stream.peek() {
@@ -214,8 +191,5 @@ impl<T: QueueOrder + Clone + Send + Sync + 'static> OrderedHeap<T> {
     }
     pub(crate) fn len(&self) -> usize {
         self.len
-    }
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len == 0
     }
 }

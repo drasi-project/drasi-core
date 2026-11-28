@@ -12,218 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use drasi_core::models::SourceChange;
-use drasi_core_types::ComponentId;
-use serde::{Deserialize, Serialize};
-use std::sync::atomic::AtomicU64;
-use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
-
 pub use crate::component_events::*;
-
-pub use crate::computation::v1::ordered_heap::OrderingStream;
-
-/// Timestamp and producer ordering facts used by the priority queue.
-pub trait Timestamped {
-    fn timestamp(&self) -> chrono::DateTime<chrono::Utc>;
-
-    /// Logical producer identity and sequence. Timestamp merging may compare
-    /// stream heads, but must not move a later sequence ahead of its own head.
-    fn ordering_stream(&self) -> Option<(OrderingStream, u64)> {
-        None
-    }
-
-    /// Optional query-local source rank and authoritative source sequence.
-    /// Event types without a ranked source retain FIFO timestamp ties.
-    fn ordering_tie_breaker(&self) -> Option<(usize, u64)> {
-        None
-    }
-}
-
-/// A source change event with metadata for dispatching to queries.
-#[derive(Debug, Clone)]
-pub struct SourceChangeEvent {
-    pub source_id: ComponentId,
-    pub change: SourceChange,
-    pub timestamp: chrono::DateTime<chrono::Utc>,
-    /// WAL-assigned sequence number, if durability is enabled for this source.
-    pub sequence: Option<u64>,
-}
 
 pub use drasi_computation_contracts::exchange::{
     ControlOperation, SourceControl, SourceEvent, SourceEventParts, SourceEventWrapper,
 };
 
-// Implement Timestamped for SourceEventWrapper for use in generic priority queue
-impl Timestamped for SourceEventWrapper {
-    fn timestamp(&self) -> chrono::DateTime<chrono::Utc> {
-        self.timestamp
-    }
-    fn ordering_stream(&self) -> Option<(OrderingStream, u64)> {
-        Some((
-            if matches!(self.event, SourceEvent::Control(SourceControl::FuturesDue)) {
-                OrderingStream::Scheduled
-            } else {
-                OrderingStream::Component(self.source_id.clone())
-            },
-            self.sequence,
-        ))
-    }
-}
-
-/// Arc-wrapped SourceEventWrapper for zero-copy distribution
-pub type ArcSourceEvent = Arc<SourceEventWrapper>;
-
-/// Bootstrap event wrapper for dedicated bootstrap channels
-#[derive(Debug, Clone)]
-pub struct BootstrapEvent {
-    pub source_id: ComponentId,
-    pub change: SourceChange,
-    pub timestamp: chrono::DateTime<chrono::Utc>,
-    pub sequence: u64,
-}
-
-/// Subscription request from Query to Source
-#[derive(Debug, Clone)]
-pub struct SubscriptionRequest {
-    pub query_id: ComponentId,
-    pub source_id: ComponentId,
-    pub enable_bootstrap: bool,
-    pub node_labels: Vec<String>,
-    pub relation_labels: Vec<String>,
-}
-
-/// Subscription response from Source to Query
-pub struct SubscriptionResponse {
-    pub query_id: ComponentId,
-    pub source_id: ComponentId,
-    pub receiver: Box<dyn super::ChangeReceiver<SourceEventWrapper>>,
-    pub bootstrap_receiver: Option<BootstrapEventReceiver>,
-    /// Shared handle for the query to report its last durably-processed sequence position.
-    /// Created by replay-capable sources when `request_position_handle` is true.
-    /// The query writes to this atomically after each commit; the source reads the
-    /// minimum across all subscribers to advance its upstream cursor.
-    /// Sources should initialize this to `u64::MAX` (meaning "no position confirmed yet").
-    pub position_handle: Option<Arc<AtomicU64>>,
-    /// Receives the `BootstrapResult` after bootstrap completes, carrying the
-    /// optional `source_position` snapshot boundary for the bootstrap-to-streaming
-    /// transition. `None` when bootstrap is not active or for FFI/plugin sources.
-    pub bootstrap_result_receiver:
-        Option<tokio::sync::oneshot::Receiver<anyhow::Result<crate::bootstrap::BootstrapResult>>>,
-}
-
 pub use crate::query_results::QuerySubscriptionResponse;
 
 pub use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
-
-// Implement Timestamped for QueryResult for use in generic priority queue
-impl Timestamped for QueryResult {
-    fn timestamp(&self) -> chrono::DateTime<chrono::Utc> {
-        self.timestamp
-    }
-    fn ordering_stream(&self) -> Option<(OrderingStream, u64)> {
-        Some((
-            OrderingStream::Component(self.query_id.clone()),
-            self.sequence,
-        ))
-    }
-}
-
-/// Arc-wrapped QueryResult for zero-copy distribution
-pub type ArcQueryResult = Arc<QueryResult>;
-
-/// Control messages for component lifecycle management.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ControlMessage {
-    Start(ComponentId),
-    Stop(ComponentId),
-    Status(ComponentId),
-    Shutdown,
-}
-
-pub type ControlMessageReceiver = mpsc::Receiver<ControlMessage>;
-pub type ControlMessageSender = mpsc::Sender<ControlMessage>;
-
-// Broadcast channel types for zero-copy event distribution
-pub type SourceBroadcastSender = broadcast::Sender<ArcSourceEvent>;
-pub type SourceBroadcastReceiver = broadcast::Receiver<ArcSourceEvent>;
-
-// Broadcast channel types for zero-copy query result distribution
-pub type QueryResultBroadcastSender = broadcast::Sender<ArcQueryResult>;
-pub type QueryResultBroadcastReceiver = broadcast::Receiver<ArcQueryResult>;
-
-// Bootstrap channel types for dedicated bootstrap data delivery
-pub type BootstrapEventSender = mpsc::Sender<BootstrapEvent>;
-pub type BootstrapEventReceiver = mpsc::Receiver<BootstrapEvent>;
-
-/// Control signals for coordination
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ControlSignal {
-    /// Query has entered running state
-    Running { query_id: ComponentId },
-    /// Query has stopped
-    Stopped { query_id: ComponentId },
-    /// Query has been deleted
-    Deleted { query_id: ComponentId },
-}
-
-/// Wrapper for control signals with metadata
-#[derive(Debug, Clone)]
-pub struct ControlSignalWrapper {
-    pub signal: ControlSignal,
-    pub timestamp: chrono::DateTime<chrono::Utc>,
-    pub sequence_number: Option<u64>,
-}
-
-impl ControlSignalWrapper {
-    pub fn new(signal: ControlSignal) -> Self {
-        Self {
-            signal,
-            timestamp: chrono::Utc::now(),
-            sequence_number: None,
-        }
-    }
-
-    pub fn with_sequence(signal: ControlSignal, sequence_number: u64) -> Self {
-        Self {
-            signal,
-            timestamp: chrono::Utc::now(),
-            sequence_number: Some(sequence_number),
-        }
-    }
-}
-
-pub type ControlSignalReceiver = mpsc::Receiver<ControlSignalWrapper>;
-pub type ControlSignalSender = mpsc::Sender<ControlSignalWrapper>;
-
-pub struct EventChannels {
-    pub _control_tx: ControlMessageSender,
-    pub control_signal_tx: ControlSignalSender,
-}
-
-pub struct EventReceivers {
-    pub _control_rx: ControlMessageReceiver,
-    pub control_signal_rx: ControlSignalReceiver,
-}
-
-impl EventChannels {
-    pub fn new() -> (Self, EventReceivers) {
-        let (control_tx, control_rx) = mpsc::channel(100);
-        let (control_signal_tx, control_signal_rx) = mpsc::channel(100);
-
-        let channels = Self {
-            _control_tx: control_tx,
-            control_signal_tx,
-        };
-
-        let receivers = EventReceivers {
-            _control_rx: control_rx,
-            control_signal_rx,
-        };
-
-        (channels, receivers)
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -231,6 +28,7 @@ mod tests {
     use crate::profiling::ProfilingMetadata;
     use bytes::Bytes;
     use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
+    use std::sync::Arc;
 
     fn create_test_source_change() -> SourceChange {
         let element = Element::Node {
@@ -436,43 +234,5 @@ mod tests {
         assert_eq!(parts.sequence, 42);
         assert_eq!(parts.source_position, Some(Bytes::from_static(b"position")));
         assert_eq!(parts.profiling.unwrap().source_send_ns, Some(123));
-    }
-
-    #[test]
-    fn test_subscription_response_with_position_handle() {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        use std::sync::Arc;
-
-        let handle = Arc::new(AtomicU64::new(u64::MAX));
-        assert_eq!(handle.load(Ordering::Relaxed), u64::MAX);
-
-        // Verify the handle can be cloned and read (simulates source reading query's position)
-        let handle_clone = handle.clone();
-        handle.store(500, Ordering::Relaxed);
-        assert_eq!(handle_clone.load(Ordering::Relaxed), 500);
-    }
-
-    #[test]
-    fn test_subscription_settings_with_resume_from() {
-        use std::collections::HashSet;
-        let position_bytes = Bytes::from_static(&[0x01, 0x02, 0x03, 0x04]);
-        let settings = crate::config::SourceSubscriptionSettings {
-            source_id: drasi_core_types::ComponentId::try_new(
-                "00000000-0000-0000-0000-00000000001d",
-            )
-            .expect("fixture UUID"),
-            enable_bootstrap: false,
-            query_id: drasi_core_types::ComponentId::try_new(
-                "00000000-0000-0000-0000-000000000050",
-            )
-            .expect("fixture UUID"),
-            nodes: HashSet::new(),
-            relations: HashSet::new(),
-            resume_from: Some(position_bytes.clone()),
-            resume_sequence: None,
-            request_position_handle: true,
-        };
-        assert_eq!(settings.resume_from, Some(position_bytes));
-        assert!(settings.request_position_handle);
     }
 }

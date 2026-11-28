@@ -2623,7 +2623,6 @@ dependencies = [
  "drasi-query-common",
  "drasi-query-cypher",
  "drasi-query-gql",
- "drasi-reaction-common",
  "equivalent",
  "futures",
  "imbl",

@@ -22,13 +22,15 @@
 //! - [`DrasiLibBuilder`] - Main builder for creating a DrasiLib instance
 //! - [`Query`] - Builder for query configurations
 //!
-//! # Plugin Architecture
+//! # Components
 //!
-//! Supply source and reaction constructors through `with_source_factory()` and
-//! `with_reaction_factory()`. DrasiLib assigns each component's UUID and verifies
-//! that the constructor used it. Names are separate graph-owned metadata.
-//! Preconstructed objects require `with_allow_external_component_ids(true)`;
-//! that immutable policy also applies to direct graph operations and batches.
+//! Sources, transformers and reactions are graph components: built-in
+//! [`crate::application`] components, plugin components loaded through the
+//! Host SDK, or components assembled in process with [`crate::computation::v1`].
+//! Add them with `with_components()` or `with_component_batch_factory()`.
+//! DrasiLib assigns component UUIDs unless the instance opts into external
+//! IDs with `with_allow_external_component_ids(true)`; that immutable policy
+//! also applies to run-time additions and batches.
 //!
 //! # Examples
 //!
@@ -38,15 +40,8 @@
 //! use drasi_lib::{DrasiLib, Query};
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-//! // Source and reaction instances are created externally by plugins
-//! // Ownership is transferred to DrasiLib when added
-//! // let my_source = my_source_plugin::create(...);
-//! // let my_reaction = my_reaction_plugin::create(...);
-//!
 //! let core = DrasiLib::builder()
 //!     .with_id("my-server")
-//!     // .with_source(crate::Source::id(&my_source).to_owned(), my_source)      // Ownership transferred
-//!     // .with_reaction(crate::Reaction::id(&my_reaction).to_owned(), my_reaction)  // Ownership transferred
 //!     .with_query(
 //!         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 //!             .query("MATCH (n:Person) RETURN n")
@@ -70,15 +65,9 @@ use crate::config::{
     QueryResultConfig,
 };
 use crate::error::{DrasiError, Result};
-use crate::identity::IdentityProvider;
 use crate::indexes::IndexBackendPlugin;
 use crate::indexes::StorageBackendConfig;
 use crate::lib_core::DrasiLib;
-use crate::reactions::Reaction as ReactionTrait;
-use crate::secret_store::SecretStoreProvider;
-use crate::sources::Source as SourceTrait;
-use crate::state_store::StateStoreProvider;
-use crate::wal::WalProvider;
 use crate::{ComponentId, ComponentName};
 use drasi_computation_contracts::PortId;
 use drasi_core::models::SourceMiddlewareConfig;
@@ -91,12 +80,12 @@ use drasi_core::models::SourceMiddlewareConfig;
 ///
 /// Use `DrasiLib::builder()` to get started.
 ///
-/// # Plugin Architecture
+/// # Components
 ///
-/// Default creation uses constructors that receive a library-assigned UUID.
-/// Preconstructed sources/reactions require explicit external-ID opt-in and a
-/// separate name. No constructor, configuration record or runtime call can
-/// change that creation-time policy.
+/// Graph components receive library-assigned UUIDs by default. Preconstructed
+/// components with caller-chosen UUIDs require explicit external-ID opt-in. No
+/// constructor, configuration record or runtime call can change that
+/// creation-time policy.
 ///
 /// # Example
 ///
@@ -104,15 +93,8 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// use drasi_lib::{DrasiLib, Query};
 ///
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// // Source and reaction instances are created externally by plugins
-/// // Ownership is transferred to DrasiLib when added
-/// // let my_source = my_source_plugin::create(...);
-/// // let my_reaction = my_reaction_plugin::create(...);
-///
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
-///     // .with_source(crate::Source::id(&my_source).to_owned(), my_source)      // Ownership transferred
-///     // .with_reaction(crate::Reaction::id(&my_reaction).to_owned(), my_reaction)  // Ownership transferred
 ///     .with_query(
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n) RETURN n")
@@ -144,30 +126,7 @@ pub struct DrasiLibBuilder {
     query_factory: Option<Arc<dyn crate::computation::v1::ComponentFactory>>,
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
-    source_instances: Vec<(
-        ComponentName,
-        Box<dyn SourceTrait>,
-        std::collections::HashMap<String, String>,
-    )>,
-    reaction_instances: Vec<(
-        ComponentName,
-        Box<dyn ReactionTrait>,
-        std::collections::HashMap<String, String>,
-    )>,
-    reaction_factories: Vec<crate::computation::runtime::NamedReactionRegistration>,
-    async_sources: Vec<crate::computation::runtime::AsyncSourceRegistration>,
-    /// Bootstrap provider metadata to register in the component graph.
-    /// Each entry: (source_name, kind, properties).
-    bootstrap_metadata: Vec<(
-        ComponentName,
-        String,
-        std::collections::HashMap<String, serde_json::Value>,
-    )>,
     index_providers: HashMap<String, Arc<dyn IndexBackendPlugin>>,
-    state_store_provider: Option<Arc<dyn StateStoreProvider>>,
-    identity_provider: Option<Arc<dyn IdentityProvider>>,
-    wal_provider: Option<Arc<dyn WalProvider>>,
-    secret_store_provider: Option<Arc<dyn SecretStoreProvider>>,
     default_recovery_policy: Option<crate::recovery::RecoveryPolicy>,
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
     component_batches: Vec<crate::computation::v1::ComponentBatch>,
@@ -188,7 +147,7 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Select the implementation used by ordinary query creation and replacement.
+    /// Select the implementation used by query creation and replacement.
     /// The factory must support query authoring; execution failures never fall
     /// back to another implementation.
     pub fn with_query_factory(
@@ -232,26 +191,14 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Resolve ordinary source/reaction recipes loaded or accepted by the same
-    /// managed configuration owner. Queries still require an explicit query factory.
-    pub fn with_ordinary_component_resolver(
-        mut self,
-        resolver: Arc<dyn crate::management::OrdinaryComponentResolver>,
-    ) -> Self {
-        self.management
-            .get_or_insert_with(Default::default)
-            .ordinary = resolver;
-        self
-    }
-
     /// Add components and their connections to the instance graph.
     pub fn with_components(mut self, components: crate::computation::v1::ComponentBatch) -> Self {
         self.component_batches.push(components);
         self
     }
 
-    /// Declare native components with library-owned UUIDs in the same initial
-    /// acceptance batch as ordinary declarations. The callback supplies metadata
+    /// Declare graph components with library-owned UUIDs in the same initial
+    /// acceptance batch as builder queries. The callback supplies metadata
     /// and deferred factories, not already constructed component objects.
     /// Persistent instances instead accept definitions after restoration.
     pub fn with_component_batch_factory(
@@ -289,16 +236,7 @@ impl DrasiLibBuilder {
             query_factory: None,
             #[cfg(feature = "test-support")]
             query_test_controls: Vec::new(),
-            source_instances: Vec::new(),
-            reaction_instances: Vec::new(),
-            reaction_factories: Vec::new(),
-            async_sources: Vec::new(),
-            bootstrap_metadata: Vec::new(),
             index_providers: HashMap::new(),
-            state_store_provider: None,
-            identity_provider: None,
-            wal_provider: None,
-            secret_store_provider: None,
             default_recovery_policy: None,
             default_index_backend: None,
             component_batches: Vec::new(),
@@ -425,119 +363,6 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Set the state store provider for plugin state persistence.
-    ///
-    /// State store providers allow plugins (Sources, BootstrapProviders, and Reactions)
-    /// to store and retrieve runtime state that can persist across runs of DrasiLib.
-    ///
-    /// If no state store provider is set, the default in-memory provider will be used.
-    /// The in-memory provider does not persist state across restarts.
-    ///
-    /// # Example
-    /// ```no_run
-    /// use drasi_lib::{DrasiLib, StateStoreProvider};
-    /// use std::sync::Arc;
-    ///
-    /// # async fn example(state_store: Arc<dyn StateStoreProvider>) -> anyhow::Result<()> {
-    /// let core = DrasiLib::builder()
-    ///     .with_state_store_provider(state_store)
-    ///     .build()
-    ///     .await?;
-    /// # core.shutdown().await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn with_state_store_provider(mut self, provider: Arc<dyn StateStoreProvider>) -> Self {
-        self.state_store_provider = Some(provider);
-        self
-    }
-
-    /// Set the identity provider for credential injection.
-    ///
-    /// Identity providers supply authentication credentials (passwords, tokens,
-    /// certificates) to sources and reactions that need them for connecting to
-    /// external systems.
-    ///
-    /// If no identity provider is set, sources and reactions will receive `None`
-    /// for `context.identity_provider`.
-    ///
-    /// # Example
-    /// ```no_run
-    /// use drasi_lib::{DrasiLib, identity::IdentityProvider};
-    /// use std::sync::Arc;
-    ///
-    /// async fn build_with_identity(provider: Arc<dyn IdentityProvider>) -> anyhow::Result<DrasiLib> {
-    /// let core = DrasiLib::builder()
-    ///     .with_identity_provider(provider)
-    ///     .build()
-    ///     .await?;
-    /// Ok(core)
-    /// }
-    /// ```
-    pub fn with_identity_provider(mut self, provider: Arc<dyn IdentityProvider>) -> Self {
-        self.identity_provider = Some(provider);
-        self
-    }
-
-    /// Set the Write-Ahead Log provider for transient source durability.
-    ///
-    /// WAL providers enable transient sources (HTTP, gRPC, Application) to persist
-    /// incoming events before acknowledging the caller. This enables crash recovery
-    /// and replay for persistent queries subscribing to those sources.
-    ///
-    /// If no WAL provider is set, transient sources cannot enable durability and
-    /// will operate in their default fire-and-forget mode.
-    ///
-    /// # Example
-    /// ```no_run
-    /// use drasi_lib::{DrasiLib, WalProvider};
-    /// use std::sync::Arc;
-    ///
-    /// # async fn example(wal: Arc<dyn WalProvider>) -> anyhow::Result<()> {
-    /// let core = DrasiLib::builder()
-    ///     .with_wal_provider(wal)
-    ///     .build()
-    ///     .await?;
-    /// # core.shutdown().await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn with_wal_provider(mut self, provider: Arc<dyn WalProvider>) -> Self {
-        self.wal_provider = Some(provider);
-        self
-    }
-
-    /// Set the secret store provider for resolving `ConfigValue::Secret` references.
-    ///
-    /// Secret store providers resolve named secret references (e.g., database passwords,
-    /// API keys) from external secret management systems like Azure Key Vault, OS keyrings,
-    /// or local secret files.
-    ///
-    /// The secret store provider is initialized **before** any source/reaction/bootstrap
-    /// plugins, and its resolved values are injected into `DtoMapper` via the global
-    /// secret resolver registry.
-    ///
-    /// If no secret store provider is set, `ConfigValue::Secret` references will fail
-    /// with a "not implemented" error.
-    ///
-    /// # Example
-    /// ```no_run
-    /// use drasi_lib::{DrasiLib, SecretStoreProvider};
-    /// use std::sync::Arc;
-    ///
-    /// async fn build_with_secrets(secrets: Arc<dyn SecretStoreProvider>) -> anyhow::Result<DrasiLib> {
-    /// let core = DrasiLib::builder()
-    ///     .with_secret_store_provider(secrets)
-    ///     .build()
-    ///     .await?;
-    /// Ok(core)
-    /// }
-    /// ```
-    pub fn with_secret_store_provider(mut self, provider: Arc<dyn SecretStoreProvider>) -> Self {
-        self.secret_store_provider = Some(provider);
-        self
-    }
-
     /// Set the global default recovery policy for all queries.
     ///
     /// Per-query `QueryConfig::recovery_policy` overrides this.
@@ -593,251 +418,9 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Add a source instance, taking ownership.
-    ///
-    /// Requires `with_allow_external_component_ids(true)`. The name is independent
-    /// of the source's UUID. Prefer `with_source_factory` in the default mode.
-    /// Source instances are created externally by plugins with their own typed configurations.
-    /// drasi-lib only knows about the `Source` trait - it has no knowledge of which plugins exist.
-    ///
-    /// # Example
-    /// ```no_run
-    /// use drasi_lib::{DrasiLib, Source};
-    ///
-    /// async fn build_with_source(source: impl Source + 'static) -> anyhow::Result<DrasiLib> {
-    /// let core = DrasiLib::builder()
-    ///     .with_allow_external_component_ids(true)
-    ///     .with_source(drasi_lib::ComponentName::try_new("orders")?, source)
-    ///     .build()
-    ///     .await?;
-    /// Ok(core)
-    /// }
-    /// ```
-    pub fn with_source(mut self, name: ComponentName, source: impl SourceTrait + 'static) -> Self {
-        self.source_instances
-            .push((name, Box::new(source), std::collections::HashMap::new()));
-        self
-    }
-
-    /// Create a source with a UUID allocated by this DrasiLib.
-    /// The constructor must return a source exposing exactly the supplied UUID.
-    pub fn with_source_factory<S: SourceTrait + 'static>(
-        self,
-        name: ComponentName,
-        auto_start: bool,
-        factory: impl FnOnce(crate::config::ComponentId) -> anyhow::Result<S> + Send + 'static,
-    ) -> Self {
-        self.with_source_factory_async(name, None, auto_start, move |id| async move {
-            Ok((factory(id)?, HashMap::new()))
-        })
-    }
-
-    /// Declare an asynchronous source constructor owned by the graph. Explicit
-    /// UUIDs require instance opt-in. The returned object's ID is validated and
-    /// metadata retained; await the component handle for construction readiness.
-    /// Opaque closures cannot be used as persistent reconstruction recipes.
-    pub fn with_source_factory_async<S, F, Fut>(
-        mut self,
-        name: ComponentName,
-        requested_id: Option<crate::config::ComponentId>,
-        auto_start: bool,
-        factory: F,
-    ) -> Self
-    where
-        S: SourceTrait + 'static,
-        F: FnOnce(crate::config::ComponentId) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = anyhow::Result<(S, HashMap<String, String>)>>
-            + Send
-            + 'static,
-    {
-        self.async_sources.push((
-            name,
-            requested_id,
-            auto_start,
-            Box::new(move |id| {
-                Box::pin(async move {
-                    let (source, metadata) = factory(id).await?;
-                    Ok((Box::new(source) as Box<dyn SourceTrait>, metadata))
-                })
-            }),
-        ));
-        self
-    }
-
-    /// Add a source instance with additional component metadata.
-    ///
-    /// Like [`with_source`](Self::with_source) but merges `extra_metadata`
-    /// (e.g. `pluginId`) into the component graph node.
-    pub fn with_source_metadata(
-        mut self,
-        name: ComponentName,
-        source: impl SourceTrait + 'static,
-        extra_metadata: std::collections::HashMap<String, String>,
-    ) -> Self {
-        self.source_instances
-            .push((name, Box::new(source), extra_metadata));
-        self
-    }
-
     /// Add a query configuration.
     pub fn with_query(mut self, config: QueryConfig) -> Self {
         self.query_configs.push(config);
-        self
-    }
-
-    /// Register bootstrap provider metadata for a source.
-    ///
-    /// This records the bootstrap provider's kind and configuration properties
-    /// so they can be persisted in the component graph and included in
-    /// `snapshot_configuration()` output.
-    ///
-    /// # Arguments
-    /// * `source_name` - The builder declaration's name; the recipe is attached to its assigned UUID
-    /// * `kind` - Bootstrap provider kind (e.g., "http", "postgres", "scriptfile")
-    /// * `properties` - Configuration properties for persistence (raw config with
-    ///   ConfigValue envelopes intact for lossless roundtripping)
-    ///
-    /// # Example
-    /// ```no_run
-    /// use drasi_lib::{DrasiLib, DrasiLibBuilder, Source};
-    /// use std::collections::HashMap;
-    ///
-    /// fn configure(my_source: impl Source + 'static, config_properties: HashMap<String, serde_json::Value>) -> DrasiLibBuilder {
-    /// let builder = DrasiLib::builder()
-    ///     .with_allow_external_component_ids(true)
-    ///     .with_source(drasi_lib::ComponentName::try_new("my-source").unwrap(), my_source)
-    ///     .with_bootstrap_for_source_by_name(
-    ///         drasi_lib::ComponentName::try_new("my-source").unwrap(),
-    ///         "http",
-    ///         config_properties,
-    ///     );
-    /// builder
-    /// }
-    /// ```
-    pub fn with_bootstrap_for_source_by_name(
-        mut self,
-        source_name: ComponentName,
-        kind: impl Into<String>,
-        properties: std::collections::HashMap<String, serde_json::Value>,
-    ) -> Self {
-        self.bootstrap_metadata
-            .push((source_name, kind.into(), properties));
-        self
-    }
-
-    /// Add a reaction instance, taking ownership.
-    ///
-    /// Requires `with_allow_external_component_ids(true)`. Prefer
-    /// `with_reaction_factory` in the default mode.
-    /// Reaction instances are created externally by plugins with their own typed configurations.
-    /// drasi-lib only knows about the `Reaction` trait - it has no knowledge of which plugins exist.
-    ///
-    /// # Example
-    /// ```no_run
-    /// use drasi_lib::{DrasiLib, Reaction};
-    ///
-    /// async fn build_with_reaction(reaction: impl Reaction + 'static) -> anyhow::Result<DrasiLib> {
-    /// let core = DrasiLib::builder()
-    ///     .with_allow_external_component_ids(true)
-    ///     .with_reaction(drasi_lib::ComponentName::try_new("notifications")?, reaction)
-    ///     .build()
-    ///     .await?;
-    /// Ok(core)
-    /// }
-    /// ```
-    pub fn with_reaction(
-        mut self,
-        name: ComponentName,
-        reaction: impl ReactionTrait + 'static,
-    ) -> Self {
-        self.reaction_instances
-            .push((name, Box::new(reaction), std::collections::HashMap::new()));
-        self
-    }
-
-    /// Create a reaction with a UUID allocated by this DrasiLib.
-    pub fn with_reaction_factory<R: ReactionTrait + 'static>(
-        self,
-        name: ComponentName,
-        inputs: Vec<crate::config::ComponentReference>,
-        auto_start: bool,
-        factory: impl FnOnce(crate::config::ComponentId, Vec<crate::config::ComponentId>) -> anyhow::Result<R>
-            + Send
-            + 'static,
-    ) -> Self {
-        self.with_reaction_inputs_factory(name, inputs, auto_start, factory)
-    }
-
-    /// Create a reaction after the graph resolves its named query dependencies.
-    /// The callback receives the reaction UUID and its immutable input UUIDs.
-    pub fn with_reaction_inputs_factory<R: ReactionTrait + 'static>(
-        mut self,
-        name: ComponentName,
-        inputs: Vec<crate::config::ComponentReference>,
-        auto_start: bool,
-        factory: impl FnOnce(crate::config::ComponentId, Vec<crate::config::ComponentId>) -> anyhow::Result<R>
-            + Send
-            + 'static,
-    ) -> Self {
-        self.reaction_factories.push((
-            name,
-            None,
-            inputs,
-            auto_start,
-            crate::computation::runtime::ReactionConstructor::Sync(Box::new(move |id, inputs| {
-                Ok(Box::new(factory(id, inputs)?) as Box<dyn ReactionTrait>)
-            })),
-        ));
-        self
-    }
-
-    /// Declare an asynchronous reaction constructor. The graph binds each input
-    /// reference once before supplying UUIDs to the callback. Construction and
-    /// cancellation remain graph-owned, including after the builder returns.
-    pub fn with_reaction_inputs_factory_async<R, F, Fut>(
-        mut self,
-        name: ComponentName,
-        requested_id: Option<crate::config::ComponentId>,
-        inputs: Vec<crate::config::ComponentReference>,
-        auto_start: bool,
-        factory: F,
-    ) -> Self
-    where
-        R: ReactionTrait + 'static,
-        F: FnOnce(crate::config::ComponentId, Vec<crate::config::ComponentId>) -> Fut
-            + Send
-            + 'static,
-        Fut: std::future::Future<Output = anyhow::Result<(R, HashMap<String, String>)>>
-            + Send
-            + 'static,
-    {
-        self.reaction_factories.push((
-            name,
-            requested_id,
-            inputs,
-            auto_start,
-            crate::computation::runtime::ReactionConstructor::Async(Box::new(move |id, inputs| {
-                Box::pin(async move {
-                    let (reaction, metadata) = factory(id, inputs).await?;
-                    Ok((Box::new(reaction) as Box<dyn ReactionTrait>, metadata))
-                })
-            })),
-        ));
-        self
-    }
-
-    /// Add a reaction instance with additional component metadata.
-    ///
-    /// Like [`with_reaction`](Self::with_reaction) but merges `extra_metadata`
-    /// (e.g. `pluginId`) into the component graph node.
-    pub fn with_reaction_metadata(
-        mut self,
-        name: ComponentName,
-        reaction: impl ReactionTrait + 'static,
-        extra_metadata: std::collections::HashMap<String, String>,
-    ) -> Self {
-        self.reaction_instances
-            .push((name, Box::new(reaction), extra_metadata));
         self
     }
 
@@ -866,11 +449,7 @@ impl DrasiLibBuilder {
             .store
             .as_ref()
             .is_some_and(|store| store.guarantees().requires_reconstructible_definitions)
-            && (!builder.source_instances.is_empty()
-                || !builder.async_sources.is_empty()
-                || !builder.reaction_instances.is_empty()
-                || !builder.reaction_factories.is_empty()
-                || !builder.query_configs.is_empty()
+            && (!builder.query_configs.is_empty()
                 || !builder.component_batches.is_empty()
                 || !builder.component_batch_factories.is_empty())
         {
@@ -983,13 +562,9 @@ impl DrasiLibBuilder {
             }
         }
 
-        // Create runtime config and server with optional index and state store providers
         let runtime_config = Arc::new(crate::config::RuntimeConfig::new(
             config,
             self.index_providers,
-            self.state_store_provider,
-            self.identity_provider,
-            self.secret_store_provider,
             self.default_recovery_policy,
             self.default_index_backend,
         ));
@@ -1011,16 +586,10 @@ impl DrasiLibBuilder {
         };
         crate::computation::runtime::build(
             runtime_config,
-            crate::computation::runtime::OrdinaryDeclarations {
-                sources: self.source_instances,
-                async_sources: self.async_sources,
-                reactions: self.reaction_instances,
-                reaction_factories: self.reaction_factories,
-                bootstraps: self.bootstrap_metadata,
+            crate::computation::runtime::InitialDeclarations {
                 native: batches,
                 native_factories: self.component_batch_factories,
             },
-            self.wal_provider,
             crate::observability::RuntimeObservability {
                 logging: Some(logging),
                 telemetry,
@@ -1610,10 +1179,7 @@ mod tests {
         assert_eq!(builder.dispatch_buffer_capacity, None);
         assert!(builder.storage_backends.is_empty());
         assert!(builder.query_configs.is_empty());
-        assert!(builder.source_instances.is_empty());
-        assert!(builder.reaction_instances.is_empty());
         assert!(builder.index_providers.is_empty());
-        assert!(builder.state_store_provider.is_none());
     }
 
     #[test]

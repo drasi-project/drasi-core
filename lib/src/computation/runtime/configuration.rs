@@ -1,149 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! Configuration-owner operations: renames, query updates and removals.
+
 use super::*;
-use crate::management::{OrdinaryComponent, OrdinaryComponentRecord, ProcessLocalComponentKind};
-
-pub(crate) enum LocalConstructor {
-    Source(source_creation::SourceConstructor),
-    Reaction(ReactionConstructor),
-    SourceObject(Box<dyn Source>),
-    ReactionObject(Box<dyn Reaction>),
-}
-
-pub(crate) struct LocalDefinition {
-    pub(crate) name: ComponentName,
-    pub(crate) id: Option<ComponentId>,
-    pub(crate) auto_start: bool,
-    pub(crate) inputs: Vec<crate::config::ComponentReference>,
-    pub(crate) constructor: LocalConstructor,
-    pub(crate) metadata: HashMap<String, String>,
-    pub(crate) bootstrap: Option<crate::config::BootstrapSnapshot>,
-}
 
 impl Runtime {
-    pub(super) fn retains_local_binding(
-        publication: &GraphRegistrySnapshot,
-        component: &ComponentId,
-        binding: &ResourceId,
-    ) -> bool {
-        publication
-            .desired
-            .specifications
-            .get(component)
-            .is_some_and(|specification| {
-                specification
-                    .dependencies
-                    .get("instance")
-                    .is_some_and(|resources| resources.contains(binding))
-            })
-    }
-
-    pub(crate) fn validate_local_records(
-        &self,
-        desired: &crate::management::DesiredInstance,
-        provided: &BTreeMap<ResourceId, ResourceHandle>,
-    ) -> anyhow::Result<()> {
-        let publication = self.control()?.registry_snapshot();
-        for definition in &desired.ordinary {
-            if let OrdinaryComponent::ProcessLocal { kind, binding, .. } = &definition.component {
-                let resource = match provided.get(binding) {
-                    Some(resource) => resource.clone(),
-                    None => publication.resource(binding).map_err(|error| {
-                        anyhow::anyhow!(
-                            "process-local component {} cannot be reconstructed: {error}",
-                            definition.id
-                        )
-                    })?,
-                };
-                let instance = resource.get::<RuntimeInstance>()?;
-                let record = instance.record()?;
-                anyhow::ensure!(
-                    (!instance.cleanup_started()
-                        || Self::retains_local_binding(&publication, &definition.id, binding))
-                        && record.node == definition.id
-                        && record.resource == *binding,
-                    "process-local binding is removed or belongs to another component"
-                );
-                anyhow::ensure!(
-                    matches!(
-                        (&record.value, kind),
-                        (Value::Source(_), ProcessLocalComponentKind::Source)
-                            | (Value::Reaction(_), ProcessLocalComponentKind::Reaction)
-                    ),
-                    "process-local binding has a different component kind"
-                );
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn prepare_local(
-        self: &Arc<Self>,
-        id: ComponentId,
-        definition: LocalDefinition,
-    ) -> anyhow::Result<(OrdinaryComponentRecord, ComponentBatch)> {
-        let value = match definition.constructor {
-            LocalConstructor::Source(constructor) => Value::Source(SourceInstance::deferred(
-                source_creation::DeferredSource::new(
-                    id.clone(),
-                    definition.auto_start,
-                    constructor,
-                ),
-                self.services.clone(),
-                self.changed.clone(),
-                self.control()?,
-                Arc::downgrade(self),
-            )),
-            LocalConstructor::Reaction(constructor) => Value::Reaction(ReactionInstance::deferred(
-                reaction_creation::DeferredReaction::new_committed(
-                    id.clone(),
-                    definition.inputs.clone(),
-                    definition.auto_start,
-                    constructor,
-                ),
-                self,
-            )),
-            LocalConstructor::SourceObject(source) => {
-                anyhow::ensure!(
-                    source.id() == &id,
-                    "source identity does not match its declaration"
-                );
-                Value::Source(SourceInstance::new(
-                    source,
-                    self.services.clone(),
-                    self.changed.clone(),
-                    self.control()?,
-                    Arc::downgrade(self),
-                ))
-            }
-            LocalConstructor::ReactionObject(reaction) => {
-                anyhow::ensure!(
-                    reaction.id() == &id,
-                    "reaction identity does not match its declaration"
-                );
-                Value::Reaction(ReactionInstance::new(reaction, self))
-            }
-        };
-        let kind = match value {
-            Value::Source(_) => ProcessLocalComponentKind::Source,
-            Value::Reaction(_) => ProcessLocalComponentKind::Reaction,
-        };
-        let record = self.new_record(&id, value, definition.metadata, definition.bootstrap)?;
-        let definition = OrdinaryComponentRecord {
-            id,
-            name: definition.name,
-            auto_start: definition.auto_start,
-            component: OrdinaryComponent::ProcessLocal {
-                kind,
-                binding: record.resource.clone(),
-                inputs: definition.inputs,
-            },
-        };
-        let batch = self.record_batch(&definition, &record)?;
-        Ok((definition, batch))
-    }
-
     pub(crate) fn attach_configuration_owner(
         &self,
         owner: Weak<OnceLock<crate::management::Management>>,
@@ -160,33 +22,6 @@ impl Runtime {
             .get()
             .and_then(Weak::upgrade)
             .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))
-    }
-
-    pub(super) async fn accept_local(
-        self: &Arc<Self>,
-        definition: LocalDefinition,
-    ) -> anyhow::Result<ComponentHandle> {
-        let owner = self.configuration_owner()?;
-        let owner = owner
-            .get()
-            .ok_or_else(|| anyhow::anyhow!("configuration owner is not initialized"))?;
-        let receipt = owner
-            .accept_auto(crate::management::AuthoringOperation::Local {
-                definitions: vec![definition],
-                queries: Vec::new(),
-                native: Vec::new(),
-                native_factories: Vec::new(),
-            })
-            .await?;
-        let id = receipt
-            .creation
-            .as_ref()
-            .and_then(|creation| creation.components.first())
-            .ok_or_else(|| anyhow::anyhow!("accepted component has no identity assignment"))?
-            .id
-            .clone();
-        owner.wait_declared(&id).await?;
-        self.component_handle(&id)
     }
 
     pub(crate) async fn rename_owned(
@@ -214,11 +49,7 @@ impl Runtime {
                 delete_owned_resources: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
-                    if let Some(record) = desired.ordinary.iter_mut().find(|record| record.id == id)
-                    {
-                        record.name = name;
-                    } else if let Some(record) =
-                        desired.queries.iter_mut().find(|record| record.id == id)
+                    if let Some(record) = desired.queries.iter_mut().find(|record| record.id == id)
                     {
                         record.name = name;
                     } else if let Some(record) = desired
@@ -315,21 +146,18 @@ impl Runtime {
             return Ok(BTreeSet::new());
         }
         let publication = self.control()?.registry_snapshot();
-        let records = self.records_matching_at(&publication, |id| components.contains(id))?;
         let queries = self.query_declarations_at(&publication)?;
-        let mut native = BTreeSet::new();
+        let mut erased = BTreeSet::new();
         for id in components {
-            if let Some(record) = records.get(id) {
-                record.owner.remove_data();
-            } else if queries.get(id).is_some_and(|declaration| {
+            if queries.get(id).is_some_and(|declaration| {
                 declaration.failure.is_some() || !declaration.waiting.is_empty()
             }) {
                 // Failed or unresolved authoring has not allocated query-owned state.
             } else {
-                native.insert(id.clone());
+                erased.insert(id.clone());
             }
         }
-        Ok(native)
+        Ok(erased)
     }
 
     /// Remove one source, query or reaction through the configuration owner.
@@ -479,14 +307,9 @@ impl Runtime {
                     },
                     edit: Box::new(move |desired| {
                         let members = |desired: &crate::management::DesiredInstance| {
-                            desired.ordinary.len()
-                                + desired.queries.len()
-                                + desired.topology.components.len()
+                            desired.queries.len() + desired.topology.components.len()
                         };
                         let before = members(desired);
-                        desired
-                            .ordinary
-                            .retain(|record| !selected.contains(&record.id));
                         desired
                             .queries
                             .retain(|record| !selected.contains(&record.id));

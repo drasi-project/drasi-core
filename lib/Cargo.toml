@@ -66,7 +66,6 @@ required-features = ["computation-rocksdb-tests"]
 drasi-core-types = { workspace = true }
 drasi-computation-contracts = { workspace = true, features = ["metrics-facade", "tracing-context"] }
 drasi-query-common = { workspace = true }
-drasi-reaction-common = { workspace = true }
 drasi-core = { workspace = true, features = ["computation"] }
 drasi-query-ast.workspace = true
 drasi-query-cypher.workspace = true
@@ -95,7 +94,6 @@ metrics = { workspace = true }
 uuid = { version = "1.0", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 async-trait = "0.1"
-ordered-float = "3.7"
 futures = "0.3"
 im = { workspace = true }
 equivalent = "1"
@@ -124,6 +122,7 @@ drasi-host-sdk = { workspace = true }
 drasi-computation-transformer-query = { path = "../components/computation-plugins/transformers/query" }
 
 # Additional testing dependencies
+ordered-float = "3.7"
 rstest = "0.18"
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }

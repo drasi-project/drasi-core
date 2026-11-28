@@ -40,9 +40,7 @@ impl Driver {
                 .transpose()?
                 .map(|record| record.allocations.clone()),
         );
-        let mut local_records = Vec::new();
         let mut local_binding_owners = Vec::new();
-        let mut bound_reaction_objects = BTreeSet::new();
         let mut cleanup = BTreeSet::new();
         let mut updated_helpers = BTreeSet::new();
         let (input, native, request_digest) = match operation {
@@ -213,70 +211,19 @@ impl Driver {
                     request_digest,
                 )
             }
-            AuthoringOperation::Local {
-                definitions,
+            AuthoringOperation::Initial {
                 queries,
                 native,
                 native_factories,
             } => {
                 anyhow::ensure!(
                     prior.is_none(),
-                    "process-local constructors cannot replay a consumed request"
+                    "initial declarations cannot replay a consumed request"
                 );
                 anyhow::ensure!(
                     self.pending_bindings.is_empty(),
                     "previous accepted bindings are still pending"
                 );
-                let mut prepared = ComponentBatch {
-                    definition: DesiredInstance::default().topology,
-                    bindings: TopologyBindings::default(),
-                };
-                let mut rejection: Option<anyhow::Error> = self.guarantees.requires_reconstructible_definitions
-                    .then(|| anyhow::anyhow!("process-local constructors and objects require memory-only configuration storage"));
-                for definition in definitions {
-                    let requested = definition.id.clone();
-                    let allocated = ids.allocate_requested(requested.clone());
-                    let id = match allocated {
-                        Ok(id) => id,
-                        Err(error) => {
-                            rejection.get_or_insert_with(|| error.into());
-                            requested
-                                .clone()
-                                .ok_or_else(|| anyhow::anyhow!("identity allocation failed"))?
-                        }
-                    };
-                    if let Err(error) =
-                        control.check_new_component(&id, &definition.name, requested.is_none())
-                    {
-                        rejection.get_or_insert_with(|| error.into());
-                    }
-                    if matches!(
-                        definition.constructor,
-                        crate::computation::runtime::LocalConstructor::ReactionObject(_)
-                    ) {
-                        bound_reaction_objects.insert(id.clone());
-                    }
-                    let (record, batch) = self.runtime.prepare_local(id, definition)?;
-                    if let Some(error) = &batch.bindings.validation_error {
-                        rejection.get_or_insert_with(|| {
-                            GraphError::Reported {
-                                cause: error.clone(),
-                            }
-                            .into()
-                        });
-                    }
-                    local_records.push(record);
-                    crate::computation::runtime::managed::merge(&mut prepared, batch)?;
-                }
-                let owner = self.graph.retain(prepared, Some(control.clone()));
-                if let Some(error) = rejection {
-                    return Err(crate::computation::instance::reject_components(
-                        owner,
-                        error.into(),
-                    )
-                    .await
-                    .into());
-                }
                 let additions = queries
                     .into_iter()
                     .map(|query| {
@@ -284,7 +231,6 @@ impl Driver {
                     })
                     .collect::<Result<Vec<_>>>()?;
                 let input = ConfigurationRequest::adding(additions);
-                local_binding_owners.push(owner);
                 let mut native_definition = ComponentBatch {
                     definition: DesiredInstance::default().topology,
                     bindings: TopologyBindings::default(),
@@ -317,13 +263,8 @@ impl Driver {
                     local_binding_owners.push(owner);
                 }
                 let request_digest = digest(
-                    b"process-local\0",
-                    &(
-                        &local_records,
-                        &input,
-                        &native_definition.definition,
-                        ids.finish()?,
-                    ),
+                    b"initial\0",
+                    &(&input, &native_definition.definition, ids.finish()?),
                 )?;
                 (input, Some(native_definition.definition), request_digest)
             }
@@ -355,11 +296,11 @@ impl Driver {
                 let mut desired = self.current.desired.clone();
                 edit(&mut desired)?;
                 anyhow::ensure!(
-                    delete_owned_resources
-                        .iter()
-                        .all(|id| !super::super::ordinary::identities(&desired)
+                    delete_owned_resources.iter().all(|id| {
+                        !super::super::declarations::identities(&desired)
                             .iter()
-                            .any(|node| &node.id == id)),
+                            .any(|node| &node.id == id)
+                    }),
                     "state removal requires removing the component definition"
                 );
                 cleanup = delete_owned_resources;
@@ -384,7 +325,7 @@ impl Driver {
                 actual: self.current.revision,
             }
         );
-        let existing: BTreeSet<_> = super::super::ordinary::identities(&self.current.desired)
+        let existing: BTreeSet<_> = super::super::declarations::identities(&self.current.desired)
             .into_iter()
             .map(|component| component.id)
             .collect();
@@ -392,7 +333,7 @@ impl Driver {
             .desired
             .unwrap_or_else(|| self.current.desired.clone());
         let mut components = Vec::new();
-        for component in super::super::ordinary::identities(&desired) {
+        for component in super::super::declarations::identities(&desired) {
             if !existing.contains(&component.id) {
                 let assigned = updated_helpers.contains(&component.id);
                 control.check_new_component(&component.id, &component.name, assigned)?;
@@ -405,19 +346,11 @@ impl Driver {
                 });
             }
         }
-        for record in local_records {
-            components.push(AcceptedComponentIdentity {
-                id: record.id.clone(),
-                name: record.name.clone(),
-            });
-            desired.ordinary.push(record);
-        }
 
         let mut additions = Vec::new();
         for definition in input.additions {
             let (name, requested) = match &definition {
                 NewComponentDefinition::Native(definition) => (&definition.name, &definition.id),
-                NewComponentDefinition::Ordinary(definition) => (&definition.name, &definition.id),
                 NewComponentDefinition::Query(definition) => (&definition.name, &definition.id),
             };
             if let Some(id) = requested {
@@ -433,11 +366,6 @@ impl Driver {
         }
         for (id, definition) in additions {
             match definition {
-                NewComponentDefinition::Ordinary(definition) => {
-                    anyhow::ensure!(!matches!(definition.component, OrdinaryComponent::ProcessLocal { .. }),
-                        "process-local bindings can only be supplied through the instance construction API");
-                    desired.ordinary.push(definition.with_assigned_id(id));
-                }
                 NewComponentDefinition::Query(definition) => {
                     anyhow::ensure!(
                         self.runtime.query_factory().is_some(),
@@ -516,27 +444,7 @@ impl Driver {
             Ok(())
         }
         .await;
-        let prepared = checked
-            .and_then(|()| self.normalize_desired(desired))
-            .and_then(|desired| {
-                // Reaction objects carry fixed query inputs and cannot wait for a
-                // named query to appear, so every input must resolve on acceptance.
-                for record in desired
-                    .ordinary
-                    .iter()
-                    .filter(|record| bound_reaction_objects.contains(&record.id))
-                {
-                    for input in record.references()? {
-                        if let Some(name) = input.as_name() {
-                            anyhow::bail!(
-                                "reaction '{}' input '{name}' does not name an existing query",
-                                record.name
-                            );
-                        }
-                    }
-                }
-                Ok(desired)
-            });
+        let prepared = checked.and_then(|()| self.normalize_desired(desired));
         let desired = match prepared {
             Ok(desired) => desired,
             Err(error) => {
@@ -588,7 +496,7 @@ impl Driver {
     pub(super) fn normalize_desired(&self, desired: DesiredInstance) -> Result<DesiredInstance> {
         let mut desired = normalize_for_store(desired, self.guarantees)?;
         let publication = self.runtime.control()?.registry_snapshot();
-        let identities: BTreeSet<_> = super::super::ordinary::identities(&desired)
+        let identities: BTreeSet<_> = super::super::declarations::identities(&desired)
             .into_iter()
             .map(|node| node.id)
             .collect();
@@ -652,7 +560,7 @@ impl Driver {
 
     fn native_projection(&self, mut target: DesiredTopology) -> Result<DesiredTopology> {
         let previous = &self.current.desired.topology;
-        let ordinary: BTreeSet<_> = self
+        let generated: BTreeSet<_> = self
             .applied
             .components
             .iter()
@@ -666,7 +574,7 @@ impl Driver {
             .collect();
         target
             .components
-            .retain(|node| !ordinary.contains(node.descriptor.id()));
+            .retain(|node| !generated.contains(node.descriptor.id()));
         let native: BTreeSet<_> = target
             .components
             .iter()

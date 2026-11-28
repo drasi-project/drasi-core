@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::computation::v1::QueryChangeCodec;
+use std::sync::atomic::Ordering;
 
 #[tokio::test]
 async fn instance_start_does_not_activate_a_failed_manual_query() {

@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use anyhow::Result;
-use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -232,76 +231,6 @@ pub enum QueryLanguage {
     #[default]
     Cypher,
     GQL,
-}
-
-/// Settings passed to a source when subscribing
-///
-/// `SourceSubscriptionSettings` contains all the information a source needs to
-/// intelligently handle bootstrap and subscription for a query, including the
-/// specific node and relation labels the query is interested in.
-///
-/// # Fields
-///
-/// - **source_id**: ID of the source
-/// - **enable_bootstrap**: Whether to request initial data
-/// - **query_id**: ID of the subscribing query
-/// - **nodes**: Set of node labels the query is interested in
-/// - **relations**: Set of physical relation labels the query is interested in
-///
-/// # Example
-///
-/// ```rust
-/// use drasi_lib::config::SourceSubscriptionSettings;
-///
-/// let settings = SourceSubscriptionSettings {
-///     source_id: drasi_lib::ComponentId::generate(),
-///     enable_bootstrap: true,
-///     query_id: drasi_lib::ComponentId::generate(),
-///     nodes: ["Order", "Customer"].iter().map(|s| s.to_string()).collect(),
-///     relations: ["PLACED_BY"].iter().map(|s| s.to_string()).collect(),
-///     resume_from: None,
-///     resume_sequence: None,
-///     request_position_handle: false,
-/// };
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SourceSubscriptionSettings {
-    pub source_id: ComponentId,
-    pub enable_bootstrap: bool,
-    pub query_id: ComponentId,
-    /// Node labels the query is interested in. Explicit mappings are exclusive to their
-    /// configured source; unmapped labels are sent to every source, which must filter out
-    /// labels it does not own.
-    pub nodes: HashSet<String>,
-    /// Physical relation labels the query is interested in. Explicit mappings are exclusive
-    /// to their configured source; unmapped labels are sent to every source, which must filter
-    /// out labels it does not own.
-    pub relations: HashSet<String>,
-    /// If set, the subscribing query requests events replayed from this source position.
-    /// Contains the opaque position bytes that the source interprets to seek its change stream.
-    /// Only meaningful when the source returns `supports_replay() == true`.
-    pub resume_from: Option<Bytes>,
-    /// If set, the last source-local monotonic `sequence` the subscribing query
-    /// durably checkpointed for this source. On resubscribe the source raises its
-    /// per-source sequence counter to at least `resume_sequence + 1` (via `fetch_max`,
-    /// never lowering it), so filled-in sequences after a restart stay strictly above
-    /// the query's dedup high-water and are not wrongly dropped.
-    ///
-    /// This is independent of `resume_from` (the store-native cursor position): native-
-    /// cursor sources (postgres LSN, kafka offset, mysql binlog, …) restore their stream
-    /// position from `resume_from` but do not otherwise recover the framework sequence,
-    /// which is what this field carries back. Sequence-as-position sources (e.g. http,
-    /// grpc, application) are unaffected: their WAL-head restore (`set_next_sequence`)
-    /// already advances the counter directly, and whichever floor — WAL-head restore or
-    /// this field — is higher wins.
-    ///
-    /// For WAL-backed sources, `Some(0)` also requests replay from the beginning
-    /// when a recovering query has not checkpointed this source yet. It must
-    /// remain distinct from `None`, including across plugin FFI.
-    pub resume_sequence: Option<u64>,
-    /// If true, the query requests a shared `Arc<AtomicU64>` position handle in the
-    /// `SubscriptionResponse` for reporting its durably-processed position back to the source.
-    pub request_position_handle: bool,
 }
 
 /// Root configuration for drasi-lib

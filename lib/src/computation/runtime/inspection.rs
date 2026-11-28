@@ -19,20 +19,6 @@ use crate::{
     observability::{ComponentLogKey, ComponentLogType, LogMessage},
 };
 
-pub(super) fn status(record: &Record, observed: &ObservedComponent) -> ComponentStatus {
-    events::observed_status(observed, record.initial_status)
-}
-
-fn error_message(record: &Record, observed: &ObservedComponent) -> Option<String> {
-    if status(record, observed) != ComponentStatus::Error {
-        return observed.waiting_reason();
-    }
-    observed
-        .failure
-        .as_ref()
-        .map(|failure| format!("{:#}", failure.cause))
-}
-
 #[cfg(test)]
 pub(super) struct SourceSchemaCaptureTest {
     pub component: ComponentId,
@@ -347,33 +333,11 @@ impl Runtime {
         Ok(inventory)
     }
 
-    async fn inspect_record(
-        &self,
-        id: &ComponentId,
-        kind: &'static str,
-    ) -> anyhow::Result<(Record, ObservedComponent)> {
-        let publication = self.control()?.registry_snapshot();
-        let record = self
-            .records_at(&publication)
-            .await?
-            .remove(id)
-            .filter(|record| record.value.instance().kind() == kind)
-            .ok_or_else(|| crate::error::ComponentNotFoundError::new(kind, id.clone()))?;
-        let observed = publication
-            .observed
-            .components
-            .get(&record.node)
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("graph component {id} has no observation"))?;
-        Ok((record, observed))
-    }
-
     pub(crate) async fn list_components(
         &self,
         kind: &str,
     ) -> anyhow::Result<Vec<crate::config::ComponentListEntry>> {
         let publication = self.control()?.registry_snapshot();
-        let records = self.records_at(&publication).await?;
         let mut components: Vec<_> = publication
             .desired
             .nodes
@@ -389,10 +353,7 @@ impl Runtime {
                 Ok(crate::config::ComponentListEntry {
                     id: id.clone(),
                     name: node.name.clone(),
-                    status: records.get(id).filter(|_| kind != "query").map_or_else(
-                        || events::observed_status(state, ComponentStatus::Added),
-                        |record| status(record, state),
-                    ),
+                    status: events::observed_status(state, ComponentStatus::Added),
                 })
             })
             .collect::<anyhow::Result<_>>()?;
@@ -406,17 +367,6 @@ impl Runtime {
         kind: &'static str,
     ) -> anyhow::Result<ComponentStatus> {
         let publication = self.control()?.registry_snapshot();
-        if let Some(record) = self
-            .records_at(&publication)
-            .await?
-            .get(id)
-            .filter(|record| record.value.instance().kind() == kind)
-        {
-            return Ok(status(
-                record,
-                self.component_observation_at(&publication, id, kind)?,
-            ));
-        }
         Ok(events::observed_status(
             self.component_observation_at(&publication, id, kind)?,
             ComponentStatus::Added,
@@ -425,26 +375,7 @@ impl Runtime {
 
     pub(crate) async fn source_info(&self, id: &ComponentId) -> anyhow::Result<SourceRuntime> {
         let publication = self.control()?.registry_snapshot();
-        if !self.records_at(&publication).await?.contains_key(id) {
-            return self.native_source_info_at(&publication, id);
-        }
-        let (record, observed) = self.inspect_record(id, "source").await?;
-        let Value::Source(source) = &record.value else {
-            unreachable!("source record");
-        };
-        Ok(SourceRuntime {
-            id: id.to_owned(),
-            name: publication
-                .desired
-                .component_by_id(&record.node)
-                .ok_or(GraphError::StaleGeneration)?
-                .name
-                .clone(),
-            source_type: source.source.type_name().to_owned(),
-            status: status(&record, &observed),
-            error_message: error_message(&record, &observed),
-            properties: source.source.properties(),
-        })
+        self.native_source_info_at(&publication, id)
     }
 
     pub(crate) async fn query_info(&self, id: &ComponentId) -> anyhow::Result<QueryRuntime> {
@@ -468,27 +399,7 @@ impl Runtime {
 
     pub(crate) async fn reaction_info(&self, id: &ComponentId) -> anyhow::Result<ReactionRuntime> {
         let publication = self.control()?.registry_snapshot();
-        if !self.records_at(&publication).await?.contains_key(id) {
-            return self.native_reaction_info_at(&publication, id);
-        }
-        let (record, observed) = self.inspect_record(id, "reaction").await?;
-        let Value::Reaction(reaction) = &record.value else {
-            unreachable!("reaction record");
-        };
-        Ok(ReactionRuntime {
-            id: id.to_owned(),
-            name: publication
-                .desired
-                .component_by_id(&record.node)
-                .ok_or(GraphError::StaleGeneration)?
-                .name
-                .clone(),
-            reaction_type: reaction.reaction.type_name().to_owned(),
-            status: status(&record, &observed),
-            error_message: error_message(&record, &observed),
-            queries: reaction.references()?,
-            properties: reaction.reaction.properties(),
-        })
+        self.native_reaction_info_at(&publication, id)
     }
 
     fn native_source_info_at(
@@ -773,22 +684,9 @@ impl Runtime {
             }
         }
         #[cfg(test)]
-        self.record_source_schema_capture_test("ordinary-fallback-entered", publication, id);
-        let schema = self
-            .records_at(publication)
-            .await?
-            .get(id)
-            .and_then(|record| {
-                if let Value::Source(source) = &record.value {
-                    source.source.describe_schema()
-                } else {
-                    None
-                }
-            });
-        #[cfg(test)]
-        self.record_source_schema_capture_test("ordinary-fallback-completed", publication, id);
+        self.record_source_schema_capture_test("no-reader", publication, id);
         self.ensure_source_schema_current(publication, id)?;
-        Ok(schema)
+        Ok(None)
     }
 
     pub(crate) async fn query_configurations(&self) -> anyhow::Result<Vec<QueryConfig>> {
@@ -908,7 +806,6 @@ impl Runtime {
                         auto_start: publication.desired.lifecycle_policies[node.descriptor.id()]
                             .auto_start,
                         properties: info.properties,
-                        bootstrap_provider: None,
                     });
                     snapshot.edges.extend(super::snapshot::ownership_edges(
                         &self.config.id,
@@ -992,11 +889,8 @@ impl Runtime {
     ) -> anyhow::Result<crate::config::snapshot::ConfigurationSnapshot> {
         use crate::{
             component_graph::{GraphEdge, RelationshipKind},
-            config::snapshot::{
-                ConfigurationSnapshot, QueryConfigurationSnapshot, ReactionSnapshot, SourceSnapshot,
-            },
+            config::snapshot::{ConfigurationSnapshot, QueryConfigurationSnapshot},
         };
-        let records = self.records_at(publication).await?;
         let mut snapshot = ConfigurationSnapshot {
             instance_id: self.config.id.clone(),
             timestamp: chrono::Utc::now().to_rfc3339(),
@@ -1005,57 +899,6 @@ impl Runtime {
             reactions: Vec::new(),
             edges: Vec::new(),
         };
-        for (id, record) in &records {
-            if !record.value.instance().configuration_available() {
-                return Err(crate::config::ComponentConfigurationUnavailable {
-                    component: record.node.clone(),
-                }
-                .into());
-            }
-            let observed = publication
-                .observed
-                .components
-                .get(&record.node)
-                .ok_or_else(|| anyhow::anyhow!("graph component {id} has no observation"))?;
-            let status = status(record, observed);
-            let auto_start = publication.desired.lifecycle_policies[&record.node].auto_start;
-            match &record.value {
-                Value::Source(source) => {
-                    snapshot.sources.push(SourceSnapshot {
-                        id: id.clone(),
-                        name: publication
-                            .desired
-                            .component_by_id(&record.node)
-                            .ok_or(GraphError::StaleGeneration)?
-                            .name
-                            .clone(),
-                        source_type: source.source.type_name().to_owned(),
-                        status,
-                        auto_start,
-                        properties: source.source.properties(),
-                        bootstrap_provider: record.bootstrap_recipe.clone(),
-                    });
-                }
-                Value::Reaction(reaction) => snapshot.reactions.push(ReactionSnapshot {
-                    id: id.clone(),
-                    name: publication
-                        .desired
-                        .component_by_id(&record.node)
-                        .ok_or(GraphError::StaleGeneration)?
-                        .name
-                        .clone(),
-                    reaction_type: reaction.reaction.type_name().to_owned(),
-                    status,
-                    auto_start,
-                    queries: reaction.references()?,
-                    properties: reaction.reaction.properties(),
-                }),
-            }
-            snapshot.edges.extend(super::snapshot::ownership_edges(
-                &self.config.id,
-                &GraphEntityId::Component(id.clone()),
-            ));
-        }
         let declared_queries = self.query_declarations_at(publication)?;
         for id in declared_queries.keys() {
             let mut config = self.native_query_configuration_at(publication, id)?;
@@ -1114,25 +957,13 @@ impl Runtime {
                 to: GraphEntityId::Component(to.clone()),
                 relationship: RelationshipKind::Feeds,
             });
-            if (matches!(
-                records.get(from).map(|record| &record.value),
-                Some(Value::Source(_))
-            ) && declared_queries.contains_key(to))
-                || (declared_queries.contains_key(from)
-                    && matches!(
-                        records.get(to).map(|record| &record.value),
-                        Some(Value::Reaction(_))
-                    ))
-            {
+            if declared_queries.contains_key(to) {
                 snapshot.edges.push(GraphEdge {
                     from: GraphEntityId::Component(to.clone()),
                     to: GraphEntityId::Component(from.clone()),
                     relationship: RelationshipKind::SubscribesTo,
                 });
             }
-        }
-        for provider in self.provider_projections(&records)? {
-            snapshot.edges.extend(provider.edges());
         }
         Ok(snapshot)
     }

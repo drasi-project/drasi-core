@@ -1751,20 +1751,6 @@ fn creation_dependencies(
         .filter_map(|resource| graph.resource_handles.get(resource))
         .filter_map(|resource| resource.get::<super::super::QueryDeclaration>().ok())
         .flat_map(|declaration| declaration.waiting.clone());
-    let runtime_waits = graph
-        .snapshot
-        .specifications
-        .get(id)
-        .and_then(|specification| specification.dependencies.get("instance"))
-        .into_iter()
-        .flatten()
-        .filter_map(|resource| graph.resource_handles.get(resource))
-        .filter_map(|resource| {
-            resource
-                .get::<crate::computation::runtime::RuntimeDeclaration>()
-                .ok()
-        })
-        .flat_map(|declaration| declaration.dependency_waits(&graph.snapshot, &observed));
     dependencies
         .into_iter()
         .map(|id| DependencyWait::Component { id })
@@ -1782,7 +1768,6 @@ fn creation_dependencies(
             implementation: specification.implementation.clone(),
         }))
         .chain(declaration_waits)
-        .chain(runtime_waits)
         .collect()
 }
 

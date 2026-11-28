@@ -474,10 +474,7 @@ impl ComponentFactory for QueryScheduledSourceFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        channels::{ResultDiff, SourceControl, SourceEvent, SourceEventWrapper},
-        queries::priority_queue::QueryEventQueue,
-    };
+    use crate::channels::{ResultDiff, SourceControl, SourceEvent, SourceEventWrapper};
     use drasi_core::{
         evaluation::{context::QueryPartEvaluationContext, functions::FunctionRegistry},
         interface::PushType,
@@ -626,7 +623,7 @@ mod tests {
         }
     }
 
-    fn legacy_diffs(results: Vec<QueryPartEvaluationContext>) -> Vec<ResultDiff> {
+    fn reference_diffs(results: Vec<QueryPartEvaluationContext>) -> Vec<ResultDiff> {
         results
             .into_iter()
             .filter_map(|result| match result {
@@ -654,7 +651,7 @@ mod tests {
     async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_both_engines() {
         let text = "MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({ seconds: 5 })) RETURN n.name AS name";
         let functions = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
-        let legacy = drasi_core::query::QueryBuilder::new(
+        let reference = drasi_core::query::QueryBuilder::new(
             text,
             Arc::new(drasi_query_cypher::CypherParser::new(functions.clone())),
         )
@@ -677,7 +674,7 @@ mod tests {
         native.start(&lifecycle_contexts::start()).await.unwrap();
         for (sequence, name) in ["one", "two", "three"].into_iter().enumerate() {
             let change = change(name, true, true);
-            assert!(legacy
+            assert!(reference
                 .process_source_change(change.clone())
                 .await
                 .unwrap()
@@ -732,12 +729,6 @@ mod tests {
         }
         .create_with_resources(&resources)
         .unwrap();
-        let legacy_queue = QueryEventQueue::new(
-            8,
-            [drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID")],
-        )
-        .unwrap();
         let scheduled_source_id = crate::test_helpers::component_id(722);
         for (ordinal, event) in [
             SourceEventWrapper::with_sequence(
@@ -768,7 +759,6 @@ mod tests {
         .enumerate()
         {
             let event = Arc::new(event);
-            legacy_queue.enqueue_wait(event.clone()).await.unwrap();
             let envelope = GraphChangeCodec::encode_source_event(
                 event.clone(),
                 &crate::test_helpers::component_id(721),
@@ -793,18 +783,6 @@ mod tests {
         let mut expected = Vec::new();
         let mut actual = Vec::new();
         for scheduled in [false, true, false] {
-            let event = legacy_queue.dequeue().await;
-            match &event.event {
-                SourceEvent::Change(change) => expected.extend(legacy_diffs(
-                    legacy.process_source_change(change.clone()).await.unwrap(),
-                )),
-                SourceEvent::Control(SourceControl::FuturesDue) => {
-                    while let Some(due) = legacy.process_due_futures().await.unwrap() {
-                        expected.extend(legacy_diffs(due.results));
-                    }
-                }
-                _ => unreachable!(),
-            }
             let receiver = if scheduled {
                 &mut scheduled_receiver
             } else {
@@ -815,6 +793,17 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .unwrap();
+            if GraphChangeCodec::is_futures_due(delivered.envelope()) {
+                while let Some(due) = reference.process_due_futures().await.unwrap() {
+                    expected.extend(reference_diffs(due.results));
+                }
+            } else {
+                for change in GraphChangeCodec::decode_changes(delivered.envelope()).unwrap() {
+                    expected.extend(reference_diffs(
+                        reference.process_source_change(change).await.unwrap(),
+                    ));
+                }
+            }
             let (envelope, _, _) = delivered.into_parts();
             let mut output = native
                 .transform(InputEnvelope {

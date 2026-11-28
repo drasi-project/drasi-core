@@ -117,9 +117,9 @@ impl DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Snapshot ordinary and native component configuration without pausing
-    /// processing. Concurrent reconfiguration is detected and retried; ordinary
-    /// status updates do not invalidate the captured configuration. Unresolved
+    /// Snapshot declared query and graph component configuration without pausing
+    /// processing. Concurrent reconfiguration is detected and retried; status
+    /// updates do not invalidate the captured configuration. Unresolved
     /// configuration changes report an error rather than returning mixed state.
     pub async fn snapshot_computation_configuration(
         &self,
@@ -154,7 +154,7 @@ impl DrasiLib {
                 query_members
                     .extend(super::runtime::native_query::query_members(&root, id).into_keys());
             }
-            let ordinary: BTreeSet<_> = instance
+            let declared: BTreeSet<_> = instance
                 .sources
                 .iter()
                 .map(|source| source.id.as_str())
@@ -172,12 +172,12 @@ impl DrasiLib {
                 .nodes
                 .iter()
                 .map(|node| node.descriptor.id())
-                .filter(|id| !ordinary.contains(id.as_str()))
+                .filter(|id| !declared.contains(id.as_str()))
                 .cloned()
                 .collect();
             let infrastructure = self
                 .computation_runtime
-                .infrastructure_resources(&root, &ordinary)?;
+                .infrastructure_resources(&root, &declared)?;
             let native_resources: Vec<_> = root
                 .desired
                 .resources
@@ -335,50 +335,6 @@ impl DrasiLib {
         self.component_by_id(&id)
     }
 
-    pub(crate) async fn add_factory_component(
-        &self,
-        addition: super::v1::ComponentAddition,
-        kind: super::v1::ComponentSemanticKind,
-    ) -> Result<super::v1::ComponentHandle> {
-        use super::v1::{ComponentConstruction, ComponentRole, ComponentSemanticKind};
-
-        let definition = &addition.definition;
-        let actual = definition
-            .descriptor
-            .semantic_kind()
-            .unwrap_or_else(|| definition.role.into());
-        let role_matches = matches!(
-            (kind, definition.role),
-            (
-                ComponentSemanticKind::Source,
-                ComponentRole::Source | ComponentRole::Service
-            ) | (
-                ComponentSemanticKind::Reaction,
-                ComponentRole::Sink | ComponentRole::Service
-            )
-        );
-        if actual != kind
-            || !role_matches
-            || !matches!(definition.construction, ComponentConstruction::Factory(_))
-        {
-            let error = DrasiError::invalid_config(format!(
-                "expected a {kind:?} factory declaration with a compatible execution role"
-            ));
-            let mut definition = crate::management::DesiredInstance::default().topology;
-            definition.components.push(addition.definition);
-            definition.resources = addition.resources;
-            let pending = self.instance_graph.retain(
-                ComponentBatch {
-                    definition,
-                    bindings: addition.bindings,
-                },
-                self.computation_control().ok(),
-            );
-            return Err(super::instance::reject_components(pending, error).await);
-        }
-        self.add_computation_component(addition).await
-    }
-
     pub async fn add_transformer_with_handle(
         &self,
         name: super::v1::ComponentName,
@@ -398,68 +354,6 @@ impl DrasiLib {
     ) -> Result<()> {
         self.add_transformer_with_handle(name, transformer).await?;
         Ok(())
-    }
-
-    pub async fn borrow_computation_source_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<std::sync::Arc<super::v1::SourcePluginHost>> {
-        self.state_guard.require_initialized()?;
-        let source = self
-            .computation_runtime
-            .source_host(id)
-            .await
-            .map_err(|error| {
-                if error
-                    .downcast_ref::<crate::error::ComponentNotFoundError>()
-                    .is_some()
-                {
-                    DrasiError::component_not_found_by_id("source", id)
-                } else {
-                    DrasiError::from(error)
-                }
-            })?;
-        Ok(source)
-    }
-    pub async fn borrow_computation_source_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<std::sync::Arc<super::v1::SourcePluginHost>> {
-        let id = self.resolve_component_name(name, "source")?;
-        self.borrow_computation_source_by_id(&id).await
-    }
-
-    pub async fn borrow_computation_reaction_by_id(
-        &self,
-        id: &ComponentId,
-        catalog: super::v1::QueryResultsCatalog,
-    ) -> Result<std::sync::Arc<super::v1::ReactionPluginHost>> {
-        self.state_guard.require_initialized()?;
-        let reaction = self
-            .computation_runtime
-            .reaction(id)
-            .await
-            .map_err(|error| {
-                if error
-                    .downcast_ref::<crate::error::ComponentNotFoundError>()
-                    .is_some()
-                {
-                    DrasiError::component_not_found_by_id("reaction", id)
-                } else {
-                    DrasiError::from(error)
-                }
-            })?;
-        super::v1::ReactionPluginHost::borrowed(reaction, catalog)
-            .map_err(|error| DrasiError::invalid_config(error.to_string()).with_cause(error))
-    }
-
-    pub async fn borrow_computation_reaction_by_name(
-        &self,
-        name: &ComponentName,
-        catalog: super::v1::QueryResultsCatalog,
-    ) -> Result<std::sync::Arc<super::v1::ReactionPluginHost>> {
-        let id = self.resolve_component_name(name, "reaction")?;
-        self.borrow_computation_reaction_by_id(&id, catalog).await
     }
 
     /// Register the query plugin used by subsequent ordinary query declarations.
@@ -485,10 +379,10 @@ impl DrasiLib {
     }
 
     pub fn computation_pipeline(&self) -> Result<super::v1::ComputationPipelineBuilder> {
-        let services = self.computation_plugin_services()?;
+        self.state_guard.require_initialized()?;
         super::v1::ComputationPipelineBuilder::new(
             super::components::INSTANCE_GRAPH_ID,
-            services,
+            std::sync::Arc::from(self.config.id.as_str()),
             self.middleware_registry.clone(),
             self.config.index_factory.clone(),
             self.config.default_recovery_policy.unwrap_or_default(),
@@ -504,21 +398,7 @@ impl DrasiLib {
     pub(crate) async fn start_parallel_components(&self) -> anyhow::Result<()> {
         let runtime = &self.computation_runtime;
         let mut failures = Vec::new();
-        if let Err(error) = runtime.start_kind("source").await {
-            failures.push(error.context("sources"));
-        }
-        if self.is_shutdown.load(std::sync::atomic::Ordering::Acquire) {
-            failures.push(
-                anyhow::Error::new(super::v1::GraphError::Cancelled)
-                    .context("instance shutdown interrupted startup"),
-            );
-            return Err(crate::error::OperationFailures::new(
-                "instance startup had failures",
-                failures,
-            )
-            .into());
-        }
-        if let Err(error) = runtime.start_kind("query").await {
+        if let Err(error) = runtime.start_queries().await {
             failures.push(error.context("queries"));
             return Err(crate::error::OperationFailures::new(
                 "instance startup had failures",
@@ -537,22 +417,6 @@ impl DrasiLib {
                 anyhow::Error::new(super::v1::GraphError::Cancelled)
                     .context("instance shutdown interrupted startup"),
             );
-            return Err(crate::error::OperationFailures::new(
-                "instance startup had failures",
-                failures,
-            )
-            .into());
-        }
-        if let Err(error) = runtime.subscriptions_complete().await {
-            failures.push(error.context("completing subscriptions"));
-            return Err(crate::error::OperationFailures::new(
-                "instance startup had failures",
-                failures,
-            )
-            .into());
-        }
-        if let Err(error) = runtime.start_kind("reaction").await {
-            failures.push(error.context("reactions"));
         }
         if !failures.is_empty() {
             return Err(crate::error::OperationFailures::new(
@@ -562,11 +426,6 @@ impl DrasiLib {
             .into());
         }
         Ok(())
-    }
-    /// Borrow the instance's injected services.
-    pub fn computation_plugin_services(&self) -> Result<super::v1::LegacyPluginServices> {
-        self.state_guard.require_initialized()?;
-        Ok(self.computation_runtime.plugin_services())
     }
     pub fn inspect_computation_graph(&self) -> Result<super::v1::ComputationInspector> {
         Ok(self.computation_control()?.inspector())

@@ -18,6 +18,7 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
+use std::sync::atomic::Ordering;
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicUsize},
@@ -415,7 +416,6 @@ async fn public_operations_share_the_single_computation_runtime() {
     )
     .await
     .unwrap();
-    core.get_lifecycle_metrics().await.unwrap();
     core.subscribe_source_logs_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     )
@@ -2288,11 +2288,6 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
     assert!(inventory
         .dependencies(&nested_provider)
         .any(|link| link.to == provider));
-    let state = ResourceId::try_new("instance.state").unwrap();
-    assert!(inventory.scopes[&root]
-        .topology
-        .nodes
-        .contains_key(&GraphEntityId::Resource(state)));
     assert!(inventory.links.iter().all(|link| link.from != link.to));
     // This inventory fixture retains processing state when withdrawing its definition.
     core.computation_runtime
