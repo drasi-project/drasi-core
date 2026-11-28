@@ -1,6 +1,6 @@
 # drasi-template-common
 
-The one template engine of the native sinks. The HTTP, gRPC, SSE and log sinks
+The one template engine of the sinks. The HTTP, gRPC, SSE and log sinks
 and the PostgreSQL, MySQL and SQL Server stored-procedure sinks all compile and
 render their templates here, so one template means the same thing in every sink.
 It has no component factories.

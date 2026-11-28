@@ -1,7 +1,7 @@
-# Native SQL Server source: design
+# SQL Server source: design
 
 `drasi-source-mssql` streams SQL Server change data capture
-(CDC) into a ComputationGraph. It is a native plugin (ABI 0.1) with one
+(CDC) into a ComputationGraph. It is a plugin (ABI 0.1) with one
 factory, `drasi.mssql/changes`, at implementation and configuration version
 `1`. The CDC engine (settings, catalog and binding, value mapping, paging,
 snapshots and owned markers) lives in `drasi-mssql-common::native`, shared
@@ -330,7 +330,7 @@ worker failure. Errors keep their causes and typed `SourceFailure` variants.
 
 ## Differences from the legacy source
 
-| Legacy (`drasi-source-mssql`) | Native |
+| Legacy (`drasi-source-mssql`) | Plugin |
 |---|---|
 | `fn_cdc_get_all_changes_*` | Direct change-table reads; SELECT on each change table is checked at start (MS-07) |
 | Nested `MsSqlSourceConfig`, `encryption` default `not_supported` | Flat camelCase settings, `encryption` default `required` |

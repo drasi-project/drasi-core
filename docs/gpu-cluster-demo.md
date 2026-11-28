@@ -290,7 +290,7 @@ A common production path is GPU driver/DCGM -> DCGM Exporter's Prometheus endpoi
 
 DCGM alone cannot reliably split this controller's work from background work. Production integration needs serving-runtime accounting or workload profiles.
 
-An optional later adapter may export the same observations. For an OTLP input path, preserve GPU identity, allowlist the required metrics, and normalize them before health/capacity queries. The current Drasi OTel source requires `service.name`; configure metric identity attributes so different GPU UUIDs do not collapse. A service-level heartbeat does not prove every GPU is reporting. Never feed a native event and its OTLP echo into scheduling twice.
+An optional later adapter may export the same observations. For an OTLP input path, preserve GPU identity, allowlist the required metrics, and normalize them before health/capacity queries. The current Drasi OTel source requires `service.name`; configure metric identity attributes so different GPU UUIDs do not collapse. A service-level heartbeat does not prove every GPU is reporting. Never feed an event and its OTLP echo into scheduling twice.
 
 ## 5. Persistent data
 
@@ -484,7 +484,7 @@ Use database column names as snake_case fields throughout demo records and JSON.
 | `ResilienceAssessment` | `demo` | Input/policy signatures and separate complete worker-loss and region-loss result lists |
 | `RuntimeStatus` / `DemoEvent` | Component ID / epoch and event sequence | Operational status / bounded timeline |
 
-Native computation ports carry `ChangeEnvelope`/`ChangeEvent`, not arbitrary JSON messages. Register schemas and validators; use the public graph/query codecs to cross graph-node and query-row boundaries. A generator output consumed by Cypher must become a labeled graph node through `GraphChangeCodec`; decode query-row outputs using the corresponding query codec. Do not treat bytes from a custom schema as automatically queryable.
+Computation ports carry `ChangeEnvelope`/`ChangeEvent`, not arbitrary JSON messages. Register schemas and validators; use the public graph/query codecs to cross graph-node and query-row boundaries. A generator output consumed by Cypher must become a labeled graph node through `GraphChangeCodec`; decode query-row outputs using the corresponding query codec. Do not treat bytes from a custom schema as automatically queryable.
 
 Use one tested helper for legacy timestamp conversion. Domain timestamps are milliseconds; the helper must honor the actual metadata units required by the selected source/query APIs.
 

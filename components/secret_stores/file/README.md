@@ -1,4 +1,4 @@
-# Native file secret store
+# File secret store
 
 `drasi-secret-store-file` publishes the secret-store provider
 `drasi.file/secret-store` (implementation `"1"`, configuration version `1`). It

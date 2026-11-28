@@ -1,4 +1,4 @@
-# Native stateful view transformer
+# Stateful view transformer
 
 `drasi-transformer-view` provides `drasi.standard/view`
 (implementation `"1"`, configuration version `1`). It maintains a transformed
@@ -9,14 +9,14 @@ dataset, rather than mapping each incoming event independently. Both `in` and
 cargo build -p drasi-transformer-view --features dynamic-plugin
 ```
 
-Load the resulting native library through the Host SDK, or use `plugin()` /
-`ViewFactory` for native SDK registration. It has no dependency on the query
+Load the resulting plugin library through the Host SDK, or use `plugin()` /
+`ViewFactory` for plugin SDK registration. It has no dependency on the query
 evaluator, graph runtime or legacy plugin SDK.
 
 The view is a stateful transformer. It runs on the same runtime as the
 [query transformer](../query) and the
 [stateful middleware](../middleware/README.md#stateful-middleware), described
-in the [native transformer guide](../TRANSFORMER-GUIDE.md#stateful-transformers),
+in the [transformer guide](../TRANSFORMER-GUIDE.md#stateful-transformers),
 and requires host-owned processing.
 
 ## Configuration

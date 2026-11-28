@@ -1,4 +1,4 @@
-# Native gRPC sink: design
+# gRPC sink: design
 
 `drasi.network/grpc-sink` sends graph changes to a gRPC receiver. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists

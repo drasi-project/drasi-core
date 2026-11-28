@@ -1,4 +1,4 @@
-# Native arithmetic transformer
+# Arithmetic transformer
 
 `drasi-transformer-arithmetic` provides only
 `drasi.standard/arithmetic` (implementation `"1"`, configuration `1`).

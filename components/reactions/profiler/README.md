@@ -1,9 +1,9 @@
-# Native profiler sink
+# Profiler sink
 
 `drasi-reaction-profiler` provides `drasi.standard/profiler` as a
-native ComputationGraph sink.
+ComputationGraph sink.
 
-It reads profiling metadata from native query envelopes, keeps a bounded sample
+It reads profiling metadata from query envelopes, keeps a bounded sample
 window, and periodically reports latency statistics. Inputs complete with
 `Handled`; the sink has no legacy reaction checkpoint or migration behavior.
 

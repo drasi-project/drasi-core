@@ -1,6 +1,6 @@
-# Native bootstrap provider standard
+# Bootstrap provider standard
 
-This guide states what a native bootstrap provider (a `BootstrapFactory`
+This guide states what a bootstrap provider (a `BootstrapFactory`
 and the providers it creates) must do beyond compiling against the
 computation SDK (ABI 0.1). It applies to every crate in this directory and to
 the coordinators of the sources they pair with. The SQLite crates are the

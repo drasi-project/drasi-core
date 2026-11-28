@@ -1,4 +1,4 @@
-# Native PostgreSQL stored-procedure sink: configuration and management
+# PostgreSQL stored-procedure sink: configuration and management
 
 The factory `drasi.postgres/storedproc` takes one flat camelCase object.
 Unknown fields are rejected at every level. `password` and
@@ -104,8 +104,8 @@ without overflow. Rejected at construction: `{{after.id}}`, `{{{after.id}}}`,
 `unless`, `each` and `with` (whose bodies follow the same rule). A `param`
 value may be a sub-expression of a standard helper (`{{param (json after)}}`
 binds the JSON text). Write procedure names and other SQL structure literally.
-The engine is the [shared native template engine](../../template-common/README.md),
-the same in every native sink.
+The engine is the [shared template engine](../../template-common/README.md),
+the same in every sink.
 
 Context keys: `operation` (`ADD`, `REPLACE`, `PATCH`, `DELETE`), `output`
 (`alias`, `component`, `port`), `sequence`, `timestamp` (RFC 3339, only when
@@ -307,7 +307,7 @@ re-created with the same identity resumes exactly where it stopped.
 
 ## Legacy configuration mapping
 
-| Legacy `reactions/storedproc-postgres` / previous native `settings` | Native field |
+| Legacy `reactions/storedproc-postgres` / earlier plugin `settings` | Field |
 |---|---|
 | `settings` wrapper object | removed: fields are top level |
 | `hostname` | `host` |
@@ -330,4 +330,4 @@ Template context: legacy `query_id`/`query_name` are replaced by `output`
 (`alias`, `component`, `port`); `operation` `UPDATE` becomes `REPLACE` or
 `PATCH`; `data` is removed; `metadata` is replaced by `sequence`, `timestamp`
 and `identity`. Legacy error handling logged and skipped failed commands; the
-native sink fails the input and the host replays it.
+sink fails the input and the host replays it.

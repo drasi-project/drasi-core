@@ -1,4 +1,4 @@
-# Native SQL Server source: configuration
+# SQL Server source: configuration
 
 `drasi.mssql/changes` takes one flat camelCase object: `stream` plus the
 shared settings below. The bootstrap providers in

@@ -8,7 +8,7 @@ DrasiLib is a Rust library that brings [Drasi](https://drasi.io/) change process
 DrasiLib is part of the [Drasi project](https://github.com/drasi-project), a [CNCF Sandbox](https://www.cncf.io/projects/drasi/) Data Change Processing platform.
 
 **New to the Rust library? Start with the [drasi-lib developer book](docs/developer-guide/README.md).**
-Build a native Rust inventory application, then develop its queries, processing
+Build a Rust inventory application, then develop its queries, processing
 pipeline, recovery, deployment, and operations in order. The book includes
 a complete file-driven starter project and a retained-output recovery companion.
 
@@ -43,9 +43,9 @@ tokio = { version = "1", features = ["full"] }
 This path assumes your application is beside a matching `drasi-core` checkout.
 The APIs in this branch are not necessarily available in published crate versions.
 The [development setup](docs/developer-guide/README.md#1-run-your-first-application)
-includes a complete native application, its dependencies, and the required
+includes a complete application, its dependencies, and the required
 toolchain. Non-jq examples do not need jq build tools.
-The Host/query dependencies supply the explicitly selected native query
+The Host/query dependencies supply the explicitly selected query
 implementation; a source-only application or an explicitly composed linked
 reference example does not need them.
 
@@ -67,9 +67,9 @@ result and recovery APIs described below.
 with `DrasiLibBuilder::with_query_factory`, or register it once on an existing
 instance with `DrasiLib::register_query_factory`. Empty/source-only instances do
 not need query support. An unregistered query fails clearly; the library does
-not silently choose a linked evaluator. The
-[native query plugin guide](../components/transformers/query/README.md#registering-ordinary-queries)
-shows registration of the loaded or statically linked native plugin. It supports
+not fall back to another evaluator. The
+[query plugin guide](../components/transformers/query/README.md#registering-the-query-factory)
+shows registration of the loaded or statically linked plugin. It supports
 memory, persistent atomic and explicitly non-atomic providers and uses the
 existing Core evaluator. Non-atomic publication retains its existing weaker
 guarantees and recovery markers; it does not turn independent writers into an
@@ -84,21 +84,21 @@ Start with the guide for your task:
 
 | Guide | What it covers |
 |---|---|
-| [drasi-lib developer book](docs/developer-guide/README.md) | A linear path from a native application through queries, composition, recovery, deployment and operations |
+| [drasi-lib developer book](docs/developer-guide/README.md) | A linear path from an application through queries, composition, recovery, deployment and operations |
 | [Maintainer's guide](docs/computation-graph-maintainers-guide.md) | Runtime ownership, execution and recovery design, ComponentGraph contrasts, and code navigation for engineers changing Drasi |
 | [Design](docs/computation-graph-design.md) | How components, execution, ordering, storage and cleanup fit together |
-| [Query transformer plugin design](docs/computation-graph-query-transformer-design.md) | Shared implementation, explicit native factory integration, remaining parity gaps and no-loss query/bootstrap/recovery gates |
+| [Query transformer plugin design](docs/computation-graph-query-transformer-design.md) | Shared implementation, explicit factory integration, remaining parity gaps and no-loss query/bootstrap/recovery gates |
 | [Schemas, ports, and pipes](docs/computation-graph-schemas-ports-pipes.md) | A layered explanation of data contracts, connections, pipe choices, guarantees, and limitations |
 | [Usage](docs/computation-graph-usage.md) | A runnable example, readiness, results and shutdown |
 | [Configuration](docs/computation-graph-configuration.md) | Exact settings, defaults, queue limits, source order and recovery choices |
 | [Middleware transformer](docs/computation-graph-middleware.md) | Reuse query middleware in graph-change pipelines without a query |
 | [Stateful view transformer](../components/transformers/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful transformer runtime |
 | [Source-time merging](docs/computation-graph-time-merge.md) | Explicit ordering policies and versioned volatile/persistent reconstruction recipes |
-| [Native SDK services](../components/plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
+| [Plugin SDK services](../components/plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
 | [Transaction transformer](docs/computation-graph-transactions.md) | Run a linear transformer sequence with one commit and isolated per-step state |
 | [Implementation reference](docs/computation-graph-reference.md) | API types, state transitions, custom components, connections and code locations |
 | [Runtime architecture review](docs/runtime-architecture.md) | Ownership diagrams, complete type inventory, cardinality matrix, namespace LOC heatmap and repeatable drift review |
-| [ComputationGraph remaining work](docs/computation-graph-remaining-work.md) | Single active list of validated issues, investigations, qualification gaps and improvements, including per-plugin native source and sink work, with priorities, scope and completion criteria |
+| [ComputationGraph remaining work](docs/computation-graph-remaining-work.md) | Single active list of validated issues, investigations, qualification gaps and improvements, including per-plugin source and sink work, with priorities, scope and completion criteria |
 | [Testing](#testing) | Test commands, supported feature configurations and container-backed tests |
 | [Managed-query test controls](docs/query-test-control.md) | Opt-in independent physical clocks and actual due-work/output frontiers; no production clock or downstream completion substitution |
 
@@ -270,7 +270,7 @@ preconstructed objects with their own UUIDs requires
 | `with_id(impl Into<String>)` | Stable instance identity; use distinct IDs for coexisting instances | `"drasi-lib"` (the config struct separately defaults to a UUID) |
 | `with_telemetry(TelemetryOptions)` | Runtime-only trace/metric collection policy | `Off` |
 | `with_component_logging(ComponentLogRuntime)` | Supply host-composed capture instead of automatic setup | Automatic default logging |
-| `with_query_factory(Arc<dyn ComponentFactory>)` | Explicit query implementation | None; no linked fallback |
+| `with_query_factory(Arc<dyn ComponentFactory>)` | Explicit query implementation | None; no fallback |
 | `with_component_factories(FactoryRegistry)` | Factories that construct managed components | `FactoryRegistry::standard()` |
 | `with_components(ComponentBatch)` | Graph components, resources and connections added at build (chainable) | — |
 | `with_component_batch_factory(...)` | A batch built from the identities DrasiLib assigns | — |
@@ -605,7 +605,7 @@ pub struct ComponentEvent {
 ## Component Dependency Graph
 
 DrasiLib exposes a read-only component view derived from its ComputationGraph
-registry. The native graph owns component metadata, instances and lifecycle;
+registry. The graph owns component metadata, instances and lifecycle;
 the compatibility view is not a second mutable registry.
 
 ```
@@ -742,7 +742,7 @@ budget).
 Graph components keep their own durable state in the resources their
 declarations name (index providers, checkpoint and journal recipes); there is
 no instance-wide state store. See the
-[native SDK services](../components/plugin-sdk/README.md) and the
+[plugin SDK services](../components/plugin-sdk/README.md) and the
 [Host SDK guide](../components/host-sdk/README.md).
 
 ---
@@ -982,10 +982,10 @@ is not an additional owner of propagated processing errors. Checkpoint write
 failures are observed separately as storage errors. Idle service loops do not
 create work samples.
 
-Native metric callbacks and completed-span/log collection use the separately
+Metric callbacks and completed-span/log collection use the separately
 negotiated shared telemetry family. `require_plugin_metrics()` checks the actual
 plugin capability at construction. Exporters remain host-owned; none is installed
-automatically. Opaque native workers do not gain internal metrics merely
+automatically. Opaque workers do not gain internal metrics merely
 from host wrappers.
 
 ### Opt-in handled-branch latency
@@ -1025,9 +1025,9 @@ and retry receipts; completed QoS history retains no timing owner.
 completion/rejection counts and coverage gaps without traces or an exporter.
 The histogram describes successful tracked branches, not upstream latency,
 all-branches completion, durable exactly-once totals, or an unbiased distribution
-when coverage is lost. Native propagation requires the V3 capability; older
+when coverage is lost. Propagation requires the V3 capability; older
 plugins remain supported with an explicit timing propagation gap. A terminal
-native handled callback can still be timed at the host boundary.
+handled callback can still be timed at the host boundary.
 
 Use `TelemetrySettings::new(profile).with_metrics(false)` for tracing-only
 policy, or `.with_tracing(false)` for metrics-only policy. Metric exclusions are
@@ -1046,7 +1046,7 @@ Batch handling uses a child when all callback inputs have the same valid context
 otherwise it uses an explicit root linked to distinct contextual inputs. Mixed
 contextual/context-free inputs and different parents in one trace use links too.
 Links, identity and `links_truncated` are supplied before sampling; unsampled
-batch context still reaches static/native callbacks. `with_trace_link_limits`
+batch context still reaches static/callbacks. `with_trace_link_limits`
 accepts positive count/encoded-byte budgets (defaults: 128 links, 64 KiB).
 Configure these no larger than the host adapter/processor/exporter limits.
 Link truncation never changes the handler's inputs.
@@ -1090,13 +1090,13 @@ measurements, and their lifetime remains owned by the resource.
 
 ## Portable execution context
 
-### Shared native telemetry
+### Shared telemetry
 
 Supply a host-owned `PluginSpanCollector` using
-`TelemetryOptions::with_plugin_span_collector(...)` to collect native internal
+`TelemetryOptions::with_plugin_span_collector(...)` to collect internal
 spans. Collection is bounded and nonblocking at submission; metrics do not use
 its queue. Logs still use `ComponentLogRuntime`, independently of
-tracing and sampling. Native log records preserve original timestamps, target,
+tracing and sampling. Log records preserve original timestamps, target,
 safe fields and optional trace context in `LogMessage::metadata`. Existing
 constructors and old serialized log fields remain available; Rust callers using
 `LogMessage` struct literals must initialize the new optional field.
@@ -1104,7 +1104,7 @@ constructors and old serialized log fields remain available; Rust callers using
 With `otel-context`, wrap a host processor in `OpenTelemetrySpanProcessor`,
 compose a clone and its `sampler()` into the host tracer provider, and supply
 another clone to `PluginSpanCollector::new`. Both paths share the processor and
-resource; native IDs, parentage and timestamps are not recreated as new spans.
+resource; IDs, parentage and timestamps are not recreated as new spans.
 Use bounded batch processors/exporters for production. After stopping producers,
 await collector shutdown and logging drain before shutting down the provider.
 Stopping an instance does not shut down a collector shared with another instance.
@@ -1112,20 +1112,20 @@ Stopping an instance does not shut down a collector shared with another instance
 The optional adapter is aligned with OpenTelemetry API/SDK 0.33.1 and
 `tracing-opentelemetry` 0.34.0 for the Server OBS-01 compatibility baseline.
 Exporter construction remains host-owned and is not enabled by this feature.
-Rebuild native context/telemetry fixtures after dependency or SDK changes;
+Rebuild context/telemetry fixtures after dependency or SDK changes;
 existing shared libraries are not rebuilt by a host's path dependencies.
 
 Component factories use `ConstructionContext::plugin_metrics(kind)` to cache a
-`ScopedMetricEmitter`. Native SDK factories use that same emitter API through
+`ScopedMetricEmitter`. Plugin SDK factories use that same emitter API through
 their negotiated binding. Counters accumulate across replacement, including
 generation-local `absolute()` reports; custom gauges reset and old handles are
 fenced. `require_plugin_metrics()` is validated against the actual plugin
-capability before construction. See the [native SDK guide](../components/plugin-sdk/README.md#telemetry-registration-foundations)
+capability before construction. See the [plugin SDK guide](../components/plugin-sdk/README.md#telemetry-registration-foundations)
 for API and compatibility details.
 
 For a runnable HTTP source -> arithmetic transformer -> query -> handled
 callback trace, see the [observability demonstration](examples/observability/README.md).
-The current demo statically registers native SDK components and includes a live
+The current demo statically registers plugin SDK components and includes a live
 metrics/correlated-log dashboard, local Jaeger, and an exact trace-shape verifier.
 PostgreSQL CDC is a separate optional scenario. `TRACE_SAMPLING=never`
 demonstrates metrics/logging independently of sampled traces.
@@ -1145,14 +1145,14 @@ Default logging and existing metrics behavior are unchanged too.
 
 Use `TelemetryOptions::with_context_adapter(...)` to supply a host-owned
 `TraceContextAdapter`. `require_distributed_tracing()` validates that an adapter
-is present and requires native context capability where native components are
+is present and requires context capability where components are
 bound. The optional `otel-context` feature supplies `OpenTelemetryContextAdapter`;
 the host composes its `tracing-opentelemetry` layer with context activation enabled
 and owns collection/export/shutdown. No helper installs a subscriber or exporter.
-An adapter alone does not enable a collection profile or native span collection.
-Graph-owned operation spans are emitted once on the host in static and native
-builds; native component-authored children still require their own local tracing
-integration, and production transport of completed native spans is separate.
+An adapter alone does not enable a collection profile or span collection.
+Graph-owned operation spans are emitted once on the host for statically linked and loaded
+plugins; component-authored children still require their own local tracing
+integration, and production transport of completed spans is separate.
 
 `ExecutionScope::capture()` captures local execution bindings for explicitly
 spawned work. The shared `spawn_owned_component_worker` helper keeps those
@@ -1217,9 +1217,9 @@ run to subscription-owned initialization; it is host-local, not an ABI frame.
 - `SourceAdmission::admit` captures the current execution context at publication;
   `admit_message` accepts an explicit carrier. Retry identity remains event-only.
 
-Native context transport uses a negotiated extension, not appended fields in
+Context transport uses a negotiated extension, not appended fields in
 frozen vtables. Missing required capabilities fail explicitly. Negotiated
-telemetry V2 supports completed native spans, logs, and scoped metric callbacks
+telemetry V2 supports completed spans, logs, and scoped metric callbacks
 with host-owned collection and export.
 
 ---
@@ -1330,10 +1330,10 @@ Query -> Outbox -> Delivery -> Sink handler -> External effect
 3. On restart, the runtime replays missed results from the outbox starting after that position.
 4. If the position falls behind the outbox (gap), the query's recovery policy and the sink's declared recovery decide what happens.
 
-The [Host SDK guide](../components/host-sdk/README.md#native-consumer-completion)
+The [Host SDK guide](../components/host-sdk/README.md#consumer-completion)
 describes consumer completion and
-[producer consumer progress](../components/host-sdk/README.md#native-producer-consumer-progress);
-the [native sink guide](../components/reactions/REACTION-GUIDE.md)
+[producer consumer progress](../components/host-sdk/README.md#producer-consumer-progress);
+the [sink guide](../components/reactions/REACTION-GUIDE.md)
 how a sink declares its recovery.
 
 ### Query Outbox Configuration
@@ -1423,7 +1423,7 @@ queries:
 
 ### Loading YAML
 
-Inside an async function, with the selected native `query_plugin` already
+Inside an async function, with the selected `query_plugin` already
 constructed and the application's own component batch:
 
 ```rust,ignore
@@ -1570,10 +1570,10 @@ make build-test-plugins
 cargo test --locked -p drasi-host-sdk --test query_plugin -- --test-threads=1
 ```
 
-The shared preparation script stages matched native libraries under Cargo's
+The shared preparation script stages matched plugin libraries under Cargo's
 `debug/plugins/`, and fixture libraries under `debug/plugins/examples/`.
 Do not point tests at the plain `debug/` libraries, which Cargo can rebuild
-without native entry points. Leave `RUST_LOG` unset for logging assertions.
+without entry points. Leave `RUST_LOG` unset for logging assertions.
 
 Supported feature configurations are explicit Cargo commands in
 [test.yml](../.github/workflows/test.yml). Container-backed tests are ignored

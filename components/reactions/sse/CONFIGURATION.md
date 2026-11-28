@@ -1,4 +1,4 @@
-# Native SSE sink: configuration and management
+# SSE sink: configuration and management
 
 Implementation `drasi.network/sse-sink`, version `1`, configuration version
 `1`. For how the sink works, see [DESIGN.md](DESIGN.md).
@@ -143,7 +143,7 @@ from `drasi-reaction-common`:
 - The template context is the change notification: `operation`, `output`,
   `sequence`, `timestamp` (when the envelope has one), `identity`, and the
   `element`, `before`, `after`, `removedProperties` and `effectiveFrom` the
-  record carries. Templates use the [shared native template engine](../../template-common/README.md), the same in every native sink:
+  record carries. Templates use the [shared template engine](../../template-common/README.md), the same in every sink:
   the `json` helper renders a value as JSON, values are not HTML-escaped,
   every helper call is checked at construction in every branch, and
   rendering is strict.
@@ -257,14 +257,14 @@ clients reconnect and reload snapshots.
 
 From the legacy `reactions/sse` reaction:
 
-| Legacy | Native | Notes |
+| Legacy | Plugin | Notes |
 |---|---|---|
 | `host` (default `0.0.0.0`) | `host` (default `127.0.0.1`) | **Breaking.** Non-loopback needs `authToken` or `allowUnauthenticated: true`. |
 | `port` (8080) | `port` (8080) | Unchanged. |
 | `ssePath` (`/events`) | `ssePath` (`/events`) | `/snapshot` and below are now reserved. |
 | `heartbeatIntervalMs` (30000) | `heartbeatIntervalMs` (30000) | Heartbeats now stop while paused. |
 | fixed 30 s `keep-alive` comment | `keepAliveIntervalMs` (15000) | Configurable. |
-| `routes` keyed by query ID | `routes` keyed by output alias | Context is the native change notification; `query_id`, `query_name` and `data` are gone. |
+| `routes` keyed by query ID | `routes` keyed by output alias | Context is the change notification; `query_id`, `query_name` and `data` are gone. |
 | `defaultTemplate` | `defaultTemplate` | Same shape. |
 | CORS `Any` on all routes | `corsAllowedOrigins` (default none) | **Breaking.** Set `["*"]` to restore the old behaviour. |
 | query subscriptions | incoming graph edges + `outputs` | The graph supplies bindings. |

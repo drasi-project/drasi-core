@@ -1,12 +1,12 @@
 # drasi-transformer-optimization
 
-Native ComputationGraph transformer `drasi.standard/optimization`: a declarative
+ComputationGraph transformer `drasi.standard/optimization`: a declarative
 mixed-integer/linear model over the transformer's current input dataset. The model
 is re-solved in the background whenever inputs change. Solution, status and
 scenario rows are maintained incrementally on a volatile output stream.
 
 The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
-`microlp` backend, so the plugin needs no native libraries.
+`microlp` backend, so the plugin needs no plugin libraries.
 
 ## Behaviour
 

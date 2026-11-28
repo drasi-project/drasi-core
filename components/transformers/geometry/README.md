@@ -1,4 +1,4 @@
-# Native planar geometry transformer
+# Planar geometry transformer
 
 `drasi-transformer-geometry` provides `drasi.standard/geometry`
 (implementation `"1"`, configuration version `1`). It reads planar geometries
@@ -11,13 +11,13 @@ source or query can feed it.
 cargo build -p drasi-transformer-geometry --features dynamic-plugin
 ```
 
-Load the resulting native library through the Host SDK, or use `plugin()` /
-`GeometryFactory` for native SDK registration. It depends only on the
+Load the resulting plugin library through the Host SDK, or use `plugin()` /
+`GeometryFactory` for plugin SDK registration. It depends only on the
 computation SDK, the contracts and [`geo`](https://docs.rs/geo).
 
 Geometry is a stateful transformer. It runs on the same runtime as the
 [query transformer](../query), described in the
-[native transformer guide](../TRANSFORMER-GUIDE.md#stateful-transformers),
+[transformer guide](../TRANSFORMER-GUIDE.md#stateful-transformers),
 and requires host-owned processing.
 
 ## Configuration

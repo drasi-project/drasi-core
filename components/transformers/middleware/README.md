@@ -1,4 +1,4 @@
-# Native middleware transformers
+# Middleware transformers
 
 The middleware kinds (`decoder`, `map`, `parse_json`, `promote`, `relabel`)
 run through the pipeline in
@@ -49,7 +49,7 @@ current state for a pipeline with a `map` step; use the stateful middleware.
 
 `drasi.standard/stateful-middleware` is a stateful transformer: it runs on the
 same runtime as the [query transformer](../query), described in the
-[native transformer guide](../TRANSFORMER-GUIDE.md#stateful-transformers).
+[transformer guide](../TRANSFORMER-GUIDE.md#stateful-transformers).
 Its output is the transformed current state of its input, maintained from the
 pipeline's output changes: inserts and replacements set a row, patches merge
 into it, and deletes remove it. Because the state is its own, every pipeline

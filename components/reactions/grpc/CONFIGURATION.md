@@ -1,4 +1,4 @@
-# Native gRPC sink: configuration and management
+# gRPC sink: configuration and management
 
 Implementation `drasi.network/grpc-sink`, version `1`, configuration version
 `1`. For how the sink works, see [DESIGN.md](DESIGN.md).
@@ -35,7 +35,7 @@ Update boundaries: **Pause** = applied in place, **Stop** = restart,
 | `compression` | string | `none` | `none` or `gzip`. With `gzip`, the receiver must accept gzip requests. | no | Stop |
 | `batchSize` | integer | `1` | `1..=65536`. Fixed batching target in changes; `1` disables host batching. Not with `adaptive`. | no | Pause |
 | `batchFlushTimeoutMs` | integer | `100` | `1..=60000`. Host collection deadline in fixed mode. Not with `adaptive`. | no | Pause |
-| `adaptive` | object | none | The shared native adaptive object, identical in the HTTP sink and HTTP source: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Mutually exclusive with `batchSize`/`batchFlushTimeoutMs`. | no | Pause |
+| `adaptive` | object | none | The shared adaptive object, identical in the HTTP sink and HTTP source: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Mutually exclusive with `batchSize`/`batchFlushTimeoutMs`. | no | Pause |
 | `outputTemplates` | object | none | See [Templates](#templates). | no | Pause |
 | `maxBatchBytes` | integer | `16777216` | `1..=67108864`. Host collection byte bound. | no | Pause |
 | `maxRequestBytes` | integer | `4194304` | `1..=33554432`. Maximum encoded request (and decoded response). Requests split before it; a larger single change fails permanently. | no | Stop |
@@ -161,7 +161,7 @@ Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
   (`{alias, component, port}`), `sequence`, `timestamp` (when known),
   `identity`, `element`, `before`, `after`, `removedProperties` (patches),
   `effectiveFrom`. Absent fields are absent, not null.
-- **Engine:** the [shared native template engine](../../template-common/README.md), the same in every native sink.
+- **Engine:** the [shared template engine](../../template-common/README.md), the same in every sink.
   Helpers: `json` (renders its argument as JSON) and the Handlebars built-ins
   `if`, `unless`, `each`, `with`, `lookup`, `raw`, `log`, `eq`, `ne`, `gt`,
   `gte`, `lt`, `lte`, `and`, `or`, `not`, `len`; any other helper, a partial or
@@ -226,7 +226,7 @@ data is never touched.
 
 This is a breaking change (D-9); there is no compatibility mode.
 
-| Legacy (`reactions/grpc`) | Native | Note |
+| Legacy (`reactions/grpc`) | Plugin | Note |
 |---|---|---|
 | `drasi.v1.ReactionService/ProcessResults` with query-result items | `drasi.v1.ChangeService/ProcessChanges` with typed changes | Receivers must implement `ChangeService`. |
 | `endpoint` | `endpoint` | `grpcs://`/`https://` now select TLS. |
@@ -239,7 +239,7 @@ This is a breaking change (D-9); there is no compatibility mode.
 | `outputFormat` | `outputFormat` | Unchanged values. |
 | `outputTemplates` keyed by query id; context `query_id`, `query_name`, `data`, `row_signature`, `before`/`after` | keyed by output alias; truthful change context (`operation`, `output`, `identity`, `before`, `after`, …) | `query_id` → `output.component`, `query_name` → `output.alias`, `data`/`row` → `after` (or `before` for deletes); a `PATCH`'s `after` holds only the changed properties. |
 | render failure falls back to the canonical payload | render failure is permanent, under `onPermanentFailure` | |
-| `{{x}}` HTML-escaped; helpers not checked until render | no escaping; every helper call checked at construction | The shared native template engine. |
+| `{{x}}` HTML-escaped; helpers not checked until render | no escaping; every helper call checked at construction | The shared template engine. |
 | `GOAWAY`/connection errors matched by text; 5 s `RESOURCE_EXHAUSTED` sleep | classification by status code; channel rebuilt; jittered backoff with receiver hints | |
 | no TLS | TLS and mutual TLS | |
 | no idempotency key | `x-drasi-delivery-id` | |

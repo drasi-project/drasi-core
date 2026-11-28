@@ -1,20 +1,20 @@
-# Native transformer standard
+# Transformer standard
 
-This guide states what a production native transformer (`PluginComponent` +
+This guide states what a production transformer (`PluginComponent` +
 `PluginTransformer`, or a `TransactionalComponent`) must do beyond compiling
-against the native SDK (`drasi_plugin_abi::ABI_VERSION`). It
+against the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It
 applies to every crate in this directory. A transformer that maintains state
 is built on the SDK's [stateful transformer runtime](#stateful-transformers),
 which implements durable output, durable bootstrap, recovery, continuations and
 scheduling for it; the `query`, `stateful-middleware`, `view` and `geometry`
 transformers run on it. The stateless `middleware` transformer is the reference for projected
 current state, and `arithmetic` for a transaction participant. The general rules in the
-[native source standard](../sources/SOURCE-GUIDE.md) for
+[source standard](../sources/SOURCE-GUIDE.md) for
 configuration, errors and documentation apply unchanged, and the
-[native bootstrap provider standard](../bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
+[bootstrap provider standard](../bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
 describes the providers a transformer's bootstrap input binds to. This guide
 records what is different for transformers. For the SDK contracts themselves,
-see the [native SDK guide](../plugin-sdk/README.md).
+see the [plugin SDK guide](../plugin-sdk/README.md).
 
 A transformer is driven by the Host: it has no independent worker unless it
 declares one (wakeups, continuations). The graph calls `transform` with one
@@ -26,7 +26,7 @@ output pipes.
 A stateful transformer reads changes on `in`, maintains state, and publishes
 the changes to that state on `out`. A Continuous Query is one such
 transformer. `drasi_plugin_sdk::transformer::StatefulTransformer`
-is the native component for all of them. It owns:
+is the component for all of them. It owns:
 
 - lifecycle and the atomic, non-atomic and volatile storage profiles;
 - configuration identity, the producer epoch and committed input progress;

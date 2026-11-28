@@ -3,7 +3,7 @@
 Historical companion to the [original implementation guide](gpu-cluster-demo.md).
 The scenario intent is retained here, but use the sibling demo's
 [current operating guide](../../drasi-server/examples/gpu-cluster-lab/embedded/README.md)
-for implemented controls, URLs, native transaction support and acceptance
+for implemented controls, URLs, transaction support and acceptance
 commands. The older UI names and setup instructions below are design records,
 not the current deployment procedure.
 

@@ -1,4 +1,4 @@
-# Native log sink: configuration and management
+# Log sink: configuration and management
 
 Implementation `drasi.standard/log`, version `1`, configuration version `1`.
 For how the sink works, see [DESIGN.md](DESIGN.md).
@@ -68,14 +68,14 @@ before the input completes; a write error fails the input.
 ## Template reference
 
 Templates use [Handlebars](https://handlebarsjs.com/) syntax through the
-[shared native template engine](../../template-common/README.md), the same in every native sink: rendered without
+[shared template engine](../../template-common/README.md), the same in every sink: rendered without
 HTML escaping and strictly. Reading a value the change does not carry (for
 example `before` on an insert) is a render failure handled by
 `renderFailurePolicy`; guard optional parts with `{{#if before}}…{{/if}}`.
 
 ### Context
 
-The context is the native truthful-change object (also the `format: json`
+The context is the truthful-change object (also the `format: json`
 body):
 
 | Key | Meaning |
@@ -186,7 +186,7 @@ already written stay in the destination.
 
 This is a breaking change; existing legacy log reactions are not migrated.
 
-| Legacy (`reactions/log`) | Native |
+| Legacy (`reactions/log`) | Plugin |
 |---|---|
 | `routes` keyed by query name | `routes` keyed by output alias (or dotted suffix); declare `outputs` aliases to keep readable names |
 | `defaultTemplate` | `defaultTemplate` (same shape; `template` is now required in each present operation) |
@@ -197,7 +197,7 @@ This is a breaking change; existing legacy log reactions are not migrated.
 
 Template context:
 
-| Legacy key | Native equivalent |
+| Legacy key | Plugin equivalent |
 |---|---|
 | `query_id` | `output.component` (the producing component UUID) |
 | `query_name`, `input_alias` | `output.alias` |

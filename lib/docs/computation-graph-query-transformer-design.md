@@ -7,16 +7,16 @@ ComputationGraph Transformer. It does not introduce another query engine, graph,
 timer runtime, projection or output cache. `drasi-query-common` contains the
 extracted query definition, semantic fingerprint, execution settings, builder
 configuration, canonical result state, readers and shared execution/recovery
-helpers. Linked reference and native adapters call that implementation.
+helpers. The query plugin and DrasiLib's query APIs call that implementation.
 
-Ordinary query creation requires explicit registration:
+Configured query creation requires explicit registration:
 `DrasiLibBuilder::with_query_factory`, `DrasiLib::register_query_factory`, or
 `ComputationPipelineBuilder::query_factory`. An empty/source-only instance needs
 no query implementation. Missing registration is a typed error, not a fallback
-to the linked evaluator. Generic graph declarations retain their existing
+to another evaluator. Generic graph declarations retain their existing
 dependency-wait behavior.
 
-The Host SDK's native ordinary-query adapter binds the selected provider,
+The Host SDK's query factory adapter binds the selected provider,
 progress owner, bootstrap provider, result catalogue, scheduling resource and
 transport counter. Server resolves the unique eligible loaded factory before
 configured/API query creation. A programmatic host can select one explicitly.
@@ -37,18 +37,18 @@ The implemented query profiles cover:
 - Existing bootstrap providers, coordinated SQLite, composites, query chains,
   Strict/AutoReset, cancellation-safe cleanup, replacement and deletion.
 - Core future evaluation and the existing scheduling/test-clock resources.
-- Ordinary snapshots, outbox, generation, channel/broadcast subscriptions,
-  reactions, coherent committed-progress metrics and canonical output gauges.
+- Snapshots, outbox, generation, channel/broadcast subscriptions, the
+  application reaction, coherent committed-progress metrics and canonical output gauges.
 - Retained recovery views after completed cleanup, using the existing consumer
   recovery policies and handled-checkpoint sink.
-- Paged native snapshot/history and snapshot/live attachment, including results
+- Paged snapshot/history and snapshot/live attachment, including results
   larger than the former whole-response row/envelope/byte limits.
 
-The profiles above are implemented. Remaining payload,
-native-test, full-suite, performance and reference-retirement work is tracked
-separately in the [canonical backlog](computation-graph-remaining-work.md#cw-76).
-The linked reference constructors still exist; removing implicit selection does
-not mean they have been deleted. General non-query scheduling is a separate
+The profiles above are implemented. Remaining payload, coverage, full-suite and
+performance work is tracked separately in the
+[canonical backlog](computation-graph-remaining-work.md#cw-76). The linked query
+runtime is retired; drasi-lib's own unit tests keep a `#[cfg(test)]` query
+fixture. General non-query scheduling is a separate
 implemented capability with its own atomic-persistent profile, not missing query
 temporal-function support.
 
@@ -67,7 +67,7 @@ For runnable registration and profile details, see the
 | Provider preparation and per-input snapshot/live handover | Existing bootstrap/provider coordination |
 | Committed deadline observation and physical-clock controls | Existing query scheduling resource and source |
 | Ordinary subscriptions, reaction delivery and discovery | Existing graph-owned catalogue, outlet and API facades |
-| Loading, native handles, bounded requests and serialization | Host SDK and native SDK/ABI |
+| Loading, handles, bounded requests and serialization | Host SDK and plugin SDK/ABI |
 
 The factory owns stable index adapters. Activation creates one Core evaluator
 through `QueryBuilder`; bootstrap, live input and due work reuse it. Each
@@ -100,7 +100,7 @@ rows, retained output and the logical query sequence in one actual domain.
 Shared journal capacity is reserved before its commit gate, and publication
 occurs after the physical commit while that gate is still held.
 
-The native adapter delegates live input admission to the existing
+The adapter delegates live input admission to the existing
 `GraphInputProgress` rules. Producer epochs, logical versus transport sequence,
 opaque positions, duplicate input and source-transaction framing are not
 reimplemented. A prepared input must be staged before successful completion.
@@ -147,7 +147,7 @@ retirement. Stop/deletion must await owned cleanup, retain timed-out work and
 block unsafe restart; no detached worker is a cleanup success.
 
 Identified malformed rows or retained output use the same typed AutoReset
-classification as the linked query. The first attempt remains read-only until
+classification as the evaluator on `main`. The first attempt remains read-only until
 validation completes; unknown storage failures and foreign ownership remain
 errors. Authorized rebuilding retains the logical high-water mark in a persisted
 reset baseline, independently of transport emissions, so existing consumer
@@ -180,17 +180,17 @@ proof; query scheduling alone does not establish that broader contract.
 ### Results, subscriptions and diagnostics
 
 `QueryOutputOwner` mutates the canonical state; `QueryResults` is read-only.
-Native readers capture one coherent observation. Snapshot rows and retained
+Readers capture one coherent observation. Snapshot rows and retained
 history must have the same head, scope, configuration and generation.
 
 `output_reads_v2` and `output_follow_v2` transfer that observation in bounded
-pages. Individual records/envelopes still have the native frame bound.
+pages. Individual records/envelopes still have the frame bound.
 Page order, counts, schemas and identities are checked; a failed transfer never
 becomes partial success. Stop/replacement revokes captured transfers and releases
 provider retention. Paging introduces no Host row mirror or polling task.
 
 Ordinary indefinite subscriptions continue through the existing catalogue and
-outlet, not renewing short native follow leases. Preserve channel backpressure,
+outlet, not renewing short plugin follow leases. Preserve channel backpressure,
 broadcast replay/gaps, receiver-before-snapshot attachment, cancellation,
 bootstrap readiness and replacement fencing. Reaction recovery uses one
 coherent view rather than sampling rows and history separately.
@@ -204,7 +204,7 @@ snapshot-fetch counting use the existing library metrics.
 An optional recovery reader exposes positively retained canonical state after
 both plugin stop and actual Host cleanup complete. It never enables ordinary
 inactive snapshots or live leases, and failed/cancelled cleanup remains fenced.
-`QueryReplayTransformer` accepts the same read-only contract for shared and native
+`QueryReplayTransformer` accepts the same read-only contract for shared and
 query state and retains its existing recovery policies and checkpointed sinks.
 Contiguous live delivery uses metadata-only heads, not full row transfers.
 Notification-driven waits survive clean stop/start; old transfers and removed
@@ -214,7 +214,7 @@ owners remain fenced.
 
 ## Implementation status and follow-ups
 
-Native query integration is complete. Evaluator reuse,
+Query integration is complete. Evaluator reuse,
 ordinary factory selection, supported storage/publication profiles, bootstrap,
 scheduling, readers, metrics and retained recovery are implemented. Architecture
 artifacts have been regenerated and checked; rerunning their generator after a
@@ -225,16 +225,16 @@ completion criteria live only in the remaining-work document:
 
 | Follow-up | Canonical item |
 |---|---|
-| Fragment individually oversized native records/envelopes | [CW-76](computation-graph-remaining-work.md#cw-76) |
-| Fill missing native behavioral-parity coverage | [CW-77](computation-graph-remaining-work.md#cw-77) |
+| Fragment individually oversized records/envelopes | [CW-76](computation-graph-remaining-work.md#cw-76) |
+| Fill missing behavioral-parity coverage | [CW-77](computation-graph-remaining-work.md#cw-77) |
 | Execute the complete existing current-code test matrix | [CW-78](computation-graph-remaining-work.md#cw-78) |
-| Measure native-query overhead against the linked baseline | [CW-79](computation-graph-remaining-work.md#cw-79) |
+| Measure query plugin overhead against the evaluator on `main` | [CW-79](computation-graph-remaining-work.md#cw-79) |
 | Retire remaining linked query runtime entry points | [CW-80](computation-graph-remaining-work.md#cw-80) |
 
 The explicit reference remains preservation evidence, not an automatic
 production fallback. Some successful preservation tests still use it. Their
-assertions must be retained, and their results must not be labeled native
-acceptance without an actual native execution path.
+assertions must be retained, and their results must not be labeled plugin
+acceptance without an actual execution path.
 
 ### F0: combined proof
 
@@ -249,34 +249,34 @@ unavailable.
 
 | Behavior | Existing targets to reuse | Required evidence |
 |---|---|---|
-| Configuration/evaluation | `computation_query_configuration`, `computation_queries`, native joins/middleware/archive cases | Same scopes, mutation order, source interests, typed keys and error timing |
+| Configuration/evaluation | `computation_query_configuration`, `computation_queries`, joins/middleware/archive cases | Same scopes, mutation order, source interests, typed keys and error timing |
 | Atomic faults | `computation_query_faults`, `query_output_atomicity` | Indexes, checkpoints, outbox, rows and sequence agree at each boundary |
-| Replay/shared journals | `computation_transaction_query`, `computation_qos`, native destinations | No reevaluation or lost fanout; actual group identity and retained obligations |
+| Replay/shared journals | `computation_transaction_query`, `computation_qos`, destinations | No reevaluation or lost fanout; actual group identity and retained obligations |
 | Source transactions | `computation_source_transactions` | Event versus net-transaction output, limits and logical/transport separation |
-| Bootstrap/reset | `computation_query_recovery`, `query_output_wipe`, native bootstrap/crash cases | Completion/cursors, incomplete markers, new generations and no erased obligations |
-| Timers | `query_test_control`, `computation_temporal_retractions`, native scheduling | Actual commit/delivery frontier, independent clocks and no stale retraction |
-| Reads | `query_result_subscriptions`, Host read/follow and native large-result cases | Complete data, coherent heads, no snapshot/live gaps and cleanup on cancellation |
-| Ordinary APIs | `component_api_parity`, `computation_api_mutations`, native ordinary cases, Server creation tests | Explicit selected factory, absent-plugin errors, add/update/clone/remove and retained configuration |
+| Bootstrap/reset | `computation_query_recovery`, `query_output_wipe`, bootstrap/crash cases | Completion/cursors, incomplete markers, new generations and no erased obligations |
+| Timers | `query_test_control`, shared temporal-retraction scenarios, scheduling | Actual commit/delivery frontier, independent clocks and no stale retraction |
+| Reads | `query_result_subscriptions`, Host read/follow and large-result cases | Complete data, coherent heads, no snapshot/live gaps and cleanup on cancellation |
+| Query APIs | `component_api_parity`, configured-query cases, Server creation tests | Explicit selected factory, absent-plugin errors, add/update/clone/remove and retained configuration |
 
 ## Focused execution and final qualification
 
 Use the existing checkouts and branches. Do not create sessions, worktrees,
 clones or branches for this effort. Serialize Cargo commands sharing a target.
-Implement one failing native case, then run its focused group and the directly
+Implement one failing case, then run its focused group and the directly
 affected preservation targets; do not rerun every connector after each edit.
 
 `make build-test-plugins` rebuilds and stages matching shared libraries.
 `cargo test --locked -p drasi-host-sdk --test query_plugin -- --test-threads=1`
-runs the native suite, including ordinary APIs, large reads and test clocks.
+runs the suite, including the query APIs, large reads and test clocks.
 Use Cargo's substring filters for focused cases; the plugin README lists useful
-filters. Run the affected library preservation targets separately. Linked
-reference tests do not establish loaded-plugin parity. These commands do not
+filters. Run the affected library preservation targets separately. drasi-lib's
+`#[cfg(test)]` query fixture does not establish loaded-plugin parity. These commands do not
 install dependencies, start containers or run Server.
 
-Use [CW-77](computation-graph-remaining-work.md#cw-77) for missing native cases
+Use [CW-77](computation-graph-remaining-work.md#cw-77) for missing cases
 and [CW-78](computation-graph-remaining-work.md#cw-78) for full-suite execution.
 Record default/no-default and relevant middleware, test-support and backend
-profiles, both runtimes, linked native definitions and actual cdylibs. Preserve
+profiles, both runtimes, statically linked definitions and actual cdylibs. Preserve
 process-exit drivers and the supported Garnet/RocksDB, atomic/non-atomic,
 shared-journal and cleanup contracts. Unavailable external backends are blocked
 gates, not passes or new ignored tests.

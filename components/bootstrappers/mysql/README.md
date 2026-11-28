@@ -1,4 +1,4 @@
-# Native MySQL bootstrap
+# MySQL bootstrap
 
 This bootstrap-only library reuses the existing MySQL snapshot protocol in
 `drasi-mysql-common`. It opens no connection at construction and creates no
@@ -18,9 +18,9 @@ The owned connection layer supports `mysql_native_password` and
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
-[native bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 
-The coordinated factories take **no configuration**. They pair with the native
+The coordinated factories take **no configuration**. They pair with the
 MySQL source through its declared coordination protocol: `drasi.mysql/transactions`,
 `drasi.mysql/shared-transactions` and `drasi.mysql/shared-changes` configured
 with `startFrom: snapshot` declare (and require) one protocol each. Connect the
@@ -32,7 +32,7 @@ an unpaired provider on a coordinated source, when the edge binds. Each query
 loads only the selected tables whose label (the table name) it declares.
 
 The `snapshot` factory takes one flat camelCase object: the same shared
-settings as the native MySQL source (see the source's
+settings as the MySQL source (see the source's
 [CONFIGURATION.md](../../sources/mysql/CONFIGURATION.md)) plus `labels`. Only
 `password` and `tlsClientKeyPem` are secret; use secret references for them.
 The served source (whose element identities and server id it uses) and its
@@ -98,11 +98,11 @@ Missing, denied or mismatched proof fails closed and retains cleanup obligations
 
 MyISAM/nontransactional initial data is not silently treated as a consistent
 InnoDB snapshot. Row streaming of logged nontransactional changes is separate.
-Native bootstrap is initialization control, not handled-input progress.
+Bootstrap is initialization control, not handled-input progress.
 
 ```sh
 cargo build -p drasi-bootstrap-mysql --features dynamic-plugin
 ```
 
-Static and separately built dynamic hosting use the same native SDK contract
+Static and separately built dynamic hosting use the same plugin SDK contract
 inside the hosting DrasiLib instance.

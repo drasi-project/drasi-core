@@ -74,7 +74,7 @@ channel, not another journal with equivalent settings or a memory-only bypass.
 See [graph-owned source binding](computation-graph-qos.md#graph-owned-source-binding)
 for channel configuration and lifecycle requirements.
 
-After the graph activates the source, producers submit native graph-change
+After the graph activates the source, producers submit graph-change
 envelopes through the retained service:
 
 ```rust,ignore
@@ -118,7 +118,7 @@ configuration remains unavailable.
 `ApplicationReaction` implements `ComputationComponent` and `EnvelopeSink`
 directly. It has one `in` port with an explicit schema and no processor task,
 subscription forwarder, Reaction trait adapter, journal, or automatic recovery service.
-Connect it to any native output with the same full schema.
+Connect it to any output with the same full schema.
 
 | Mode | Successful handling means | Ownership |
 |---|---|---|
@@ -148,7 +148,7 @@ properly integrated service supplies it.
 ### Query readers without a reaction node
 
 Use `DrasiLib::subscribe_query_results(query_id)` when Rust code only needs a
-snapshot followed by query-result changes. This reads the query's existing native result outlet
+snapshot followed by query-result changes. This reads the query's existing result outlet
 without an application reaction, forwarding task or asynchronous drop cleanup.
 It honors the query's bounded delivery settings and replays Broadcast gaps from
 retained query output, failing explicitly if that history is unavailable.
@@ -163,11 +163,11 @@ See the [query-reader example](computation-graph-usage.md#read-live-query-result
 
 ### Query wiring
 
-Ordinary `.with_query(...)` declarations and explicit native query pipelines
+Ordinary `.with_query(...)` declarations and explicit query pipelines
 both create query components in the instance graph with declared `out` ports.
 Connect using the actual query component ID and its port, not a private graph.
-The following example explicitly assembles a native query pipeline on an
-initialized, not-yet-started instance with a native source named `source`:
+The following example explicitly assembles a query pipeline on an
+initialized, not-yet-started instance with a source named `source`:
 
 ```rust,ignore
 use drasi_lib::{Query, computation::v1::*};
@@ -192,7 +192,7 @@ drasi.add_components(pipeline).await?;
 
 Create the reaction with `QueryChangeCodec::schema().descriptor().clone()`.
 Add it using `add_computation_component(ComponentAddition::new(
-ConstructedComponent::sink(Box::new(reaction))))`, then connect the native
+ConstructedComponent::sink(Box::new(reaction))))`, then connect
 `q1/out` to `reaction.input()` using `computation_control()?.connect(...)`.
 Capture the input endpoint before moving the reaction. **Connect before awaiting
 creation**: an unbound input can legitimately keep the node uncreated.
@@ -202,7 +202,7 @@ Check the connection report, start the instance, and await the reaction handle's
 The [compiled registration example](../src/application/reaction.rs) shows the exact APIs;
 [real-query tests](../../lib-integration-tests/tests/application_reaction.rs) demonstrate both delivery modes and three
 reaction-only restarts without restarting the source. Use `QueryChangeCodec`
-to read query metadata and decode row changes from native envelopes.
+to read query metadata and decode row changes from envelopes.
 
 The callback and receiver are external Rust bindings, not serializable
 configuration or FFI values. Reconstructing a graph must explicitly supply them.
@@ -270,7 +270,7 @@ afterward affect subsequent snapshots, not the returned one. Encoding is lazy,
 one record at a time as the query polls the stream; no writer lock is held during
 streaming and no worker or forwarding task is spawned.
 
-Native envelopes have consecutive snapshot-local sequence numbers. Invalid
+Envelopes have consecutive snapshot-local sequence numbers. Invalid
 timestamps or encoding failures remain errors in the stream. Empty data yields
 an empty snapshot, not invented records.
 

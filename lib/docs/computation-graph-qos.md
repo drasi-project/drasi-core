@@ -131,10 +131,10 @@ Both resources must be graph-owned. Shared QoS does not accept client admission.
 These recipes do not add a plugin-SDK transaction service or migrate existing
 standalone storage.
 
-Existing native transaction participants also work inside the host's linear
+Existing transaction participants also work inside the host's linear
 container. Their state requests already use its revocable transaction mailbox,
 so shared journal appends need no new ABI or plugin-side storage handle. This
-does not give standalone native transformers tracked output.
+does not give standalone transformers tracked output.
 
 Before processing, the producer reserves space in all participating journals
 in a consistent order. Waiting does not hold a storage transaction, so consumers
@@ -200,8 +200,8 @@ let runner = DeliveryRunner::new(
 Implement `DeliveryHandler::handle` so success means **the operation completed**,
 not that it entered a queue. Call `runner.deliver(&input, &mut handler)` from the
 sink's handling path and propagate failures. Only a sink actually following this
-contract may declare `Handled`. An acceptance-only legacy adapter cannot be
-upgraded by wrapping its enqueue call.
+contract may declare `Handled`. An acceptance-only sink cannot be upgraded by
+wrapping its enqueue call.
 
 For a consumer whose business state belongs in the graph's storage, instead use
 `DeliveryRunner::new_transactional` and implement
@@ -248,11 +248,12 @@ operation ordinal, which may be non-contiguous. A destination can retain the las
 batch's digest and completed prefix per stream rather than an ever-growing set of
 operation keys. It must reject older batches after rollover, not treat them as new.
 
-The opt-in [`PostgresDeliveryHandler`](../../components/legacy/reactions/storedproc-postgres/README.md#opt-in-computationgraph-transactional-delivery)
+The opt-in [`PostgresDeliveryHandler`](../../components/postgres-common/src/delivery.rs)
 implements this contract by committing an effect and its cursor in one database
 transaction. Seven real database cases cover failures, partial progress,
 concurrent duplicates and database crash recovery. This is a separate Rust service;
-it does not upgrade the legacy stored-procedure reaction or ordinary HTTP sinks.
+it does not upgrade other sinks. The stored-procedure sinks use their own
+format-4 destination cursor ([SPG-06](computation-graph-remaining-work.md#spg-06)).
 
 The separate [HTTP completion service](../../components/network-common/NETWORK.md#opt-in-http-completion-service)
 sends a whole batch once and confirms its exact `DeliveryBatchIdentity`, which
@@ -275,14 +276,14 @@ Limits are 256 port/stream pairs, 1,024 receipts per pair, 4,096 receipts total,
 limits smaller than retained state rejects rather than deleting history.
 Receipt expiry rejects old replay instead of treating it as a new effect.
 
-This is currently a Rust service, not packaged Server configuration or a native/
-legacy plugin completion service. An external destination can see the same operation again
+This is currently a Rust service, not packaged Server configuration or a plugin
+completion service. An external destination can see the same operation again
 if it completed before local progress committed. It must atomically deduplicate
 the supplied ID with its effect for a once-only claim; ordinary destinations
 remain at-least-once. Reference HTTP/database adapters are qualified as separate
 Rust services; stronger factory/plugin exposure remains W3 work. The
-[bundled reaction inventory](../../components/reactions/README.md#bundled-completion-boundaries)
-records unsupported stronger boundaries and existing failure/skip policies.
+[reaction guide](../../components/reactions/REACTION-GUIDE.md#delivery-profile)
+records each sink's delivery profile and failure policy.
 Ordinary sinks do not construct this runner or
 acquire its hashes, progress writes, retries or workers.
 
@@ -460,7 +461,7 @@ destinations remain bound. Complete pending output and explicitly unbind first;
 damaged storage requires repair, not automatic clearing.
 
 This support is built into the participating Rust producers. The default
-transformer hook rejects nonempty bindings, and native/legacy plugin SDKs do not
+transformer hook rejects nonempty bindings, and the plugin SDK does not
 yet expose this shared service. Ordinary untracked branches are not upgraded,
 same-domain publication participation remains unfinished, and the broad
 `Transactions`/`ExactlyOnce` flags remain disabled.
@@ -553,11 +554,10 @@ resetting durable producer sessions or receipts.
 ### Durable admission setup
 
 `QosChannel` can also own durable client acceptance. Rust sources delegate
-publication to the graph using `SourceAdmission`. Native HTTP/gRPC sources can
-bind the same service through the optional native service-v1 interface and their
+publication to the graph using `SourceAdmission`. HTTP/gRPC sources can
+bind the same service through the optional service-v1 interface and their
 [separate durable protocols](../../components/network-common/NETWORK.md#optional-durable-admission).
-Enabling the channel alone does not upgrade an arbitrary connector's responses;
-legacy source adoption remains unfinished.
+Enabling the channel alone does not upgrade an arbitrary connector's responses.
 
 Configure it before the channel's first event:
 
@@ -579,7 +579,7 @@ guaranteeing the chosen failure scope (`PowerLoss` needs a provider that syncs
 its commits, such as RocksDB with `syncWrites`). Acceptance uses the existing
 atomic transaction and journal, not a second WAL. `Backpressure` retention is
 lossless: a full journal refuses new input. `PruneOldest` retention is durable
-but lossy, like the WAL's `OverwriteOldest`: a full journal accepts new input
+but lossy: a full journal accepts new input
 by dropping its oldest records, a lagging strict subscriber receives
 `PositionUnavailable { requested, oldest }`, and only an explicit
 `SkipWithNotification` edge continues past the gap. Recovery assessments
@@ -811,27 +811,25 @@ volatile channels omit `path`.
 
 Configuration-store persistence remains separate from processing storage.
 Neither persistent configuration nor a durable pipe upgrades a connector that
-acknowledges upstream before reaching the durable pipe. Use the connector's WAL
-or an ingestion API that returns the pipe's actual durable acceptance.
+acknowledges upstream before reaching the durable pipe. Use durable source
+admission or an ingestion API that returns the pipe's actual durable
+acceptance.
 
 ## Query and timer handoff
 
 The explicitly registered query factory constructs a graph-owned query
-component. The native plugin and linked reference reuse the existing Core
-evaluator and shared query implementation; actual storage resources retain
-transaction ownership. Persistent output records are
+component. The query plugin runs the Core evaluator and the shared query
+implementation; actual storage resources retain transaction ownership. Persistent output records are
 retained until forwarding is confirmed, then remain available within the query's
 ordinary replay window.
 The query retains its result snapshot and logical result sequence; a replay gets
 a fresh transport sequence without applying query state changes again.
 
-Wrapped source input also has two positions: the original source/WAL position
-used to suppress repeated computation, and the consumed transport sequence used
-by the pipe. The transaction stores these separately. Replayed logical input can
+Source input also has two positions: the original source position used to
+suppress repeated computation, and the consumed transport sequence used by the
+pipe. The transaction stores these separately. Replayed logical input can
 advance transport progress without evaluating the query or transactional steps
-again. A `WalReplaySource` connected to its owning `QuerySourceProgress` restores
-both positions so reconstruction does not reuse a transport sequence already
-accepted by a durable pipe.
+again.
 
 `QueryScheduledSource` is independently reusable through
 `QuerySchedulingResource`. The transaction-bound query exposes only committed
@@ -840,7 +838,7 @@ transaction atomically pops the due item, uses the existing reevaluation logic
 and records its output. Schedule insertion, replacement and cancellation use
 the same transaction as the query state that caused them.
 
-The native non-query `scheduled_processing` service uses the same committed
+The non-query `scheduled_processing` service uses the same committed
 wakeup policy and actual processing transaction for requests and completion.
 Its standalone RocksDB profile is qualified independently of the mixed
 query/non-query application. Neither scheduled completion nor retained output

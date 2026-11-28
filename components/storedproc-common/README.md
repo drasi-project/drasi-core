@@ -1,6 +1,6 @@
 # drasi-storedproc-common
 
-The destination-cursor delivery protocol of the native stored-procedure sinks
+The destination-cursor delivery protocol of the stored-procedure sinks
 (`drasi.postgres/storedproc`, `drasi.mysql/storedproc`,
 `drasi.mssql/storedproc`), implemented once. Each database supplies only a
 `driver::Session` (its SQL and error classification); the decisions, the

@@ -1,4 +1,4 @@
-# Native volatile counter source
+# Volatile counter source
 
 `drasi-source-counter` provides only `drasi.standard/volatile-counter`
 (implementation `"1"`, configuration `1`). Build its standalone plugin from the

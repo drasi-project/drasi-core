@@ -1,8 +1,8 @@
-# Native PostgreSQL stored-procedure sink
+# PostgreSQL stored-procedure sink
 
-`drasi-reaction-storedproc-postgres` exports one native
+`drasi-reaction-storedproc-postgres` exports one
 ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
-configuration version `1`, native ABI 0.1, consumer extension). Its `in` port
+configuration version `1`, plugin ABI 0.1, consumer extension). Its `in` port
 accepts standard graph-change envelopes from any source, transformer or query
 ([sink input contract](../REACTION-INPUT.md)). It runs inside the hosting graph,
 statically or as a separately loaded library, and does not depend on

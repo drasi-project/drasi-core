@@ -1,11 +1,11 @@
-# Native MySQL stored-procedure sink: configuration and management
+# MySQL stored-procedure sink: configuration and management
 
 Implementation `drasi.mysql/storedproc`, version `1`, configuration version
 `1`. The configuration is one flat camelCase object; unknown fields are
 rejected. The factory publishes every field with its default through
 `configuration_details`. See [DESIGN.md](DESIGN.md) for the delivery model.
 
-This is a breaking change from the earlier native sink: the nested secret
+This is a breaking change from the earlier sink: the nested secret
 `settings` object, snake_case keys, `retry_attempts` and the whole-input
 limits are gone. There is no migration path; re-create the component.
 
@@ -267,7 +267,7 @@ fails validation is rejected.
 
 ## Legacy configuration mapping
 
-| Legacy reaction field | Native field |
+| Legacy reaction field | Field |
 |---|---|
 | `hostname` | `host` |
 | `port`, `database`, `user`, `password` | same names (`password` is a secret field) |

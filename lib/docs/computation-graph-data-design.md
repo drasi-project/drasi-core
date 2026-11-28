@@ -9,8 +9,8 @@ It assumes familiarity with a source, a continuous query and a reaction, and
 with a simple `MATCH`/`RETURN` query. It does not assume knowledge of internal
 record types, producer identities, query indexes or recovery protocols.
 `DrasiLib` owns the ComputationGraph that executes the components; Core supplies
-the query evaluator and its index interfaces. The **ordinary APIs** adapt source
-events and query results at that graph's boundary. **Native components** exchange
+the query evaluator and its index interfaces. The **`DrasiLib` APIs** adapt
+application input and query results at that graph's boundary. **Components** exchange
 checked envelopes directly. These are entry points into the same processing
 runtime, not different query engines.
 
@@ -44,7 +44,7 @@ determines which data is read and processed after an interruption.
 Sections 1–7 establish the generic data path. Sections 8–15 follow one query's
 data through evaluation, publication, reading and recovery. Section 16 is a
 second pass over optional services and integration details; its mechanisms are
-not prerequisites for an ordinary source/query/consumer path.
+not prerequisites for a plain source/query/consumer path.
 
 ## 1. Source and sink
 
@@ -273,8 +273,8 @@ envelope; its fields are not automatically converted into untyped JSON propertie
 Both frames preserve the complete event: stream, sequence, timestamp, source
 position, ordering policy, event-local control, lineage and context. These
 metadata fields are introduced in [section 5](#5-identity-sequence-time-and-context).
-The [integration reference](#166-native-wire-and-port-format-selection) gives
-native-plugin wire and ABI compatibility requirements.
+The [integration reference](#166-wire-and-port-format-selection) gives
+plugin wire and ABI compatibility requirements.
 
 Both codecs reconstruct checked records/change sets using explicitly registered
 executable schemas. Unknown schema versions, conflicting definitions and
@@ -910,7 +910,7 @@ factory explicitly declares and implements for both producer and consumer; the
 pipe neither converts nor needs to. Only formats that genuinely differ (for
 example a custom record and the standard graph-change schema) need an
 intentional conversion transformer. Optional format selection is described in
-the [integration reference](#166-native-wire-and-port-format-selection);
+the [integration reference](#166-wire-and-port-format-selection);
 it is not a prerequisite for connecting matching schemas.
 
 There are three separate contracts:
@@ -932,13 +932,13 @@ does not erase event-level checks. The same record schema supports these cases:
 | Progress-only recovery | An explicit recovery decision, not “an empty batch means handled” |
 | Scheduled reevaluation | An event-local control understood by the processing consumer |
 
-Native HTTP/gRPC/SSE **graph-data** notification sinks handle source, transformer
+HTTP/gRPC/SSE **graph-data** notification sinks handle source, transformer
 and query data through their common network path; they do not require a current
-query projection. That ordinary-data path rejects scheduling controls and
-snapshot/progress recovery frames. The **ordinary reaction adapter** instead
-uses `QueryChangeCodec::to_query_result`, requires current query projection and
+query projection. That graph-data path rejects scheduling controls and
+snapshot/progress recovery frames. The **application reaction** and result
+subscribers instead use `QueryChangeCodec::to_query_result`, requires current query projection and
 checks the subscribed query identity. Do not transfer that reaction restriction
-to native graph sinks. The capture sink can record graph-change envelopes,
+to graph sinks. The capture sink can record graph-change envelopes,
 including query output.
 
 ### 8.5 Graph-change records
@@ -1038,27 +1038,26 @@ SourceChange::Update
 ```
 
 Other existing properties remain: this is a patch that removes nothing. The
-ordinary source wrapper records source sequence 42 and its optional replay
-position. Its adapter can emit transport sequence 15 on its own stream. These
-are illustrative independent counters, not a required numeric relationship.
+source records source sequence 42 and its optional replay position in the
+change's source metadata, and can emit transport sequence 15 on its own stream.
+These are illustrative independent counters, not a required numeric
+relationship.
 
 ```mermaid
 flowchart LR
-    ordinary["Ordinary source<br/>SourceEventWrapper + SourceChange"]
-    native["Native source<br/>already checked"]
+    native["Source<br/>already checked"]
     envelope["ChangeEnvelope<br/>Updated / Patch<br/>ElementPatch bytes"]
     evaluator["Query evaluator<br/>old and new indexed element"]
     difference["Adding<br/>typed projected columns"]
     output["ChangeEnvelope<br/>Added / Full<br/>result node"]
-    next["Native sink or next query"]
-    reaction["Ordinary reaction<br/>QueryResult JSON projection"]
-    ordinary -->|"adapter encodes"| envelope
+    next["Sink or next query"]
+    reaction["Application reaction<br/>QueryResult JSON projection"]
     native -->|"direct emission"| envelope
     envelope -->|"decode"| evaluator
     evaluator -->|"12 fails; 8 matches"| difference
     difference -->|"result projector"| output
     output -->|"same canonical envelope"| next
-    output -->|"ordinary API adapter"| reaction
+    output -->|"query result projection"| reaction
 ```
 
 The input envelope contains an `Updated/Patch` operation, a
@@ -1277,28 +1276,28 @@ markers are separate annotations
 ### 9.4 Representation map
 
 The example above uses different types for storage, edge messages, evaluation
-and ordinary API presentation:
+and API presentation:
 
 | Layer | Principal types | Purpose |
 |---|---|---|
 | Business-data graph | `Element`, `ElementMetadata`, `ElementReference`, `ElementPropertyMap`, `ElementValue` | Nodes and relationships a query indexes |
 | Source mutation | `SourceChange` | Insert, replacement, property update/removals, delete or scheduled reevaluation for the evaluator |
 | Canonical graph data | `ElementImage`, `ElementPatch`, `ElementBeforeImage`, `DataValue` | MessagePack payloads of `drasi.graph-change` records |
-| Ordinary source exchange | `SourceEvent`, `SourceEventWrapper` | Change/control plus original source sequence, time, position and profiling |
+| Source event exchange | `SourceEvent`, `SourceEventWrapper` | Change/control plus original source sequence, time, position and profiling |
 | Computation data | `Record`, `ChangeOperation`, `ChangeSet`, `ChangeEvent`, `ChangeEnvelope` | Immutable schema-checked data between components |
 | Port-addressed data | `InputEnvelope`, `OutputEnvelope` | An envelope with a component-local port |
 | Pipe delivery | `Delivery`, `EnqueueReceipt`, `Acknowledgement` | Accepted data versus a local handling capability |
 | Query evaluation | `VariableValue`, `QueryVariables`, `QueryPartEvaluationContext` | Typed bindings and before/after differences |
 | Result projection | `ResultNodeProjector`, `QueryProjection`, `ResultOperationMetadata`, `DecodedQueryRow` | Result-node construction and query-aware reading |
 | Result state | `QueryResultSnapshot`, `QueryRecoveryView` | Current result nodes and retained change history |
-| Ordinary query exchange | `ResultDiff`, `QueryResult`, `SnapshotResponse`, `OutboxResponse` | Ordinary result/reaction presentation |
+| Configured query exchange | `ResultDiff`, `QueryResult`, `SnapshotResponse`, `OutboxResponse` | Result presentation to the application reaction and subscribers |
 | Recovery progress | `SourceCheckpoint`, `SourceProgressSnapshot`, `ConsumerCheckpoint`, `DeliveryProgress` | Distinct input, output and completed-consumer positions |
 
 Model types are in `drasi-core-types`; shared envelope types/codecs are in
 `drasi-contracts`, re-exported through `drasi_lib::computation::v1`.
 Query execution, pipes and state ownership reside in DrasiLib and Core.
 
-The ordinary source/result adapters also use private typed-change intermediates.
+The result projection also uses private typed-change intermediates.
 These are conversion helpers, **not another edge format**. In particular,
 `drasi.internal.graph-change` is not the public `drasi.graph-change` port schema.
 
@@ -1410,10 +1409,10 @@ that logical output 8 is already committed. It must not apply output 8 again or
 call it output 9. A new derivation, unlike reemission, must name its own producer
 and logical output.
 
-An ordinary source adapter also has two positions: the source's original
-sequence and the adapter's output-stream sequence. Original source metadata
-is preserved in `drasi.legacy-source.v1`. That name is an internal annotation
-key; it does not imply another runtime.
+A source's changes also carry two positions: the source's original sequence
+and the output-stream sequence. The original source sequence, position and
+timestamp are preserved in the `drasi.source-change.v1` annotation
+(`SourceChangeMetadata`).
 
 After a transformer creates a new logical output, inherited source metadata is
 provenance. It is **not automatically the transformer's own recovery cursor**.
@@ -1429,7 +1428,7 @@ part of `SystemMetadata`, not annotations.)
 
 | Annotation key | Data and interpretation |
 |---|---|
-| `drasi.legacy-source.v1` | Original source ID, optional source sequence/position, source timestamp, profiling and optional source-description metadata |
+| `drasi.source-change.v1` | Original source ID, optional source sequence/position, source timestamp, profiling and optional source-description metadata |
 | `drasi.graph-producer-progress.v1` | Immediate graph producer identity and logical sequence, separate from emission sequence |
 | `drasi.query-projection.v1` | The current output's scope (dataset, label) and, per operation, ordinal, opaque row identity and row kind; scoped to its own change set |
 | `drasi.query-output.v1` | Query ID, optional contributing source ID, production timestamp, metadata map and profiling |
@@ -1590,7 +1589,7 @@ Sources: [graph codec][graph-codec], [element image][element-image],
 ### 12.1 Processing owners and stored data
 
 The selected query component uses `ComputationQuery` and the existing
-`QueryEvaluator`. The native plugin and explicit linked
+`QueryEvaluator`. The plugin and explicit linked
 `ContinuousQueryTransformer` reference share query configuration, execution and
 publication logic in `drasi-query-common`. The component manages input/output
 progress through the actual Host/Core resource owner; the evaluator works
@@ -1600,7 +1599,7 @@ in the envelope.
 
 | Stored data | Question it answers |
 |---|---|
-| Source WAL/journal | Which accepted source changes remain available for replay? |
+| Source admission journal | Which accepted source changes remain available for replay? |
 | Query element/working indexes | What state is needed to evaluate the next mutation? |
 | Query input checkpoints | Which logical input has this query committed? |
 | Query live-result store | What rows currently make up the answer? |
@@ -1634,13 +1633,13 @@ flowchart TB
     results -->|"Current output sequence<br/>and result-history metadata"| evaluate
     evaluate -->|"Result-node mutations, output sequence<br/>and retained graph-change batch"| results
     evaluate -->|"ChangeEnvelope: drasi.graph-change<br/>(result nodes) through output pipes"| deliver
-    deliver -->|"ChangeEnvelope to a native sink or another query<br/>or QueryResult to an ordinary reaction"| sink
+    deliver -->|"ChangeEnvelope to a native sink or another query<br/>or QueryResult to the application reaction"| sink
     reader -->|"Snapshot request or replay position"| read
     results -->|"Current result nodes<br/>or retained graph-change batches"| read
     read -->|"Result snapshot<br/>or ordered result changes"| reader
 ```
 
-Native sources already produce checked envelopes and omit operation 1's ordinary
+Sources already produce checked envelopes and omit operation 1's ordinary
 wrapper conversion. Operation 3 adapts to `QueryResult` only for ordinary
 reactions. Reading output state in operation 4 does not evaluate the query again.
 Arrows describe data dependencies, not one transaction per arrow.
@@ -1681,7 +1680,7 @@ of its published answer, but is not an atomic whole-graph snapshot.
 
 ### 12.3 From admitted input to upstream acknowledgement
 
-Ordinary query inputs use `RankedInputQueue`: timestamp and source rank choose
+Configured query inputs use `RankedInputQueue`: timestamp and source rank choose
 among available heads without moving a later source sequence before its earlier
 admitted input. Source dispatch mode determines blocking capacity versus the
 explicitly lossy full-queue path; query output dispatch is separate.
@@ -1762,7 +1761,7 @@ identity: Option<QueryRecoveryIdentity>
 
 The workspace's `im` dependency name refers to the maintained `imbl` package.
 This changes the collection implementation, not the canonical graph-change
-encoding or record identity. Native snapshot exchange serializes sorted records
+encoding or record identity. Snapshot exchange serializes sorted records
 and reconstructs the receiving process's local map; it does not transmit that
 Rust collection's memory layout.
 
@@ -1817,7 +1816,7 @@ and keyed iteration, together with sequence, configuration hash and output
 generation.
 
 The JSON projection is deferred to this boundary where possible. A consumer
-reading native records need not construct an ordinary `QueryResult`; it can
+reading records need not construct an ordinary `QueryResult`; it can
 decode the nodes with `GraphChangeCodec::decode_element` or
 `QueryChangeCodec::decode_row`.
 
@@ -1867,9 +1866,9 @@ Snapshot consumption is optional and **per input port**. An `EnvelopeSink`
 returns a `SnapshotConsumer` (whose required method is `replace_snapshot`) from
 `snapshot_consumer(port)` for each input that can really replace its state, and
 returns `None` for the others; a snapshot sent to a port without one is rejected,
-never silently accepted. For a native plugin, the factory metadata
+never silently accepted. For a plugin, the factory metadata
 must describe the actual handlers
-([integration reference](#166-native-wire-and-port-format-selection)).
+([integration reference](#166-wire-and-port-format-selection)).
 Multi-port sinks, custom schemas and several subscribers remain supported.
 
 ### 13.6 Generic output snapshots, replay and follow
@@ -1966,7 +1965,7 @@ completed starting view.
 
 ### 14.3 Refresh, durable resume and readiness
 
-Ordinary `inputs` can select source, query or transformer outputs. Generic native
+Ordinary `inputs` can select source, query or transformer outputs. Generic
 bootstrap waits for upstream initialization and uses the actual registered
 providers; source-driver and generic initializers share the composite owner.
 
@@ -2020,38 +2019,17 @@ For one source with several required consumers, `ConsumerProgressSet` retains
 the actual owners and their individual snapshots. A fast consumer's checkpoint
 does not replace the slower consumers' positions.
 
-For ordinary WAL-backed input, replay preserves original source sequences:
+Sources with durable admission keep accepted input in a host-owned persistent
+QoS journal. Each subscriber replays the retained suffix after its committed
+cursor before live input, and an unavailable suffix is a gap reported to the
+subscriber's recovery policy, never a silent jump to live input
+([QoS](computation-graph-qos.md)).
 
-1. Read the committed WAL head.
-2. Establish the subscriber's resume position and register it for live data.
-3. Read the retained suffix after its checkpoint through that captured head.
-4. Deliver that suffix before subsequent live data.
-
-The source holds its dispatcher write lock while capturing the committed head
-and registering the live receiver. Where a retention position is requested,
-it establishes that position before releasing setup and reading history.
-For checkpoint 47 and captured head 50, replay supplies 48–50; events arriving
-after setup enter the registered live receiver, which is consumed after that
-suffix. Reading the WAL is bounded by the captured head even if its head has
-advanced meanwhile. Registration/pruning must preserve the requested history;
-an unavailable suffix is an error, not a reason to skip straight to live input.
-
-The redb WAL head comes from committed metadata, not an in-memory sequence
-reservation. A positive head with an empty requested suffix can mean data was
-pruned; it cannot be treated as successful empty replay. The ordinary source
-replay path also checks that the required suffix reaches the captured head
-without gaps.
-
-WAL cleanup waits for the initial required subscriptions on a retained log.
-Their actual positions are established before a faster restored query can
-authorize pruning. Replay registration and pruning share exclusion around the
-position handles and actual prune operation.
-
-This source-WAL recovery path is separate from reconstructing arbitrary
-undrained native persistent input-pipe frames. Having saved consumer checkpoints
+This journal replay is separate from reconstructing arbitrary undrained
+persistent input-pipe frames. Having saved consumer checkpoints
 alone is not a universal description of every queued transport frame.
 
-The native admission QoS, retained-input and shared-journal implementations have
+The admission QoS, retained-input and shared-journal implementations have
 separate [process-crash coverage](../../lib-integration-tests/tests/input_crash_recovery.rs).
 Twenty-eight SIGKILL cases cover eager/paged RocksDB storage on both Tokio
 runtimes, including input beyond a committed consumer cursor, pre/post-query
@@ -2376,7 +2354,7 @@ envelope leaves its state unchanged.
 Query-local middleware runs inside the evaluator input pipeline. The runtime
 selects its scope from the actual connected `(input port, stream)` binding:
 API-owned source helpers map back to the declared input's component alias;
-native/query inputs use the immediate producer component. An unmapped binding
+graph and query inputs use the immediate producer component. An unmapped binding
 is an error, not permission to trust an arbitrary annotation or element namespace.
 
 For `source → normalize → query`, that query input's middleware scope is
@@ -2387,11 +2365,11 @@ namespace-based selection. Shared preprocessing outside queries can avoid
 repeating the same work per query; it runs at a different position from each
 query's local preprocessing.
 
-### 16.6 Native wire and port format selection
+### 16.6 Wire and port format selection
 
-The native plugin boundary carries binary envelope frames with native wire
-version 1 and ABI layout 0.2. There is no reader for another native wire version
-or earlier query-row records: build the host and native libraries from matching
+The plugin boundary carries binary envelope frames with wire
+version 1 and ABI layout 0.2. There is no reader for another wire version
+or earlier query-row records: build the host and plugin libraries from matching
 sources. These are deployment compatibility constraints, not another record schema.
 
 A factory implementing several actual formats on a port declares a
@@ -2401,7 +2379,7 @@ pre-construction: unknown ports/formats fail rather than default or convert,
 and specification ports must equal resolved ports. Standard factories declare
 no alternatives. Matching schemas do not otherwise require this resolver.
 
-For a native plugin's snapshot-capable sink inputs, factory metadata
+For a plugin's snapshot-capable sink inputs, factory metadata
 `snapshot_inputs` must list exactly the ports with actual `SnapshotConsumer`
 handlers. It is not a boolean promise. Schema selection alone cannot create a
 replace-all handler or authorize interpreting a recovery frame as ordinary data.
@@ -2487,7 +2465,7 @@ or plugin-authoring structure.
 |---|---|
 | Element identity, metadata, properties and mutations | [Element][elements], [ElementValue][element-values], [SourceChange][source-changes] |
 | Source/query exchange wrappers | [exchange.rs][exchange] |
-| Native graph notifications | [network wire](../../components/network-common/src/wire.rs) |
+| Graph notifications | [network wire](../../components/network-common/src/wire.rs) |
 | Schema, record images and ordered changes | [data.rs][records] |
 | Envelope metadata, derivation and context | [envelope.rs][envelopes] |
 | Standard payload codecs | [graph_codec.rs][graph-codec], [element_image.rs][element-image], [element_patch.rs][element-patch], [result_node.rs][result-node], [query_codec.rs][query-codec], [source_transaction.rs][source-transactions] |
@@ -2497,7 +2475,7 @@ or plugin-authoring structure.
 | Pipe delivery and acknowledgement | [pipe.rs][pipes], [retained_pipe.rs][retained-pipe], [qos_pipe.rs][qos] |
 | Graph-driven retained admission | [SourceAdmission][admission], [session and receipt types][admission-data] |
 | Input ordering and preprocessing | [ranked_pipe.rs][ranked], [middleware.rs][middleware], [time_merge.rs][time-merge] |
-| Query processing and result transitions | [Native indexed adapter][query], [query_adapter.rs][query-adapter], [evaluator.rs][evaluator], [transaction_projection.rs][transaction-results] |
+| Query processing and result transitions | [Indexed adapter][query], [query_adapter.rs][query-adapter], [evaluator.rs][evaluator], [transaction_projection.rs][transaction-results] |
 | Query working state | [element_index.rs][element-index], [result_index.rs][result-index], [indexes.rs][indexes] |
 | Initial data and scheduled data | [bootstrap.rs][bootstrap-data], [query_recovery.rs][query-recovery], [query_scheduling.rs][scheduling] |
 | Current rows, output history and read access | [query_state.rs][query-state], [query_catalog.rs][catalog], [native_query.rs][native-query] |

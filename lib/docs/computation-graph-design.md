@@ -19,7 +19,7 @@ ComponentGraph and where to work in the code, see the
 Optional [managed configuration](managed-configuration.md) adds durable
 desired-state acceptance, component reconciliation and named snapshots
 directly to DrasiLib. Factories, storage and provider resolution are supplied
-externally; ordinary object injection remains the default without persistence.
+externally; preconstructed components remain the default without persistence.
 
 ## One runtime, existing plugin contracts
 
@@ -103,7 +103,7 @@ Exact API state names and transitions are in the
 
 A query added through DrasiLib uses the explicitly registered query factory in
 the instance's ComputationGraph. The normal Host/Server implementation is the
-loadable native query plugin, using shared query logic and the existing Core
+loadable query plugin, using shared query logic and the existing Core
 evaluator. Its source readers, scheduled-work source and
 result outlet are components in that same graph, not a private query graph.
 
@@ -194,8 +194,8 @@ without always rebuilding from a full snapshot.
 
 The selected query component invokes the same `QueryEvaluator` as the standalone
 query API; solving, change detection and aggregation are not reimplemented.
-The native plugin and explicit linked reference constructors share
-`drasi-query-common`; ordinary APIs never silently select the linked reference.
+The query plugin and DrasiLib's query APIs share `drasi-query-common`; there is
+no fallback evaluator.
 With a storage provider that supports atomic query output, index changes,
 source checkpoints, output sequence, retained outputs and current rows commit
 together. Only committed results become visible. Unconfirmed output is replayed
@@ -208,7 +208,7 @@ work. The query transaction removes actual due work, reevaluates it using the
 existing logic and stages output atomically. Lost/duplicate hints cannot lose
 the stored work.
 
-Non-query native transformers can use the negotiated `scheduled_processing`
+Non-query transformers can use the negotiated `scheduled_processing`
 service to request, replace, cancel, claim and complete delayed work in their
 existing transaction. Its committed deadline observations share the query
 wakeup policy. The standalone qualified profile requires actual atomic
@@ -232,7 +232,7 @@ Persistent indexes alone do not make query output durable. A reaction that saves
 progress needs both persistent reaction state and persistent output from its
 queries. The reaction records completed handling, not merely queue acceptance.
 
-Native admission QoS, retained inputs and shared journals have RocksDB-backed
+Admission QoS, retained inputs and shared journals have RocksDB-backed
 process-crash coverage with eager/paged storage on both Tokio runtimes. The
 [28-case crash matrix](../../lib-integration-tests/tests/input_crash_recovery.rs)
 checks pending accepted input, lost admission replies and pre/post-query-commit
@@ -276,7 +276,7 @@ Borrowed providers remain the responsibility of their owner.
 Inspection includes the instance's ComputationGraph, with queries and their
 helpers alongside other components. It shows connections, known resources,
 plugin versions and dependencies. Component IDs share the DrasiLib instance
-namespace; ordinary query APIs identify their exclusive lifecycle helpers.
+namespace; query APIs identify their exclusive lifecycle helpers.
 
 It reports actual supplied or reported objects, not guesses about private plugin
 internals. Resource links do not prove that a provider was used for every event.

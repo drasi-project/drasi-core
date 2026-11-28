@@ -1,8 +1,8 @@
-# Native PostgreSQL stored-procedure sink: design
+# PostgreSQL stored-procedure sink: design
 
-`drasi-reaction-storedproc-postgres` provides one native
+`drasi-reaction-storedproc-postgres` provides one
 ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
-configuration version `1`, native ABI 0.1). This document describes how it
+configuration version `1`, plugin ABI 0.1). This document describes how it
 works. [CONFIGURATION.md](CONFIGURATION.md) lists every setting and how to
 operate the sink.
 
@@ -50,7 +50,7 @@ the task that drives it. It runs no other worker and opens no listener.
 | Planning | `src/management.rs` | Field-by-field update classification |
 | `PgSession`, `ProgressTable`, SQLSTATE classification | `postgres-common/src/delivery/progress.rs` | The PostgreSQL `Session` of the shared protocol: format-4 cursor and dead-letter SQL, table preparation, Erase, commit-outcome and transaction-control detection |
 | `Delivery`, `decide`, `OperationContext` | `storedproc-common` | The cursor protocol, failure rules and atomic skip shared by the three stored-procedure sinks ([README](../../storedproc-common/README.md)) |
-| `ParameterTemplate` | `template-common` | The shared native template engine: parameter-only rule, strict rendering, `$N` placeholders ([README](../../template-common/README.md)) |
+| `ParameterTemplate` | `template-common` | The shared template engine: parameter-only rule, strict rendering, `$N` placeholders ([README](../../template-common/README.md)) |
 | `SqlParam` | `postgres-common/src/sql.rs` | Typed binding |
 
 ## Input decoding and change projection
@@ -183,8 +183,8 @@ digest) is rejected.
 
 The `owner` column lets many consumers share one table: each owner's stream
 limit counts only its own rows, and Erase deletes only its own rows. The
-legacy reaction keeps its own format-1 table (`public.drasi_delivery_stream_v1`)
-through `PostgresDeliveryHandler`; the formats never share a table.
+retired legacy reaction used a separate format-1 table
+(`public.drasi_delivery_stream_v1`); the formats never share a table.
 
 ## Retry and classification
 
@@ -358,7 +358,7 @@ plus its destination cursor rows. Metrics (X-11) are not implemented.
 
 ## Differences from the legacy reaction
 
-| Legacy `reactions/storedproc-postgres` | Native sink |
+| Legacy `reactions/storedproc-postgres` | Sink |
 |---|---|
 | Whole-command retry with fixed backoff; log-and-skip errors | One classified attempt per operation, retried by the graph; permanent failures stall, or with `onPermanentFailure: skip` are recorded in the dead-letter table atomically with the cursor |
 | Optional transactional delivery on `public.drasi_delivery_stream_v1` (format 1, one global 4,096-stream limit, no owner) | Always transactional; configurable format-4 table with an owner column, per-owner `maxStreams`, real Erase |

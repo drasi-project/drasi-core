@@ -1,6 +1,6 @@
 # drasi-middleware-common
 
-The middleware implementation shared by the native
+The middleware implementation shared by the
 [`drasi.standard/middleware`](../transformers/middleware) and
 [`drasi.standard/view`](../transformers/view) transformers. It exports no
 factories.

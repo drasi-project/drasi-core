@@ -4,7 +4,7 @@
 You connect **components** into a **computation graph** to ingest data, transform it,
 maintain **state**, and perform actions. A graph can use custom processing logic,
 **continuous queries** that maintain answers as data changes, or both. An extensible
-library of **native plugins** connects the graph to external systems, handling
+library of **plugins** connects the graph to external systems, handling
 change detection or ingestion and notification delivery for supported
 integrations. Your application controls the graph's configuration, resources,
 and lifecycle.
@@ -125,7 +125,7 @@ If you already have this edition locally, use that checkout instead.
 Keep the book and its `stockroom` folder together with the matching library
 revision; a different branch or a registry package is not a substitute.
 
-The book does not install a different library version for you. Build native libraries
+The book does not install a different library version for you. Build plugin libraries
 from the same revision as the host application; shared-library interfaces and
 record encodings must agree. These development APIs are not a promise of
 compatibility with earlier binaries or saved formats.
@@ -182,7 +182,7 @@ stockroom/
     cli.rs
 ```
 
-Begin with `inventory.json` and `src/main.rs`. The native-integration and recovery lessons use `src/network.rs`,
+Begin with `inventory.json` and `src/main.rs`. The plugin-integration and recovery lessons use `src/network.rs`,
 `src/persistence.rs`, and `src/managed.rs`. `src/cli.rs` owns terminal signals,
 concise error reporting, and key generation. Cargo features select the optional
 integration and storage dependencies.
@@ -314,26 +314,25 @@ A **stream** identifies one output's ordered emissions. Each component also
 returns a **description** of what it guarantees, such as whether its progress
 survives a restart, so the graph can check connections before data flows
 ([Chapter 5](#declare-what-a-component-guarantees)).
-The sink is where the application reacts to changes. In the native API its
-role is Sink; "reacting" describes what it does, not a separate plugin interface.
+The sink is where the application reacts to changes. In the API its role is
+Sink; "reacting" describes what it does, and reaction plugins are sinks.
 
 #### Build components and give them names
 
-Stockroom implements a small native source and sink directly in Rust.
-"Native" means that they implement the computation graph's processing traits;
-they need not be separately loaded libraries. Each `DrasiLib` owns one graph.
+Stockroom implements a small source and sink directly in Rust. They implement
+the computation graph's processing traits in process; they are not plugins.
+Each `DrasiLib` owns one graph.
 
 Stockroom runs its queries through the continuous query plugin
 (`drasi-transformer-query`), loaded statically with
 `PluginLibrary::from_definition`; `DrasiLib` has no built-in query runtime.
-Ordinary Source/Query/Reaction applications explicitly register the plugin's
-query factory with `with_query_factory`, `register_query_factory` or pipeline
-`query_factory`.
+Every application that runs queries registers the plugin's query factory with
+`with_query_factory`, `register_query_factory` or pipeline `query_factory`.
 The [query plugin guide](../../../components/transformers/query/README.md)
 shows both static plugin registration and dynamic loading. Both paths reuse
 the same Core evaluator and shared query implementation.
 
-Use an existing native component when it supports your integration. The small
+Use an existing component when it supports your integration. The small
 file source makes the first exercise self-contained; Chapter 5 replaces it
 with a packaged HTTP source and adds an SSE notification sink without writing
 network handlers.
@@ -784,7 +783,7 @@ Do not use a receive timestamp to disguise unavailable source time. If an
 upstream system cannot provide ordering or time guarantees, that limitation
 belongs in the source's contract.
 
-#### Publish through a native source
+#### Publish through a source
 
 The graph calls the source's `next` method. Stockroom drains the changes from
 its latest valid file comparison, then waits for another poll. Unchanged files
@@ -1015,7 +1014,7 @@ not make keys unique or repair inconsistent identifiers. Prefer explicit
 relationship records when the relationship has its own properties or business
 lifecycle.
 
-Adding a source name to configuration alone does not connect it to a native
+Adding a source name to configuration alone does not connect it to a
 query. Data routing still belongs to the graph. Later, `QueryExecutionSettings`
 also selects source-specific middleware; those settings do not create data
 edges.
@@ -1105,7 +1104,7 @@ Choose a starting-state and completion contract before choosing an API:
 | Need | Interface | Starting state and failure policy |
 |---|---|---|
 | Inspect current rows once | `QueryReader::snapshot` or output-catalogue `snapshot()` | A point read, not a subscription |
-| Observe future query changes | Native callback/channel, or `QueryResultsCatalog` plus connected outlet | No automatic current-state load; volatile channel/broadcast gaps need an explicit policy |
+| Observe future query changes | Callback/channel, or `QueryResultsCatalog` plus connected outlet | No automatic current-state load; volatile channel/broadcast gaps need an explicit policy |
 | Display current contents and then follow changes | Output catalogue `snapshot_and_follow` | One coordinated snapshot/live cut, bounded volatile lease; rebuild on gap/expiry |
 | Restore a durable materialized view | `QueryReplayTransformer` plus `CheckpointedSink` and persisted view/progress | Strict replay or explicitly authorized snapshot replacement; Chapter 11 |
 | Finish local durable work or a remote business effect | `DeliveryRunner` and the appropriate handler | Per-operation completion; remote effects additionally need destination idempotency/confirmation; Chapter 12 |
@@ -1114,7 +1113,7 @@ The first Stockroom starts its sink before sending file data, so its live-only
 view sees the initial inserts. A viewer attached later cannot assume that a
 subscription replays the current answer.
 
-#### Use the native application callback
+#### Use the application callback
 
 For in-process reactions, the library already supplies an application sink.
 Run:
@@ -1124,7 +1123,7 @@ cargo run --locked --features callbacks -- callback
 ```
 
 Lower a product's quantity and save. The callback prints
-`callback: [{"quantity":3,"sku":"bolts"}]`. It receives the native input envelope,
+`callback: [{"quantity":3,"sku":"bolts"}]`. It receives the input envelope,
 updates the view, and completes directly in the graph's owned task.
 
 `ResultView` is the small keyed result cache explained
@@ -1216,7 +1215,7 @@ These are **local, volatile reorders**, not purchases sent to a supplier.
 Chapter 12 adds durable completion and explains the additional destination
 contract needed for remote effects.
 
-#### Receive native query output
+#### Receive query output
 
 The query emits ordinary graph-change records: each result row is a node in the
 query's own output namespace, not one of the source graph's elements. Its
@@ -1372,7 +1371,7 @@ read for an inspection endpoint. Neither call executes the query again, and
 neither establishes a live subscription.
 
 The query's logical sequence counts output emissions, not products, source
-events, or individual operations. Native replay can use a fresh transport
+events, or individual operations. Replay can use a fresh transport
 sequence while preserving the logical query sequence. Use
 `QueryChangeCodec::query_sequence`, `query_generation`, and `metadata` instead
 of inferring those identities from unrelated fields.
@@ -1493,28 +1492,28 @@ builder-based alternative.
 Assert both the remaining view and the cancellation identity.
 
 **Summary.** A result view is keyed state, not a list of notifications.
-Use native row identity, apply additions, before/after updates and deletions,
-and test both your current view and per-change actions. The native outlet
+Use row identity, apply additions, before/after updates and deletions,
+and test both your current view and per-change actions. The outlet
 provides an asynchronous live stream; recovery adds a coordinated starting point.
 
 ## Part II - Compose and operate
 
 ### 5. Compose a processing pipeline
 
-Connect Stockroom to external producers and consumers using native plugins,
+Connect Stockroom to external producers and consumers using plugins,
 and see what happens when a destination fails. Then add a processing step
 before the query, declare what each component guarantees so the graph can
 check connections, normalize real input, expand records, and perform work that
 is not itself a query.
 
-#### Connect existing native plugins
+#### Connect existing plugins
 
-First replace the file source with a packaged native HTTP source and add a
+First replace the file source with a packaged HTTP source and add a
 packaged SSE sink. An external producer submits inventory changes, and an
 external consumer receives result differences. Stockroom supplies configuration
 and connections, not an HTTP server implementation.
 
-From your `drasi-core` checkout, build just those two native libraries:
+From your `drasi-core` checkout, build just those two plugin libraries:
 
 ```sh
 cargo build --locked -p drasi-source-http -p drasi-reaction-sse --features dynamic-plugin
@@ -1576,13 +1575,13 @@ The source response's phrase `events processed successfully` and its
 completion or downstream handling.
 
 The implementation in [network.rs](stockroom/src/network.rs) follows one
-native path:
+path:
 
 ```text
 trusted library -> native factory -> validated specification -> ComponentBatch
 ```
 
-`drasi_host_sdk::computation::load` supplies the native factory. Its
+`drasi_host_sdk::computation::load` supplies the factory. Its
 `specification` method validates configuration and supplies the component's
 ports and schemas. Stockroom connects the source's graph-change output to the
 query, then fans the query's output out to its local view and the SSE sink.
@@ -1595,14 +1594,14 @@ The HTTP lesson receives changes another application supplies. Database
 change-data-capture (CDC) sources instead detect committed database changes.
 SQLite captures writes through its source-owned connection; PostgreSQL and MySQL
 use replication protocols. These are different capture boundaries, not
-interchangeable SQL APIs. Part III uses the native SQLite handle.
-The optional [integration profiles](#available-native-integrations) collect the
+interchangeable SQL APIs. Part III uses the SQLite handle.
+The optional [integration profiles](#available-integrations) collect the
 database setup, recovery-mode and qualification limits after those concepts have
 been introduced.
 
 #### Send changes to a webhook
 
-The native HTTP sink supplies the outgoing integration. Build it from `drasi-core`:
+The HTTP sink supplies the outgoing integration. Build it from `drasi-core`:
 
 ```sh
 cargo build --locked -p drasi-reaction-http --features dynamic-plugin
@@ -1627,7 +1626,7 @@ cargo run --locked --features plugins -- webhook ../drasi-core/target/debug http
 
 After `Connected live webhook destination` appears, lower the quantity and save.
 The receiver prints the query-result addition. Restocking produces its deletion.
-The application configured a native sink; it did not implement HTTP delivery.
+The application configured a sink; it did not implement HTTP delivery.
 Webhook payloads identify the `operation`, the producing `output`, the element
 `identity` and the `sequence`. An addition has `after`, a deletion has `before`,
 and a replacement has both.
@@ -1654,7 +1653,7 @@ destination will never accept.
    Stockroom keeps running and prints a notice:
 
    ```text
-   component 'webhook' is retrying: native error 3: HTTP delivery failed after 1 attempts: transient delivery failure: error sending request: client error (Connect): tcp connect error: Connection refused (os error 61)
+   component 'webhook' is retrying: error 3: HTTP delivery failed after 1 attempts: transient delivery failure: error sending request: client error (Connect): tcp connect error: Connection refused (os error 61)
    ```
 
    The end of the message comes from your operating system and varies.
@@ -1667,7 +1666,7 @@ destination will never accept.
    cannot fix a rejected request, so the sink stops at that change:
 
    ```text
-   Stockroom: component 'webhook' failed: native error 3: permanent HTTP delivery failure: permanent delivery failure: HTTP destination returned status 400 Bad Request: rejected by --reject
+   Stockroom: component 'webhook' failed: error 3: permanent HTTP delivery failure: permanent delivery failure: HTTP destination returned status 400 Bad Request: rejected by --reject
    ```
 
    Stockroom shuts down and exits with a failing status.
@@ -1706,7 +1705,7 @@ covers later in this chapter, declares what the graph does next:
 | `PermanentFailurePolicy::Skip` | Logs the failure, acknowledges the input without delivering it, counts it in `ObservedComponent::skipped_inputs`, and continues |
 
 A sink declares Skip with `ComponentDescription::with_permanent_failure`; the
-native HTTP sink exposes the same choice as `onPermanentFailure`. Choose Skip
+HTTP sink exposes the same choice as `onPermanentFailure`. Choose Skip
 only when losing that change is acceptable and someone watches the count.
 Stall keeps every later change waiting until the problem is fixed.
 
@@ -1850,8 +1849,7 @@ authorize scheduling controls or snapshot/progress recovery frames everywhere.
 
 | Consumer surface | Accepted contract |
 |---|---|
-| Native sink | Standard graph changes from any source, transformer or query bound to it; no query projection required |
-| Ordinary Reaction adapter | Query output converted to ordinary query results; source data is not a substitute |
+| Sink | Standard graph changes from any source, transformer or query bound to it; no query projection required |
 | Query input | Graph-change data, plus separately configured initialization/transaction protocols when requested |
 
 A custom schema connects directly to ports declaring the same complete schema,
@@ -1978,7 +1976,7 @@ not repeated full snapshots. Select the starting-state contract deliberately:
 | Resume a persistent downstream query | Validate the saved producer identity and replay after its committed cursor; do not substitute a new scan silently |
 | Intentionally consume only future changes | Explicitly disable bootstrap for that input; do not treat missing snapshot support as an empty source |
 
-In an explicit native `ComponentBatch`, a data edge establishes transport only.
+In an explicit `ComponentBatch`, a data edge establishes transport only.
 To start from the upstream's current answer, also connect `upstream.snapshot` to
 `downstream.bootstrap`, or attach a query-scoped provider;
 [Chapter 10](#choose-where-a-querys-initial-data-comes-from) explains both.
@@ -2151,7 +2149,7 @@ drasi_lib::config::QueryInputConfig {
 
 Use a separate transformer when several downstream consumers need the same
 normalized stream. Use query-local middleware when normalization belongs to
-that query's processing state. In either case, native data connections still
+that query's processing state. In either case, data connections still
 determine which input reaches the query.
 
 The input selector names the **immediate connected producer**, not the namespace
@@ -2163,7 +2161,7 @@ host derives this scope from trusted port/stream bindings; it is not supplied
 by arbitrary record metadata. Direct evaluator calls without an explicit input
 scope retain namespace-based behavior.
 The `nodes` and `relations` lists describe input subscription interests; they are
-not a general-purpose filter installed on every native pipe. Apply the query's
+not a general-purpose filter installed on every pipe. Apply the query's
 `MATCH`/`WHERE` predicates or a deliberately chosen transformer for data selection,
 and do not confuse declaration metadata with maintained filtering semantics.
 
@@ -2223,7 +2221,7 @@ The [middleware guide](../computation-graph-middleware.md) and
 [middleware configurations](../../../middleware/README.md) provide larger
 mapping examples and exact options.
 
-Some calculations are packaged as native transformer plugins instead. Each
+Some calculations are packaged as transformer plugins instead. Each
 reads and writes standard graph changes, so any source or query can feed it,
 and each is configured like the HTTP and SSE plugins earlier in this chapter:
 
@@ -2267,7 +2265,7 @@ finite graph account for outstanding scheduled work. Persist both schedules
 and their completion when timers must recover. A wall-clock alarm held only in
 a Rust field is volatile.
 
-For recoverable **native non-query work**, negotiate `scheduled_processing`
+For recoverable **non-query work**, negotiate `scheduled_processing`
 alongside indexed processing, committed input progress and wakeups. Use
 `HostProcessingContext` to request, replace or cancel work, then claim and
 explicitly complete due work. `processing.scheduling().wakeup_source()` connects
@@ -2524,7 +2522,7 @@ details release rules and recovery.
 
 #### Understand concurrency
 
-Top-level native nodes run in independently scheduled, graph-owned Tokio tasks.
+Top-level nodes run in independently scheduled, graph-owned Tokio tasks.
 Mutable work on one component remains serialized. On a multi-threaded executor,
 independent nodes can use different workers; on a current-thread executor,
 they interleave but cannot perform CPU work on several cores at once.
@@ -3012,7 +3010,7 @@ it:
 |---|---|---|
 | `invalid inventory JSON` / `duplicate record key` | File parsing | Correct the file. A startup error needs a restart; a later bad save keeps the last valid state |
 | `normalize mode requires --features normalize` | Build configuration | Rerun with the lesson's feature enabled |
-| `load trusted native library ...` | Plugin loading | Build the named native package and pass the directory that contains it |
+| `load trusted native library ...` | Plugin loading | Build the named package and pass the directory that contains it |
 | Address already in use during plugin startup | Resource acquisition | Release or reconfigure the conflicting listener; inspect the failed component rather than assuming the query failed |
 | `wait for component '...' readiness` / `deadline has elapsed` | Incomplete startup | Read the missing connection or dependency named in the message; for query readiness, inspect bootstrap progress |
 | `component 'webhook' is retrying: ...` | Outgoing delivery, transient failure | The component has not failed: the graph keeps the change and retries it. Restore the receiver; Stockroom prints `component 'webhook' recovered` after the next successful delivery |
@@ -3269,9 +3267,8 @@ Your application can read the captured history.
 `DrasiLib::subscribe_computation_logs_by_name` (or `_by_id`) returns a
 component's most recent messages, up to 100, together with a live receiver. Its
 first argument is the component's log category, a `ComponentLogType`. For a
-native component this is its `ComponentRole`, except that a continuous query
-uses `ComponentLogType::Query`; ordinary sources, queries, and reactions use
-`Source`, `Query`, and `Reaction`. In Stockroom, use `ComponentLogType::Query`
+graph component this is its `ComponentRole`, except that a continuous query
+uses `ComponentLogType::Query`. In Stockroom, use `ComponentLogType::Query`
 for `low-stock` and `ComponentRole::Sink` for `alerts`. A category that does not
 match the component is rejected. The receiver buffers 256 messages; a reader
 that falls further behind receives `RecvError::Lagged` from `recv()` and then
@@ -3341,8 +3338,7 @@ A host sets up telemetry in six steps:
    `TelemetrySettings::new(profile).with_metrics(false)`; for metrics alone,
    `with_tracing(false)`.
 5. **Verify.** Submit a change that produces a query result. Its trace contains
-   `source.publish`, `query.process`, and `sink.handle` (`reaction.process` for
-   an ordinary reaction), and metrics such as `drasi.component.calls` are
+   `source.publish`, `query.process`, and `sink.handle`, and metrics such as `drasi.component.calls` are
    labelled with `instance_id` and `component_id`. An input that arrives with
    W3C trace context, which the example's HTTP source accepts, continues the
    sender's trace. Metrics are never sampled, so they keep counting when
@@ -3356,7 +3352,7 @@ A host sets up telemetry in six steps:
    instances may share them.
 
 Components built with the
-[native plugin SDK](../../../components/plugin-sdk/README.md),
+[plugin SDK](../../../components/plugin-sdk/README.md),
 whether loaded from a library or registered through the Host SDK, record their
 internal spans separately. To export those too, wrap your batch span processor
 in `OpenTelemetrySpanProcessor::new(processor, sampler)`. Register a clone with
@@ -3367,7 +3363,7 @@ other than recording every trace (`TelemetrySettings::with_sampling`) needs
 `TelemetrySampler` around your provider's sampler;
 `OpenTelemetrySpanProcessor::sampler()` returns one. The
 [telemetry reference](../../README.md#telemetry-foundations) describes every
-span and metric, and [shared native telemetry](../../README.md#shared-native-telemetry)
+span and metric, and [shared telemetry](../../README.md#shared-telemetry)
 covers the plugin requirements.
 
 #### Follow pressure and progress
@@ -3431,8 +3427,8 @@ custom source nor writes the measurements anywhere.
 A graph that ingests telemetry can receive the telemetry it exports. Mark
 exported records with the attribute `SOURCE_ORIGIN_ATTRIBUTE`
 (`"drasi.source.origin"`) set to `SOURCE_ORIGIN_DERIVED` (`"derived"`), both in
-`drasi_lib::sources`, and drop marked records at the ingesting source. The
-[native OpenTelemetry source](../../../components/sources/otel/CONFIGURATION.md)
+`drasi_source_otel`, and drop marked records at the ingesting source. The
+[OpenTelemetry source](../../../components/sources/otel/CONFIGURATION.md)
 drops them by default (`rejectDerived`).
 
 #### Expose metadata without exposing secrets
@@ -3453,7 +3449,7 @@ complete and replaces the previous one, so an empty report removes every
 resource reported earlier.
 
 To discover data, await `DrasiLib::get_source_schema_by_name` (or
-`get_source_schema_by_id`) or `get_graph_schema`. Native database sources that
+`get_source_schema_by_id`) or `get_graph_schema`. Database sources that
 support schema discovery report the tables, fields, and types they have
 captured, not their factory's configuration schema, and you can read the schema
 while the source waits for data. A source without schema support reports none.
@@ -3477,7 +3473,7 @@ progress survive a restart.
 This part develops one complete restartable Stockroom. Run the full path first,
 then follow its storage, bootstrap, replay, and completion boundaries through
 the next chapters. The same `inventory.json` remains your input; the application
-adds native SQLite capture, persistent query storage, and retained alert output.
+adds SQLite capture, persistent query storage, and retained alert output.
 
 #### Follow one accepted input to completed work
 
@@ -3805,7 +3801,7 @@ can skip work whose materialized state disappeared.
 #### Select a computation index provider
 
 The first example uses `InMemoryComputationProvider`. The starter's optional
-`persistence` feature already selects this native backend:
+`persistence` feature already selects this backend:
 
 ```toml
 drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb" }
@@ -3844,7 +3840,7 @@ volatile source sequence and comparison state unrecoverable.
 For directly constructed queries, bind the stable enclosing scope before
 registration or activation:
 
-The running native query combines scope, transaction mode and the bound
+The running query combines scope, transaction mode and the bound
 progress owner. `limits` is the same `SourceTransactionLimits` used
 by SQLite; the source's paired bootstrap and progress bindings are explained in
 [Chapter 10](#follow-stockrooms-sqlite-source).
@@ -3943,7 +3939,7 @@ of changing storage names until startup succeeds.
 
 `StorageDurability` reports separate evidence for process restart, power loss,
 and storage loss. Each field is Guaranteed, NotGuaranteed, or Unknown.
-The native RocksDB provider declares local process-restart survival; that
+The RocksDB provider declares local process-restart survival; that
 does not assert survival of power loss or losing its disk. Configure it with
 `syncWrites: true` to sync every commit and declare power-loss survival, for
 example for admission with `FailureMode::PowerLoss`.
@@ -4041,7 +4037,7 @@ snapshot together with that boundary, then processes only input after it.
 
 A query receives its initial data in one of two ways: over bootstrap edges from
 other components in the graph, or from a provider object attached to the query
-itself. Loaded native sources, including shared database sources, and query
+itself. Loaded sources, including shared database sources, and query
 chains use bootstrap edges, so this chapter explains them first. Stockroom's
 persistent SQLite lesson pairs a provider node with its source, described in
 [Follow Stockroom's SQLite source](#follow-stockrooms-sqlite-source).
@@ -4100,7 +4096,7 @@ element identities it serves, and the kinds of completion the consumer accepts.
 A mismatch leaves that edge unbound and the consumer reporting a binding failure
 until either side changes or the edge is removed; the graph change itself is
 accepted and the rest of the graph keeps running. The
-[native bootstrap provider standard](../../../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md#binding-checks)
+[bootstrap provider standard](../../../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md#binding-checks)
 lists the checks.
 
 `BootstrapProviderComponent` turns a `ComputationBootstrapProvider`, the
@@ -4114,7 +4110,7 @@ undeclared facts satisfy no requirement. Add a provider node to a
 `ComponentBatch` with `component(name, specification, factory)`, where the
 factory's `create` returns `ConstructedComponent::bootstrap_provider`. For a
 loaded bootstrap library, that factory is the Host SDK's
-[`PluginBootstrapNodeFactory`](../../../components/host-sdk/README.md#native-bootstrap-provider-nodes).
+[`PluginBootstrapNodeFactory`](../../../components/host-sdk/README.md#bootstrap-provider-nodes).
 
 #### Follow one bootstrap session
 
@@ -4606,7 +4602,7 @@ Protect the intervals before a query accepts inventory and after it commits an
 alert. The goal is not merely to have data somewhere on disk, but to know which
 owner remains responsible for each unfinished handoff.
 
-Stockroom's running persistent path retains input in the native SQLite source
+Stockroom's running persistent path retains input in the SQLite source
 and output in a QoS journal. This chapter explains its outgoing connection,
 then shows two alternatives: admission for externally submitted input and
 snapshot/outbox recovery for a materialized view.
@@ -4867,7 +4863,7 @@ fn recovery_contract(&self) -> ComponentRecovery {
 ```
 
 This is an alternative admission-backed source, not the SQLite source used by
-`--state`. The native HTTP source supports binding that same service through
+`--state`. The HTTP source supports binding that same service through
 its `admission` resource; its durable routes use sessions and receipts rather
 than the volatile events route from Chapter 5.
 
@@ -5090,7 +5086,7 @@ let runner = Arc::new(Mutex::new(DeliveryRunner::new_transactional(
 )?));
 ```
 
-The provider is the native RocksDB provider from Chapter 9. `codec` registers
+The provider is the RocksDB provider from Chapter 9. `codec` registers
 the standard graph-change schema and a message-size limit. `DeliveryScope` names
 the stable instance, graph, and consumer. The module's `size` helper constructs
 positive `NonZeroUsize` bounds. The runner makes one attempt per delivery; when
@@ -5396,7 +5392,7 @@ an opaque external system's behavior.
 A standalone transformer or ordinary `Handled` sink can participate in a
 shared producer's required recovery boundary without becoming a query. Bind
 its own `QuerySourceProgress` using
-`ComponentRecovery::with_volatile_input_progress`; native Host factories expose
+`ComponentRecovery::with_volatile_input_progress`; Host factories expose
 the equivalent optional `input_progress` Checkpoint dependency.
 
 The graph publishes that owner's progress only after successful handling,
@@ -5404,7 +5400,7 @@ all output acceptances, continuations and completion callbacks. It also handles
 batching and replay filtering. A failed or cancelled operation cannot publish
 a handled prefix as if the whole operation succeeded. The plugin must not
 advance the owner itself; the Host-only `input_progress` handle never crosses
-the native interface.
+the interface.
 
 This is **volatile** progress. A clean stop/start of the same instance retains
 its handled prefix, but replacement or process failure is not persistent
@@ -5692,7 +5688,7 @@ The application has several independently meaningful successes:
 
 | Return or observation | Meaning |
 |---|---|
-| Native SQLite transaction completion | The product changes and source-journal entry committed together |
+| SQLite transaction completion | The product changes and source-journal entry committed together |
 | Query checkpoint and result position | Query processing committed through that input |
 | Outgoing journal acceptance | Query output is retained for its required subscriber |
 | Transactional handler completion | Business state and that operation's completion committed together |
@@ -5796,7 +5792,7 @@ the application's data contracts.
 #### Follow the factory-backed Stockroom
 
 The [managed lesson](stockroom/src/managed.rs) reconstructs the same file source,
-query, and alert sink from specifications. It adds two small native factories:
+query, and alert sink from specifications. It adds two small factories:
 `FileFactory` validates the source descriptor and path setting, and `AlertFactory`
 creates the handled in-memory result view. The query uses the query
 plugin's factory: the lesson registers the plugin's factories with
@@ -6258,7 +6254,7 @@ when the instance is destroyed. Supplying a durable store makes the accepted
 definitions and UUID assignments survive reopening; it does not change who
 owns configuration.
 
-Use `create_computation_component` for one native factory declaration,
+Use `create_computation_component` for one factory declaration,
 `create_components` for a process-local batch, or `create_managed_components`
 for a batch of reconstructible recipes with an explicit revision and request ID.
 A missing factory can leave an accepted declaration waiting, and a constructor
@@ -6323,8 +6319,8 @@ recovery path in Part III.
 
 #### Build a complete desired definition
 
-`DesiredInstance` contains the assigned native `DesiredTopology` and any
-ordinary component recipes. The topology describes
+`DesiredInstance` contains the assigned `DesiredTopology` and the query
+records. The topology describes
 component factory specifications, streams, relationships, lifecycle policies,
 resource declarations and recipes, and required recovery contracts.
 
@@ -6582,7 +6578,7 @@ state, lists the progress resource of every query it serves under its
 the requesting query's owner from its source.
 
 A query can instead use one local provider. Connect it directly to the query's
-`bootstrap` input, or name it in an ordinary query's `bootstrapProvider` field;
+`bootstrap` input, or name it in a configured query's `bootstrapProvider` field;
 that field references a provider component and is unrelated to an ordinary
 source's own bootstrap provider setting. The query then never asks its inputs
 for bootstrap data, and the inputs still need their data connections. A local
@@ -6594,7 +6590,7 @@ instead.
 Build canonical component specifications from the loaded factories' metadata
 and keep secret `ConfigurationValue` references. Server's
 `computation.graph.config` is literal JSON; a reference-shaped object there is
-not a secret reference. Secret-bearing native definitions use canonical
+not a secret reference. Secret-bearing definitions use canonical
 `computation.definition`.
 
 The [Trading example](https://github.com/drasi-project/drasi-server/tree/29ff787a28717bc760df9840d1f2264026a75263/examples/trading)
@@ -6642,7 +6638,7 @@ snapshot completes. A shared source's consumer set is fixed, so adding a query
 later means replacing that set; shared PostgreSQL keeps its source stopped
 while such a query takes its snapshot.
 
-See the [Host coordination contract](../../../components/host-sdk/README.md#native-source-bootstrap-coordination),
+See the [Host coordination contract](../../../components/host-sdk/README.md#source-bootstrap-coordination),
 the [paired SQLite factories](../../../components/bootstrappers/sqlite/README.md#source-paired-snapshots)
 and the loaded factory metadata. These bindings serve Host SDK and Server
 deployments; they are not Stockroom lessons or a general database-access API.
@@ -6698,7 +6694,7 @@ work rather than simply replacing an object in a map.
 
 #### Add a new alert destination while running
 
-Start the webhook receiver from Chapter 5, and build the native HTTP sink if
+Start the webhook receiver from Chapter 5, and build the HTTP sink if
 needed. Restore `inventory.json` to quantity 8 and `destination.json` to
 `{"webhook": null}`. In your copied project:
 
@@ -6716,7 +6712,7 @@ After `Connected live webhook destination` appears, lower the product quantity
 and save inventory. Both the original terminal view and the new webhook receive
 the change. The source, query, and process were not restarted.
 
-The implementation adds a stopped native sink, connects its input, and starts
+The implementation adds a stopped sink, connects its input, and starts
 that component. This order avoids reporting a usable destination before its
 connection exists:
 
@@ -6948,7 +6944,7 @@ describe the new configuration and checks that the updated object reports the
 same description; a mismatch fails the update. The update keeps the component's
 connections, so their edge checks are not repeated. Plan a change that alters
 what the component guarantees as `Recreate`: the new object is described and
-its edges are checked again. The native HTTP sink, for example, changes
+its edges are checked again. The HTTP sink, for example, changes
 `onPermanentFailure` only by replacement.
 
 The plan's `data` field says what happens to the component's processing state.
@@ -6983,7 +6979,7 @@ current journal head. Dropping a reader, observing a disconnected subscriber
 or editing a stored member list cannot release an obligation. Failed cleanup
 or uncertain configuration acceptance must keep the old ownership fenced.
 
-The native shared-source qualification covers drained reconstruction and explicit
+The shared-source qualification covers drained reconstruction and explicit
 drain-barrier replacement, not cold reconstruction with undrained persistent
 input-pipe frames. Do not infer the missing queued counters from handled
 progress or erase the queue to make a replacement start.
@@ -7182,14 +7178,14 @@ reset, and permanent retirement are different decisions.
 
 ### 18. Package and isolate extensions
 
-Stockroom's components can remain ordinary Rust code linked into the application,
-be packaged as native dynamic libraries, or run in independently hosted
+Stockroom's components can remain Rust code linked into the application,
+be packaged as dynamic plugin libraries, or run in independently hosted
 instances. Choose the boundary for deployment and failure isolation, not merely
 for code organization.
 
-#### Author native dynamic components
+#### Author dynamic plugin components
 
-A **native plugin** is a library of components built with the plugin SDK. The
+A **plugin** is a library of components built with the plugin SDK. The
 **host** is the application that loads the library through the Host SDK and
 runs its components in a graph. Use these libraries for distinct purposes:
 
@@ -7198,8 +7194,8 @@ runs its components in a graph. Use these libraries for distinct purposes:
 | `drasi-lib` | Own the in-process graph, resources, and runtime lifecycle |
 | `drasi-contracts` | Share envelope, schema, codec, and service messages |
 | `drasi-core-types` | Share graph and result values without the evaluator |
-| `drasi-plugin-sdk` | Implement native components and their factories, and export them |
-| `drasi-host-sdk` | Verify and load native libraries, and connect their operations to graph-owned interfaces |
+| `drasi-plugin-sdk` | Implement components and their factories, and export them |
+| `drasi-host-sdk` | Verify and load plugin libraries, and connect their operations to graph-owned interfaces |
 
 A plugin takes its data types from the contracts and core types rather than
 from `drasi-lib`. The host's graph schedules all of its processing; a plugin
@@ -7222,12 +7218,12 @@ transaction implements `TransactionalComponent`
 factory trait, described in
 [Serve bootstrap data from a plugin](#serve-bootstrap-data-from-a-plugin).
 
-A native component has the same six lifecycle hooks as the in-process
+A component has the same six lifecycle hooks as the in-process
 components of [Chapter 7](#follow-an-object-from-creation-to-disposal), called
 in the same order and with the same meaning. The plugin SDK differs in these
 places:
 
-| In-process component (`drasi-lib`) | Native plugin (`drasi-plugin-sdk`) |
+| In-process component (`drasi-lib`) | Plugin (`drasi-plugin-sdk`) |
 |---|---|
 | Hooks return `anyhow::Result<()>` | Hooks return `LifecycleResult`. Classify a failure with `LifecycleError::retryable`, `terminal`, `unsupported` or `cancelled`; a plain `anyhow::Error` becomes a terminal failure |
 | `start(&StartContext)` | `start(&mut StartContext)`. The context carries activation credentials when the factory declares them, and `activation_scope()` creates an owner for the activation's workers |
@@ -7240,7 +7236,7 @@ places:
 
 #### Implement the factory
 
-A native factory implements the SDK's `Factory` trait. Its methods perform no
+A factory implements the SDK's `Factory` trait. Its methods perform no
 I/O, start no work and read no mutable external state; `create` only builds the
 object:
 
@@ -7265,7 +7261,7 @@ Describe the configuration once. A `ConfigDefinition`, built from
 `ConfigOption`s, supplies both `FactoryMetadata::configuration` (from
 `schema()`) and `configuration_details()` (from `details()`). Reuse the typed
 configuration's default functions and limit constants instead of repeating
-them. Native plugins share one convention:
+them. Plugins share one convention:
 
 - Keys are lowerCamelCase at every level, and every configuration type rejects
   unknown fields.
@@ -7292,7 +7288,7 @@ boundary also requires `PluginManagement` on the component
 
 #### Declare host services
 
-A native component never takes ownership of the graph's storage or progress;
+A component never takes ownership of the graph's storage or progress;
 it receives capabilities from the host instead. Its factory declares the
 **host services** its components are constructed with once, in
 `Capabilities::services` (a `HostServices` value). In a graph, the host binds
@@ -7332,7 +7328,7 @@ Other optional behavior, such as transaction participation, retained output,
 output readers and instance management, is declared with `Capabilities` flags,
 and a component returns the matching handler exactly when its factory declares
 the flag. The
-[native SDK guide](../../../components/plugin-sdk/README.md#host-services)
+[plugin SDK guide](../../../components/plugin-sdk/README.md#host-services)
 describes each service, flag and refused combination.
 
 #### Export and version the library
@@ -7356,7 +7352,7 @@ reads the library's metadata, and the host refuses the library if:
 These factory-level mismatches therefore fail when the library loads. A
 component's own handlers and readers are checked when it is constructed.
 
-The package needs both library crate types and explicit native-family metadata:
+The package needs both library crate types and explicit plugin-family metadata:
 
 ```toml
 [lib]
@@ -7387,7 +7383,7 @@ Write diagnostics through the `log` facade, which the SDK re-exports as
 the host's logger; a statically linked plugin shares the host's facade. A
 component must not install its own logger, tracing subscriber or exporter.
 
-The [native SDK guide](../../../components/plugin-sdk/README.md)
+The [plugin SDK guide](../../../components/plugin-sdk/README.md)
 contains export and factory examples, and the
 [source](../../../components/sources/SOURCE-GUIDE.md),
 [sink](../../../components/reactions/REACTION-GUIDE.md) and
@@ -7437,7 +7433,7 @@ The graph already owns component processing tasks. Add auxiliary workers only
 when a component needs them, such as a listener or a blocking I/O operation
 with its own lifetime.
 
-**Native plugin code:** use the worker helpers in `drasi-contracts`,
+**Plugin code:** use the worker helpers in `drasi-contracts`,
 not a dependency on the embedding runtime. They acquire a vacant owner slot
 before spawning work:
 
@@ -7457,7 +7453,7 @@ async fn start_owned(
 ```
 
 This example requires `drasi-contracts` and Tokio. The starter's
-development dependencies compile-check this native-plugin fragment; its
+development dependencies compile-check this plugin fragment; its
 application code need not acquire another runtime. Its owner must signal the
 worker and await a join. `spawn_owned_blocking_worker` applies the same
 ownership-before-spawn rule to blocking work. Components linked into your
@@ -7474,7 +7470,7 @@ Keep handles in their owner slots until an awaited join completes. If that
 wait is cancelled, the owner can finish cleanup later. Serialize
 restart with cleanup, including after a timeout or cancellation.
 
-In a native plugin, a worker that `spawn_owned_worker`, `try_spawn_owned_worker`
+In a plugin, a worker that `spawn_owned_worker`, `try_spawn_owned_worker`
 or `spawn_owned_blocking_worker` registers from inside a component operation,
 such as `start` or `handle`, reports a panic to its component as soon as it
 happens: the component fails with a retryable processing failure, and Retry,
@@ -7581,7 +7577,7 @@ transaction and progress owner it relies on.
 Durable producers bind their output destinations and confirm delivery.
 Confirmation follows acceptance by every outgoing branch, not downstream
 business handling. Retain unfinished output after failure or cancellation. A
-native transformer declares `Capabilities::durable_output` and returns a
+transformer declares `Capabilities::durable_output` and returns a
 `PluginDurableOutput` handler: `delivery_completed` trims output that every
 destination has accepted, and `resume_delivery` marks retained output for
 replay once the host has bound the destinations again.
@@ -7638,7 +7634,7 @@ in it, validates its metadata and ABI version, and returns a `PluginLibrary`
 that lists its factories. The selected `PluginComponentFactory` creates validated
 specifications that retain plugin provenance and exact configuration.
 
-A native plugin is trusted in-process code, not a sandbox: loading a library
+A plugin is trusted in-process code, not a sandbox: loading a library
 runs its code with the application's privileges. `load_factory` trusts the
 directory it is given and does not check the content of the file it loads.
 Verify a library independently of its path before loading it. The instance
@@ -7661,7 +7657,7 @@ Use the SDK rather than designing ad hoc cross-library ownership.
 An error that crosses the library boundary keeps its message behind a
 `native error <code>:` prefix, where `<code>` is the ABI status (3 for an
 ordinary failure). The host restores a sink's classification as a typed
-`DeliveryFailure`, so a native sink's failures are retried, stalled or skipped
+`DeliveryFailure`, so a sink's failures are retried, stalled or skipped
 as described in [Handle delivery failures](#handle-delivery-failures).
 
 Libraries stay loaded for the life of the process. There is no hot-unload
@@ -7673,7 +7669,7 @@ processes again. A panic in a worker unwinds only that task and does not damage
 the object ([Keep background work owned](#keep-background-work-owned)). An
 abort or memory fault in native code can terminate the process.
 
-To select the loaded native query implementation for the convenience query APIs,
+To select the loaded query implementation for the convenience query APIs,
 register its authoring factory explicitly:
 
 <!-- illustration: query-plugin-host -->
@@ -7698,7 +7694,7 @@ error, not a request to choose a hidden fallback.
 #### Test a plugin with the conformance kit
 
 The plugin SDK's conformance kit drives a source or sink factory through the
-lifecycle scenarios that every production native component must pass. Enable
+lifecycle scenarios that every production component must pass. Enable
 the SDK's `test-support` feature in the plugin's development dependencies and
 build a suite from `drasi_plugin_sdk::testing`:
 
@@ -7741,9 +7737,9 @@ lists what each transformer's tests cover. The
 and [sink](../../../components/reactions/REACTION-GUIDE.md#tests)
 standards show complete suites.
 
-#### Available native integrations
+#### Available integrations
 
-Each native component family is its own crate and library; build and load only
+Each component family is its own crate and library; build and load only
 the libraries a graph uses. The
 [component catalogue](../../../components/PLUGINS.md) lists
 every crate and its build command. A crate's `plugin()` definition can also be
@@ -7751,12 +7747,11 @@ linked statically with `drasi_host_sdk::computation::PluginLibrary::from_definit
 which validates it like a loaded library. Choose a factory by its identity and
 supported mode, not by package name alone.
 
-Every native sink accepts standard graph changes from any source, transformer
+Every sink accepts standard graph changes from any source, transformer
 or query bound to it, without a query projection, and refuses scheduling
 controls and recovery frames
 ([sink input contract](../../../components/reactions/REACTION-INPUT.md)).
-A reaction written against drasi-lib's ordinary `Reaction` interface instead
-receives only query output, converted to query results. Every native sink also
+Every sink also
 accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
 `Handled` or `Accepted` as defined in
 [Chapter 4](#4-maintain-an-application-view).
@@ -7856,7 +7851,7 @@ templates bind every value as a parameter rather than interpolating SQL.
 application installs its own recorder and exporters
 ([Chapter 8](#8-observe-and-diagnose-the-application)). Drasi Server reads a
 startup-only `telemetry` section at the root of its configuration, outside
-`instances`, and applies it to every instance it runs, including native
+`instances`, and applies it to every instance it runs, including
 queries:
 
 ```yaml
@@ -7874,7 +7869,7 @@ authenticating proxy in front of it. To push metrics instead, select
 `backend: otlp` and set `metrics.otlp.endpoint` to a full metrics URL,
 `protocol` to `http/protobuf`, and `exportInterval` and `exportTimeout` in
 seconds (30 and 5 by default). A `tracing` endpoint exports traces of host
-operations, including spans completed inside native plugins. `profile` selects
+operations, including spans completed inside plugins. `profile` selects
 which measurements are recorded: `off`, `basic` (the default), `debug` or
 `persistence`. `metrics.backend` defaults to `none`.
 
@@ -7920,7 +7915,7 @@ This is not a remote `transform` call or a cross-process Rust resource handle.
 Each instance owns its graph, storage namespace, and cleanup.
 
 An instance-host manifest identifies the instance, private state directory,
-explicit native-plugin allowlist, optional accepted-configuration store, index
+explicit plugin allowlist, optional accepted-configuration store, index
 providers, and desired topology. Each allowlist entry is an absolute library
 path, optionally pinned to a SHA-256 digest that the host checks before loading
 the library. The state directory is owner-only and process-exclusively locked.
@@ -7934,9 +7929,9 @@ creates cross-instance transactions.
 
 #### Select a bridge boundary
 
-Native bridge endpoints support bounded local IPC and authenticated network
+Bridge endpoints support bounded local IPC and authenticated network
 transport. Register source and sink factories only where needed. Bridge
-endpoints are independently selectable static native factories; supervision
+endpoints are independently selectable static factories; supervision
 does not implicitly register or connect them.
 
 | Profile | Successful delivery proves |
@@ -8014,7 +8009,7 @@ Trace the outgoing bridge, child transformer, and return bridge separately from
 the child supervisor. This fixture is an executable isolation example;
 Stockroom's CLI does not have a hidden multi-process mode.
 
-**Summary.** Native SDKs preserve contracts across a library boundary; normal
+**Summary.** The plugin SDKs preserve contracts across a library boundary; normal
 DrasiLib instances and bridges preserve them across a process boundary. A
 plugin declares its guarantees, host services and capabilities once. The host
 checks those declarations when it loads the library, the graph checks them when
@@ -8082,12 +8077,12 @@ action.
 | Receipt | A record of a particular accepted or completed operation at a named boundary |
 | Lease | A retained right or reservation with an explicit lifetime, such as a bounded output reader or a storage-operation reservation |
 | QoS channel | One retained channel with named subscribers, independent cursors, and explicit delivery/retention policy |
-| Native plugin | A library of components built with `drasi-plugin-sdk` and loaded by a host from a dynamic library, or linked statically; trusted in-process code, not a sandbox |
-| Host (native) | The application that loads native libraries through `drasi-host-sdk` and runs their components in its graph |
-| Host service | A graph-owned capability, such as committed progress or QoS admission, that a native factory declares once in `Capabilities::services` and receives at construction in `ServiceBindings` |
+| Plugin | A library of components built with `drasi-plugin-sdk` and loaded by a host from a dynamic library, or linked statically; trusted in-process code, not a sandbox |
+| Host | The application that loads plugin libraries through `drasi-host-sdk` and runs their components in its graph |
+| Host service | A graph-owned capability, such as committed progress or QoS admission, that a factory declares once in `Capabilities::services` and receives at construction in `ServiceBindings` |
 | Quiescent / durable provider | A bootstrap provider that only streams records, consistent while writers are quiet / one whose completion hands over to a saved source position and state |
 | Paired provider | A bootstrap provider opened by its source's coordinator from the source's own settings, so its snapshot hands over to that source's live changes |
-| Conformance kit | The plugin SDK's `testing` module (feature `test-support`) that runs standard lifecycle, erase, configuration and update scenarios against a native source or sink factory, linked or loaded |
+| Conformance kit | The plugin SDK's `testing` module (feature `test-support`) that runs standard lifecycle, erase, configuration and update scenarios against a source or sink factory, linked or loaded |
 | Reconciliation | Work that brings the running components and resources toward an accepted desired definition |
 
 ## Appendix B: API and example navigation
@@ -8110,19 +8105,19 @@ The book supplies the application path; the reference supplies the catalog.
 | Handle sink delivery failures | `DeliveryFailure`, `PermanentFailurePolicy`, `ObservedComponent::skipped_inputs`; [delivery failures](#handle-delivery-failures) |
 | Remove a component | `DrasiLib::remove_component`, `ComponentRemoval`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
 | Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
-| Change a running component's configuration | `ComponentFactory::plan_update`, `ComponentManagement`, `apply_desired_state`; native `UpdatePlanner`, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
-| Configure and read a native query | The query plugin's query factory, `QueryExecutionSettings`, `QueryResultsCatalog` |
+| Change a running component's configuration | `ComponentFactory::plan_update`, `ComponentManagement`, `apply_desired_state`; plugin `UpdatePlanner`, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
+| Configure and read a query | The query plugin's query factory, `QueryExecutionSettings`, `QueryResultsCatalog` |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/query_test_control.rs) |
-| Select inputs through the ordinary query API | `Query::from_input_by_name`, `from_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
+| Select inputs through the query API | `Query::from_input_by_name`, `from_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
 | Display current contents and follow changes | `DrasiLib::output_catalogue`, `snapshot_and_follow`; [volatile viewer](#open-a-current-plus-live-viewer) |
 | Normalize data | `MiddlewareTransformer`; [middleware guide](../computation-graph-middleware.md) |
 | Reorder source time | `SourceTimeMergeTransformer`; [time-merge guide](../computation-graph-time-merge.md) |
 | Retain transport and retry identity | `QosChannel`, `SourceAdmission`, `RetainedPipe`; [QoS guide](../computation-graph-qos.md) |
-| Share source recovery | `ConsumerProgressSet`, `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#native-producer-consumer-progress) |
+| Share source recovery | `ConsumerProgressSet`, `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#producer-consumer-progress) |
 | Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::with_bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/computation/v1/graph_bootstrap.rs) |
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
 | Attach or combine provider objects | `QueryBootstrapResource`, `ComputationBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/computation/v1/query_bootstrap.rs) |
-| Pair source-owned initialization | Paired provider node on the source's `bootstrap` input; [Host coordination](../../../components/host-sdk/README.md#native-source-bootstrap-coordination) |
+| Pair source-owned initialization | Paired provider node on the source's `bootstrap` input; [Host coordination](../../../components/host-sdk/README.md#source-bootstrap-coordination) |
 | Supply login credentials to a component | `IdentityProvider`, `IdentityResource`, `identity` recipe, `CredentialService`; [supply credentials](#supply-credentials-to-a-component) and [Host identity](../../../components/host-sdk/README.md#identity-and-credentials) |
 | Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/computation_input_progress.rs) |
 | Recover a result view | `QueryReplayTransformer`, `CheckpointedSink`, `ConsumerProgressStore` |
@@ -8137,20 +8132,20 @@ The book supplies the application path; the reference supplies the catalog.
 | Observe committed query progress | `DrasiLib::get_query_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](#configure-drasi-server-telemetry) |
 | Understand internal data representation and flow | [Internal data design](../computation-graph-data-design.md): records, standard schemas, transport, query transformations, persistence and replay |
 | Handle public failures | `DrasiError`, `error::OperationFailures`, `GraphError`, lifecycle reports |
-| Author and export a native plugin | `PluginComponent`, `PluginSource`, `PluginTransformer`, `PluginSink`, `PluginService`, `Factory`, `PluginDefinition`, `export_computation_plugin!`; [native authoring](#author-native-dynamic-components) and the [native SDK guide](../../../components/plugin-sdk/README.md) |
-| Declare native host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
+| Author and export a plugin | `PluginComponent`, `PluginSource`, `PluginTransformer`, `PluginSink`, `PluginService`, `Factory`, `PluginDefinition`, `export_computation_plugin!`; [plugin authoring](#author-dynamic-plugin-components) and the [plugin SDK guide](../../../components/plugin-sdk/README.md) |
+| Declare host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
 | Serve bootstrap data from a plugin | `BootstrapFactory`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`; [plugin bootstrap providers](#serve-bootstrap-data-from-a-plugin) |
-| Own native plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::workers`; [owned workers](#keep-background-work-owned) |
-| Load native libraries | `drasi_host_sdk::computation::load`, `PluginLibrary`, `PluginComponentFactory::specification`; [network.rs](stockroom/src/network.rs) and [Host SDK](../../../components/host-sdk/README.md#native-computationgraph-plugins) |
-| Test a native plugin | `drasi_plugin_sdk::testing` (`SourceConformance`, `SinkConformance`), `drasi_host_sdk::computation::conformance::LoadedTarget`; [conformance kit](#test-a-plugin-with-the-conformance-kit) |
-| Choose a native integration | [Native component catalogue](../../../components/PLUGINS.md); [integration tables](#available-native-integrations) |
+| Own plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::workers`; [owned workers](#keep-background-work-owned) |
+| Load plugin libraries | `drasi_host_sdk::computation::load`, `PluginLibrary`, `PluginComponentFactory::specification`; [network.rs](stockroom/src/network.rs) and [Host SDK](../../../components/host-sdk/README.md#plugins) |
+| Test a plugin | `drasi_plugin_sdk::testing` (`SourceConformance`, `SinkConformance`), `drasi_host_sdk::computation::conformance::LoadedTarget`; [conformance kit](#test-a-plugin-with-the-conformance-kit) |
+| Choose an integration | [Component catalogue](../../../components/PLUGINS.md); [integration tables](#available-integrations) |
 | Host independent processes | [Instance host](../../../components/instance-host/README.md) and [bridges](../../../components/bridge-common/README.md) |
 | Change the library implementation | [Maintainer's guide](../computation-graph-maintainers-guide.md) |
 
 For book maintenance, `python3 lib/docs/developer-guide/check_book.py --test --network`
 checks local links and source-linked excerpts, compiles every Rust fence with
 explicit surrounding types, then runs the starter's default and extended
-lesson tests in a fresh copy. The `--network` option builds the three native
+lesson tests in a fresh copy. The `--network` option builds the three
 network libraries and exercises HTTP/SSE payloads, webhook delivery, retry,
 recovery and rejection, and live destination changes through the real
 application with logging disabled.
@@ -8202,7 +8197,7 @@ silently treated as one edge.
 
 Graph properties include null, booleans, signed integers, floating-point numbers,
 strings, lists, objects, and supported date/time/duration values. Query results
-can also contain elements and element references. Native `VariableValue`
+can also contain elements and element references. Core `VariableValue`
 preserves these distinctions; JSON is a presentation boundary, not the full
 type system.
 
@@ -8248,6 +8243,6 @@ query with `WITH` when the calculation fits one query; chain when the maintained
 intermediate state is itself a useful application boundary. Queries still have no
 `ORDER BY`, `LIMIT` or `SKIP`.
 
-For input selection, the ordinary query builder and the snapshot/live starting
+For input selection, the query builder and the snapshot/live starting
 boundary, use [Chain maintained outputs](#chain-maintained-outputs). Query syntax
 alone does not decide how a new consumer obtains existing producer state.

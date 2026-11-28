@@ -1,4 +1,4 @@
-# Native gRPC source: design
+# gRPC source: design
 
 `drasi.network/grpc-source` turns gRPC calls into graph changes. This document
 describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists every

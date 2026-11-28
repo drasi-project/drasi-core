@@ -1,4 +1,4 @@
-# Native SQL Server stored-procedure sink
+# SQL Server stored-procedure sink
 
 **Live SQL Server qualification is deferred by the user (CW-78).** The sink is
 verified by unit tests, construction tests and an in-memory model of its
@@ -6,7 +6,7 @@ cursor protocol only. The live scenarios in
 `components/host-sdk/tests/mssql_components.rs` compile and stay
 ignored; do not seek or run a database without renewed approval.
 
-`drasi.mssql/storedproc` is a native ComputationGraph sink for the
+`drasi.mssql/storedproc` is a ComputationGraph sink for the
 computation plugin ABI 0.1.0. `plugin()` and the gated dynamic entry point
 (`dynamic-plugin` feature) export the same factory.
 
@@ -37,7 +37,7 @@ effect exactly once when the procedure does not commit on its own.
 
 ## Capabilities
 
-| Capability | Native behaviour |
+| Capability | Behaviour |
 |---|---|
 | Delivery profile | `ConsumerMode::External` plus a destination cursor (`progressTable`, format 4) committed in the same transaction as each change's procedure call, through the protocol shared with the PostgreSQL and MySQL sinks ([storedproc-common](../../storedproc-common/README.md)). Exactly once per operation. A procedure that commits or rolls back is refused permanently and never run again (no duplicate on replay). `onPermanentFailure: skip` records an undeliverable operation in the dead-letter table atomically with the cursor advance. |
 | Templates | Parameter-only: every value goes through `{{param …}}` and is bound as `@P1…@Pn`. Inline `{{json}}`, `{{x}}`, `{{{x}}}`, partials, decorators and other block helpers are rejected at construction. Compiled once; strict rendering. |

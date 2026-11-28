@@ -1,9 +1,9 @@
-# Native mock source
+# Mock source
 
 `drasi-source-mock` provides `drasi.standard/mock` (implementation
-`1`, configuration version `1`, native ABI 0.1) and its bootstrap provider
+`1`, configuration version `1`, plugin ABI 0.1) and its bootstrap provider
 `drasi.standard/mock-bootstrap`. The source generates synthetic graph changes
-on a timer until it is stopped; it is the native counterpart of
+on a timer until it is stopped; it is the counterpart of
 `drasi-source-mock` for tests, demos and examples.
 
 ```sh

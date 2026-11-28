@@ -1,12 +1,12 @@
-# Native ComputationGraph ABI
+# Plugin ABI
 
-This dependency-free crate freezes the C layouts for native computation plugins.
+This dependency-free crate freezes the C layouts for plugins.
 The ABI version is **0.1.0**, independent of crate releases and of the
 Source/Reaction/Bootstrap SDK ABI **0.19.0**.
 Its two symbols are
 `drasi_computation_plugin_metadata` and `drasi_computation_plugin_entry`.
-Do not call a legacy registration function to interpret native metadata.
-The native payload contract is **wire version 1**: UUID component identities,
+Do not call a legacy registration function to interpret metadata.
+The payload contract is **wire version 1**: UUID component identities,
 bounded MessagePack with bulk binary buffers and binary computation envelopes.
 Other wire versions are rejected. The family magic is `DRASICG0` and the header
 major is 0. This does not change BinaryEnvelopeCodec/EnvelopeCodec serialization
@@ -38,7 +38,7 @@ callbacks remain callable after cancellation until their final release.
 Cancellation is not success or rollback. Polling is cooperative and never waits
 for I/O. Every exported function and callback must contain Rust panics.
 
-Native libraries are pinned for process lifetime. Hot unloading is unsupported.
+Plugin libraries are pinned for process lifetime. Hot unloading is unsupported.
 Native code is trusted in-process code, not a memory or security sandbox.
 
 ## Lifecycle and update management
@@ -145,7 +145,7 @@ the table before returning from creation. All data crosses as bounded
 MessagePack or, for a failure reason, at most 4096 UTF-8 bytes.
 
 Admission, producer registration/retirement, status and receipt lookup share the
-host graph's bounded service. At most 16 native operation handles are outstanding
+host graph's bounded service. At most 16 operation handles are outstanding
 (`MAX_OUTSTANDING_REQUESTS`; the SDK's `HostAdmission` queues its callers below
 it); cancelling/dropping a handle releases its slot. An ADMIT with `wait` waits
 for graph activation, mailbox and journal capacity instead of answering `Busy` or

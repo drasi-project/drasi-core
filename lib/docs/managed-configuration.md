@@ -5,13 +5,13 @@ ComputationGraph, and optionally commit every accepted definition
 to an external transactional store. **Persistence is off by default.**
 
 This is configuration durability, not automatic persistence of event data or
-external effects. Existing index, WAL, outbox and checkpoint providers retain
-their own processing-state contracts.
+external effects. Index, journal, outbox and checkpoint providers retain their
+own processing-state contracts.
 
 ## Lightweight and managed use
 
-`DrasiLib::builder().build()` and ordinary object-based source/reaction/transformer
-injection continue to work without a factory registry or configuration database.
+`DrasiLib::builder().build()` and preconstructed graph components
+(`with_components`) work without a factory registry or configuration database.
 
 Opt into management with `with_management(ManagementOptions)` or the individual
 builder methods:
@@ -55,7 +55,7 @@ downloads or opens an executable library based solely on persisted data.
 
 The Host SDK's
 [`managed_instance` example](../../components/host-sdk/examples/managed_instance.rs)
-opens/restores a named instance using a caller-selected native library and
+opens/restores a named instance using a caller-selected plugin library and
 externally provisioned encryption key, and optionally applies a JSON desired
 definition. It demonstrates the real APIs without requiring a Server or another
 public wrapper class.
@@ -162,7 +162,7 @@ The supplied definition is authoritative for its managed members:
 - Failed cleanup remains visible and retryable; persistence does not make
   lifecycle effects atomically rollbackable.
 
-Generated ordinary-query helper components and the internal observability source are runtime
+Generated query helper components and the internal observability source are runtime
 implementation details, not user reconstruction recipes. In memory-only mode,
 unmanaged object-injected components may coexist; applying managed definitions
 does not implicitly adopt or delete them. Conflicting component or resource IDs
@@ -190,8 +190,8 @@ Resolvers implementing persistent services must implement `validate_transition`,
 and wrappers must forward it. Missing live resources never mean empty storage.
 
 Verified drain supports constructed shared-storage domains, standalone persistent
-QoS journals, initialized built-in queries/native transaction sequences, and
-native consumers with validated completed ledgers and successful storage cleanup.
+QoS journals, initialized built-in queries/transaction sequences, and
+consumers with validated completed ledgers and successful storage cleanup.
 Bootstrap providers must supply their own positively stopped retirement gate;
 source-progress resources must match their actual processing owner.
 Quiesce producers and stop the instance after handling its outstanding output,
@@ -235,7 +235,7 @@ carrying accepted permission forward grants no new authorization.
 The same actual storage gates and graph freeze remain mandatory. Permission
 relaxes pending-work checks and permits a previously failed processing operation
 on an actually stopped component, never failed cleanup or unhealthy transaction
-owners. A native consumer may abandon partial/unknown completion only after its
+owners. A consumer may abandon partial/unknown completion only after its
 actual delivery storage has successfully closed. Bootstrap stop and actual
 provider/progress identity requirements are unchanged.
 
@@ -314,7 +314,7 @@ without adopting an unmanaged component or replaying a configuration request as 
 Configuration-store acceptance and protected retirement checks still serialize
 their authoritative decision. A stop request does not justify abandoning an
 uncertain durable commit, closing storage beneath processing, or force-aborting
-an arbitrary native call.
+an arbitrary call.
 
 ## Shared encrypted redb storage
 
@@ -449,8 +449,8 @@ Existing state/configuration compatibility checks still apply.
 ## Implementation boundaries
 
 `ConfigurationStore` / `ConfigurationSession` are narrow transactional interfaces,
-not aliases for `StateStoreProvider::set_many`: a generic state store may permit
-partial writes and is not sufficient for durable configuration acceptance.
+not generic key-value writes: a store that permits partial writes is not
+sufficient for durable configuration acceptance.
 Custom session wrappers must forward request-ID generation and snapshot
 housekeeping to preserve their provider's policy. Snapshot housekeeping defaults
 to an explicit unsupported-operation error for providers that do not implement it.
@@ -459,12 +459,11 @@ to an explicit unsupported-operation error for providers that do not implement i
 transactional-registry and configuration-resolver recipes. Applications supply
 additional `ManagementResourceResolver` implementations for their providers.
 No opaque provider object is inferred from its type or serialized as a pointer.
-Existing descriptor-backed plugin factories and adapters remain available through
-Host SDK / Plugin SDK; ordinary loading remains independent (ABI 0.19; other
-major.minor layouts are rejected).
+Plugin factories come from libraries loaded or linked through the Host SDK; a
+library of any other ABI is rejected.
 
-Native source/reaction recipe declarations use `add_source_from_factory` and
-`add_reaction_from_factory`; the existing legacy object APIs remain available.
+Single recipe declarations use `add_computation_component`; preconstructed
+objects use `ComponentBatch`.
 `GraphConfigurationSnapshot::reconstructible_topology()` exports explicit
 component/resource/pipe recipes and preserves secret references, rejecting opaque
 external objects rather than inventing configuration. Host's

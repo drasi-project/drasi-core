@@ -5,7 +5,7 @@ instance, including a parent, child or grandchild, embeds the **same normal
 DrasiLib**. There is no child evaluator, remote transformer, `next` RPC, or
 cross-process Rust resource interface.
 
-The portless native service factory `drasi.host/local-child`, implementation
+The portless service factory `drasi.host/local-child`, implementation
 version `"1"` and configuration version `1`, owns a **local process**. The
 `drasi.bridge/source` and `drasi.bridge/sink` plugins are linked statically
 (`PluginLibrary::from_definition`) and carry data. Supervision relationships do not define the data-flow graph.
@@ -43,7 +43,7 @@ Additional fields:
 
 | Field | Meaning |
 |---|---|
-| `desired` | Normal `drasi_lib::management::DesiredInstance`: native topology, resource recipes, lifecycle policies and recovery assertions. |
+| `desired` | Normal `drasi_lib::management::DesiredInstance`: topology, resource recipes, lifecycle policies and recovery assertions. |
 | `plugins` | Exact native-library allowlist: `{"path":"/absolute/plugin.so","sha256":null}`. An optional SHA-256 pin is checked before loading. No directory discovery. |
 | `configuration_store` | Optional `{"key_file":"/absolute/private/key"}`. Uses existing encrypted redb management, at `state_dir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
 | `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `state_dir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Recipes name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
@@ -51,7 +51,7 @@ Additional fields:
 | `stop_stages` | Explicit ordered composition cuts, described below. |
 
 The normal Host SDK `PluginRegistry`, `HostManagementResources` recipes,
-standard native factories and public DrasiLib management APIs remain the
+standard factories and public DrasiLib management APIs remain the
 authorities. Supported middleware recipes register `map` and `relabel`; this is
 not a second component registry. Configuration persistence is **opt-in**.
 Without redb, `desired` is the startup seed on each new host. With redb, the
@@ -94,7 +94,7 @@ journal's subscriber progress. Use one resolver per instance/graph. See the
 
 ### Declaring an owned child
 
-Create a normal native component specification with:
+Create a normal component specification with:
 
 ```rust,ignore
 let child = HostConfig::empty("child", "/private/instances/child");
@@ -249,7 +249,7 @@ fabricated data-plane receipt.
 
 This proves only the configured local processing/bridge **admission** boundaries,
 not cross-instance atomic completion or external-effect rollback. A missing
-cut, unfinished external producer, partition, unhealthy instance, pending native
+cut, unfinished external producer, partition, unhealthy instance, pending
 stop or unresolved receipt returns an incomplete/error outcome and retains
 ownership. In particular, the generic host refuses to claim an independently
 owned remote producer is quiesced without an actual transport-owned sealed cut.
@@ -277,7 +277,7 @@ this watchdog through Tokio scheduling.
 This is a process-owner watchdog, **not a security sandbox or a kernel-wide
 hard process-tree fence**. A whole process suspended by the OS cannot schedule
 its watchdog until resumed; arbitrary native code can defeat a cooperative
-host's file descriptors or process groups. The policy assumes trusted native
+host's file descriptors or process groups. The policy assumes trusted
 plugins and a scheduling OS. Children in uninterruptible kernel work may take
 time to exit after `SIGKILL`; the owner retains unresolved cleanup rather than
 claiming reaping. Direct children are reaped by their supervisor. On abrupt
@@ -326,7 +326,7 @@ make build-test-plugins
 cargo test --locked --offline -p drasi-instance-host --lib --test processes -- --test-threads=1
 ```
 
-The fixture is a **real separately loaded native SDK library**, not a shell
+The fixture is a **real separately loaded plugin SDK library**, not a shell
 process or a fake data bridge. A missing library is a test failure with the
 build prerequisite. `DRASI_INSTANCE_HOST_FIXTURE` may select a built fixture.
 Tests launch the actual same host binary in separate processes and cover:
@@ -335,7 +335,7 @@ initialization failure/health; disconnected control callers; retained timed-out
 native cleanup; explicit force/reaping; crash repair and generation fencing;
 and abrupt parent death with genuinely non-yielding native grandchild work.
 An additional same-executable two-process test sends real graph changes through
-separate native bridge nodes and a native arithmetic library, stops during
+separate bridge nodes and an arithmetic library, stops during
 traffic, and compares the exact returned results against the actual sealed
 frontier before verifying clean process exit. A separate test rejects an empty
 but unsealed ingress, proves its listener remains usable, then supplies a real
@@ -349,7 +349,7 @@ has a scoped cleanup guard.
 ### Qualified Unix platforms and prepared network peer
 
 The 13 October 2026 checkpoint passed the 7 unit and 10 local process cases on
-macOS and Linux, with separately rebuilt Host/native libraries. Linux containers
+macOS and Linux, with separately rebuilt Host/plugin libraries. Linux containers
 must have an init/reaper (`podman run --init`): parent-death tests require actual
 grandchild reaping, not merely a zombie with a signal recorded. The qualification
 used Rust 1.95 on Bookworm, the checkout mounted read-only at `/workspace`, a
@@ -358,7 +358,7 @@ test fixtures also require `libclang-dev`; install build prerequisites in the
 owned qualification container, not on another user's host or container.
 
 The additional `network::durable_tls_cross_os_faults_reopen_and_independent_peer_ownership`
-case requires a prepared Linux peer with the current Host, standard native
+case requires a prepared Linux peer with the current Host, standard plugin
 library and fixture built under `/build/debug`. Publish its data/control ports
 and use the same source checkout as the macOS caller. For the qualified local
 VM arrangement, run from the macOS repository root:

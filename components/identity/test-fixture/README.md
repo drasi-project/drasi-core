@@ -1,4 +1,4 @@
-# Native test identity provider
+# Test identity provider
 
 `drasi-identity-test-fixture` publishes the hermetic identity
 provider `drasi.test/identity` (implementation `"1"`, configuration version

@@ -29,19 +29,20 @@ For an architectural explanation rather than an API reference, use the
 | `ComputationInventory` | Coherent view of the instance graph, including queries, their helpers and shared provider relationships |
 | `QueryApi` | Optional read capability for a graph-owned query's configuration, output and metrics |
 
-An instance's source/reaction objects and native query declarations are owned by
-its graph. Compatibility inspection responses are derived from its publications, not used to recover
-membership or decide removals. Ordinary component operations and any retained
-manager-style accessors are graph-backed APIs, not a second execution engine.
+An instance's components and query declarations are owned by its graph.
+Compatibility inspection responses are derived from its publications, not used
+to recover membership or decide removals. Per-kind component operations and the
+manager-style accessors in `drasi_lib::managers` are graph-backed APIs, not a
+second execution engine.
 
 `DrasiLib::get_graph().await` returns the compatibility snapshot directly.
 `component_graph()` provides a weak, read-only asynchronous view with no
 node/relationship mutation methods or runtime-instance storage.
 
 DrasiLib owns its ComputationGraph task; processing operations, including
-ordinary queries and their helpers, have independently scheduled, graph-owned
+configured queries and their helpers, have independently scheduled, graph-owned
 tasks. Mutable calls to each component remain serialized.
-Task joins and cleanup ownership survive cancelled waiters. Independent native
+Task joins and cleanup ownership survive cancelled waiters. Independent graph
 nodes can use different Tokio workers; transactional inner steps are not
 independent execution units.
 The in-process graph APIs support both single-thread and multi-thread Tokio
@@ -50,7 +51,7 @@ requirements; those are not an alternative graph engine.
 
 The separate `drasi-instance-host`, `drasi-source-bridge` and
 `drasi-reaction-bridge` packages provide normal child instances and
-native source/sink links. They do not add a child
+source/sink links. They do not add a child
 execution mode to DrasiLib. Current Unix hosting and tested link contracts do
 not imply complete platform, distributed-transaction or production-scale
 qualification; see the work inventory for remaining runtime/callback boundaries.
@@ -155,7 +156,7 @@ Source timestamps are mandatory. Count/byte limits, a reorder allowance,
 maximum residence wait, optional idle timeout and explicit late-event policies
 bound the behavior. Memory-only and atomic persistent constructors are available;
 durable outputs require lossless persistent handoff. See the
-[source-time merge guide](computation-graph-time-merge.md) for native assembly,
+[source-time merge guide](computation-graph-time-merge.md) for assembly,
 monitoring, held-event resolution and recovery limits.
 
 `TransactionTransformer` owns either a configured linear sequence whose
@@ -505,7 +506,7 @@ Construction is submitted with activation deferred, outside the instance
 lifecycle gate; activation then checks the current instance intent. A committed
 component whose startup has not completed can be stopped during realization.
 Previously running reserved owners remain protected during their cutover.
-Configuration acceptance/retirement and non-yielding native calls are not made
+Configuration acceptance/retirement and non-yielding calls are not made
 arbitrarily interruptible.
 
 `force_cancel_components(revision, selection)` is explicit scoped escalation,
@@ -539,13 +540,13 @@ cannot await asynchronous hooks or repair a plugin's unmanaged worker tasks.
 
 Shared query input admission compares source-scoped element identities using
 `effective_from`, not receipt time. Strictly older mutations warn and are skipped;
-native input progress still advances. Equal-time differences follow admitted
+input progress still advances. Equal-time differences follow admitted
 order. Duplicate inserts upsert rather than double-count, updates merge sparse
 properties, and live node/relationship collisions fail explicitly. Transactional
 deletion frontiers prevent stale resurrection after restart; they have no
 automatic time-based expiry.
 
-Native query configuration identities include these semantics (versions 5/6).
+Query configuration identities include these semantics (versions 5/6).
 An older persisted identity is rejected as `ConfigurationChanged`; explicit
 reset/rebootstrap or a separately designed migration is required, subject to
 pending-output protection. This is not a backward-compatible stored-state change.
@@ -555,7 +556,7 @@ retained output and its eviction, and current result rows. Standard index
 providers opt in with `supports_atomic_query_output()`. Their writers must share
 the index session's transaction; merely returning persistent writers is not enough.
 
-Ordinary and native pipeline queries default to direct in-memory indexes with a
+Ordinary and pipeline queries default to direct in-memory indexes with a
 no-op session controller. They do not acquire plugin-I/O task wrappers or claim
 persistent transactional state. An explicitly selected provider, archive-enabled
 memory backend, or `query_provider` override keeps its declared storage and
@@ -599,7 +600,7 @@ duplicate query results. Explicitly validated stateless paths can retain the
 original query's logical position while separately advancing both transport
 positions.
 
-The original single-owner source binding remains guarded. Shared native producers
+The original single-owner source binding remains guarded. Shared producers
 instead bind a `ConsumerProgressSet` containing the actual owners for all required
 branches. The graph checks pointer identity and the real data paths, allowing
 identity-preserving stateless intermediates but not arbitrary stateful bypasses.
@@ -683,65 +684,49 @@ Disk replay can therefore lack completion times.
 
 | Integration type | Role and limits |
 |---|---|
-| `drasi-plugin-sdk` factories | Descriptor-backed construction with retained unresolved configuration recipes |
+| `drasi-plugin-sdk` factories | Configuration-only construction of sources, bootstrap providers, transformers, sinks and services, with retained unresolved configuration recipes |
+| Provider factories | Secret stores and identity providers (static or dynamic) and index providers (static only) as graph resources |
 | `ComputationIndexProvider` | Index providers, constructed directly or from an index provider plugin, in graph-specific storage namespaces |
-
-The earlier Source/Reaction plugin model and its adapters were removed.
 
 A plugin has one lifecycle owner. Borrowing it does not permit another graph to
 initialize, start, stop, dispose, delete its resources or apply an update.
 `from_constructor` constructs once; normal restart retains that initialized object.
 Managed reconstruction requires a registered factory's explicit update plan.
-In `SourceSubscriptionOptions`,
-`borrowed_recovery` and `allow_broadcast_loss` both default to false; enabling
-either gives permission to use that behaviour, not a capability the source lacks.
 
-Descriptor factories validate kind/configuration version and available schema.
-The host must first safely load and version-check dynamic plugins. The existing
-Source/Reaction ABI is 0.19; older layouts are rejected. Recovery distinguishes
-an absent resume sequence from an explicit sequence zero. Native graph plugins
-use a different ABI family. Task-scoped secret resolution
-for in-process creation does not replace a dynamic plugin's injected resolver.
+Factories validate kind, configuration version and schema. Export does not
+recover construction recipes by reading resolved secret-bearing configuration.
+Retain original recipes and re-supply external bindings on import.
 
-Export does not recover construction recipes by reading resolved secret-bearing
-`properties()`. Retain original recipes and re-supply external bindings on import.
-The dynamic SourceProxy forwards the loaded plugin's replay capability and
-position-handle removal calls. Replay therefore depends on the actual plugin;
-dynamic loading by itself neither supplies nor rules out replay support.
+## Dynamic plugins
 
-## Native dynamic plugins
+The [plugin ABI](../../components/plugin-abi/src/lib.rs) (0.1) and the
+[plugin SDK](../../components/plugin-sdk/README.md) load sources, transformers,
+sinks and services directly into graph proxies.
 
-The [native ABI](../../components/plugin-abi/src/lib.rs) and
-[native SDK](../../components/plugin-sdk/README.md) are separate from
-the existing Source/Reaction plugin interface. ABI 0.1 loads sources,
-transformers, sinks and services directly into graph-native proxies; it does not
-translate them back into the older component model.
+Use `drasi_host_sdk::computation::load` to load one library, or `PluginLoader`
+for a directory. A library of any other ABI fails as an "unsupported plugin
+ABI"; a partial or invalid declaration is an error, never an instruction to
+interpret its memory as another ABI. Metadata, wire version, table size,
+target, schemas and capabilities are checked before instances are used.
+Artifact resolution compares the declared ABI family and the binary marker,
+independently of package versions.
 
-Use `drasi_host_sdk::computation::load` when a native library is required.
-`PluginLoader::load_all_families` shares candidate discovery with legacy loading
-and selects the family from exported symbols and validated metadata. Missing
-native symbols permit the legacy path; a partial or invalid native declaration
-is an error, never an instruction to interpret its memory as another ABI.
-Native metadata, wire version, table size, target, schemas and capabilities are
-checked before instances are used. Artifact resolution compares native ABI
-compatibility independently of the legacy SDK/core/lib Rust package versions.
-
-Native factories retain implementation/plugin versions and configuration
+Factories retain implementation/plugin versions and configuration
 schemas. `PluginComponentFactory::specification` supplies the graph definition, and
-`PluginRegistry::computation_factory_registry` combines native factories with
+`PluginRegistry::computation_factory_registry` combines factories with
 the standard graph factories. The graph owns scheduling and cancellation;
 operations cross the boundary as poll/wake/cancel handles and owned serialized
 buffers. Control notifications do not wait behind mutable data processing.
 Libraries remain loaded for the process lifetime.
 
-Native wire version 1 uses `BinaryEnvelopeCodec` and bulk MessagePack byte buffers.
+Wire version 1 uses `BinaryEnvelopeCodec` and bulk MessagePack byte buffers.
 The binary transport preserves the complete envelope and runs the same registered
 record validators; it does not strip context, lineage or recovery metadata.
 Producer-owned reply buffers remain alive during decoding and are released
 exactly once by their producer. Borrowed asynchronous inputs still require an
 owned copy. The JSON `EnvelopeCodec` is a separate v1 storage representation.
 Both codecs preserve current event-local controls separately from historical
-lineage. Build hosts and native libraries from matching sources.
+lineage. Build hosts and plugin libraries from matching sources.
 
 The SDK's optional `TransactionalComponent` interface adds a borrowed
 `HostTransactionContext`. It exposes step-local values/elements through the
@@ -750,40 +735,36 @@ rejects failed, cancelled or unfinished state requests before a step succeeds.
 Participants cannot commit, retain a usable transaction after the call, or
 schedule independent transaction work.
 
-Optional native interfaces expose query snapshot/outbox readers, source recovery
+Optional interfaces expose query snapshot/outbox readers, source recovery
 progress and explicit factory-managed updates. Factories must advertise and
 implement each capability; ABI compatibility does not grant it. Core currently
 rejects every `Rebootstrap` update plan. Arbitrary Rust provider objects do not
-cross the ABI, and safe library unloading remains unsupported. Ordinary adapters
-can coexist with native components; this does not confer durability on a volatile
-source.
+cross the ABI, and safe library unloading remains unsupported.
 
-The [native network components](../../components/network-common/NETWORK.md)
+The [network components](../../components/network-common/NETWORK.md)
 provides HTTP and gRPC sources and query-result sinks for standard Server
-performance workloads. It reuses the existing external wire contracts, not
-Source/Reaction runtime adapters. Sources mark their nonpersistent streams with
+performance workloads. It reuses the existing external wire contracts. Sources mark their nonpersistent streams with
 `GraphProducerIdentity::volatile` and `GraphProducerProgress::annotate`;
 persistent consumers still reject an unrecoverable upstream. Sinks use
 `QueryChangeCodec::row_values_to_json` for the established outward JSON
-projection without manufacturing legacy query results. Adaptive batching,
-bootstrap and source replay are not supplied by these initial network factories.
+projection without manufacturing query results.
 
 ## Configuration snapshots
 
-`snapshot_configuration()` retains the ordinary source/query/reaction API.
-For the complete user configuration, use:
+`snapshot_configuration()` returns a per-kind summary (sources, queries,
+reactions and their edges). For the complete user configuration, use:
 
 ```rust,ignore
 let snapshot = drasi.snapshot_computation_configuration().await?;
 let json = serde_json::to_string_pretty(&snapshot)?;
 ```
 
-The versioned result contains `instance` (the ordinary configuration) and
-`graph_components` (native declarations and resource recipes in the same
-ComputationGraph). Generated ordinary-query helpers are reconstructed from the
-ordinary query configuration, not duplicated in the native section.
+The versioned result contains `instance` (the query and instance configuration) and
+`graph_components` (declarations and resource recipes in the same
+ComputationGraph). Generated query helpers are reconstructed from the
+configured query configuration, not duplicated in the section.
 
-The native section includes its desired topology and a configuration entry for every
+The section includes its desired topology and a configuration entry for every
 component: submitted values before construction, captured values from the
 component getter, or an explicit unavailability reason. Factory definitions
 remain present when creation fails. Captures occur at construction and
@@ -900,7 +881,7 @@ Ignored subprocess workers need their parent drivers; an unprepared cross-OS
 peer is not network acceptance. Bounded subscribe/drop tests do not establish
 sustained DLL ownership.
 
-The native input crash matrix independently qualifies admission QoS, retained
+The input crash matrix independently qualifies admission QoS, retained
 inputs and shared journals with eager/paged RocksDB storage on both runtimes.
 Its parent drivers execute the ignored worker in fresh processes and check
 28 SIGKILL scenarios, exact accepted frames, retry identities, query progress,
@@ -922,7 +903,7 @@ Graph-specific Rust tests also cover functionality with no ComponentGraph equiva
 | Transaction sequences | Isolated values/elements, relation identity, rollback before another step consumes invalid output, standalone participation |
 | Durable reconstruction | Actual process exit before transaction commit and before/after partial fanout and delivery confirmation; real RocksDB query reset/deprovision and merger commit/handoff child deaths |
 | Independent execution and scoped force | Owned tasks on both runtime flavors; full actual-domain validation, retained interrupted-work joins, and no false interruption or wait on idle peer-control observers |
-| Native process/network hosting | Same normal DrasiLib in Unix parent/child/grandchild processes; prepared mutual-TLS macOS/Linux-VM faults, persistent reopen and independent remote ownership |
+| Process/network hosting | Same normal DrasiLib in Unix parent/child/grandchild processes; prepared mutual-TLS macOS/Linux-VM faults, persistent reopen and independent remote ownership |
 
 Preserved main tests run against ComputationGraph, not a second copy of the old
 engine. The result trace additionally pins exact Add/Update/Delete values,

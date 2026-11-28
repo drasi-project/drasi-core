@@ -66,7 +66,7 @@ HTTP source -> Arithmetic transformer -> Continuous query -> Application reactio
 | Component | Responsibility |
 |---|---|
 | HTTP source | Receives real insert/update/delete events from the dashboard. |
-| Arithmetic transformer | Doubles the integer `value` property before evaluation; uses the production native arithmetic component. |
+| Arithmetic transformer | Doubles the integer `value` property before evaluation; uses the production arithmetic component. |
 | Continuous query | Evaluates the change and produces result-row differences. |
 | Application reaction | Handles results through an in-process callback and reports completion. |
 
@@ -79,7 +79,7 @@ MATCH (n:trace_items)
 RETURN n.id AS id, n.name AS name, n.value AS value
 ```
 
-The source uses the existing native SDK and is statically registered in the host.
+The source uses the existing plugin SDK and is statically registered in the host.
 There is no separately loaded demonstration plugin.
 
 The reaction records handling, emits a structured log of result-change counts,
@@ -227,7 +227,7 @@ Unsampled contexts have no export link, and missing contexts are identified.
 > This message tells us which query results the reaction handled. Its execution
 > context connects the message to the exact handling operation in the trace.
 
-Briefly show collection/log-loss counters. An empty native-source span buffer
+Briefly show collection/log-loss counters. An empty source span buffer
 means nothing is waiting there; zero loss counters mean no reported losses.
 This is collection visibility, not an exporter-outage or saturation test.
 

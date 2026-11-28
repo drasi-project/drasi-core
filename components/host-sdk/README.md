@@ -1,19 +1,19 @@
 # Drasi Host SDK
 
-## Shared native telemetry
+## Shared telemetry
 
-The loader negotiates telemetry V2 separately from the base plugin ABI 0.1.0. Native factories bind the actual graph-owned telemetry before
+The loader negotiates telemetry V2 separately from the base plugin ABI 0.1.0. Factories bind the actual graph-owned telemetry before
 calling constructors, including service-aware construction. Opaque metric tokens
 are scoped to the binding and generation; updates call the host recorder directly
-and never enter the droppable span queue. Native log records use the selected
+and never enter the droppable span queue. Log records use the selected
 component-log destination once.
 
-Configure collection through the [library telemetry options](../../lib/README.md#shared-native-telemetry).
+Configure collection through the [library telemetry options](../../lib/README.md#shared-telemetry).
 Deferred graph resource construction also supplies an owned resource scope.
 Direct constructor/provider callers outside graph construction must enter an
 explicit `ExecutionScope::with_plugin_telemetry` binding. No factory guesses a
 global instance identity. V1/base-only plugins retain supported host observations
-while missing internal telemetry is reported; required native metric support
+while missing internal telemetry is reported; required metric support
 fails before construction. A malformed advertised V2 extension is rejected.
 
 `PluginSpanCollector` owns bounded collection, not the graph or exporter.
@@ -23,7 +23,7 @@ owned worker. Recorders and sampling callbacks must perform no network I/O or
 recursive telemetry updates.
 
 Rebuild actual libraries after SDK changes. `make test-plugin-telemetry` runs
-real native telemetry/context/logging checks and a no-OTel metrics/log profile.
+real telemetry/context/logging checks and a no-OTel metrics/log profile.
 
 ## Component lifecycle and managed updates
 
@@ -53,19 +53,19 @@ reset acknowledgement still need a graph-owned protocol; see
 
 Externally supplied objects without an update-capable recipe use explicit graph
 changes and remove/add instead. Their normal stop/disposal hooks still run.
-Native ABI **0.1.0** carries factory plans and
-retained-object updates; earlier native ABI layouts are rejected. The generic
-native adapter rejects update assessment requiring unresolved configuration
+Plugin ABI **0.1.0** carries factory plans and
+retained-object updates; earlier plugin ABI layouts are rejected. The generic
+adapter rejects update assessment requiring unresolved configuration
 references or construction-time input bindings rather than inventing values.
-Native libraries remain process-pinned: reconstructing a component is not
+Plugin libraries remain process-pinned: reconstructing a component is not
 hot-swapping its library.
 
-See the [native SDK guide](../plugin-sdk/README.md) for plugin hooks,
+See the [plugin SDK guide](../plugin-sdk/README.md) for plugin hooks,
 capability declarations, and update request types.
 
 ## Provider plugins: secret stores, identity providers and index providers
 
-Next to component and bootstrap factories, a native plugin can publish
+Next to component and bootstrap factories, a plugin can publish
 **provider factories** (`PluginDefinition::with_providers`). Each has an
 `ImplementationIdentity` (its kind, such as `drasi.file/secret-store`), a
 category (`secretStore`, `identity` or `indexes`), a configuration version and
@@ -144,7 +144,7 @@ Factories declaring `HostServices::activation_credentials` or
 concrete type `computation::IdentityResource`, for sources, transformers,
 sinks and consumers alike. Static callers can also use
 `PluginComponentFactory::create_component_with_identity(id, configuration, resource)`.
-No provider object crosses the native boundary; in-process providers are
+No provider object crosses the boundary; in-process providers are
 statically linked plugins.
 
 - **Pushed at activation**: a START (and an erasing DISPOSE) carries
@@ -163,9 +163,9 @@ A coordinated source passes its own Identity dependency to the coordinator it
 creates; the live source still receives credentials through its normal START.
 Unpaired bootstrap providers receive no identity.
 
-## Native consumer completion
+## Consumer completion
 
-Native consumer-v1 factories use the Host's existing `DeliveryRunner`, not a
+Consumer-v1 factories use the Host's existing `DeliveryRunner`, not a
 plugin-owned progress store. Programmatic construction uses
 `PluginComponentFactory::create_consumer`; graph factory specifications require exactly
 one `consumer` dependency, an `IndexBackend` resource whose handle contains
@@ -173,7 +173,7 @@ one `consumer` dependency, an `IndexBackend` resource whose handle contains
 External completion and transactional state/completion are distinct persisted
 modes; neither upgrades acceptance-only sinks or promises external exactly-once
 effects. Ordinary factories require no delivery resource and acquire no ledger.
-See the [native consumer contract](../plugin-sdk/README.md#optional-host-owned-consumer-completion)
+See the [consumer contract](../plugin-sdk/README.md#optional-host-owned-consumer-completion)
 for lifecycle, storage, retry and handler restrictions.
 
 Managed construction uses a graph-owned `IndexBackend` recipe:
@@ -187,9 +187,9 @@ cannot substitute a producer's shared transaction group for the consumer's
 own per-operation transaction. Component specifications bind this resource
 under `consumer`. Actual constructed storage must meet the requested guarantee.
 
-## Native producer consumer progress
+## Producer consumer progress
 
-Native standalone transformers and ordinary **Handled** sinks may
+Standalone transformers and ordinary **Handled** sinks may
 additionally bind an optional `input_progress` dependency. It is a `Checkpoint`
 resource containing `QuerySourceProgressResource` for that exact graph/component.
 The Host attaches `ComponentRecovery::with_volatile_input_progress`; the graph,
@@ -206,9 +206,9 @@ participant. Omitting it preserves the ordinary fast path.
 input_owner, optional_consumer_set)` provides programmatic construction.
 An upstream-facing input owner and downstream `consumer_progress` readers are
 different resources and may coexist on a transformer. Only the latter crosses
-the native interface; `input_progress` never reaches the plugin.
+the interface; `input_progress` never reaches the plugin.
 
-Native source/transformer factories advertising `consumer_progress_v1` require
+Source/transformer factories advertising `consumer_progress_v1` require
 one `consumer_progress` dependency: a `Checkpoint` resource containing the actual
 `Arc<ConsumerProgressSet>`, not names, a synthetic aggregate or a single-owner
 wrapper. Programmatic construction uses
@@ -224,10 +224,10 @@ extension, independently of unchanged base/V1/V2 tables. The Host retains
 graph-local timing resolvers, not an origin's clock or an idle completed origin.
 Imported input and reply carriers acquire bounded host leases. Producer-owned
 reply buffers retain their leases until host import or buffer release; callback
-contexts outlive outstanding native owners. Component telemetry lifetimes fence
+contexts outlive outstanding owners. Component telemetry lifetimes fence
 replacement/retirement, while release remains available for cleanup.
 
-Ordinary native operations use V3 only after an enabled timing origin binds a
+Ordinary operations use V3 only after an enabled timing origin binds a
 resolver. Disabled timing performs no timing callback or context-copy allocation.
 V1/V2-only propagation is an explicit coverage gap, not a loader downgrade or a
 business-processing failure. Host-observed terminal `Handled` calls remain
@@ -237,9 +237,9 @@ transport V3 ownership or changing their completion/durability semantics.
 
 Build the actual SDK fixture before qualification:
 `make build-telemetry-fixtures`; the
-`plugin_handled_branch_latency` test then exercises a native transformer retaining
+`plugin_handled_branch_latency` test then exercises a transformer retaining
 input across a continuation and the final source-to-sink histogram without OTel.
-An optional immutable native cursor comparator is captured separately and attached
+An optional immutable cursor comparator is captured separately and attached
 with `with_consumer_positions`. It interprets bounded source positions, not a
 generic minimum scalar, and can run while source/transformer processing is pending.
 Its opaque handle remains producer-owned; no Rust comparator or storage pointer
@@ -269,16 +269,16 @@ Declare it as a `Checkpoint` resource, with exactly `left-progress` and
 `sourceProgress` recipe for the corresponding actual component. The set is
 durable only when every member is. Bind the set to
 the producer's `consumer_progress` slot. A query binds its own member resource to
-`source_progress`; an eligible native transformer/handled sink binds it to
+`source_progress`; an eligible transformer/handled sink binds it to
 `input_progress`. Matching names alone do not establish ownership. A transformer's
 own input owner is separate from the set observing its downstream consumers.
 
-Secret-bearing native configuration uses canonical component specifications with
+Secret-bearing configuration uses canonical component specifications with
 `ConfigurationValue` references to declared configuration resources. Server's
 readable graph `config` object contains literal values; embedding a reference-like
 object there does not turn it into a reference or bypass secret validation.
 
-## Native source data inspection
+## Source data inspection
 
 The Host negotiates the optional `source_schema_v1` extension and exposes its
 actual `SourceSchemaReader` through the component's read capability. Schema reads
@@ -286,9 +286,9 @@ do not occupy `next()`'s operation slot and cannot retain a removed component
 through an inspection handle. The SDK fences activation changes and the Host
 fences proxy retirement; neither substitutes configuration metadata or an empty
 schema for a failed read. Older binaries without the extension remain supported.
-No application SQL read/write API is added to DrasiLib or the native ABI.
+No application SQL read/write API is added to DrasiLib or the plugin ABI.
 
-## Native output snapshot, replay and follow
+## Output snapshot, replay and follow
 
 The Host negotiates `output_reads_v2` and `output_follow_v2` only for factories
 that declare `output_snapshots`, `output_replays` or `output_follows`, and opens
@@ -306,7 +306,7 @@ explicit limit errors. A lease's follow acknowledges only items it
 actually returned. Providers hold only their own library's handles, released once
 when the last provider reference is dropped.
 
-## Native port format selection
+## Port format selection
 
 When a plugin factory opts in (it declares `Capabilities::port_formats` or an
 optional object `ports` configuration field), `PluginComponentFactory`
@@ -319,7 +319,7 @@ catalogue; instances are built with the resolved ports and the Host re-checks th
 constructed component's descriptor. No format is converted or defaulted. See the
 plugin SDK's "Optional per-port format selection".
 
-## Native bootstrap provider nodes
+## Bootstrap provider nodes
 
 Each loaded bootstrap factory is registered as a graph component factory,
 `PluginBootstrapNodeFactory`, with the `BootstrapProvider` role. A provider node
@@ -339,7 +339,7 @@ definitions. Optional dependencies:
 | `source_progress` | `Checkpoint` | One or more query progress owners. A session uses the owner whose query matches the request's origin consumer; durable factories require it. |
 
 A source-paired factory takes no extra slot: it must be connected to the
-`bootstrap` input of a coordination-capable native source and uses that
+`bootstrap` input of a coordination-capable source and uses that
 source's coordinator and progress owners. Construction rejects a paired
 provider whose configured `source` is not the connected source or whose
 configured `stream` is not one the connected source publishes.
@@ -352,7 +352,7 @@ provider and returns the provider's state markers to the consumer. A consumer
 with completed progress does not bootstrap again after restart. Stopping the
 node stops in-flight sessions and awaits provider cleanup.
 
-Native sources relay bootstrap sessions from their connected provider to the
+Sources relay bootstrap sessions from their connected provider to the
 requesting consumer and add the source's handover boundary. Every session,
 including one for a consumer that joins later, gets its own snapshot and
 boundary; the consumer skips live changes its snapshot covers. Only a source's
@@ -361,14 +361,14 @@ completed bootstrap, holds the live stream until the first boundary; START then
 carries `fresh_start: true` (`StartContext::fresh_start()`). Restarts and late
 joiners never pause the live stream.
 
-Native transformers that declare `quiescent_bootstrap` or `durable_bootstrap`
-bootstrap over their `bootstrap` input edges when any are connected. Native
-transformers that publish output snapshots (such as the native continuous
+Transformers that declare `quiescent_bootstrap` or `durable_bootstrap`
+bootstrap over their `bootstrap` input edges when any are connected.
+Transformers that publish output snapshots (such as the continuous
 query) expose a `snapshot` bootstrap output served from their committed output
 snapshot, so downstream queries and transformers bootstrap from them over an
 edge.
 
-## Native source bootstrap coordination
+## Source bootstrap coordination
 
 Sources negotiating `bootstrap_coordination_v1` may share their actual engine
 with a separately loaded paired bootstrap factory. This is not a SQL or general
@@ -432,7 +432,7 @@ cargo test -p drasi-host-sdk --lib bootstrap_coordination
 
 Managed graphs support shared QoS channels as well as component factories.
 `HostManagementResources::with_index_provider` registers external processing
-storage for `qos` recipes. Native factories expose their executable record
+storage for `qos` recipes. Factories expose their executable record
 schemas so persistent channels use the same validators when replaying data.
 See [pipe QoS](../../lib/docs/computation-graph-qos.md) for profiles, subscription
 retirement and the difference between durable acceptance and completed effects.
@@ -462,7 +462,7 @@ Shared domains can change after successful instance stop and a graph-held proof
 that producer output, required journal cursors and scheduled work have drained.
 Storage gates and restart protection remain held through durable acceptance.
 Initialized standalone query/transaction owners, persistent QoS journals and
-native consumers also support verified drain. Consumers use completed-ledger
+consumers also support verified drain. Consumers use completed-ledger
 evidence only after successful storage cleanup; bootstrap providers hold their
 own stopped lifecycle. Unsupported owners and unresolved obligations still
 reject ordinary changes. Explicit revision-bound loss authorization only permits
@@ -474,7 +474,7 @@ must forward `validate_transition` and `resolve_with_dependencies`.
 Load and verify libraries with the existing loader/lifecycle APIs, register
 them in `PluginRegistry`, and supply `computation_factory_registry()` to
 `DrasiLib::builder().with_component_factories(...)`. The registry includes
-standard graph factories and the loaded native implementations. DrasiLib does
+standard graph factories and the loaded implementations. DrasiLib does
 not load library paths from stored definitions.
 
 `management::HostManagementResources` provides standard resource recipes for
@@ -515,8 +515,8 @@ binding that declares a different one. Bind that same resource ID to the consume
 and its replayable source using `source_progress`. The consumer publishes its
 actual recovered state; the recipe cannot supply checkpoints, readiness or
 durability claims. Resolution creates a separate owner per instance,
-not a global cache keyed by component names. Sources across the native boundary
-must explicitly negotiate recovery-v1; native ABI compatibility is not
+not a global cache keyed by component names. Sources across the boundary
+must explicitly negotiate recovery-v1; plugin ABI compatibility is not
 recovery support. `{"kind":"queryCatalog"}` creates a catalog shared by queries
 and a result outlet through their `catalog` dependencies.
 Its `configuration` recipe can include local `secrets`; stored secrets come
@@ -530,12 +530,12 @@ restart. Missing factories remain visible as failed declarations, not silently
 removed components. See [managed configuration](../../lib/docs/managed-configuration.md)
 for acceptance, reconstruction, snapshots and mutation-boundary contracts.
 
-The ordinary `DrasiLib` facade also accepts native factory additions through
-`add_source_from_factory(addition)` and `add_reaction_from_factory(addition)`.
+The `DrasiLib` facade also accepts single factory additions through
+`add_computation_component(addition)`.
 Use `ComponentAddition::from_specification(specification, factory)` to supply
 the implementation, or `ComponentAddition::declaration(specification)` followed
 by `register_component_factory(factory)` when the implementation arrives later.
-Declare output streams and connections explicitly. Sources use the native
+Declare output streams and connections explicitly. Sources use the
 `Source` role or an explicitly source-labelled service; reactions must declare
 `ComponentSemanticKind::Reaction` on a sink or service descriptor.
 
@@ -551,7 +551,7 @@ are not automatically adopted by a configuration store.
 `examples/source-query-reaction.yaml` is the seed configuration for a complete
 Source → Query → Reaction pipeline. It is a `DesiredInstance`, DrasiLib's
 complete stored definition of an instance, generated by DrasiLib with
-`desired_configuration`. `examples/yaml_pipeline.rs` loads the named native
+`desired_configuration`. `examples/yaml_pipeline.rs` loads the named
 plugin libraries, commits the file to an empty temporary configuration store
 with `RedbConfigurationStore::initialize_if_absent`, builds the instance from
 that store, and runs it for the given number of seconds:
@@ -568,10 +568,10 @@ cargo run --offline -p drasi-host-sdk --example yaml_pipeline -- \
 ```
 
 Use `.so` or `.dll` as appropriate. The log sink prints the query's results,
-`[ADD] {"value":2}` through `[ADD] {"value":10}`. Each native component names
+`[ADD] {"value":2}` through `[ADD] {"value":10}`. Each component names
 its plugin's exact package and version and stores the plugin's full descriptor.
 
-## Native fast-path measurement
+## Fast-path measurement
 
 `examples/plugin_fast_path.rs` runs a graph with bounded host input/output and a
 separately loaded standard arithmetic transformer, on Tokio current-thread.
@@ -588,7 +588,7 @@ DRASI_ARITHMETIC_PLUGIN="$PWD/target/release/libdrasi_transformer_arithmetic.dyl
 
 Use `.so` or `.dll` as appropriate. The System-backed allocation counter measures
 **host allocations only**, not the library's separate allocator. CPU, latency,
-throughput and process RSS include native calls and plugin work. For interleaved
+throughput and process RSS include calls and plugin work. For interleaved
 baseline/current runs with separately built matching plugins:
 
 ```sh
@@ -635,12 +635,12 @@ A host uses this crate to:
 
 ## Usage
 
-### Native ComputationGraph plugins
+### Plugins
 
 Plugin-side `PluginComponent` interfaces and shared messages no longer depend on
 the runtime. This host package is where those operations become graph-owned
 components, runtime configuration schemas and actual storage/progress bindings.
-The native ABI is **0.1.0**, with wire version **1**. Rebuild native
+The plugin ABI is **0.1.0**, with wire version **1**. Rebuild plugin
 libraries against the matching SDK; binaries built for another ABI major or
 minor are rejected before any plugin callback.
 
@@ -649,14 +649,14 @@ Optional recovery-v1 source progress binds only an actual
 with the source's optional `admission` binding. The proxy retains the real local
 owner for recovery assertions while the plugin receives a bounded, revocable
 read-only capability. Progress support is an explicit capability, not a
-consequence of ABI compatibility. See the [native progress contract](../plugin-sdk/README.md#optional-read-only-source-progress).
+consequence of ABI compatibility. See the [progress contract](../plugin-sdk/README.md#optional-read-only-source-progress).
 
 Host unit tests also load a separately built, test-only SQLite replay plugin.
 `make build-test-plugins` builds it, or use
 `CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo build -p drasi-host-sdk --example recovery_fixture`.
 Set `DRASI_RECOVERY_PLUGIN` to select an explicit fixture path.
 
-The `computation` module loads native graph factories:
+The `computation` module loads graph factories:
 
 ```rust,ignore
 use drasi_host_sdk::computation;
@@ -674,23 +674,23 @@ if let Some(plugin) = computation::try_load(path)? {
 }
 ```
 
-`try_load` returns an error, **not** `None`, for partial native entry points, bad
+`try_load` returns an error, **not** `None`, for partial entry points, bad
 headers, missing metadata, incompatible versions/targets/schemas or unsupported
-capabilities. `load` requires the plugin ABI. Native libraries are pinned for process
+capabilities. `load` requires the plugin ABI. Plugin libraries are pinned for process
 lifetime, including identified candidates whose initialization fails; hot
 unloading is unsupported.
 
-Registration also includes supported native query-authoring recipe identities,
+Registration also includes supported query-authoring recipe identities,
 so exported query specifications reconstruct through the same factory registry.
-It does not choose an ordinary-query default. For ordinary builder/API queries,
+It does not choose an query default. For builder/API queries,
 explicitly pass `plugin.query_factory()?` to `with_query_factory`, or register
 that selection with `register_query_factory`. Missing or ambiguous selection is
-an error, never a linked-reference fallback. See the
+an error, never a fallback. See the
 [query plugin guide](../transformers/query/README.md).
 
-Native ABI 0.1 uses wire version 1: bounded MessagePack and bulk binary envelope
-buffers. Build native libraries and the host from matching sources; unknown
-wire versions are rejected before plugin entry. Native response buffers remain
+Plugin ABI 0.1 uses wire version 1: bounded MessagePack and bulk binary envelope
+buffers. Build plugin libraries and the host from matching sources; unknown
+wire versions are rejected before plugin entry. Response buffers remain
 producer-owned while being decoded, then are released through their callback;
 graph envelopes contain fully owned local values. JSON storage uses its own
 v1 envelope definition. Both representations preserve event-local controls,
@@ -699,7 +699,7 @@ annotations and lineage.
 `PluginComponentFactory` implements the existing `ComponentFactory` and, for explicitly
 opted-in factories, `TransactionalTransformerFactory`. Its `specification(id,
 configuration)` helper builds an exact graph recipe with plugin provenance;
-`create_component` is configuration-only. Proxies implement the real native
+`create_component` is configuration-only. Proxies implement the real
 source/transformer/sink/service interfaces. `configuration()` reads the actual
 component, not a second mutable registry. The graph publishes configuration at
 construction and successful update boundaries rather than invoking getters
@@ -708,12 +708,12 @@ the component's update capability; creation support alone is insufficient.
 Core currently rejects every `Rebootstrap` plan. The graph retains submitted
 specifications and accepted update intent for pending/failed work.
 
-The graph polls all asynchronous operations and owns cancellation. Native control
+The graph polls all asynchronous operations and owns cancellation. Control
 operations use separate callbacks rather than waiting behind mutable data calls.
 Step-scoped transaction requests are serviced inside the host's actual borrowed
 `TransactionContext`, through a revocable mailbox with no commit API. No Rust
 future, trait object, task-local, `Arc` or `Bytes` ownership crosses the C ABI.
-See the [native SDK](../plugin-sdk/README.md) for authoring,
+See the [plugin SDK](../plugin-sdk/README.md) for authoring,
 ownership, optional read/recovery/resource capabilities and their limits.
 
 `PluginLoader::load_all` opens each candidate of a directory once, returns
@@ -721,10 +721,10 @@ the loaded plugins and preserves reported loading failures; a library without
 the plugin ABI is reported as an unsupported plugin ABI.
 Verification/allowlisting must happen before this call.
 
-`PluginRegistry::register_computation_plugin` retains native factories under a
+`PluginRegistry::register_computation_plugin` retains factories under a
 family/version-qualified registration identity. The graph factory registry and
 optional transactional transformer registry can then be obtained from that
-same host registry. Native metadata exposes each factory's role, ports, schemas,
+same host registry. Metadata exposes each factory's role, ports, schemas,
 configuration version and actual capabilities.
 
 ### Loading plugins

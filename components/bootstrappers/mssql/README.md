@@ -1,10 +1,10 @@
-# Native SQL Server bootstrap providers
+# SQL Server bootstrap providers
 
 **Live SQL Server qualification is explicitly deferred by the user (CW-78);
 this family is verified by unit tests and database-free Host checks only.**
 
 One bootstrap-role crate exports two explicit factories, both through the real
-static SDK and the native ABI 0.1 dynamic library:
+static SDK and the plugin ABI 0.1 dynamic library:
 
 | Factory | Permissions and behavior |
 |---|---|
@@ -13,7 +13,7 @@ static SDK and the native ABI 0.1 dynamic library:
 
 Both declare their bootstrap output, which the graph checks when the
 provider's edge binds; see the
-[native bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 
 ## Configuration
 
@@ -30,7 +30,7 @@ declare the protocol.
 `drasi.mssql/snapshot` takes one flat camelCase object: optional `labels` (an
 upper bound on the tables read) and optional `stopTimeoutMs` (how long `stop`
 waits for snapshot cleanup, default `30000`), beside **the same settings the
-native source accepts** (see the source's
+source accepts** (see the source's
 [CONFIGURATION.md](../../sources/mssql/CONFIGURATION.md)) except
 `barrierTable`, which it refuses. `tables` must be explicit. `password` is the
 only secret; the standalone snapshot uses `user` and `password` (no activation

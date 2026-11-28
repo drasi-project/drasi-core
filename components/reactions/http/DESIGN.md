@@ -1,6 +1,6 @@
-# Native HTTP sinks: design
+# HTTP sinks: design
 
-`drasi-reaction-http` provides two native ComputationGraph factories.
+`drasi-reaction-http` provides two ComputationGraph factories.
 This document describes how they work. [CONFIGURATION.md](CONFIGURATION.md)
 lists every setting and how to operate them.
 
@@ -9,7 +9,7 @@ lists every setting and how to operate them.
 | `drasi.network/http-sink` | `Component::Sink` (plain `PluginSink`) | `Handled` |
 | `drasi.network/http-delivery` | `Component::Consumer` (`ConsumerMode::External`) | `Consumer/External` through the host `DeliveryRunner` |
 
-Both have implementation version `1`, configuration version `1` and native
+Both have implementation version `1`, configuration version `1` and plugin
 ABI 0.1, and both consume the standard `GraphChangeCodec` schema on their `in`
 port from any producer: a source, a transformer or a query
 ([sink input contract](../REACTION-INPUT.md)). The HTTP sink is the plugin's first
@@ -133,7 +133,7 @@ may cover a different run than before; deduplicate per change using the
 
 ## Batching
 
-With `adaptive` and `batchEndpoint`, the factory advertises native host
+With `adaptive` and `batchEndpoint`, the factory advertises host
 batching (`HostServices::sink_batching`). The host collects inputs and timers within
 `SinkBatching` (`maxBatchBytes`, at most `min(adaptive.maxBatchSize, 1024)`
 inputs, the adaptive operation count and delay) and calls `handle_batch`. The
@@ -190,7 +190,7 @@ deadlines. A Drain stop waits for the in-flight delivery, which is bounded by
 `outputTemplates.routes` (keyed by output alias, or its last dotted segment)
 and `outputTemplates.defaultTemplate` select, per operation (`added`,
 `updated`, `deleted`), a body `template`, `url`, `method` and `headers`. Every
-template string is compiled once at construction by the shared native template
+template string is compiled once at construction by the shared template
 engine (`drasi-template-common`); a helper call must name one
 of `if`, `unless`, `each`, `with`, `lookup`, `raw`, `log`, `eq`, `ne`, `gt`,
 `gte`, `lt`, `lte`, `and`, `or`, `not`, `len` or `json`; partials and decorators
@@ -199,7 +199,7 @@ are rejected. Template headers may not name the reserved headers (HS-07).
 Rendering a change never falls back (D-5): a failing body, URL or header
 template, a rendered URL off the base origin, an invalid rendered header value,
 a batch item that does not render JSON, or an oversized body is a per-change
-error for the failure policy. Rendering is strict, as in every native sink: a
+error for the failure policy. Rendering is strict, as in every sink: a
 missing field is a render failure, not empty text as in the legacy reaction.
 Values are not HTML-escaped (the legacy reaction escaped `{{x}}`); use
 `{{json x}}` for a JSON value.
@@ -330,7 +330,7 @@ Deliberate changes (D-9, breaking; no migration of existing deployments):
   `successStatusCodes` fails.
 - **Failure handling:** legacy dropped permanent "poison" events and advanced
   its checkpoint, and fell back to the default body when a template failed.
-  Native `strict` fails the input for every undelivered change; only `skip`
+  The plugin's `strict` fails the input for every undelivered change; only `skip`
   drops, and it logs each drop.
 - **Retries:** jittered, budgeted and `Retry-After`-aware, instead of three
   fixed attempts.

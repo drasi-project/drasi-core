@@ -76,7 +76,7 @@ scenario. Sampling Never and tracing Off do not disable these measurements.
 The runner automatically verifies pause/queue/release behavior and resets before
 leaving the UI live. Reset releases the gate, awaits actual handling, deletes
 only dashboard-owned nodes, and captures a new observation baseline. Cumulative
-metrics, native log history, prepared fan-out nodes, and manually inserted data
+metrics, log history, prepared fan-out nodes, and manually inserted data
 are not erased. Source acceptance is not handling or durable exactly-once delivery.
 HTTP action failures are reported explicitly; an uncertain transport failure may
 require restarting the disposable experiment rather than blindly retrying.
@@ -336,10 +336,10 @@ Open **http://127.0.0.1:19091** for the dashboard:
 
 Jaeger remains at **http://127.0.0.1:16689**, service **`drasi-observability-demo`**.
 The host exposes Prometheus text at **http://127.0.0.1:19091/metrics** and
-structured native logs at **http://127.0.0.1:19091/logs**. No additional metrics
+structured plugin logs at **http://127.0.0.1:19091/logs**. No additional metrics
 container, scraper, or global recorder installation is required.
 
-**Press Ctrl-C when finished.** The application stops its producers, drains native
+**Press Ctrl-C when finished.** The application stops its producers, drains
 span collection and logs, and shuts down its host exporter. The
 runner removes only its own containers and anonymous volumes. It refuses to
 replace existing containers or use occupied ports.
@@ -425,7 +425,7 @@ latency pipeline has two sinks and thirteen Debug spans; optional PostgreSQL has
 eleven Debug spans and no arithmetic transformer.
 
 This follows [computation_runtime](../computation_runtime.rs), statically hosting
-the native SDK sources. There is no separately loaded demo inspector or synthetic
+the plugin SDK sources. There is no separately loaded demo inspector or synthetic
 inspection work. The final application callback records actual handling and logs
 safe result-change counts.
 
@@ -455,7 +455,7 @@ Useful framework measurements:
 | `drasi.queue.depth` | `drasi_queue_depth` | Pending deliveries per physical queue |
 
 The host owns the metric recorder and OTel batch processor. Metrics are not
-sampled with traces and are applied outside the bounded native-source span queue.
+sampled with traces and are applied outside the bounded source span queue.
 The readable component logs show the query ID, total handled result changes,
 and nonzero added/updated/deleted counts; the raw log API retains all fields.
 

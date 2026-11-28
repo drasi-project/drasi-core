@@ -1,13 +1,13 @@
-# Native MySQL source: design
+# MySQL source: design
 
 `drasi-source-mysql` streams MySQL row-based binary logs into a
-ComputationGraph. It is a native plugin (ABI 0.1) with seven factories, each at
+ComputationGraph. It is a plugin (ABI 0.1) with seven factories, each at
 implementation and configuration version `1`. The replication engine lives in
 `drasi-mysql-common`: the owned MySQL protocol and
 authentication (`mysql_native_password`, `caching_sha2_password`), TLS
 (`native-tls`, including client certificates), the catalog reader, the binlog
 decoder, key and value mapping, bounded transaction assembly, the cursor
-binding, the DDL policy and the worker. The native MySQL bootstrap providers
+binding, the DDL policy and the worker. The MySQL bootstrap providers
 and the in-process wrapper in `drasi-source-mysql` use the same engine. None
 depends on `drasi-lib`, and only the stored-procedure sink (`storedproc`
 feature) compiles `mysql_async` and rustls.
@@ -342,10 +342,10 @@ SDK has no metric facility yet (Source X-07).
   checkpoints are not read.
 - Whole-transaction and consumer-progress modes, coordinated snapshots, and
   retained-history verification.
-- The legacy source ignored DDL entirely; the native source ignores unrelated
+- The legacy source ignored DDL entirely; the source ignores unrelated
   DDL and fences only changes to bound facts.
 - The legacy heartbeat default (30 s) and automatic `serverId` are kept; the
-  native source derives `serverId` from a SHA-256 of the component ID.
+  source derives `serverId` from a SHA-256 of the component ID.
 - Values are decoded strictly (invalid text in a column's character set
   fails instead of being replaced).
 - A keyless table no longer falls back to a column named `id`; it needs

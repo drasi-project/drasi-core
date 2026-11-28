@@ -1,6 +1,6 @@
-# Native network shared helpers
+# Network shared helpers
 
-This crate holds the code shared by the native HTTP, gRPC and OpenTelemetry components. It
+This crate holds the code shared by the HTTP, gRPC and OpenTelemetry components. It
 contains no component implementation, plugin export or registered factory.
 
 | Module | Feature | Contents |
@@ -24,11 +24,10 @@ server for components that serve clients. The default feature set has no
 HTTP or gRPC dependencies.
 
 HTTP message types and conversion come from `drasi-http-common`; gRPC protocol
-types come from `drasi-grpc-common`. None of these helpers depend on an
-ordinary source or reaction implementation.
+types come from `drasi-grpc-common`.
 
 Applications should depend on the [individual component crates](../PLUGINS.md).
 For the shared admission and delivery contracts, see the
-[network protocol guide](NETWORK.md); for what production native components
-must implement, see the [native source standard](../sources/SOURCE-GUIDE.md)
-and the [native sink standard](../reactions/REACTION-GUIDE.md).
+[network protocol guide](NETWORK.md); for what production components
+must implement, see the [source standard](../sources/SOURCE-GUIDE.md)
+and the [sink standard](../reactions/REACTION-GUIDE.md).

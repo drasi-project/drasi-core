@@ -8,7 +8,7 @@ drasi-lib = { workspace = true, features = ["test-support"] }
 ```
 
 `drasi_lib::test_support::QueryTestControl` supplies an independent physical
-eligibility clock for an ordinary query added with `DrasiLibBuilder::with_query`.
+eligibility clock for a configured query added with `DrasiLibBuilder::with_query`.
 Attach it before building:
 
 ```rust,ignore
@@ -76,7 +76,7 @@ gates and await lifecycle cleanup, including shutdown. Controls do not introduce
 force-cancellation or bypass cleanup. Processing failures are returned with their
 causes, not reported as successful drains.
 
-Ordinary queries stay in the instance's shared `ComputationGraph`. Failure
+Configured queries stay in the instance's shared `ComputationGraph`. Failure
 observation is bound to the actual query generation and its immediate peers,
 not unrelated queries in that graph. Reconstructing or restarting a query
 rebinds observation through the existing graph lifecycle.
@@ -88,8 +88,8 @@ Stop/restart preserves the control clock. Rebuilding the library requires a new
 control. Controls do not change configuration hashes, query identities, output
 generations, storage formats, transaction deduplication or recovery policy.
 
-The feature supports ordinary builder-owned managed queries only. It does not
-add a direct native component control API or a retained-history migration API.
+The feature supports builder-owned managed queries only. It does not
+add a direct component control API or a retained-history migration API.
 With the feature disabled, no control state or branches are compiled. With it
 enabled but no control attached, ordinary scheduling still uses the production
 UTC clock and cadence; Tokio time pause alone does not change that clock.

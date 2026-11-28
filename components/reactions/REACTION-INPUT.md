@@ -1,6 +1,6 @@
-# Native sink input: standard graph changes from any producer
+# Sink input: standard graph changes from any producer
 
-Every native sink accepts the **default graph-change schema**
+Every sink accepts the **default graph-change schema**
 (`GraphChangeCodec::schema()`) on its `in` port. A source, a transformer and a
 continuous query publish the same records, so the same sink configuration,
 decoder and processing path serve all three. Connecting a PostgreSQL source
@@ -31,7 +31,7 @@ producer-neutral decoder. It fails clearly — never drops or defaults — for:
 * a schema other than the graph-change schema;
 * an event-local scheduling control (`SystemMetadata.control`), which is not data;
 * a query snapshot or progress-only recovery frame, which are recovery
-  controls that no ordinary native sink implements;
+  controls that no ordinary sink implements;
 * a record image that is not valid for its operation.
 
 An empty change set with no control is valid and delivers nothing.
@@ -79,7 +79,7 @@ and an alias that selects no incoming edge fails.
 ## Truthful change projection
 
 Protocols still differ, and the shared decoder does not force one body, but no
-protocol is shaped like a query result. Every native sink states, per change:
+protocol is shaped like a query result. Every sink states, per change:
 
 | Field | Meaning |
 |---|---|
@@ -120,7 +120,7 @@ before image when the evaluator has one and otherwise states none.
 
 ## Materialization owner
 
-Native sinks are stateless. They transmit changes truthfully and never keep a
+Sinks are stateless. They transmit changes truthfully and never keep a
 second copy of the table. Whoever already owns row state applies the changes:
 the `@drasi/react` client applies `ADD`/`REPLACE`/`PATCH`/`DELETE` to its
 identity-keyed rows. A patch with no base row is an explicit retryable
@@ -140,8 +140,8 @@ element is a no-op.
 | `drasi.postgres/storedproc`, `drasi.mysql/storedproc`, `drasi.mssql/storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | `Handled` after the commands complete; PostgreSQL may also use transactional delivery |
 | `drasi.bridge/sink` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
 
-The legacy query reactions (`ReactionService`, query-only SSE/HTTP reactions)
-keep their query-result wire. Native sinks do not use it.
+Sinks do not use the query-result wire of the retired legacy reactions
+(`ReactionService`, query-only SSE/HTTP reactions).
 
 PostgreSQL and MySQL live qualification against the new shapes is pending final
 qualification. SQL Server is compile- and unit-tested only; its live

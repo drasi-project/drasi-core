@@ -1,4 +1,4 @@
-# Native Rego policy transformer
+# Rego policy transformer
 
 `drasi-transformer-policy` provides `drasi.standard/policy`
 (implementation `"1"`, configuration version `1`). It evaluates user-supplied
@@ -12,8 +12,8 @@ decision record per input. Both `in` and `out` use the standard
 cargo build -p drasi-transformer-policy --features dynamic-plugin
 ```
 
-Load the resulting native library through the Host SDK, or use `plugin()` /
-`PolicyFactory` for native SDK registration. Nothing is fetched at runtime:
+Load the resulting plugin library through the Host SDK, or use `plugin()` /
+`PolicyFactory` for plugin SDK registration. Nothing is fetched at runtime:
 policies, data and the entrypoint are all configuration.
 
 ## Configuration

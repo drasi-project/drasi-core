@@ -1,7 +1,7 @@
-# Native MySQL stored-procedure sink: design
+# MySQL stored-procedure sink: design
 
 `drasi.mysql/storedproc` (crate `drasi-reaction-storedproc-mysql`,
-implementation `1`, configuration version `1`, native ABI 0.1) calls MySQL
+implementation `1`, configuration version `1`, plugin ABI 0.1) calls MySQL
 stored procedures for standard graph changes from any source, transformer or
 query. It is an **external consumer** of the host `DeliveryRunner`
 (`ConsumerMode::External`) with a **destination cursor**: each operation's
@@ -181,7 +181,7 @@ without Stop and Start (SP-03).
 
 ## Templates
 
-Compiled once at construction by the shared native template engine
+Compiled once at construction by the shared template engine
 (`drasi-template-common`, `ParameterTemplate`) under its
 parameter-only rule: every value
 is a `{{param <path>}}` rendered as `?`; plain `{{x}}`, raw `{{{x}}}`, other
@@ -270,7 +270,7 @@ an in-flight operation and orphan this owner's rows. Remove the component
 
 ## Differences from the legacy reaction
 
-| Legacy (`reactions/storedproc-mysql`) | Native |
+| Legacy (`reactions/storedproc-mysql`) | Plugin |
 |---|---|
 | Connection pool | One persistent activation session plus a control session only for KILL |
 | Command retry with backoff | Deadlocks, lock waits and lost connections are transient and the graph retries the input in place with backoff; the cursor makes retries idempotent |

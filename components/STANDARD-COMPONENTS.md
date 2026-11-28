@@ -1,6 +1,6 @@
 # Counter, mock, middleware, view, capture and arithmetic components
 
-These six [independent component crates](PLUGINS.md) supply real graph components through native ABI
+These six [independent component crates](PLUGINS.md) supply real graph components through plugin ABI
 **0.1.0**, independently of the Source/Reaction/Bootstrap ABI **0.19**.
 Earlier layouts are rejected; rebuild the host and the required libraries together.
 The package uses the workspace version; that version is not its ABI version.
@@ -107,7 +107,7 @@ checked overflow and explicit type errors. Standalone execution is volatile and
 requires complete numeric values on updates.
 
 Opted-in execution uses the existing host `TransactionTransformer`: each step
-borrows a native transaction state capability. It stores `batches`, `last_value`
+borrows a transaction state capability. It stores `batches`, `last_value`
 and previous raw elements only in that step's transaction namespace. Patches can
 merge with previous raw element state; deletes remove that state. Each output
 includes the configured batch-count property. Distinct steps can use the same
@@ -124,7 +124,7 @@ When that host container uses `SharedStorageGroup` and participating QoS pipes,
 both steps' state and the outgoing journal entries share its actual commit.
 Journal acknowledgements still follow consumer handling separately. Existing
 participants need no additional shared-storage capability for this host-owned
-arrangement, but must be built for the host's native ABI 0.1. It does not make
+arrangement, but must be built for the host's plugin ABI 0.1. It does not make
 standalone arithmetic persistent.
 
 The component supports serialized state `get/put/remove`, element
@@ -154,20 +154,20 @@ binary is an explicit failure with the build prerequisite, never a skipped test.
 
 The tests also exercise the shared family loader's path and directory discovery,
 metadata-only scan, family-qualified registry identity, category/duplicate checks,
-and graph/transaction factory registries using the actual native libraries.
-They cover exact graph outputs, a mixed native/host graph, configuration
+and graph/transaction factory registries using the actual plugin libraries.
+They cover exact graph outputs, a mixed plugin/host graph, configuration
 and topology reconstruction, lifecycle and codec rejection, independent control
 while data is pending, cancellation, and real RocksDB-backed transaction state
 isolation, error rollback, cancellation rollback and committed replay. A complete
 durable graph additionally roundtrips host-owned RocksDB/retained-store recipes
-and reconstructs its native participants and sink.
+and reconstructs its participants and sink.
 Shared-storage cases interrupt the actual commit before and after it takes effect,
 both by cancellation and abrupt child-process exit. Reconstruction retries the
 same input with one committed count per step and one acceptance in each of two
 output journals. The required crash parent checks both child exits explicitly;
 its ignored helper is not a skipped recovery scenario.
 
-Native libraries are process-pinned; hot unloading is unsupported. Update,
+Plugin libraries are process-pinned; hot unloading is unsupported. Update,
 snapshot, recovery, resource, and transaction capabilities are explicit
 per-factory contracts, not properties of every plugin using this ABI. The
 counter, stateless middleware, capture and arithmetic factories do not become

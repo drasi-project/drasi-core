@@ -16,34 +16,19 @@ The output event from one step is passed directly to the next.
 
 ## Query body
 
-Ordinary DrasiLib queries require an explicitly registered query factory. The
-normal Host/Server selection is the native query plugin; it and the retained
-linked reference constructors use `drasi-query-common` and the reusable
+DrasiLib queries require an explicitly registered query factory from the query
+plugin. The plugin uses `drasi-query-common` and the reusable
 `QueryEvaluator`, which contains
 the existing matching, change detection, projection, aggregation and middleware
 algorithms. The standalone `ContinuousQuery` API also uses that same evaluator;
 the graph does not construct a nested standalone runtime or copy query semantics.
-
-For explicitly selected linked-reference construction (not the ordinary native
-factory path):
-
-```rust,ignore
-let query = ContinuousQueryTransformer::new_configured(
-    definition,       // ContinuousQueryDefinition
-    provider,         // Arc<dyn ComputationIndexProvider>
-    QueryOptions::default(),
-    QueryExecutionSettings::default(),
-    None,             // optional middleware registry
-).await?.with_delivery_tracking();
-let results = query.results();
-```
 
 A query body owns the full index bundle, materialized rows, source checkpoints,
 result journal and scheduling state. It is not squeezed through the linear
 steps' limited key/value interface. Existing per-query middleware remains in
 that same query transaction. Memory-only query execution remains supported;
 persistent atomic recovery requires a complete atomic storage bundle.
-The native query also supports an explicitly selected persistent non-atomic
+The query also supports an explicitly selected persistent non-atomic
 publication protocol, which must not be described as one atomic commit.
 
 For the atomic profile, query state, input position, result sequence, live rows and output commit
@@ -54,24 +39,21 @@ The query drains recovered output before accepting new input, and does not
 evict unconfirmed output to make room.
 
 An optional `QuerySchedulingResource` binds an independent `QueryScheduledSource`.
-Use `with_scheduling` before starting a directly constructed query component, or
-the factory's `scheduling` resource dependency. The source observes committed
+Bind it through the query factory's `scheduling` resource dependency. The source observes committed
 due work through a read-only view and emits typed notifications. Schedule changes
 commit with the query state; removing due work, reevaluating it and storing the
 result commit together. Notifications never destructively remove scheduled work.
 
-Direct linked-reference construction opts into pending-output tracking and replay with
-`with_delivery_tracking()`. The registered query factory enables this
-automatically. A query is not an ordinary linear step and cannot be nested
+The query factory enables pending-output tracking and replay. A query is not an ordinary linear step and cannot be nested
 into a transaction container.
 
-Native non-query transformers may negotiate `scheduled_processing` through
+Non-query transformers may negotiate `scheduled_processing` through
 their existing indexed-processing resource. Request/replace/cancel and explicit
 claim/completion enlist in that actual transaction; deadline observations
 publish only after commit. Its qualified RocksDB profile requires persistent
 checkpoints and process-restart durability, rejects no-op/non-atomic storage,
 and does not create another transaction owner or scheduler task. See the
-[native SDK](../../components/plugin-sdk/README.md).
+[plugin SDK](../../components/plugin-sdk/README.md).
 
 ## Transaction behaviour
 
@@ -116,9 +98,9 @@ graph-owned; each participating QoS pipe also declares that resource using
 `with_shared_storage`. Capacity reservations happen before processing and never
 hold the storage transaction while waiting. Journal appends and receipts join
 the existing producer commit; subsequent forwarding reuses the receipts.
-Native transaction participants inside that host container use the same commit
-through their existing state mailbox; no ABI extension or native storage handle
-is needed. This does not upgrade standalone native transformers or external sinks.
+Transaction participants inside that host container use the same commit
+through their existing state mailbox; no ABI extension or plugin storage handle
+is needed. This does not upgrade standalone transformers or external sinks.
 See [construction and limits](computation-graph-qos.md#shared-produceroutput-commits).
 
 Quiesced producer stop preserves journal delivery. Aborting active storage

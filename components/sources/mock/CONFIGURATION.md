@@ -1,4 +1,4 @@
-# Native mock source: configuration
+# Mock source: configuration
 
 ## `drasi.standard/mock`
 

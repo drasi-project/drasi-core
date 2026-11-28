@@ -1,7 +1,7 @@
-# Native computation contracts
+# Computation contracts
 
 Shared identifiers, envelopes, schemas, message codecs and component interfaces
-belong here rather than in the query runtime. Both the host and native plugins
+belong here rather than in the query runtime. Both the host and plugins
 use the same definitions and encoding implementations.
 
 There is no graph executor, query evaluator, language parser or storage backend
@@ -10,7 +10,7 @@ contract; query-specific metadata is optional for generic graph consumers.
 Shared graph values and the canonical `ComponentId`/`ComponentName` types come
 from `drasi-core-types`.
 `QueryJoinConfig` and `QueryJoinKeyConfig`, their validation, and semantic-order
-normalization are shared by ordinary and native query factories. They convert to
+normalization are shared by DrasiLib's query authoring and the query plugin. They convert to
 the existing Core join models; join matching and indexing do not live here.
 Owned-worker helpers use the caller's Tokio runtime and do not create an executor.
 `OperationFailures` preserves all typed operation/cleanup causes without requiring
@@ -21,7 +21,7 @@ transaction ownership or a copied progress registry.
 The former `QuerySnapshot` alias has been removed.
 
 The runtime remains responsible for graph membership, actual storage ownership,
-query processing and recovery. Native plugins use explicit host capabilities,
+query processing and recovery. Plugins use explicit host capabilities,
 not concrete runtime objects.
 
 The `telemetry` module defines observation catalogues, stable scopes, profiles,
@@ -38,15 +38,15 @@ Persistence entries describe supported framework observations, not engine
 statistics. Checkpoint lag requires known, compatible query/checkpoint progress;
 unsupported values are absent rather than zero. `TelemetryLifetime` supplies
 shared revocation, and `LocalMetricBinding` supplies generation-local counter
-accounting for static emitters and native Host SDK callbacks. Cloned/re-registered
+accounting for static emitters and Host SDK callbacks. Cloned/re-registered
 handles share the same local total; absolute updates become host increments.
 Retirement resets registered custom gauges and rejects stale updates.
 
 Bounded span/log/metric records are transport data, not Rust ABI layouts.
-`PluginTelemetry` is a local integration interface; the native SDK translates it
-to the separately negotiated telemetry ABI. Native span collection and metric
+`PluginTelemetry` is a local integration interface; the plugin SDK translates it
+to the separately negotiated telemetry ABI. Span collection and metric
 updates do not require the optional OTel adapter. With `otel-context`,
-`OpenTelemetrySpanProcessor` lets native completed records and
+`OpenTelemetrySpanProcessor` lets completed records and
 ordinary host spans share one host processor without replacing IDs/timestamps.
 
 The host owns one `MetricRegistrationContext` per recorder and shares its clones
@@ -73,9 +73,9 @@ on the receiving side.
 `HandledBranchTracker` is a backend-neutral implementation of host-owned timing
 state, created once per graph only when explicitly enabled. It supports bounded origin/lease/branch
 records, idempotent required-row completion, once-only branch success, and cleanup
-after the last live lease without age-based expiry. Native ownership APIs return
+after the last live lease without age-based expiry. Ownership APIs return
 opaque owner/lease identities; clocks and Rust objects never become transport
-payloads. Acquisition and release must be balanced separately from the native
+payloads. Acquisition and release must be balanced separately from the
 callback context's own retain/release lifetime.
 
 The default bounds are 16,384 accounting records and 8 MiB of record/key/row data.
@@ -94,7 +94,7 @@ acceptance, administrative forwarding, progress confirmation and acknowledgement
 are not completion. The host starts at framework source publication/admission,
 not a persisted event timestamp or a source's polling wait.
 
-Native timing uses separately negotiated telemetry V3 frames and host callbacks.
+Timing uses separately negotiated telemetry V3 frames and host callbacks.
 V1/V2/base tables and event/persisted codecs stay unchanged. Imported carriers
 acquire host leases; reply buffers retain them until the receiving host has
 imported them or released the buffer. Never substitute native clocks. Capability
@@ -144,11 +144,11 @@ graph/instance IDs and business-record namespaces remain their own identifiers.
 
 JSON `EnvelopeCodec` and MessagePack `BinaryEnvelopeCodec` use format **3**.
 Both reject previous formats, including envelopes without component annotations.
-Use fresh persisted state and matching native libraries; there is no name-to-ID
+Use fresh persisted state and matching plugin libraries; there is no name-to-ID
 conversion or migration reader.
 
 `ConfigurationConstraint` supplies validated, inline JSON Schema constraints for
-identity-bearing nested settings. Native configuration admission, graph admission,
+identity-bearing nested settings. Configuration admission, graph admission,
 and discovery use the same constraint. Execution inputs contain UUIDs only;
 assigned query authoring inputs retain explicit name and ID reference forms.
 Schema references and base URIs are rejected; configuration validation performs no

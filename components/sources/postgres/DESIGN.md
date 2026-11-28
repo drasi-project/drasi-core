@@ -1,7 +1,7 @@
-# Native PostgreSQL source: design
+# PostgreSQL source: design
 
 `drasi-source-postgres` streams a PostgreSQL logical-replication
-publication (pgoutput, protocol 1) into a ComputationGraph. It is a native
+publication (pgoutput, protocol 1) into a ComputationGraph. It is a
 plugin (ABI 0.1.0) with four factories, each at implementation and
 configuration version `1`. Connection handling, SCRAM, TLS, pgoutput
 decoding, key mapping, bounded transaction assembly, slot management and the
@@ -250,7 +250,7 @@ timestamps; dates, times, JSON, UUID and bytea as strings; arrays untyped).
 
 ## Differences from the legacy source
 
-| Legacy | Native |
+| Legacy | Plugin |
 |---|---|
 | Per-field `ConfigValue` references | One secret field (`password`) plus activation credentials |
 | Create-or-reuse slot by name, default `drasi_slot` | Explicit managed or external ownership; managed names are derived |
@@ -264,10 +264,11 @@ timestamps; dates, times, JSON, UUID and bytea as strings; arrays untyped).
 | Plaintext replication stream | Verified TLS |
 | PostgreSQL 10+ | 13+ |
 
-## Consumers still on the legacy source
+## Consumers to convert
 
-These configurations outside this crate still use the ordinary PostgreSQL
-source and need converting to a native factory and its progress binding:
+These configurations outside this crate still use the legacy PostgreSQL source
+and need converting to a factory and its progress binding (Drasi Server and its
+tutorials move in phase 2):
 
 - Server `examples/configs/02-sources/postgres-cdc-complete.yaml` (one source
   feeding three queries: use `drasi.postgres/shared-changes`).

@@ -1,6 +1,6 @@
-# Native SQLite source: design
+# SQLite source: design
 
-`drasi-source-sqlite` is a native ComputationGraph source (ABI
+`drasi-source-sqlite` is a ComputationGraph source (ABI
 0.1.0) that owns one SQLite connection. Every write that reaches the database
 through the source (its REST API, or a Rust `SqliteHandle` when the crate is
 linked) runs on that connection, under an authorizer, and is captured by
@@ -65,7 +65,7 @@ fails. The authorizer denies every application statement that names a
 `__drasi_` object; REST never lists them; `initSql` may not touch them.
 
 A file holds at most one journal. A non-journal factory refuses to start on a
-file that has a journal ("native SQLite cannot disable replay on a
+file that has a journal ("SQLite cannot disable replay on a
 journal-owned database"); remove the journal source with erase first.
 
 Replay modes open the file with `journal_mode=DELETE`,
@@ -398,9 +398,9 @@ through a loaded library.
 
 ## Differences from the legacy source
 
-| Legacy (`drasi-source-sqlite`) | Native |
+| Legacy (`drasi-source-sqlite`) | Plugin |
 |---|---|
-| Ordinary Source-plugin ABI; hostname allowed for REST host | ComputationGraph ABI 0.1.0; literal IP |
+| Legacy Source-plugin ABI; hostname allowed for REST host | ComputationGraph ABI 0.1.0; literal IP |
 | Nested snake_case configuration | Flat camelCase, defaults for every bound |
 | Unauthenticated REST, unbounded `GET /api/tables/{table}` | Optional bearer/TLS, body and time limits, paging |
 | Arbitrary SQL, DDL and transaction callbacks through Rust APIs | REST, `/api/sql` (authorizer applies) and `initSql`; Rust handle when linked |

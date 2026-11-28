@@ -1,23 +1,23 @@
-# Native PostgreSQL bootstrap
+# PostgreSQL bootstrap
 
 `drasi-bootstrap-postgres` is a bootstrap-only library. Its factories
-use implementation/configuration version `1` through the native bootstrap
+use implementation/configuration version `1` through the bootstrap
 extension of ComputationGraph ABI `0.1.0`. It does
 not register a dummy processing component or start a separate graph or service.
 
 | Factory | Use case | Progress and state |
 |---|---|---|
 | `drasi.postgres/snapshot` | Standalone read-only table snapshot, including for another live source or a memory query | No replication role, publication, slot, source-progress binding or CDC watermark |
-| `drasi.postgres/coordinated-bootstrap` | Initial state plus gap-free native complete-transaction CDC | Actual persistent query owner and atomic handover state |
+| `drasi.postgres/coordinated-bootstrap` | Initial state plus gap-free complete-transaction CDC | Actual persistent query owner and atomic handover state |
 | `drasi.postgres/coordinated-row-bootstrap` | Initial state plus gap-free ordinary per-row CDC | The same persistent ownership, with row-position watermarks |
 | `drasi.postgres/shared-row-bootstrap` | Per-query snapshots and one shared configured-slot row source, including memory queries and late enrollment | Actual query owner; no fabricated persistent state or ownership of the configured slot |
 | `drasi.postgres/shared-transaction-bootstrap` | Per-query snapshots and one shared configured-slot whole-transaction source | Actual atomic persistent transaction-query owner; distinct whole-commit boundary, no ownership of the configured slot |
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
-[native bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 The coordinated and shared factories are **paired**: they take no
-configuration, and the native PostgreSQL source's coordinator opens their
+configuration, and the PostgreSQL source's coordinator opens their
 providers from the source's own identity, stream, settings (including its
 publication, tables, keys and slot ownership) and current activation
 credentials. Each source mode declares its own coordination protocol
@@ -37,7 +37,7 @@ reference), `sslMode` (`prefer`), optional `tlsCaPem`, explicit `tables`,
 optional `tableKeys` (`[{"table": "...", "keyColumns": [...]}]`), and positive
 `maxTables` (256), `maxProtocolBytes` (16 MiB), `ioTimeoutMs` (30000) and
 `maxDurationMs` (300000). The connection, TLS and key options are published
-from the same definition as the native source's
+from the same definition as the source's
 (`drasi_postgres_common::replication::definition`), so they carry the source's
 descriptions, defaults and allowed values; an unknown key at any level
 (including the retired nested `settings` object and snake_case names) is
@@ -52,7 +52,7 @@ The provider uses a normal PostgreSQL connection, REPEATABLE READ/READ ONLY and
 bounded server-cursor fetches. A SELECT-only role works with `wal_level=replica`.
 Domain base types, SQL NULL, arrays and the existing compact-JSON-text mapping
 reuse the shared PostgreSQL decoder. Primary/configured keys use the same stable
-native identities as CDC. Keyless tables are still readable: their rows receive
+identities as CDC. Keyless tables are still readable: their rows receive
 distinct snapshot-local UUID identities with a warning, not a fabricated stable
 key or replay guarantee.
 
@@ -130,7 +130,7 @@ new snapshot. Healthy persistent completion reuses its actual cursor.
 Incomplete persistent initialization still requires the configured explicit
 recovery policy, not silent state erasure. Non-Ready preparation is retryable
 after that reset; duplicate Ready preparation/snapshot operations and cancelled
-state remain fenced by the native lifecycle and cleanup guards.
+state remain fenced by the lifecycle and cleanup guards.
 
 Late enrollment replaces the real `ConsumerProgressSet` through Core
 reconciliation, drains previously accepted inputs, and keeps the source stopped
@@ -227,9 +227,7 @@ make build-test-plugins
 cargo test -p drasi-source-postgres --test live_transactions
 ```
 
-The legacy `BootstrapProvider` callback remains available for unconverted
-consumers. The native standalone factory supplies its independent read-only use
-case; it does not reinterpret the callback's per-row handover format.
+The standalone factory supplies an independent read-only use case.
 `shared-row-bootstrap` supplies configured-slot multi-query and no-store memory
 initialization through the actual owner/group contract, not through standalone
 SELECT or the old managed-slot format. `shared-transaction-bootstrap` supplies

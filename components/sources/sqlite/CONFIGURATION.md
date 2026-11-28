@@ -1,4 +1,4 @@
-# Native SQLite source: configuration
+# SQLite source: configuration
 
 Every factory takes one flat camelCase object. Unknown fields, nested
 objects from the previous format and fields of another factory's mode are

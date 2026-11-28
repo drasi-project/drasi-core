@@ -18,7 +18,7 @@ format for `ComponentId`, and the same nonempty/name constraints used by
 keys, data namespaces, and framework metadata.
 
 The existing implementations are shared rather than copied. `drasi-core` exposes
-the same types through its existing model and value paths, while native component
+the same types through its existing model and value paths, while component
 contracts can use them without depending on the query engine. The query AST
 dependency supplies data definitions for expression-valued results, not a parser
 or evaluator.
@@ -73,7 +73,7 @@ available here without the evaluator. `ResultKey` retains the evaluator's exact
 numeric grouping equality and hashing rules; `DataValue` equality and hashing
 are separate and bitwise. Element-index join configuration carries the join
 definitions and matching slot numbers; predicates and path topology remain with
-the evaluator. These interfaces do not provide a native
+the evaluator. These interfaces do not provide an
 indexed-storage service or prove shared transaction ownership.
 
 Engine-dependent value tests remain in `drasi-core`; run those together with

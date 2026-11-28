@@ -1,4 +1,4 @@
-# Native query transformer
+# Query transformer
 
 Run the Cargo commands below from the Core repository root. Before testing
 loaded plugins, run `make build-test-plugins` to prepare matching staged libraries.
@@ -10,7 +10,7 @@ implicit query factory or fallback evaluator. The optional `language` is
 `cypher` (default) or `gql`.
 
 `drasi.query/indexed` requires `query` and a host-provided
-`processing` resource. The ordinary-query adapter supplies the actual selected
+`processing` resource. The query factory adapter supplies the actual selected
 index provider. In-memory providers use the explicitly volatile profile and
 retain their evaluator and state across healthy stop/start. Persistent providers
 use atomic publication by default, requiring a proven atomic result domain and
@@ -22,7 +22,7 @@ existing provider as `bootstrap`; initialization is durable and remains hidden
 until the provider finishes and its completion state and watermarks commit.
 Simple, grouped, minimum-aggregate, GQL and relationship queries run through
 the loaded library. Archive queries use the actual provider's archive index.
-The Host SDK registers this factory for ordinary queries as
+The Host SDK registers this factory for configured queries as
 `drasi.query/continuous`.
 
 A query is a stateful transformer. The component is the SDK's
@@ -34,7 +34,7 @@ the Core evaluator and its indexes, result projection, scheduled futures and
 its query read API. It uses the query definition and Core builder
 configuration in `drasi-query-common`.
 
-The indexed profile supports ordinary query creation/replacement/removal,
+The indexed profile supports configured query creation/replacement/removal,
 bootstrap, archives, synthetic joins, input-local middleware, scheduled work,
 test clocks, snapshots, retained history, subscriptions and reactions.
 Persistent non-atomic publication uses the existing pending-publication and
@@ -43,7 +43,7 @@ Output gauges, logical sequence counters and operation timings use the existing
 library metrics. Recovery consumers can read the canonical state after completed
 stop, without restarting the evaluator or reopening ordinary read services.
 
-## Registering ordinary queries
+## Registering the query factory
 
 The host explicitly chooses the implementation. For a separately built stock
 query library:
@@ -62,7 +62,7 @@ async fn build(path: &std::path::Path) -> anyhow::Result<DrasiLib> {
 ```
 
 Add sources and queries with the normal builder or runtime APIs. An empty or
-source-only instance needs no query factory; creating an ordinary query without
+source-only instance needs no query factory; creating a configured query without
 one returns `QueryFactoryNotRegistered`. An existing instance can register its
 factory once with `register_query_factory`. Explicit computation pipelines use
 `query_factory`; `DrasiLib::computation_pipeline()` inherits the instance's choice.
@@ -72,9 +72,9 @@ from the raw plugin factory's schema.
 
 `PluginLibrary::register_factories` and
 `PluginRegistry::computation_factory_registry` include that supported authoring
-identity as well as the raw native factories. Saved specifications can therefore
+identity as well as the raw factories. Saved specifications can therefore
 be reconstructed and inspected through the same registry. Registration alone
-does not select an ordinary-query default; the explicit instance/pipeline
+does not select an query default; the explicit instance/pipeline
 selection above is still required.
 
 `PluginRegistry::query_factory()` resolves one eligible loaded factory and rejects
@@ -84,18 +84,18 @@ or automatic installation of an unpublished query plugin is implied. Programmati
 Server hosts can supply `DrasiServerBuilder::with_query_factory`.
 
 Statically linked hosts can use `PluginLibrary::from_definition(plugin()?)?` and
-register the same factory through the validated native ABI. `drasi-lib` itself
+register the same factory through the validated plugin ABI. `drasi-lib` itself
 does not depend on the Host SDK or bundle a query plugin.
 
 The factory accepts optional `stream`, `result: {"label": "..."}` and positive
-`outboxCapacity` settings. Every key is camelCase and unknown keys are refused. The default stream is `<component>/out`; native
+`outboxCapacity` settings. Every key is camelCase and unknown keys are refused. The default stream is `<component>/out`;
 retention defaults to one output. Result datasets use the existing
 instance/graph/component/output identity calculation. Retention capacity is an
 operational setting and does not change the query's semantic fingerprint.
 
 ## Managed semantic updates
 
-The registered ordinary-query adapter assesses query semantics, not just output
+The registered query factory adapter assesses query semantics, not just output
 columns. Changed semantics use `Recreate/Rebootstrap` with configured bootstrap,
 or `Recreate/Reset` for streaming-only startup. Reset discards incompatible
 query-owned state; it does not promise replay of data unavailable from the source.
@@ -110,7 +110,7 @@ non-atomic reset recovery. Non-atomic providers retain their reset markers and
 never advertise atomic publication. A failed rebuild remains an incomplete,
 visible accepted operation rather than successfully preserved state.
 
-Ordinary reactions retain Strict/AutoSkipGap recovery semantics. Native arbitrary
+Sinks retain their Strict/AutoSkipGap recovery semantics. Arbitrary
 graph resets and downstream query resynchronization are not enabled by this path.
 The additive `reset` plan spelling is execution data; older SDKs reject it as an
 unknown variant. Rebuild matching Host and plugin libraries for development.
@@ -139,7 +139,7 @@ old readers. Waiting consumers use publication/lifecycle notifications, not a
 polling task or a Host-side row mirror.
 
 Use `cargo test --locked -p drasi-host-sdk --test query_plugin retained_recovery::`
-for these native boundaries, and
+for these boundaries, and
 `cargo test --locked -p drasi-lib --test computation_consumer_recovery` for the
 consumer-policy preservation baseline.
 
@@ -164,7 +164,7 @@ activation reuses the evaluator and clears Core's shadow future queue with the
 owned storage reset.
 Scheduled work uses the same Core evaluator and the same scoped indexes.
 
-### Query instrumentation across the native boundary
+### Query instrumentation across the boundary
 
 The optional query-observation extension uses the existing host observability
 owner rather than plugin-prefixed substitutes for framework query metrics.
@@ -172,8 +172,8 @@ It is independent of the output/recovery observations described above.
 
 | Measurement | Owner and boundary |
 |---|---|
-| Evaluation | Native query, through the Core evaluator's backend-neutral observer |
-| Preparation/finalization | Native query around actual input/output work |
+| Evaluation | Query, through the Core evaluator's backend-neutral observer |
+| Preparation/finalization | Query around actual input/output work |
 | Commit | Host's actual storage transaction commit, not the plugin call lifetime |
 | Input count | Successfully processed fresh input envelope, not result rows |
 | Result count | Newly published logical row changes, not replayed output |
@@ -202,7 +202,7 @@ cargo test --locked -p drasi-host-sdk --no-default-features --test query_observa
 
 Both commands accept a shared absolute `CARGO_TARGET_DIR`; use the same directory
 for the library build and tests. The tests load the rebuilt library rather than
-substituting the linked reference query.
+the statically linked plugin.
 
 From the Core checkout, `cargo test --locked -p drasi-host-sdk --test query_plugin retained_evaluator` exercises
 scoped access, actual loaded Core setup counts, SQLite bootstrap, live changes,
@@ -213,7 +213,7 @@ restart, prepared refresh and setup/processing failures.
 Queries using Core temporal functions run through the existing graph wakeup and
 continuation hooks without needing another source event. Core owns the future
 queue and evaluates each due reference; there is no replacement timer engine.
-The native adapter observes the next deadline only after the actual queue
+The adapter observes the next deadline only after the actual queue
 transaction commits. Pending output is delivered before more due work, and
 persistent restart restores both queued futures and unconfirmed scheduled output.
 Cancelled/deleted inputs cannot emit stale results, and future work does not run
@@ -246,7 +246,7 @@ transformations separately. For example:
 ```
 
 Graph input bindings select the pipeline by its actual producer, including
-ordinary source aliases and upstream query outputs whose record namespace is
+source aliases and upstream query outputs whose record namespace is
 different from their component name. Bootstrap uses the provider's declared
 input origin and restores live bindings afterward; element identities are not
 rewritten to select a pipeline.
@@ -263,7 +263,7 @@ naming an unregistered kind when it binds the query; the published list is
 exactly the registry the library was built with, never inferred later.
 Construction checks the same registry before indexes are opened.
 
-`cargo test --locked -p drasi-host-sdk --test query_plugin shared_query_middleware_` compares loaded and linked query
+`cargo test --locked -p drasi-host-sdk --test query_plugin shared_query_middleware_` compares loaded and statically linked query
 behavior and covers aliases, derived query input, bootstrap origins and an actual
 custom query cdylib whose middleware reads the query's scoped indexes.
 
@@ -289,7 +289,7 @@ requiring relationship records from their sources:
 ```
 
 Bind its processing resource as usual. Provider bootstrap uses the same
-configured joins as live processing. The factory uses the shared ordinary-query validation:
+configured joins as live processing. The factory uses the shared query validation:
 unique join IDs, at least two keys, and nonempty identifiers without whitespace
 or control characters. Invalid joins fail construction before opening storage.
 
@@ -361,7 +361,7 @@ Snapshot cursors use the persistent producer and logical query sequence, not
 the transport emission counter. Replaying a committed output therefore does not
 change the snapshot or reapply its rows.
 
-Storage restoration and public native snapshot/history transfers are paged.
+Storage restoration and public snapshot/history transfers are paged.
 Backends must implement bounded
 `LiveResultsWriter::read_page`; an unsupported method is an error, not an empty
 snapshot. The RocksDB implementation is qualified here.
@@ -389,17 +389,17 @@ only later changes; cancellation does not consume an item, and stop retires
 old leases. This is not a replacement for the ordinary library's indefinite
 channel/broadcast subscription contract.
 
-Native query read metadata also connects these components to ordinary library
+Query read metadata also connects these components to ordinary library
 result APIs: query configuration/results inspection and `Query::fetch_snapshot`,
 `fetch_outbox` and `output_generation` read the plugin's own state. The Host
 adapts the result exchange types; it neither runs an evaluator nor mirrors rows.
-Ordinary query creation uses its explicitly registered factory; no linked
+Configured query creation uses its explicitly registered factory; no linked
 reference implementation is silently substituted.
 
 Snapshot, replay, coherent query-view and snapshot/follow reads transfer one
 captured observation in bounded pages. Total results are not limited to 16,384
 rows, 1,024 retained envelopes or a 16 MiB response. Each page and individual
-record/envelope must still fit the native 16 MiB frame budget. Pages normally
+record/envelope must still fit the 16 MiB frame budget. Pages normally
 target 1 MiB and contain at most 1,024 items. Counts, identities, page order and
 the common snapshot/history head are validated; failures never return a partial
 success. The host assembles only the caller's response, not another result store.
@@ -413,21 +413,21 @@ registration/activation with
 `PluginComponentProxy::bind_query_catalog(catalog, dispatch_mode, capacity)`.
 Register that same catalogue as the resource of a `QueryResultsOutletFactory`
 component and connect the query's `out` port to the outlet. Merely exposing
-native read providers does not create a subscription path.
+read providers does not create a subscription path.
 
 With that actual connection, `Query::subscribe`, `subscribe_query_results_by_id` and
-ordinary reactions use the existing library delivery implementation. Channel
+the application reaction use the existing library delivery implementation. Channel
 subscribers backpressure publication; broadcast subscribers recover lag from
 retained history or report an explicit gap. Snapshot attachment registers the
-receiver before awaiting its native head, so intervening output cannot be lost.
+receiver before awaiting its head, so intervening output cannot be lost.
 Cancellation removes the provisional receiver. Snapshot-only reads do not
 transfer retained history; reaction recovery uses a separately bounded coherent
 view of rows and history from one plugin publication.
-Ordinary snapshot/outbox reads and new subscriptions wait for native bootstrap
+Ordinary snapshot/outbox reads and new subscriptions wait for bootstrap
 activation within the configured overall read deadline, rather than issuing an
-inactive native read or exposing partial initialization.
+inactive read or exposing partial initialization.
 
-Subscriptions can wait through stop/start without reopening native read services
+Subscriptions can wait through stop/start without reopening read services
 while stopped. A correctly coordinated persistent restart preserves the same
 query epoch; replacement, reset or shutdown invalidates stale readers.
 The coordinated SQLite source and its sole query-progress owner still need their
@@ -436,10 +436,10 @@ existing paired lifecycle; the result adapter does not take over source ownershi
 `cargo test --locked -p lib-integration-tests --test query_result_subscriptions` exercises the existing ordinary
 contracts and actual loaded-query channel/broadcast, bootstrap waits, restart, snapshot/live races
 and HTTP-reaction delivery on both Tokio runtimes. It also checks cancellation,
-read deadlines and malformed native replies. No renewing follow lease,
+read deadlines and malformed replies. No renewing follow lease,
 forwarding worker or Host-side row cache implements these subscriptions.
 
-The current native state format is **8**. Earlier experimental stores must not
+The current state format is **8**. Earlier experimental stores must not
 be adopted as the new scoped result representation; use fresh storage or the
 explicitly supported provider recovery path. No automatic state migration is
 provided.
@@ -466,7 +466,7 @@ Scheduled-work processing remains separate work.
 
 ### Explicit non-atomic publication
 
-Ordinary authoring passes the selected provider/publication mode to the native
+Ordinary authoring passes the selected provider/publication mode to the
 factory. A raw indexed query uses `publication: "non_atomic"` together with
 `PluginComponentFactory::create_component_with_processing_publication(...,
 QueryPublicationMode::NonAtomic)`. A declared graph binds
@@ -474,8 +474,8 @@ QueryPublicationMode::NonAtomic)`. A declared graph binds
 The default remains atomic; incomplete or mismatched bindings are errors, never
 automatic downgrades.
 
-The plugin reuses `QueryPublicationCheckpoint` and `QueryResetMarker`, extracted
-from the linked implementation. It validates input before marking evaluation,
+The plugin reuses `QueryPublicationCheckpoint` and `QueryResetMarker`, shared
+with `drasi-query-common`. It validates input before marking evaluation,
 commits that marker, commits Core evaluation/input state with the prepared
 output sequence, then publishes output and clears the marker. Only the final
 successful phase makes consumed-input progress visible. Duplicate input advances
@@ -494,14 +494,14 @@ state and scheduling behavior. Non-atomic publication cannot bind shared
 transaction-group destinations or claim complete source-transaction atomicity.
 Provider-specific bootstrap/retirement requirements still apply.
 
-`cargo test --locked -p drasi-host-sdk --lib --test query_plugin non_atomic` covers ordinary APIs, declared
+`cargo test --locked -p drasi-host-sdk --lib --test query_plugin non_atomic` covers the query APIs, declared
 resources, independent persistent writers, partial publication, actual process
 exit, provider-backed reset, numeric generation, timers, replay and deletion.
 
 ## Committed input-progress view
 
 The indexed factory opts into the Host's `committed_input_progress` capability.
-Embedded native callers obtain its `SourceProgressView` from
+Embedded callers obtain its `SourceProgressView` from
 `PluginComponentProxy::committed_input_progress()`. This is a read of the actual
 processing owner's checkpoints, not the graph's volatile handled-input tracker
 or a same-named substitute.
@@ -530,7 +530,7 @@ matching component names never substitute for owner identity.
 Factory-created indexed components prepare actual resources before the graph
 captures recovery evidence. Direct constructors can call `prepare_processing()`
 before adding a component to a graph with asserted recovery requirements;
-preparation does not admit native processing or publish recovered data.
+preparation does not admit processing or publish recovered data.
 The [loaded progress cases](../../host-sdk/tests/query_plugin/durable_progress.rs)
 and Host storage-boundary cases cover publication after commit, pre-ready
 recovery, independent streams, real zero positions, rollback/cancellation,
@@ -554,7 +554,7 @@ partial rows nor snapshot item ordinals become published progress.
 
 The loaded [file bootstrap](../../host-sdk/tests/query_plugin/durable_bootstrap.rs)
 and [coordinated SQLite](../../host-sdk/tests/query_plugin/durable_sqlite.rs)
-cases use the existing native provider libraries. The coordinated case binds
+cases use the existing provider libraries. The coordinated case binds
 `drasi.sqlite/replay-transactions` and `drasi.sqlite/coordinated-bootstrap` to the
 indexed query's actual local progress owner. It proves source watermark zero
 with opaque journal identity, a real SQL batch through the source-owned API,
@@ -571,7 +571,7 @@ retained input replay before buffered live input. Covered logical positions are
 not evaluated twice; AutoReset can recover a history gap with a fresh snapshot.
 These are per-input cuts, not a globally atomic distributed snapshot.
 
-The standard native middleware transformer also accepts optional quiescent
+The standard middleware transformer also accepts optional quiescent
 bootstrap. Its initial and live records pass through the same middleware
 pipeline before it exposes them as its output snapshot.
 

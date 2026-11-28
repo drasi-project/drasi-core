@@ -1,7 +1,7 @@
 # RocksDB index backend
 
-This backend uses `rocksdb` 0.24 and native RocksDB 10.4.2. The upgrade from
-`rocksdb` 0.22 / native RocksDB 8.10.0 includes upstream GCC 15 support, avoiding
+This backend uses `rocksdb` 0.24 and RocksDB 10.4.2. The upgrade from
+`rocksdb` 0.22 / RocksDB 8.10.0 includes upstream GCC 15 support, avoiding
 missing standard integer declarations when building with modern Linux compilers,
 including the Ubuntu 26.04 GitHub Actions image. Builds use the default C++
 compiler; no forced include flags or patches to Cargo registry sources are needed.
@@ -14,7 +14,7 @@ database directory. Keep the backup until the upgraded application has been
 validated.
 
 The existing index and persistence tests cover Drasi behavior on the current
-engine. Cross-version compatibility with databases written by native RocksDB
+engine. Cross-version compatibility with databases written by RocksDB
 8.10.0 is not covered by regression tests.
 
 In-place downgrade after opening or writing a database with the new engine is
@@ -24,7 +24,7 @@ backup and the previous application version together. Do not point the old
 application at the upgraded database.
 
 No Drasi key/value codec or explicit point-lookup, cache, and memory-budget
-settings are intentionally changed by this dependency upgrade. Native engine
+settings are intentionally changed by this dependency upgrade. Engine
 defaults can still change.
 
 ## Durability

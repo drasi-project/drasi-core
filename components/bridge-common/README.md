@@ -180,7 +180,7 @@ saved; then the frame is discarded and the latest receipt remains.
 
 Canonical durable identity comes from the library's shared
 `DeliveryBatchIdentity::for_input`, not a new bridge-specific definition. It
-requires persistent immediate-producer progress or a supported native query
+requires persistent immediate-producer progress or a supported query
 recovery identity. A complete source-transaction envelope without that persistent
 producer evidence is accepted only in explicit volatile mode; its commit
 position alone does not establish this sender's replay contract.

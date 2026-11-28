@@ -1,4 +1,4 @@
-# Native ComputationGraph components
+# ComputationGraph components
 
 Components are organized by role, with **one component or bootstrap-provider
 family and role per crate**. A family's mode-specific factories share its library;
@@ -10,10 +10,10 @@ Shared crates contain helpers, not additional registered components.
 The dynamic plugins use the lightweight `drasi-contracts` and
 `drasi-core-types` packages, not `drasi-lib`. Only the query transformer depends
 on the query engine and parsers. The SDK exposes
-only supported plugin operations and borrowed host services. Native sinks accept the standard graph-change schema from any source,
+only supported plugin operations and borrowed host services. Sinks accept the standard graph-change schema from any source,
 transformer or query ([sink input contract](reactions/REACTION-INPUT.md)); a query-result
 message does not require query execution. `make check-plugin-dependencies`
-checks every native library independently, including its build dependencies.
+checks every plugin library independently, including its build dependencies.
 
 | Role | Crate | Component kind / family modes | Hosting |
 |---|---|---|---|
@@ -35,7 +35,7 @@ checks every native library independently, including its build dependencies.
 | Transformer | [drasi-transformer-middleware](transformers/middleware) | `drasi.standard/middleware`, `drasi.standard/stateful-middleware` | Dynamic or Rust SDK |
 | Transformer | [drasi-transformer-view](transformers/view) | `drasi.standard/view` | Dynamic or Rust SDK; maintained view on the shared stateful transformer runtime |
 | Transformer | [drasi-transformer-arithmetic](transformers/arithmetic) | `drasi.standard/arithmetic` | Dynamic or Rust SDK |
-| Transformer | [drasi-transformer-query](transformers/query) | `drasi.query/indexed` | Dynamic or Rust SDK; explicit ordinary-query adapter through Host |
+| Transformer | [drasi-transformer-query](transformers/query) | `drasi.query/indexed` | Dynamic or Rust SDK; explicit query factory adapter through Host |
 | Transformer | [drasi-transformer-policy](transformers/policy) | `drasi.standard/policy` | Dynamic or Rust SDK; configured Rego decisions per input record, managed policy/data updates |
 | Transformer | [drasi-transformer-optimization](transformers/optimization) | `drasi.standard/optimization` | Dynamic or Rust SDK; configured mixed-integer/linear model and what-if scenarios, solved in the background |
 | Transformer | [drasi-transformer-geometry](transformers/geometry) | `drasi.standard/geometry` | Dynamic or Rust SDK; configured planar shapes and spatial relations between record sets |
@@ -53,11 +53,11 @@ checks every native library independently, including its build dependencies.
 | Identity provider | [drasi-identity-test-fixture](identity/test-fixture) | `drasi.test/identity` | Dynamic or Rust SDK; tests only |
 | Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`computation::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
 
-Production native components follow the
-[native source standard](sources/SOURCE-GUIDE.md), the
-[native sink standard](reactions/REACTION-GUIDE.md), the
-[native bootstrap provider standard](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
-and the [native transformer standard](transformers/TRANSFORMER-GUIDE.md).
+Production components follow the
+[source standard](sources/SOURCE-GUIDE.md), the
+[sink standard](reactions/REACTION-GUIDE.md), the
+[bootstrap provider standard](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
+and the [transformer standard](transformers/TRANSFORMER-GUIDE.md).
 
 Registration is not qualification. The selected MySQL and SQLite scopes have
 real-library and Server qualification; SQL Server remains explicitly incomplete
@@ -70,7 +70,7 @@ inventory.
 The query plugin is the normal explicitly selected Host/Server query
 implementation; its factories use the `drasi.query` family. The separate view component maintains middleware projections and
 exact retractions, but does not advertise durability, replay/follow or
-transaction participation. Native `scheduled_processing` is an optional
+transaction participation. `scheduled_processing` is an optional
 borrowed service, not another plugin or graph: its standalone profile requires
 atomic persistent RocksDB. See each component/SDK guide for its actual limits.
 
@@ -117,8 +117,8 @@ field/type-only metadata.
 For example, gRPC sink `batchSize` is bounded to `1..=65536`, and the network
 sources mark `authToken` and `tlsPrivateKeyPem` as secret fields. These
 descriptions do not enable missing features. Rebuild the component library to
-publish the new details; host and plugins must use native ABI 0.1.0 and the
-UUID wire-version-1 contract. Libraries built for another native ABI major or
+publish the new details; host and plugins must use plugin ABI 0.1.0 and the
+UUID wire-version-1 contract. Libraries built for another plugin ABI major or
 minor are rejected.
 
 ## Shared code and contracts
@@ -140,11 +140,11 @@ minor are rejected.
 Existing implementation names, implementation version `"1"` and configuration
 version `1` remain stable. New factory modes have distinct identities; consult
 each family guide for its schemas, resource requirements and recovery boundaries.
-The native plugin ABI is **0.1.0**, including the six lifecycle operations and
+The plugin ABI is **0.1.0**, including the six lifecycle operations and
 separate management (assess/apply). Batching, query-snapshot, consumer-progress/cursor-policy,
 source-schema, source/bootstrap coordination and activation credentials remain
 separately negotiated extensions.
-Source/bootstrap coordination exposes no application SQL API. The native ABI
+Source/bootstrap coordination exposes no application SQL API. The plugin ABI
 version is independent of the workspace package version and the legacy
 Source/Reaction ABI.
 
@@ -161,17 +161,18 @@ The missing coordination is tracked in
 [Host lifecycle contract](host-sdk/README.md#component-lifecycle-and-managed-updates).
 
 Recovery-aware fan-out binds every actual required consumer independently.
-Native producers using `consumer_progress_v1` receive the exact read-only set,
+Producers using `consumer_progress_v1` receive the exact read-only set,
 not a fabricated aggregate query checkpoint. Ordinary standalone transformers
 and handled sinks may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.
-The [Host resource guide](host-sdk/README.md#native-producer-consumer-progress)
+The [Host resource guide](host-sdk/README.md#producer-consumer-progress)
 describes both slots and the managed `consumerProgress` recipe. Neither is needed
 for ordinary non-replay graph fan-out.
 
 ## Migrating from the bundled libraries
 
-Replace each old `drasi-computation-standard` or `drasi-computation-network`
+The [migration note](../lib/docs/plugin-model-migration.md) maps the earlier
+crate names, types and recipes to the current ones. Replace each old `drasi-computation-standard` or `drasi-computation-network`
 artifact with the particular component libraries your graph uses. Remove the
 obsolete bundle from the plugin directory so discovery cannot register both its
 factories and their replacements.

@@ -1,4 +1,4 @@
-# Native OpenTelemetry source: design
+# OpenTelemetry source: design
 
 `drasi.network/otel-source` turns OTLP exports into graph changes. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
@@ -63,7 +63,7 @@ profiles are not supported.
 
 Listener ownership, Pause gating, Drain/Abort Stop and the volatile queue come
 from `drasi-network-common` (`SourceRuntime`, `Ingress`), shared
-with the native HTTP and gRPC sources. Both protocols run in one activation
+with the HTTP and gRPC sources. Both protocols run in one activation
 (`SourceRuntime::start_listeners`) and share one ingress and one projection
 state.
 
@@ -260,10 +260,11 @@ counters at Stop. Per-request rejections are reported to the exporter through
 
 ## Differences from the legacy source
 
-The legacy `drasi-source-otel` remains for ordinary hosts. This source keeps
-its projection, graph schema and identities, with these differences:
+This source replaces the legacy `drasi-source-otel` (kept for reference in
+`components/legacy/sources/otel`). It keeps the legacy projection, graph schema
+and identities, with these differences:
 
-- Native lifecycle, management and conformance: real Pause gating, Drain and
+- Lifecycle, management and conformance: real Pause gating, Drain and
   Abort Stop, pure update planning, typed refusals.
 - Configuration: `host` + `protocols` + `grpcPort`/`httpPort` replace
   `grpcBind`/`httpBind`; listeners bind loopback by default instead of

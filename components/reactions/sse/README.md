@@ -1,4 +1,4 @@
-# Native browser SSE sink
+# Browser SSE sink
 
 `drasi-reaction-sse` contains the configuration, factory, implementation
 and plugin export for **one** component: `drasi.network/sse-sink`
@@ -22,7 +22,7 @@ cargo build -p drasi-reaction-sse --features dynamic-plugin
 
 Load `libdrasi_reaction_sse.dylib` (macOS), `.so` (Linux) or
 `drasi_reaction_sse.dll` (Windows) from `target/debug`. No other
-native library, gRPC or `protoc` is required. For static hosting, pass
+plugin library, gRPC or `protoc` is required. For static hosting, pass
 `plugin()?` to `drasi_host_sdk::computation::PluginLibrary::from_definition`.
 The crate also exposes `SseFactory`, `SseSinkConfig` and `sse_payload`.
 

@@ -338,7 +338,7 @@ FROM dbo.drasi_delivery_progress ORDER BY owner, stream_key;
 
 ## Mapping from the legacy reaction
 
-| Legacy `reactions/storedproc-mssql` | Native |
+| Legacy `reactions/storedproc-mssql` | Plugin |
 |---|---|
 | `connection.host`, `port`, `database` | `host`, `port`, `database` |
 | `connection.user`, `password` | `user`, `password` (secret) |
@@ -360,7 +360,7 @@ Template changes:
 * `query_id`, `query_name`, `input_alias` and `metadata` are gone; use
   `output.alias`, `output.component` and `output.port`.
 * `data` (legacy update payload) is gone; use `before` and `after`.
-* Legacy `operation` was `ADD`, `UPDATE`, `DELETE`. Native uses `ADD`,
+* Legacy `operation` was `ADD`, `UPDATE`, `DELETE`. The plugin uses `ADD`,
   `REPLACE`, `PATCH`, `DELETE`; a PATCH's `after` holds only the properties
   it sets. Templates under `updated` receive both REPLACE and PATCH.
 * New: `identity`, `element`, `sequence`, `deliveryId`.

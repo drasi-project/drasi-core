@@ -30,19 +30,19 @@ All of these inputs must be supplied explicitly:
 | `DRASI_MSSQL_TEST_SCHEMA_PREFIX` | Lowercase identifier starting `drasi_native_`, at most 28 characters |
 | `DRASI_MSSQL_TEST_OWNERSHIP_TOKEN` | 32–256 ASCII letters/digits, underscore or hyphen; must exactly match the database extended property described below |
 | `DRASI_MSSQL_TEST_SQLCMD` | Explicit path/name of an installed ODBC `sqlcmd` supporting `-f 65001`, `-y 0`, `-t`, and `SQLCMDPASSWORD` |
-| `DRASI_MSSQL_TEST_TRUST_CERTIFICATE` | Explicit `true` or `false`; use `false` with a certificate trusted by both ODBC and the native Rust TLS backend |
+| `DRASI_MSSQL_TEST_TRUST_CERTIFICATE` | Explicit `true` or `false`; use `false` with a certificate trusted by both ODBC and the Rust TLS backend |
 | `DRASI_MSSQL_TEST_ADMIN_USER` / `DRASI_MSSQL_TEST_ADMIN_PASSWORD` | Dedicated fixture administrator SQL login |
-| `DRASI_MSSQL_TEST_APP_USER` / `DRASI_MSSQL_TEST_APP_PASSWORD` | Separate minimally privileged native source/sink SQL login |
+| `DRASI_MSSQL_TEST_APP_USER` / `DRASI_MSSQL_TEST_APP_PASSWORD` | Separate minimally privileged source/sink SQL login |
 | `DRASI_MSSQL_TEST_READER_USER` / `DRASI_MSSQL_TEST_READER_PASSWORD` | Separate standalone snapshot-only SQL login |
 | `DRASI_MSSQL_TEST_STATE_ROOT` | Existing canonical, owner-only directory in the approved project/session area, for actual RocksDB reopen tests; not `/tmp`, `/private/tmp`, or `/var/tmp` |
 | `DRASI_MSSQL_TEST_SERVER_TIME_ZONE` | Optional `sys.time_zone_info` name passed as `serverTimeZone`; **required on SQL Server 2019**, which cannot report its time zone (`CURRENT_TIMEZONE_ID()` needs 2022) |
-| `DRASI_PLUGIN_DIR` | Absolute directory containing all three freshly rebuilt native MSSQL dynamic libraries |
+| `DRASI_PLUGIN_DIR` | Absolute directory containing all three freshly rebuilt MSSQL plugin libraries |
 
 Inject credentials and the ownership token using an approved secret/configuration
 mechanism. Do not commit them, put passwords in command-line arguments, print
 them, or copy them into examples. The fixture passes passwords to SQLCMD through
 its child environment, and redacts credentials from fixture command diagnostics.
-Environment credentials are resolved into the native components' flat settings
+Environment credentials are resolved into the components' flat settings
 (the same object for the source and both bootstrap providers); the source's
 `password` is a secret reference resolved by the fixture's secret store, and
 is not saved in the Server's generated configuration.
@@ -81,7 +81,7 @@ Per-schema setup grants the application SELECT/catalog visibility on the owned
 source tables, SELECT only on the three owned CDC tables/functions, INSERT/DELETE
 on the owned barrier, and EXECUTE on owned procedures. It grants the read-only
 user SELECT/VIEW DEFINITION only on the **non-CDC** `ReadOnlyItems` table.
-Ordinary native application credentials never need sysadmin, KILL, database
+Ordinary application credentials never need sysadmin, KILL, database
 creation, CDC administration or server-state inspection.
 
 The database's ownership marker and pre-provisioned users/catalog grant remain
@@ -147,7 +147,7 @@ settings/procedure through the normal configuration path.
 
 ## Execution after approval
 
-First rebuild all three matched native libraries. Then, with the required
+First rebuild all three matched plugin libraries. Then, with the required
 environment injected and owner-only state root prepared:
 
 ```sh

@@ -48,7 +48,7 @@ properties it sets, and an unknown `before` is absent rather than null.
 ## Templates and the injection rule
 
 Templates are **parameter-only** (SMS-01). At construction every template is
-compiled once into a `CommandTemplate` by the shared native template engine
+compiled once into a `CommandTemplate` by the shared template engine
 (`drasi-template-common`, `ParameterTemplate` with `@P1…@Pn`
 placeholders), which applies the parameter-only rule shared by the three
 stored-procedure sinks. The following are rejected:
@@ -294,7 +294,7 @@ match an at-least-once row, nor the reverse (a permanent receipt conflict).
 
 ## Differences from the legacy reaction
 
-| Legacy (`reactions/storedproc-mssql`) | Native |
+| Legacy (`reactions/storedproc-mssql`) | Plugin |
 |---|---|
 | Inline `{{json}}` and `{{x}}` in SQL text allowed | Rejected: parameter-only templates (intentional tightening) |
 | Command retry with backoff, no transaction | Per-operation transaction with cursor; one classified attempt, retried by the graph |
@@ -305,7 +305,7 @@ match an at-least-once row, nor the reverse (a permanent receipt conflict).
 | Log-and-continue on errors | `onPermanentFailure: stall` (default) or `skip`, which records the operation in the dead-letter table atomically with the cursor; nothing is silently dropped |
 | Context `query_id`, `query_name`, `data` | Truthful change context (see `CONFIGURATION.md`) |
 
-The legacy reaction is unchanged and still accepts inline `{{json}}`.
+The retired legacy reaction accepted inline `{{json}}`.
 
 ## Delivery failures in the graph
 

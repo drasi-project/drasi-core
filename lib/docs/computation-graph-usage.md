@@ -4,7 +4,7 @@
 [Configuration](computation-graph-configuration.md) |
 [Implementation reference](computation-graph-reference.md)
 
-Use this guide to run existing Drasi sources, queries and reactions with
+Use this guide to run Drasi sources, queries and reactions with
 ComputationGraph. For a custom processing graph without a query, see
 [custom graphs](#build-a-custom-graph).
 
@@ -17,10 +17,9 @@ cargo run --locked -p drasi-lib --example computation_runtime
 ```
 
 The [example source](../examples/computation_runtime.rs) is a complete Rust
-program. It adds a native application source, query and application reaction to
-DrasiLib's existing graph, connects their declared ports, inserts one order and
-shuts down. It uses no application Source/Reaction plugin adapters and requires
-no external database.
+program. It adds the built-in application source, a query and the application
+reaction to DrasiLib's graph, connects their declared ports, inserts one order
+and shuts down. It requires no external database.
 
 The output identifies `ComputationGraph`, reports one result change, and prints
 the current row with `name` equal to `First order`, followed by query metrics.
@@ -38,35 +37,40 @@ For an application beside this checkout, the library dependency can be:
 drasi-lib = { path = "../drasi-core/lib" }
 ```
 
-Add whichever source/reaction crates your application uses. Keep the Drasi
-dependencies from the same checkout; the complete example above already does so.
+Add the source and reaction plugin crates your application uses, plus
+`drasi-host-sdk` and `drasi-transformer-query`. Keep the Drasi dependencies
+from the same checkout; the complete example above already does so.
 
-In an existing application, keep constructing your source and reaction objects.
-This excerpt assumes `query_factory`, `source`, `query_config` and `reaction`
-have already been created. Objects constructed with their own UUIDs require
-`with_allow_external_component_ids(true)`; `with_source_factory` and
-`with_reaction_factory` instead pass a DrasiLib-assigned UUID to your constructor:
+Register the plugins' factories, take the query factory from the query plugin,
+and declare the components in a `ComponentBatch`. This excerpt assumes
+`factories` (a `FactoryRegistry` with the plugins registered), `query_factory`,
+`components` and `query_config` have already been created.
+`with_component_batch_factory` instead builds the batch from DrasiLib-assigned
+UUIDs; preconstructed objects with their own UUIDs require
+`with_allow_external_component_ids(true)`:
 
 ```rust,ignore
-use drasi_lib::{ComponentName, DrasiLib};
+use drasi_lib::DrasiLib;
 
 let drasi = DrasiLib::builder()
-    .with_allow_external_component_ids(true)
+    .with_component_factories(factories)
     .with_query_factory(query_factory)
-    .with_source(ComponentName::try_new("orders")?, source)
+    .with_components(components)
     .with_query(query_config)
-    .with_reaction(ComponentName::try_new("order-alerts")?, reaction)
     .build()
     .await?;
 
 drasi.start().await?;
 ```
 
+`examples/lib/builder/main.rs` registers the HTTP source and log reaction
+plugins this way.
+
 The add, update, remove, status and result APIs use the instance's ComputationGraph.
 
-### Assemble queries from native inputs
+### Assemble queries from inputs
 
-For a native source already owned by the instance graph, bind its actual output
+For a source already owned by the instance graph, bind its actual output
 endpoint to the shared query builder:
 
 ```rust,ignore
@@ -92,16 +96,16 @@ drasi.add_components(batch).await?;
 
 This reuses the existing query evaluator, ranked input, indexes, middleware,
 scheduling and result outlet. It does not create a Source-plugin reader, and
-query stop, replacement and removal do not own the native source. Multiple
+query stop, replacement and removal do not own the source. Multiple
 queries can bind the same output. The source may be declared later: the required
 connection remains visible and resolves through the existing graph controller.
 Disabled auto-start and explicit stops remain effective, including when a waiting
 query is updated before its source arrives.
 
 Use `query_bootstrap(query_id, provider)` for an explicit application-owned
-snapshot. This requires enabled bootstrap and native inputs; no snapshot is
+snapshot. This requires enabled bootstrap and inputs; no snapshot is
 invented from the live channel. Explicit Source-plugin `nodes`/`relations`
-subscription selectors are rejected on native bindings rather than ignored;
+subscription selectors are rejected on bindings rather than ignored;
 normal labels in the query text still work. These inputs use bounded graph
 pipes. A durable admitted source instead requires its actual QoS connections,
 as shown in the [admission documentation](computation-graph-qos.md).
@@ -141,7 +145,7 @@ bound to the query's component/output generation, so replacement, removal, reset
 or instance shutdown invalidates it rather than leaking old results. It is not
 a durable consumer checkpoint or confirmation of application-side effects.
 Reconnecting creates a fresh snapshot/stream pair, not a resume token for effects.
-Use a native application reaction when application handling belongs in the graph.
+Use an application reaction when application handling belongs in the graph.
 
 ## Add a component and wait for readiness
 
@@ -241,19 +245,19 @@ let rows = drasi.get_query_results_by_id(&query_id).await?;
 let metrics = drasi.get_query_output_metrics_by_id(&query_id).await?;
 ```
 
-The [application reaction guide](../../components/reactions/application/README.md)
+The [application reaction guide](application-components.md#application-reaction)
 shows the exact result shape and the receive APIs. Take its receiver only once;
 create separate reactions if you need separate consumers.
 
 Queries assembled with `computation_pipeline()` and an explicitly registered
 query factory, or with a supported query-authoring factory recipe, are listed by
 `list_queries()` and expose configuration, status, results,
-retained output, metrics, logs and events through the ordinary query APIs. These
+retained output, metrics, logs and events through the query APIs. These
 readers use the graph-owned query's existing state; reading does not construct a
 second evaluator. A stopped query remains discoverable, but result reads report
 that it is not running.
 
-Live subscriptions, ordinary reactions and Server's query attach stream require
+Live subscriptions, the application reaction and Server's query attach stream require
 a connected query-results outlet. A result catalogue by itself provides lookup,
 not live delivery. Pipeline assembly supplies the outlet automatically.
 `start_query` and `stop_query` include the query's dedicated subscription readers,
@@ -275,7 +279,7 @@ automatic remove/recreate fallback.
 
 Removal rejects dependent consumers, stops the query's dedicated helpers,
 erases its owned processing state and removes unused resource declarations.
-Ordinary stop and instance shutdown retain processing state. Custom native
+Ordinary stop and instance shutdown retain processing state. Custom
 components erase their owned state inside `dispose` when its context carries
 `StateIntent::Erase` (removal stops the component, then disposes it with that
 intent); erasure must be idempotent because a failed dispose is retried.
@@ -288,21 +292,16 @@ consumer recovery policy. A strict consumer rejects incompatible progress
 rather than silently abandoning it; inspect failed or pending reconciliation.
 
 Factory-created declarations retain their configuration when construction
-fails. Native wrappers can forward the optional `QueryApi` read capability from
+fails. Wrappers can forward the optional `QueryApi` read capability from
 their query implementation; declaring a query role alone does not manufacture
 result access.
-Native Source/Reaction roles also participate in ordinary inventory, status,
+Source and sink roles also participate in the per-kind inventory, status,
 diagnostics, start/stop and removal APIs. Internal subscription readers and
 timer helpers are not extra public Sources. Available configuration is read
 from the graph's captured values or factory recipe; an opaque external binding
 remains visible and has diagnostics even when its full configuration is
 unavailable. Descriptive snapshots include these components, while complete
-reconstruction exports retain their native definitions exactly once.
-
-A native graph role does not manufacture the legacy Source/Reaction plugin
-interface. Operations requiring that interface, including replacement with
-an ordinary plugin object, report the limitation explicitly; custom native
-factory and connection changes use computation operations.
+reconstruction exports retain their definitions exactly once.
 
 ## Inspect a problem
 
@@ -373,8 +372,8 @@ cargo run --locked -p drasi-lib --example computation_instance
 ```
 
 The first [example](../examples/computation_graph.rs) builds direct processing
-chains. The second [example](../examples/computation_instance.rs) runs two native
-queries from one native application source within one DrasiLib instance. Stopping
+chains. The second [example](../examples/computation_instance.rs) runs two
+queries from one application source within one DrasiLib instance. Stopping
 one query leaves the source and the other query running; restarting it consumes
 the buffered change. It needs no borrowed Source-plugin host or cross-instance
 transport.

@@ -1,12 +1,12 @@
-# Native SQLite bootstrappers
+# SQLite bootstrappers
 
-Independent native bootstrap library (ComputationGraph ABI 0.1.0),
+Independent bootstrap library (ComputationGraph ABI 0.1.0),
 implementation/configuration version `1`. It exports no processing component,
 dummy service or Source-plugin callback. Configuration is flat camelCase and
 uses the same field names (`path`, `tables`, `tableKeys`) as the
-[native SQLite source](../../sources/sqlite). Every factory declares its
+[SQLite source](../../sources/sqlite). Every factory declares its
 bootstrap output, which the graph checks when the provider's edge binds; see
-the [native bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+the [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 
 | Factory | Initialization | Progress binding |
 |---|---|---|
@@ -20,7 +20,7 @@ cargo build -p drasi-bootstrap-sqlite --features dynamic-plugin
 
 Load `libdrasi_bootstrap_sqlite.dylib` on macOS,
 `libdrasi_bootstrap_sqlite.so` on Linux, or
-`drasi_bootstrap_sqlite.dll` on Windows. The native bootstrap
+`drasi_bootstrap_sqlite.dll` on Windows. The bootstrap
 extension supplies its query-scoped factory. The component-factory list is
 intentionally empty; hosts must validate the bootstrap catalogue as well.
 Use an ABI 0.1.0 host with bootstrap-only catalogue support; an empty
@@ -64,7 +64,7 @@ bind a source-progress reader.
 
 The provider opens an existing file read-only, streams one consistent SQLite
 read transaction, and uses `drasi-sqlite-common` for the same typed keys and
-physical-rowid mapping as native live capture. All limits are positive;
+physical-rowid mapping as live capture. All limits are positive;
 `maxBytes` bounds schema metadata and each row independently, while
 `outputCapacity` provides backpressure rather than whole-snapshot collection.
 Dropping a stream requests cancellation. Awaited stop retains unfinished workers
@@ -96,8 +96,8 @@ The production dependency graph contains no query evaluator, parser, graph
 runtime or legacy SDK. The Host publishes this factory as a bootstrap provider
 graph node. Connect its `snapshot` output to a source's `bootstrap` input, or to
 a query's `bootstrap` input as the local provider of a query that reads one
-SQLite source; it needs no `source_progress` dependency. Native catalogue discovery, YAML/configuration
-round-trips and memory-backed query loading are covered by the Server native
+SQLite source; it needs no `source_progress` dependency. Catalogue discovery, YAML/configuration
+round-trips and memory-backed query loading are covered by the Server
 integration suite. The independently packaged
 [`drasi-source-sqlite`](../../sources/sqlite) can supply live changes
 and REST writes to the same graph after file initialization. The two-query

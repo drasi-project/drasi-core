@@ -1,4 +1,4 @@
-# Native file capture sink
+# File capture sink
 
 `drasi-reaction-capture` provides only `drasi.standard/capture`
 (implementation `"1"`, configuration `1`).

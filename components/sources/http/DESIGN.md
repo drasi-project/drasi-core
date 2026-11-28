@@ -1,4 +1,4 @@
-# Native HTTP source: design
+# HTTP source: design
 
 `drasi.network/http-source` turns HTTP requests into graph changes. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
@@ -15,7 +15,7 @@ The source accepts graph changes from HTTP clients in two ways:
   IoT webhooks.
 
 It emits each change on its `out` port as a separate `GraphChangeCodec`
-envelope. It has no bootstrap capability of its own. Use the native HTTP
+envelope. It has no bootstrap capability of its own. Use the HTTP
 bootstrap provider, or another provider, on the query.
 
 ## Architecture

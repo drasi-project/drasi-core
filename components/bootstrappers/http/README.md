@@ -1,8 +1,8 @@
-# Native HTTP bootstrap
+# HTTP bootstrap
 
 `drasi-bootstrap-http` exports only the query-scoped
 `drasi.network/http-bootstrap` factory (implementation `"1"`, configuration `1`).
-It is a native bootstrap provider, not a source component, standalone service or
+It is a bootstrap provider, not a source component, standalone service or
 second graph. Static linking through `PluginLibrary::from_definition(plugin()?)`
 and separately built dynamic loading use the same SDK/Host contract.
 
@@ -55,7 +55,7 @@ supplies that source: the HTTP or gRPC source whose `bootstrap` input the
 provider node is connected to, or the single source a query reads when the
 provider is that query's local provider. An edge that gives the provider no
 single served source is refused when it binds. See the
-[native bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 `settings` uses the existing [HTTP bootstrap configuration](../../legacy/bootstrappers/http/README.md):
 multiple endpoints, GET/POST/PUT, headers/body, bearer/API-key/basic/OAuth2 client
 credentials, offset/page/cursor/Link/next-URL pagination, JSON/XML/YAML parsing
@@ -97,7 +97,7 @@ awaits its worker and retains cleanup ownership after a cancelled/timed-out
 stop. Old streams cannot cancel a replacement snapshot.
 
 Both request/body failures and truncated JSON/XML/YAML responses retry the same
-page. Native snapshots fail explicitly on mapping errors, pagination cycles or
+page. Snapshots fail explicitly on mapping errors, pagination cycles or
 exhausted page limits; they never report a truncated initial state as complete.
 Response bodies and output admission are bounded, OAuth responses are limited
 to 64 KiB, redirects are disabled, and followed pagination URLs stay on the

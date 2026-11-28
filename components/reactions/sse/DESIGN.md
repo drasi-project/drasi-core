@@ -1,4 +1,4 @@
-# Native SSE sink: design
+# SSE sink: design
 
 Implementation `drasi.network/sse-sink`, version `1`, configuration version
 `1`. For every field, default and update boundary, see
@@ -107,7 +107,7 @@ acknowledgement and not delivery to anyone.
 | `handle` fails (path bound, invalid rendered path, decode error) | No frame of that input is sent; the host may retry. |
 
 Templates are compiled once (construction or an in-place update) by the shared
-native template engine (`drasi-template-common`) and checked
+template engine (`drasi-template-common`) and checked
 statically in every branch. A template that fails to render (strict: a field
 the change does not carry) is a permanent failure of the input, so
 `onPermanentFailure` applies; no frame of that input is sent and nothing falls
@@ -220,7 +220,7 @@ In-place effects:
 ## Security model
 
 The legacy reaction served every result to anyone who could reach its port,
-on all interfaces, to any web origin. The native sink is closed by default.
+on all interfaces, to any web origin. The sink is closed by default.
 
 | Threat | Mitigation |
 |---|---|
@@ -257,7 +257,7 @@ are no metrics yet.
 
 ## Differences from the legacy SSE reaction
 
-| Legacy | Native |
+| Legacy | Plugin |
 |---|---|
 | Default host `0.0.0.0` | `127.0.0.1`; non-loopback needs a token or `allowUnauthenticated` |
 | CORS `Any` on every route | No CORS unless `corsAllowedOrigins` is set |
@@ -266,5 +266,5 @@ are no metrics yet.
 | Heartbeat frame | Kept, suspended while paused |
 | `/snapshot/:query_id` via a query snapshot fetcher | `/snapshot/:alias` via output snapshots of any output |
 | Template context with `query_id`, `query_name`, `data` | Truthful change notification context (`output`, `sequence`, `operation`, `identity`, images) |
-| Render failure falls back to the default payload or the configured path; templates trial-rendered against `{}`; HTML escaping | Render failure is permanent under `onPermanentFailure`; templates compiled once and checked statically by the shared native template engine; strict, no escaping |
+| Render failure falls back to the default payload or the configured path; templates trial-rendered against `{}`; HTML escaping | Render failure is permanent under `onPermanentFailure`; templates compiled once and checked statically by the shared template engine; strict, no escaping |
 | Pause not applicable | Real pause gate |

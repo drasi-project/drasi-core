@@ -1,19 +1,19 @@
-# Native HTTP/gRPC/SSE network components
+# HTTP/gRPC/SSE network components
 
-The six [independent network component crates](../PLUGINS.md) provide native
+The six [independent network component crates](../PLUGINS.md) provide
 ComputationGraph HTTP/gRPC transport, HTTP bootstrap and browser SSE delivery. Each library
 registers its own factories and uses its package name as its plugin identity. The
 HTTP sink library registers two: the ordinary sink and the opt-in
 `drasi.network/http-delivery` consumer.
-Native ABI is **0.1.0**, independently of the workspace package version.
-Native wire version is **1**, using binary computation envelopes
-and bulk MessagePack buffers. Rebuild libraries built for another native ABI
+Plugin ABI is **0.1.0**, independently of the workspace package version.
+Wire version is **1**, using binary computation envelopes
+and bulk MessagePack buffers. Rebuild libraries built for another plugin ABI
 major or minor.
 Each implementation has version `"1"` and configuration version `1`. The legacy
 Source/Reaction/Bootstrap ABI **0.19** is independently versioned; earlier
 ordinary layouts are rejected.
 
-| Factory | Native role | Port/schema |
+| Factory | Role | Port/schema |
 |---|---|---|
 | `drasi.network/http-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
 | `drasi.network/grpc-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
@@ -24,19 +24,16 @@ ordinary layouts are rejected.
 | `drasi.network/http-bootstrap` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
 
 HTTP webhook/auth/mapping, REST bootstrap, HTTP/gRPC rendering and protocol
-helpers are extracted from the existing implementations into shared crates.
-Native execution constructs no legacy
-`Source`, `Reaction`, `SourceBase`, `ReactionBase`, `SourceEventWrapper`,
-adapter or subscription queue. The HTTP, gRPC and SSE sinks accept the standard graph-change
+helpers live in shared crates. The HTTP, gRPC and SSE sinks accept the standard graph-change
 schema from **any** producer — a source, a transformer or a query — through one
-decoder (see [Native sink input](../reactions/REACTION-INPUT.md)). They project typed changes to the
+decoder (see [Sink input](../reactions/REACTION-INPUT.md)). They project typed changes to the
 truthful change JSON at the actual network boundary (`operation`, canonical
 `identity`, only the images the record carries), using the same core JSON value
 projection as the existing output codecs. No query annotation is required, no
 query identity is invented for a source and no evaluator row signature exists. The host remains the graph
-scheduler, fanout owner and continuous-query evaluator.
+scheduler and fanout owner.
 
-## Native browser SSE
+## Browser SSE
 
 [`drasi-reaction-sse`](../reactions/sse) supplies `drasi.network/sse-sink`,
 consuming standard graph-change envelopes from any producer directly from graph edges:
@@ -61,7 +58,7 @@ that is not a declared edge fails. Connect every output to the sink's `in` port.
 `{"output":{"alias","component","port"},"sequence","publishedAt","changes":[…]}`
 where each change states its real `operation` (`ADD`, `REPLACE`, `PATCH`,
 `DELETE`), canonical `identity` and only the images the record carries (see
-[Native sink input](../reactions/REACTION-INPUT.md)); `publishedAt` is the sink's own wall clock in
+[Sink input](../reactions/REACTION-INPUT.md)); `publishedAt` is the sink's own wall clock in
 milliseconds, not an event time. Heartbeat frames are `{"type":"heartbeat","ts":…}`.
 Patches and identity-only deletes are transmitted as such: the sink keeps no row
 cache, and the `@drasi/react` client owns applying them to its identity-keyed
@@ -84,8 +81,8 @@ connections immediately, and a timed-out Drain retains ownership so a later
 Stop finishes it. Restart requires that cleanup. Construction binds no socket
 or worker.
 
-The native sink renders per-output/default templates and static/dynamic paths
-with the shared native template engine, with explicit path-count bounds; a
+The sink renders per-output/default templates and static/dynamic paths
+with the shared template engine, with explicit path-count bounds; a
 render failure is permanent and never falls back.
 Output snapshot readers have bounded admission, cancellation and host
 runtime ownership. Incoming recovery snapshot/progress control envelopes remain
@@ -135,7 +132,7 @@ one checked confirmation. Use JSON parsers that preserve unsigned 64-bit integer
 
 The receiver owns a dedicated `DeliveryRunner` and an explicit `DeliveryHandler`.
 For once-only PostgreSQL effects, use
-[`PostgresDeliveryHandler`](../legacy/reactions/storedproc-postgres/README.md#opt-in-computationgraph-transactional-delivery)
+[`PostgresDeliveryHandler`](../postgres-common/src/delivery.rs)
 as that handler. Ordinary nontransactional effects may repeat after failure:
 stable keys and an HTTP endpoint do not make them atomic. Retain both progress
 stores and the destination's deduplication state across replacement. The upstream
@@ -253,7 +250,7 @@ The source's `stream` must match the channel. Missing service support, incompati
 storage, foreign scope or a memory/mixed output path rejects rather than silently
 downgrading. Construction still performs no network I/O.
 
-This uses the optional native service-v1 interface with ABI 0.1 libraries.
+This uses the optional service-v1 interface with ABI 0.1 libraries.
 Fast-mode support alone does not provide durable admission. No volatile
 event queue, local producer sequence or second journal is allocated in durable
 mode. HTTP and gRPC acknowledge only after host graph validation and the outgoing
@@ -448,7 +445,7 @@ in the secret `secretMetadata` field.
 The new `drasi.v1.ChangeService/ProcessChanges` protocol carries an
 `OutputIdentity` (`alias`, `component`, `port`) and ordered `Change` items; the
 legacy `ReactionService/ProcessResults` query-result protocol is not used by the
-native sink. It supports fixed and adaptive batches: the flat
+sink. It supports fixed and adaptive batches: the flat
 `batchSize`/`batchFlushTimeoutMs` settings or the `adaptive` object.
 Count, byte and timeout limits flush real batches; output or rendered-metadata
 changes split RPCs without reordering items.
@@ -463,7 +460,7 @@ Configured metadata is sent in both the request body and actual gRPC headers
 together with `x-drasi-component` and `x-drasi-port`.
 `canonicalJson` includes the canonical JSON `payload`; `proto` omits it unless a
 body template is configured. `outputTemplates` uses the legacy template routing and
-the shared native template engine for body and metadata templates without changing typed images. Every request also carries
+the shared template engine for body and metadata templates without changing typed images. Every request also carries
 `x-drasi-delivery-id`. See [DESIGN.md](../reactions/grpc/DESIGN.md) and
 [CONFIGURATION.md](../reactions/grpc/CONFIGURATION.md).
 
@@ -514,18 +511,18 @@ client/channel handles after the host drains/cancels operations. The plugin's I/
 runtime and library remain process-pinned according to ABI 0.1. Cancellation is
 not rollback or exactly-once delivery.
 
-The optional batching extension leaves frozen native metadata/base layouts
+The optional batching extension leaves frozen metadata/base layouts
 unchanged. The graph retains collected inputs, local work ownership and the
 actual acknowledgement future across interruption. Retained/QoS receivers keep
 partially collected leases on the graph-owned receiver and prohibit retirement
 or another delivery while those leases remain outstanding. Successful batches
 advance acknowledgements in order, never past an incomplete prefix. Byte limits
-include the native MessagePack framing; a larger single input uses direct
+include the MessagePack framing; a larger single input uses direct
 handling instead of becoming an unsendable multi-input request.
 
 ## HTTP bootstrap
 
-The [native HTTP bootstrap](../bootstrappers/http/README.md) is a bootstrap-only
+The [HTTP bootstrap](../bootstrappers/http/README.md) is a bootstrap-only
 library using the shared legacy REST reader, authentication/OAuth, pagination,
 parsing and response mapping. Bind a provider to a query in the hosting DrasiLib
 graph, with the same source/element identity as its live source. Bounded output,
@@ -551,7 +548,7 @@ cargo clippy --offline -p drasi-network-common -p drasi-reaction-sse --all-targe
 ```
 
 Do not enable `dynamic-plugin` when compiling the test host. Loopback tests use
-public `computation::load` to load the separately built native libraries. Each
+public `computation::load` to load the separately built plugin libraries. Each
 must export exactly the selected component. Missing binaries fail explicitly.
 By default tests use the platform libraries in `target/debug`; set
 `CARGO_TARGET_DIR` to select another build directory or `DRASI_PLUGIN_DIR`
@@ -566,7 +563,7 @@ truthful add/replace/patch/delete projection, untimed identity-only deletion,
 multi-port output identity and Noop semantics, actual loopback HTTP/gRPC, cumulative stream counts,
 individual batch evaluation, backpressure, errors, retries/skips, independent
 health, cancelled operations, awaited listener stop/rebind, and the unchanged
-host continuous-query evaluator between native endpoints.
+host continuous-query evaluator between endpoints.
 The HTTP/gRPC family modules additionally run static and dynamic DrasiLib
 hosting, webhook/auth/CORS and adaptive ingress cancellation, HTTP bootstrap
 followed by live updates, template and metadata routing, real multi-item
@@ -579,5 +576,5 @@ Separate cases prove graceful commit completion and deadline/retry behavior,
 including retry on both runtime flavors. Every interruption case retains exact
 acceptance and downstream-delivery checks after reconstruction.
 
-Query-role plugin hosting, arbitrary native resource injection,
+Query-role plugin hosting, arbitrary resource injection,
 snapshot/live handover, in-place reconfiguration and hot unloading remain unsupported.

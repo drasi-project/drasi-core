@@ -1,6 +1,6 @@
-# Native SQLite source
+# SQLite source
 
-`drasi-source-sqlite` is a native ComputationGraph source (ABI
+`drasi-source-sqlite` is a ComputationGraph source (ABI
 0.1.0) that owns a SQLite connection. Writes arrive through its REST API (or a
 Rust `SqliteHandle` when the crate is linked), run under an authorizer and are
 captured in the same transaction. Four factories, each at implementation and
@@ -58,7 +58,7 @@ coordinator resource to declare. Connect the source's `snapshot` output to each
 query's `bootstrap` input; the source relays each query's session from the
 provider and adds its handover boundary. The paired factory accepts only
 `source` and `stream`. See the
-[Host contracts](../../host-sdk/README.md#native-source-bootstrap-coordination).
+[Host contracts](../../host-sdk/README.md#source-bootstrap-coordination).
 For memory-backed queries, `drasi.sqlite/file-bootstrap` reads the file
 directly; keep writers quiescent until the queries finish loading.
 

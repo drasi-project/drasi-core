@@ -6,18 +6,18 @@ consolidation. The generated inventory, matrix, and
 namespace counts below are tied to a source fingerprint and can be refreshed.
 Regenerating the data does **not** automatically verify or update these diagrams.
 
-The native-interface separation places shared values in `core-types` and native
+The plugin interface separation places shared values in `core-types` and plugin
 messages/codecs in `components/contracts`. The inventory includes
 those definition sites and resolves runtime re-exports to them; it does not
 count aliases as additional implementations. Shared query construction and
-result/read behavior lives in `components/query-common`; the linked and native
-adapters use that same implementation. Graph and storage transaction ownership
+result/read behavior lives in `components/query-common`; the query plugin and
+DrasiLib's query APIs use that same implementation. Graph and storage transaction ownership
 remain in the host/runtime packages shown below.
 
 **Primary invariant: one application/root ComputationGraph per DrasiLib instance.**
-Declared queries use an explicitly registered native query factory, and explicitly
-assembled graphs can use the same plugin. Linked reference constructors remain
-explicit choices, not a fallback. Query input/timer/output helpers are members of
+Declared queries use an explicitly registered query factory from the query
+plugin, and explicitly assembled graphs can use the same plugin. There is no
+fallback evaluator. Query input/timer/output helpers are members of
 that same root, not a
 private graph with another driver. A component batch adds to the existing root.
 Cloning DrasiLib or a control handle does not create a graph.
@@ -92,10 +92,10 @@ Source anchors:
 [Runtime initialization](../src/computation/runtime/mod.rs),
 [configuration owner](../src/computation/runtime/configuration.rs),
 [query assembly](../src/computation/runtime/query_assembly.rs),
-[native query component](../../components/transformers/query/src/indexed.rs),
+[query plugin component](../../components/transformers/query/src/indexed.rs),
 [Host query construction](../../components/host-sdk/src/computation/query.rs),
-[explicit linked reference](../src/computation/v1/query.rs),
-[native query API adapter](../src/computation/runtime/native_query.rs),
+[query configuration shell](../src/computation/v1/query.rs),
+[query API adapter](../src/computation/runtime/graph_query.rs),
 [compatibility view](../src/component_graph/graph.rs).
 
 ## 2. ComputationGraph internals
@@ -234,7 +234,7 @@ declarations and `#[path]`, not just filesystem directory names. Definition-site
 names can therefore differ from filenames and public re-exports. Associated
 types, generic parameters, enum variants, closures, compiler-generated future
 types, and monomorphizations are not independent nominal types in the inventory.
-The inventory also includes shared values in `core-types`, native contracts in
+The inventory also includes shared values in `core-types`, plugin contracts in
 `components/contracts`, and shared query ownership in
 `components/query-common`. Other workspace crates (including AST/parsers,
 function registration crates, plugins and Host SDKs), dependencies, examples and test-only modules are outside

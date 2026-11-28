@@ -28,8 +28,9 @@ Some things stay the same. The same query engine answers queries written in
 Cypher or GQL. Queries could already save their state so that it survives a
 restart (that is, be **persistent**), and each change was already processed all
 or nothing. Several queries could already share one Source, and each query
-already ran on its own. Plugins written for the older plugin interfaces
-(**ordinary plugins**) still work.
+already ran on its own. Plugins written for the older plugin interfaces no
+longer load: every plugin is now built for the Computation Graph, and families
+that had only an older plugin are not available until they are ported.
 
 ## Summary
 
@@ -49,13 +50,13 @@ and some gaps remain, listed in [Current limits](#current-limits).
 | **Queries feed other steps.** A query's results come out in the same form as a Source's changes. | Work out a figure once, such as each room's comfort, then reuse it for floor averages, alerts and a dashboard. |
 | **Steps that are not queries.** **Transformers** work on changes as they pass through. **Sinks** deliver changes to destinations; a Reaction is one kind of Sink. **Services** do background work. | Cleaning, checking and calculating become reusable steps instead of being squeezed into a query or a Reaction. |
 | **Connections are checked before data flows.** Each component states what it promises and what it needs. | A wrong connection is reported at once, naming both sides, instead of losing or repeating data later. Other components keep running. |
-| **One way to handle delivery failures.** Every native Sink retries short outages and follows a chosen rule for a change that can never be delivered. | An outage at a destination heals by itself without losing or reordering changes, and you can see that the Sink is retrying. |
+| **One way to handle delivery failures.** Every Sink retries short outages and follows a chosen rule for a change that can never be delivered. | An outage at a destination heals by itself without losing or reordering changes, and you can see that the Sink is retrying. |
 | **Loading existing data is part of the application.** **Bootstrap** (loading the data that already exists, then switching to live changes) runs over its own connections, and **Bootstrap Providers** (which supply that data) are components in their own right. | A query added later, or restarted, starts from a consistent copy of the data while live changes keep flowing to everyone else. A query can start from another query's results. |
 | **Clear lines between accepted, processed and delivered.** Ready-made building blocks handle each line. | You choose the guarantee you need at each step, and recovery after a crash restarts at the first unfinished step. |
 | **A safer component lifecycle.** Components can pause, every step has a time limit, and Drasi keeps track of unfinished cleanup. | A stop that cannot finish is reported, not hidden, and can be retried. A component that crashes is set aside until it is rebuilt. |
 | **Planned changes that are safe to retry.** Changes are planned before they run, and requests can carry a revision number and a request ID. | You can repeat a request after losing its answer without applying it twice, and an edit based on out-of-date settings is refused. |
 | **Saved, rebuildable definitions.** The whole application can be described, saved and rebuilt. | A restart, or a new copy of the application, rebuilds the same components, and a failing component does not erase its saved definition. |
-| **Native plugins for every role.** **Native plugins** (plugins built for the Computation Graph) can supply any kind of component and are checked when they load. | Plugins can ship separately, and an incompatible plugin is refused when it loads instead of failing while it runs. |
+| **Plugins for every role.** **Plugins** (plugins built for the Computation Graph) can supply any kind of component and are checked when they load. | Plugins can ship separately, and an incompatible plugin is refused when it loads instead of failing while it runs. |
 | **Monitoring built in.** Standard measurements, a record of the path each change took, logs for every component, and a history of the application's state. | Operators can follow one change from its Source to its destination, and can tell a quiet application from a stuck one. |
 | **Many defects fixed.** | Wrong totals, wiped saved state, silently skipped changes and hidden cleanup failures no longer occur. |
 
@@ -109,11 +110,8 @@ and some gaps remain, listed in [Current limits](#current-limits).
 - **At least once, exactly once**: delivery guarantees. At least once means a
   change is never lost but may arrive more than once. Exactly once means it
   arrives once.
-- **Native plugin, ordinary plugin**: a native plugin is built for the
-  Computation Graph; it can be built into your program or loaded from a separate
-  file. An ordinary plugin is built for the older Source, Reaction and Bootstrap
-  Provider interfaces. It still runs, through a compatibility layer that is
-  planned for removal.
+- **Plugin**: a library of components built for the Computation Graph; it can
+  be built into your program or loaded from a separate file.
 - **Identity Provider**: a component that supplies credentials, such as a
   password or a sign-in token, for connecting to other systems.
 - **Inspection**: Drasi's built-in view of a running application: its
@@ -176,7 +174,7 @@ Service or Bootstrap Provider. A query is one kind of Transformer, and a
 Reaction is one kind of Sink. A Transformer can sit anywhere: between a Source
 and several queries, or between a Source and a Sink with no query at all.
 Middleware still works inside a query, and it is also available as a
-Transformer that many queries can share. Ready-made native Transformers include:
+Transformer that many queries can share. Ready-made Transformers include:
 
 | Transformer | What it does |
 |---|---|
@@ -186,7 +184,7 @@ Transformer that many queries can share. Ready-made native Transformers include:
 | Optimization | Keeps the best answer to a planning problem you describe, such as which machine should run each job, up to date as inputs change |
 | Geometry | Keeps a record for each pair of flat shapes that meet a rule you set, such as a cart's path crossing a barrier |
 | Arithmetic | Adds to and multiplies a number in each change |
-| Query | Runs Cypher and GQL queries; ordinary queries run on it too |
+| Query | Runs Cypher and GQL queries, including queries declared with DrasiLib's query builder |
 
 A Middleware step looks at one change at a time, so it cannot take back a row
 it sent earlier when a later change no longer matches. The View Transformer
@@ -292,7 +290,7 @@ sent earlier.
 
 - A query keeps each producer's changes in the order they were sent, and
   chooses between producers by comparing only the next change from each.
-- Native components take changes in arrival order unless you ask them to compare
+- Components take changes in arrival order unless you ask them to compare
   times across inputs.
 - Drasi keeps two facts apart: when an event happened, and which version of a
   result its producer sent. A newer version of a query's result can therefore
@@ -313,7 +311,7 @@ about an event that has not arrived.
 **Before:** Only queries could schedule work for later, for the time-based
 conditions in their query text.
 
-**Now:** A native Transformer can also ask for work to happen later, and change
+**Now:** A Transformer can also ask for work to happen later, and change
 or cancel that request. The request is saved with the Transformer's state, so
 after a restart the work still happens on time without another incoming change.
 This needs persistent storage that saves all or nothing.
@@ -395,7 +393,7 @@ quiet until the load finishes.
 **Before:** Each Reaction had its own retry and error handling, and some had
 none. Each reported failures in its own way.
 
-**Now:** Every native Sink follows the same rules when it fails to deliver a
+**Now:** Every Sink follows the same rules when it fails to deliver a
 change. The Sink says whether a failure is temporary or permanent, and Drasi
 handles what happens next:
 
@@ -410,7 +408,6 @@ only the input that cannot be delivered is stalled or skipped. One input can
 hold several changes that arrived together; those are kept together. A Sink that
 saves its own progress records a skip together with that progress, so a replay
 does not send the skipped change again. A crash inside a Sink still fails it.
-Ordinary Reactions keep their own retry and failure handling.
 
 **What this means for you:** A destination outage heals by itself, without
 losing or reordering changes. A change that can never be delivered either stops
@@ -423,7 +420,7 @@ retries. Start the receiver again, and the waiting alert arrives in order and
 the Sink returns to Healthy. If the receiver rejects an alert as invalid, the
 Sink stops with the receiver's reason.
 
-The native HTTP Sink, which sends changes to a web address, follows these rules.
+The HTTP Sink, which sends changes to a web address, follows these rules.
 It retries a request a few times on its own, within limits you set, and then
 reports the failure. Connection failures, timeouts, server errors and answers
 that ask the sender to try again later are temporary. When an overloaded or
@@ -477,14 +474,13 @@ again from a new snapshot.
 **What this means for you:** A viewer can show the current floor scores and keep
 them up to date without losing a change made between the read and the follow.
 
-### Native Sinks read any changes
+### Sinks read any changes
 
 **Before:** Reactions could read only query results.
 
-**Now:** Native Sinks, such as the HTTP Sink, the gRPC Sink (which sends changes
+**Now:** Sinks, such as the HTTP Sink, the gRPC Sink (which sends changes
 to other programs) and the SSE Sink (which sends live updates to web browsers),
-accept changes from Sources, Transformers and queries alike. Ordinary Reactions
-still read query results only.
+accept changes from Sources, Transformers and queries alike.
 
 **What this means for you:** You can send a Source's changes, or a
 Transformer's output, straight to a destination without writing a query.
@@ -501,7 +497,7 @@ for each, so an application does not have to build its own.
 |---|---|---|
 | Accepting input | A Source can save each input together with its request ID before confirming it. When its storage is full it answers "busy", or waits for room. | A client loses the answer and sends the same request again; the input is not added twice. |
 | Processing in a query | Query state, input progress and results are saved together. Saved results can be sent again without running the query again. | After a crash, a total resumes from its saved state and resends its unsent result. |
-| Handing results to a queue | A receiving queue recognizes results it already accepted. Some queues can save as part of the producer's transaction. | Queue A accepted a batch but queue B did not. Recovery respects A's record of what it accepted instead of treating everything as new. |
+| Handing results to a queue | A receiving queue recognizes results it already accepted. Some queues can save as part of the producer's transaction. | Queue An accepted a batch but queue B did not. Recovery respects A's record of what it accepted instead of treating everything as new. |
 | Finishing work at a destination | A delivery helper records each finished operation and resumes with the ones left. Local changes and the record of completion can be saved together. | A saved application view updates its row, its lookup list and its record of completion all or nothing. |
 | Work kept in memory only | Transformers and Sinks can report what they finished without saving it. | A step reports its progress without promising that it survives a crash. |
 
@@ -590,13 +586,13 @@ removal. There was no pause, and no step had a deadline or a way to cancel it.
 | Stop | Ends work, either finishing what is in progress or abandoning it. The component can start again. |
 | Retire | Releases the component for good, with a reason (shutdown, removal, replacement or failed preparation) and a choice to keep or erase its saved data. Only removal and replacement can erase. |
 
-Each step gets a deadline and a way to cancel it. Native plugins use shared
+Each step gets a deadline and a way to cancel it. Plugins use shared
 pause tools, so a finished pause means that nothing in the plugin is reading,
 writing or sending. You can also hold selected components still: Drasi parks them
 at a safe point, and they keep everything they own.
 
 **What this means for you:** You can pause a component to change it, and a step
-that runs past its time limit is reported instead of hanging unnoticed. A native
+that runs past its time limit is reported instead of hanging unnoticed. A
 plugin that never hands control back to Drasi can still hold a step up; see
 [Current limits](#current-limits).
 
@@ -697,8 +693,7 @@ whose Source was missing when it started failed.
 plugin it needs exists. It waits, and inspection names what it is waiting for.
 When the missing part arrives, it continues, without overriding an explicit
 stop. An invalid definition, or a processing error, is still a failure, not a
-wait. An ordinary Reaction started against a query that was explicitly stopped
-fails at once with a clear error, instead of waiting until its start deadline.
+wait.
 
 **Example (Building Comfort):** declare the floor query before the room query
 exists. Inspection shows that the floor query is waiting for the room query, and
@@ -718,7 +713,7 @@ separately whether cleanup finished and whether errors remain.
 
 **What this means for you:** A start or stop that runs past its limit is
 reported instead of waiting forever, and a timeout never hides unfinished
-cleanup. A native plugin that never hands control back to Drasi can still hold
+cleanup. A plugin that never hands control back to Drasi can still hold
 an operation up.
 
 ### Saved, rebuildable definitions
@@ -729,7 +724,7 @@ had to supply the plugins and recreate those components itself.
 
 **Now:**
 
-- An application can be described completely: native components, their
+- An application can be described completely: components, their
   connections, and instructions for creating the storage and other shared
   resources they use. When the description is exported, references to
   secrets stay references, but a password typed directly into a component's
@@ -776,10 +771,10 @@ changes back to its settings file.
 
 **Now:** Drasi Server runs the same Computation Graph:
 
-- Configured Sources, queries and Reactions run alongside native components,
-  and a query's inputs can name other queries and native components.
+- Configured Sources, queries and Reactions run alongside components,
+  and a query's inputs can name other queries and components.
 - Drasi Server shows each instance's live components, connections and status.
-  It lets you add, start, stop and remove native components, read and replace an
+  It lets you add, start, stop and remove components, read and replace an
   instance's whole desired configuration, look up earlier requests, and check
   an instance's live state.
 - An optional per-instance store keeps accepted definitions encrypted, and
@@ -791,42 +786,40 @@ changes back to its settings file.
 
 ## Plugins
 
-### Native plugins
-
 **Before:** Separately built plugins could supply Sources, Reactions, Bootstrap
 Providers, secret stores and Identity Providers. Each plugin started its own
 private engine for background work.
 
 **Now:**
 
-- Native plugins can supply Sources, Transformers, Sinks, Services and
-  Bootstrap Providers. They can use Drasi's data formats without including its
-  query engine (the native query plugin does include it), and their work runs
+- Plugins can supply Sources, Transformers, Sinks, Services,
+  Bootstrap Providers, secret stores, Identity Providers and index providers. They can use Drasi's data formats without including its
+  query engine (the query plugin does include it), and their work runs
   under Drasi's own scheduling: loading a plugin does not start a second engine
   for background work.
-- Each native plugin carries a compatibility version. Until that version
+- Each plugin carries a compatibility version. Until that version
   reaches 1.0, its first two numbers must match Drasi's, and Drasi checks this
   before it uses the plugin.
 - Drasi refuses, at load time, a plugin that is incomplete, damaged, built for a
   different version or system, or that asks for a feature Drasi does not offer.
-  It never falls back to loading it as an ordinary plugin.
-- A native plugin states once which Drasi-provided services it uses, such as
+  It never falls back to loading it some other way.
+- A plugin states once which Drasi-provided services it uses, such as
   saved progress or snapshot reads. Drasi refuses a service the plugin did not
   state, and a required one that is missing.
-- Shared standard tests check native Sources and Sinks: start, stop and restart,
+- Shared standard tests check Sources and Sinks: start, stop and restart,
   a real pause, finishing and abandoning stops, retried delivery, a repeated erase,
   settings that survive saving, and updates. They can test a plugin built into
   the program or one loaded from a separate file.
-- A native component can receive fresh credentials from an Identity Provider at
+- A component can receive fresh credentials from an Identity Provider at
   every start, instead of keeping the ones it was built with.
-- A loaded native plugin stays loaded until the program ends.
+- A loaded plugin stays loaded until the program ends.
 
 **What this means for you:** Plugins can ship on their own schedule, and an
 incompatible plugin fails clearly when it loads, not while it runs. For example,
 you can ship a cleanup plugin on its own, load it into Drasi Server, and connect
 its output to several queries.
 
-Ready-made native plugins include:
+Ready-made plugins include:
 
 - **Sources:** for PostgreSQL, MySQL, SQL Server and SQLite databases; the
   HTTP Source and the gRPC Source, which receive changes from other programs;
@@ -839,11 +832,11 @@ Ready-made native plugins include:
 - **Transformers:** those listed in
   [Steps that are not queries](#steps-that-are-not-queries).
 
-### Ordinary plugins
-
-Ordinary Sources, queries and Reactions still run on the Computation Graph
-through a compatibility layer. That layer is planned for removal once every
-needed plugin has a native version.
+The earlier plugin model and its compatibility layer are removed. Families
+that had only an earlier plugin (for example Kafka, Kubernetes and several
+Reactions) have no plugin yet; the
+[migration note](plugin-model-migration.md) and
+[remaining work](computation-graph-remaining-work.md#cw-44) list them.
 
 ## Monitoring and diagnosis
 
@@ -863,11 +856,11 @@ the time between stages. Nothing was sent to outside monitoring tools.
   Drasi Server can send it to monitoring tools.
 - **A path record that travels with each change.** When a change arrives with a
   standard path record from an outside system, that record continues through
-  Transformers and queries, including native plugins, to the Sink that handles
+  Transformers and queries, including plugins, to the Sink that handles
   the change. It is never saved with the data, so changes replayed after a
   restart start a new record.
 - **Logs for every component.** Transformers, Sinks, Services and Bootstrap
-  Providers have their own logs too, and native plugin logs keep their original
+  Providers have their own logs too, and plugin logs keep their original
   times. Your program can combine Drasi's logs with its own logging. A logging
   setup that conflicts with your program's is reported as an error, not ignored.
 - **Query progress.** Each query reports how far it has processed its input and
@@ -895,7 +888,7 @@ Query progress does not show that a destination finished its work.
 
 These changes need action, or behave differently in ways you will notice.
 
-- **Register a query implementation.** Queries run on the native query plugin,
+- **Register a query implementation.** Queries run on the query plugin,
   which a DrasiLib application must register; an application without queries
   does not need it. Drasi Server registers the single suitable query plugin it
   has loaded. With none, creating a query fails with a clear error; Drasi never
@@ -924,10 +917,11 @@ These changes need action, or behave differently in ways you will notice.
 - **Saved state is not carried over.** Query state, saved positions and saved
   results written by the Component Graph are not reused. Plan for persistent
   queries to load their starting data again.
-- **Rebuild plugins.** An ordinary plugin's compatibility version must match
-  Drasi's in its first two numbers. It was 0.14 for the Component Graph and is
-  0.19 now, so ordinary plugins must be rebuilt. Build native plugins from the
-  same Drasi sources as the program that loads them.
+- **Replace plugins.** Plugins built for the Component Graph do not load. Use
+  the plugin of the same system (the [migration note](plugin-model-migration.md)
+  maps the names), and build plugins from the same Drasi sources as the program
+  that loads them. Families without a plugin yet are listed in
+  [CW-44][cw-44].
 - **Variable-length relation patterns are refused.** A query pattern that allows
   a variable number of hops, such as one to three hops between two nodes, now
   fails with a clear "unsupported" error. The Component Graph accepted such a
@@ -955,8 +949,8 @@ These changes need action, or behave differently in ways you will notice.
 | A change that gave a node and a relation the same identity could crash the query. | The change is refused before anything is changed. |
 | A cancelled query stop could lose track of the query's work, and a stop that timed out still reported Stopped. | Unfinished work stays tracked, and an interrupted cleanup is never reported as a clean stop. |
 | A failed instance stop still marked the instance stopped, so it could not be retried, and shutdown reported success despite failures. | Unfinished components stay available for a retry, and each component's error is reported. |
-| An unreadable live change from an ordinary plugin was skipped, and later changes carried on. | Drasi reports the error and stops taking live changes from that plugin, without counting the lost change as processed. An unreadable record during bootstrap is still skipped. |
-| After a restart, ordinary web and gRPC Sources could release saved input that a slower query still needed. | They keep it until every query that reads them has reconnected. |
+| An unreadable live change from a plugin was skipped, and later changes carried on. | Drasi reports the error instead of counting the lost change as processed. |
+| After a restart, web and gRPC Sources could release saved input that a slower query still needed. | Durable admission keeps it until every reader has passed it. |
 | A reader that stopped reading could hold up a query's stop, and a lagging broadcast reader missed changes silently. | Stopping releases readers, and a lagging reader is told that it missed changes. |
 | A query that returned a whole node, such as RETURN n, sent Reactions a block of internal text. | Reactions receive the node's properties and details. |
 | A variable-length relation pattern was accepted but treated as a single hop. | It is refused with a clear error. |
@@ -983,7 +977,7 @@ These changes need action, or behave differently in ways you will notice.
   that reads a Source through a Transformer can load existing data only if that
   Transformer offers a snapshot of its own, and many do not. A query cannot
   pass starting data to a Middleware Transformer, the Arithmetic Transformer
-  takes no starting data, and native Sinks get starting rows only by reading a
+  takes no starting data, and Sinks get starting rows only by reading a
   snapshot, not as changes.
 - **Component descriptions are not complete** ([CW-106][cw-106]). Shared saved
   queues that replay are not yet checked against the producer's promises, and
@@ -993,7 +987,7 @@ These changes need action, or behave differently in ways you will notice.
   declares nothing, so Drasi does not see its skip choice and applies stall.
 - **Label choices on some query inputs** ([CW-114][cw-114]). Choosing node or
   relation labels on a query input that comes from another query, a
-  Transformer or a native Source is accepted, but the query then fails when it
+  Transformer or a Source is accepted, but the query then fails when it
   is built, so Drasi Server reports success for a query that can never start.
 - **Retrying Sinks at start and shutdown** ([CW-115][cw-115]). If a Sink is
   retrying while an instance starts, start reports a partial failure although
@@ -1003,20 +997,20 @@ These changes need action, or behave differently in ways you will notice.
 - **Ready-made Bootstrap Providers in batches** ([CW-116][cw-116]). A DrasiLib
   batch of components cannot add a Bootstrap Provider that your program has
   already created; Drasi must create the provider from its definition.
-- **Not every connector is native yet** ([CW-44][cw-44], [CW-63][cw-63]). Kafka
-  (a messaging system), Kubernetes (a platform for running programs) and several
-  other Sources and Bootstrap Providers exist only as ordinary plugins, so the
-  compatibility layer stays until they move.
-- **Standard plugin tests** ([Source X-02][source-x-02]). Not every native
+- **Not every connector has a plugin yet** ([CW-44][cw-44]). Kafka (a
+  messaging system), Kubernetes (a platform for running programs), several
+  other Sources and Bootstrap Providers and several Reactions had only older
+  plugins, which no longer load. They are available again once ported.
+- **Standard plugin tests** ([Source X-02][source-x-02]). Not every
   plugin runs the standard tests yet, and few run them loaded from a separate
   file.
-- **Rebuilding state during an update** ([CW-92][cw-92]). Only an ordinary query
-  can rebuild its own state during a managed update. There is no
+- **Rebuilding state during an update** ([CW-92][cw-92]). Only a query can
+  rebuild its own state during a managed update. There is no
   application-wide reset that brings the components that read from it back in
   step.
-- **SQL Server** ([MS-30][ms-30]). The native SQL Server Source has not been
+- **SQL Server** ([MS-30][ms-30]). The SQL Server Source has not been
   tested against a real SQL Server.
-- **Very large single results** ([CW-76][cw-76]). The native query plugin can
+- **Very large single results** ([CW-76][cw-76]). The query plugin can
   process an item up to 64 megabytes, but cannot read back a single result
   record larger than 16 megabytes.
 - **Whole-node results** ([CW-108][cw-108]). The fix that returns a whole node's
@@ -1027,17 +1021,17 @@ These changes need action, or behave differently in ways you will notice.
   take up to 5 seconds longer than needed. Stopping thousands of components at
   once can miss each component's 5-second cleanup limit; raise the limit if that
   happens.
-- **Network input** ([NET-10][net-10], [NET-11][net-11]). The native HTTP Source
+- **Network input** ([NET-10][net-10], [NET-11][net-11]). The HTTP Source
   and gRPC Source limit message size but not, for every format, how deeply data
   is nested, and they have no single limit on the memory held by waiting
   requests.
 - **Separate programs and native code.** The hosting tool for separate programs
   does not run on Windows and is not a security barrier. Native code that never
   lets Drasi check on it cannot always be stopped safely inside the same
-  program, and a loaded native plugin cannot be unloaded.
-- **Matching builds.** The native plugin compatibility version is not yet
+  program, and a loaded plugin cannot be unloaded.
+- **Matching builds.** The plugin compatibility version is not yet
   final, and a plugin's first two version numbers must match Drasi's, so build
-  Drasi and its native plugins from the same sources.
+  Drasi and its plugins from the same sources.
 - **Snapshots without a switch-over point.** Some snapshots, such as one read
   from a SQLite file or fetched over the web, do not mark where live changes
   begin; keep writers quiet while they load.
@@ -1049,7 +1043,7 @@ These changes need action, or behave differently in ways you will notice.
   do not affect, with safeguards where needed.
 - **No general speed or production-readiness claim.** Sharing a calculation
   removes repeated work in that application; it does not promise a level of
-  speed. Each native plugin also has its own open items, listed in the
+  speed. Each plugin also has its own open items, listed in the
   [remaining-work list][remaining].
 
 ## Where to learn more
@@ -1095,7 +1089,6 @@ These changes need action, or behave differently in ways you will notice.
 [mg-recovery]: computation-graph-maintainers-guide.md#recovery-is-a-chain-of-completion-boundaries
 [mg-inspection]: computation-graph-maintainers-guide.md#inspection-and-diagnosing-a-running-system
 [cw-44]: computation-graph-remaining-work.md#cw-44
-[cw-63]: computation-graph-remaining-work.md#cw-63
 [cw-66]: computation-graph-remaining-work.md#cw-66
 [cw-76]: computation-graph-remaining-work.md#cw-76
 [cw-82]: computation-graph-remaining-work.md#cw-82

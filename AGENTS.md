@@ -6,7 +6,7 @@ Crates publish to crates.io and are consumed by downstream repos (e.g. drasi-pla
 ## Layout
 - core/ - the query engine; query-ast, query-cypher, query-gql parse to a shared AST; functions-cypher/functions-gql bind language-specific function names
 - core-types/ - shared graph/result values and provider descriptions, without an evaluator or query parser
-- components/contracts/ - shared messages, encodings and service data for native (ComputationGraph) plugins; lib/ owns the graph and its storage
+- components/contracts/ - shared messages, encodings and service data for plugins; lib/ owns the graph and its storage
 - lib/ - drasi-lib, the embedded runtime (sources -> continuous queries -> reactions, in-process)
 - components/ - plugins in type folders (sources/, bootstrappers/, transformers/, reactions/, secret_stores/, identity/, indexes/), the plugin ABI, contracts and SDK (plugin-abi/, contracts/, plugin-sdk/), host-sdk, and shared *-common libraries; components/legacy/ keeps the retired legacy plugin crates for reference only (not workspace members, not built or tested, never depended on)
 - shared-tests/ - cross-crate conformance suite; middleware/ - change-stream transforms; examples/ - runnable demos

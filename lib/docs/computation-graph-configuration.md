@@ -39,7 +39,7 @@ streams, plugin configuration, storage identity and construction generation do
 not change. Reusing the old name cannot retarget existing handles or connections.
 
 This is a breaking format change: rebuild authoring definitions with names and
-let Core assign their UUIDs, then use fresh processing state. Assigned native
+let Core assign their UUIDs, then use fresh processing state. Assigned
 topology and stored definitions contain both fields. Old string IDs and version-1 topology records are not
 converted, migrated or deleted. Instance external-ID admission policy and trusted
 persisted restoration are separate from these graph naming APIs.
@@ -62,13 +62,13 @@ validation, acceptance and realization:
 - `create_managed_component` and `create_managed_ordinary_component` submit
   one-element batches through that path.
 - `create_managed_components(revision, request_id, |ids| ...)` builds a complete
-  native `DesiredTopology` of factory/resource recipes. Its callback declares
+  `DesiredTopology` of factory/resource recipes. Its callback declares
   configuration only; actual construction follows acceptance.
 - `create_computation_component(ComponentDefinition)` and `create_components(|ids| ...)`
   use the same owner without a caller-supplied request ID. The latter supplies
   `ComponentBatch` metadata and deferred factories, not eager component objects.
-- `with_component_batch_factory(|ids| ...)` contributes scoped native declarations
-  to the same initial batch as ordinary builder declarations. Every member is
+- `with_component_batch_factory(|ids| ...)` contributes scoped declarations
+  to the same initial batch as builder declarations. Every member is
   validated before any component constructor runs.
 - `ids.allocate()?` generates a UUID. `ids.allocate_requested(Some(id))?` accepts
   that exact UUID only when the instance permits external IDs. Derived helpers
@@ -78,13 +78,13 @@ New additions never become updates by matching a name. Updates in `desired`
 address existing UUIDs. Business configuration remains opaque: UUID-looking
 strings inside plugin settings are not rewritten or treated as references.
 
-Native additions can declare UUID-addressed relationships to previously accepted
-components. Accepted native topology contains only native declarations; an edge
-to an ordinary query can therefore be stored in `boundary_relationships` until
-ordinary records are expanded. Both relationship collections are owned desired
+Additions can declare UUID-addressed relationships to previously accepted
+components. Accepted topology contains only declarations; an edge
+to a configured query can therefore be stored in `boundary_relationships` until
+query records are expanded. Both relationship collections are owned desired
 configuration, not disposable inspection context. Reconciliation combines them
 with generated query input edges and binds required links once both endpoints
-exist, without changing their UUIDs. An unresolved name is not a native endpoint;
+exist, without changing their UUIDs. An unresolved name is not an endpoint;
 allocate the dependency through its normal creation API before wiring it.
 
 `AcceptanceReceipt.creation.components` contains every newly declared
@@ -95,7 +95,7 @@ it does not recreate deleted members. Changed operations conflict. Historical
 restoration still loads actual records through the configured store owner.
 
 Durable builders intentionally reject initial component additions, including
-query declarations and native batches. Configure factories/resolvers and the
+query declarations and batches. Configure factories/resolvers and the
 store, build the instance from its saved records, then submit revisioned
 definition requests. Process-local constructor/object paths do not make opaque
 objects reconstructible and are not a durable-import mechanism.
@@ -126,23 +126,21 @@ The memory store records process-local declarations explicitly as opaque
 bindings. A pending opaque constructor has unavailable configuration, not a fake
 empty plugin configuration. Removing its object invalidates that binding;
 neither an old snapshot nor reuse of its UUID can restore that object. Durable
-ordinary records instead use the configured `OrdinaryComponentResolver` and
-explicit query factory. Current and historical restoration load the actual
-store owner's records; ordinary import DTOs have no restoration authority.
+records restore through the registered component factories and the explicit
+query factory. Current and historical restoration load the actual store
+owner's records; import DTOs have no restoration authority.
 
 ## Object lifecycle and assessed updates
 
-Object lifetime is distinct from activation. Native graph components implement
+Object lifetime is distinct from activation. Graph components implement
 six required async lifecycle hooks, each with a typed context:
 `initialize(&InitializeContext)`, `start(&StartContext)`, `pause(&PauseContext)`,
 `resume(&ResumeContext)`, `stop(&StopContext)` and `dispose(&DisposeContext)`.
 There are no no-op defaults; components that own no instance or activation work
 opt in with `passive_component_lifecycle!`. Every context exposes the operation
 scope, deadline and cancellation token. Deadlines are cooperative: expiry is
-neither completion nor rollback. Ordinary Source/Reaction implementations first
-bind their required runtime context through `bind_runtime_context(context)`;
-their optional `initialize()` takes no arguments.
-Initialization runs once per actual object, after binding and before first start;
+neither completion nor rollback.
+Initialization runs once per actual object, before first start;
 a failed initialization is followed only by
 `Dispose(InitializationFailure, Preserve)`. Normal stop/start retains that
 initialized object. `StopContext::mode()` selects `Drain` or `Abort`. Final
@@ -152,11 +150,9 @@ partial initialization. Failed cleanup retains its actual owner and blocks
 conflicting activation; a failed dispose is retried with the same reason and
 intent.
 
-Native `pause`/`resume` are temporary processing boundaries, not aliases for
+`pause`/`resume` are temporary processing boundaries, not aliases for
 stop/start. A component that cannot pause returns `unsupported`; it never
-succeeds as a no-op. Ordinary Source/Reaction adapters use
-`pause_processing`/`resume_processing`. Borrowed adapters do not take lifecycle
-ownership. Explicit destructive removal stops the component, then disposes it
+succeeds as a no-op. Borrowed adapters do not take lifecycle ownership. Explicit destructive removal stops the component, then disposes it
 with `StateIntent::Erase`: dispose erases state the generation owns first, and
 that erasure must be idempotent because a failed dispose is retried. Shutdown and
 initialization-failure disposal always preserve state. Disposal, update and
@@ -183,8 +179,8 @@ than replacing it automatically, and its later stop uses `StopMode::Abort`. An
 interrupted or cancelled apply is never retried on the same object. Replacement
 uses the factory with an owner-issued
 `ComponentUpdateDirective`. There is no opaque-object or replacement-callback
-update API. Source/reaction update façades accept `OrdinaryComponentRecord`;
-native definitions use `apply_configuration`. Memory-only constructor callbacks
+update API. Graph component definitions use `apply_configuration`; queries use
+`update_query_by_name`/`update_query_by_id`. Memory-only constructor callbacks
 remain creation inputs.
 
 `AcceptanceReceipt.updates` retains accepted plans and operation IDs.
@@ -197,7 +193,7 @@ configuration snapshots do not grant permission to replay their old update
 operations. Plugins with durable update effects must handle repeated operation
 IDs across process recovery.
 
-The registered ordinary native-query constructor supports semantic replacement
+The registered query factory supports semantic replacement
 with stable inputs, storage and output stream. `Recreate/Rebootstrap` rebuilds
 using the configured provider; `Recreate/Reset` clears incompatible query-owned
 state and uses streaming/replay startup without promising historical reconstruction.
@@ -205,9 +201,7 @@ The graph holds live processing while coordinated startup rebuilds state. If the
 query was stopped, it also stops the rebuilt replacement before confirming the
 accepted operation. Running queries resume processing only after confirmation;
 stopped queries retain their explicit activation intent.
-Private legacy-source subscription helpers can be recreated with unchanged source,
-identity and stream; they do not reset or replace the shared source owner.
-Readiness remains held until native processing has actually resumed, so a query
+Readiness remains held until processing has actually resumed, so a query
 cannot report Running while its output readers are still paused.
 Memory, persistent atomic and explicitly non-atomic query publication retain their
 actual storage protocols. Strict and AutoSkipGap reactions retain their recovery
@@ -217,7 +211,7 @@ Other factories reject data reconstruction by default. Downstream query state
 resynchronization remains unsupported and is rejected before reset. Initial
 bootstrap capability alone does not authorize a general graph-wide reset.
 Core never synthesizes `reset_configuration` to bypass this boundary.
-Native live changes to input bindings or resource recipes also require an
+Live changes to input bindings or resource recipes also require an
 assessment that represents those bindings. The specification-only planner cannot
 establish that contract, so such changes are rejected rather than silently
 reconstructing a live component from creation support alone.
@@ -245,16 +239,16 @@ completion wakes binding again without treating contention as a provider failure
 ## Library settings
 
 Set these on `DrasiLib::builder()`. The application supplies source/reaction
-objects or native factory declarations; the library does not discover Server
+objects or factory declarations; the library does not discover Server
 YAML plugin kinds itself.
 
 | Builder method | Default | Meaning |
 |---|---|---|
 | `with_id(id)` | `"drasi-lib"` | Instance identity; keep it stable when resuming instance-scoped storage |
-| `with_query_factory(factory)` | None | Explicitly select query construction before adding ordinary queries; no linked fallback |
+| `with_query_factory(factory)` | None | Explicitly select query construction before adding configured queries; no fallback |
 | `with_configuration_store(store)` | Private in-memory configuration store | Supply a configuration owner with explicit durability/reconstruction guarantees |
 | `with_allow_external_component_ids(allow)` | `false` | Immutable opt-in for caller-chosen UUIDs and preconstructed objects; does not waive reconstruction requirements |
-| `with_component_batch_factory(declare)` | No initial native batch | Scope UUID allocation for deferred native factories; accepted atomically with ordinary builder declarations in memory-only instances |
+| `with_component_batch_factory(declare)` | No initial batch | Scope UUID allocation for deferred factories; accepted atomically with builder declarations in memory-only instances |
 | `with_priority_queue_capacity(n)` | 10,000 when no override is set | Default query input-queue capacity |
 | `with_dispatch_buffer_capacity(n)` | 1,000 when no override is set | Default runtime dispatch-buffer capacity |
 | `with_default_recovery_policy(policy)` | `RecoveryPolicy::Strict` | Query recovery default when the query has no override |
@@ -266,10 +260,6 @@ YAML plugin kinds itself.
 | `with_cleanup_timeout_secs(seconds)` | 5 | Individual owner cleanup budget, independent of the overall shutdown budget |
 | `with_index_provider(name, provider)` | None registered by this call | Register an existing index provider under a name |
 | `with_default_index_provider(name, provider)` | In-memory indexes otherwise | Register the provider and make it the default for queries |
-| `with_state_store_provider(provider)` | In-memory state store | Storage for component state, including supported reaction checkpoints |
-| `with_identity_provider(provider)` | None | Supply the default identity provider |
-| `with_secret_store_provider(provider)` | None | Supply the secret store |
-| `with_wal_provider(provider)` | None | Supply the write-ahead log used by sources that support it |
 
 A query's explicit capacity overrides the corresponding instance default.
 Plugins can also allocate their own queues; these settings are not a total
@@ -277,20 +267,20 @@ process-memory limit. In particular, check the reaction plugin's own queue
 settings rather than assuming an already-created plugin inherits every builder
 default.
 
-For native plugin-backed queries, select `plugin.query_factory()?`; Server
+For plugin-backed queries, select `plugin.query_factory()?`; Server
 resolves the unique eligible loaded implementation. Loading/registering
-component recipes is separate from selecting an ordinary-query default.
+component recipes is separate from selecting an query default.
 An empty/source-only instance needs no query factory. See the
 [query plugin guide](../../components/transformers/query/README.md).
 
-`create_computation_component` accepts a native `ComponentDefinition`, assigning
-its UUID before factory construction. `add_source_from_factory` and
-`add_reaction_from_factory` accept `ComponentAddition` declarations whose
-caller-chosen UUIDs require external-ID opt-in. Handles can represent declarations
+`create_computation_component` accepts a `ComponentDefinition`, assigning
+its UUID before factory construction. `add_computation_component` accepts a
+`ComponentAddition` declaration whose caller-chosen UUID requires external-ID
+opt-in. Handles can represent declarations
 waiting for dependencies. `ComponentAddition::declaration` can precede factory registration.
 Explicit recipes preserve versions, resource dependencies and secret references
-for `GraphConfigurationSnapshot::reconstructible_topology()`. Existing legacy
-object-based APIs remain supported; the new recipe constructors are native-only.
+for `GraphConfigurationSnapshot::reconstructible_topology()`. Preconstructed
+objects remain supported through `ComponentBatch`.
 
 `DrasiLibConfig` has a different ID default: constructing/deserializing it without
 an ID generates a UUID. The Rust builder defaults to `"drasi-lib"`. For persistent
@@ -355,11 +345,11 @@ other key (including the removed `sources`/`source_id`) is rejected.
 An omitted mapping does not mean that all data will match the query; the query
 and source still perform their normal label filtering.
 
-Native query updates can wait for an undeclared input producer. An existing
+Query updates can wait for an undeclared input producer. An existing
 explicit boundary endpoint is retained; a new input with an omitted port stays
 unresolved until the producer's declared ports and factory primary are available.
 The graph's declaration refresh then resolves the actual primary without guessing
-`out`, while preserving the query's native catalogue, middleware, index provider,
+`out`, while preserving the query's catalogue, middleware, index provider,
 and explicit bootstrap bindings. Internal pending boundaries are construction
 dependencies, not producer ports or additional executing components.
 
@@ -409,7 +399,7 @@ recoveryPolicy: strict
 Deserializing configuration does not register source/reaction plugins.
 When loading a `DrasiLibConfig`, explicitly apply its instance
 settings and queries to your builder and supply the query factory, plugin
-objects/providers or native factory declarations.
+objects/providers or factory declarations.
 
 ## Ordering and buffers
 
@@ -418,10 +408,9 @@ Each producer's admitted order is preserved. Among the available producer heads,
 comparison uses source-reported event timestamp, then this query-local rank,
 then the raw source sequence number.
 
-- Use the source event wrapper's timestamp, not an element's `effective_from`
+- Use the source-reported event timestamp, not an element's `effective_from`
   value or a profiling timestamp.
-- Standard `SourceBase` dispatch assigns a source sequence before sending the
-  event to subscribers. Custom sources must supply a valid sequence.
+- Every source supplies a valid source sequence with each event.
 - Reordering sources changes the configuration used to validate saved query state.
 - Earlier events that arrive after processing has begun are not moved back in
   front of an already selected event. There is no wait for all sources to advance.
@@ -441,7 +430,7 @@ consumer and increases memory use.
 Memory is the simplest starting point and does not survive process restart.
 For persistence, supply a compatible index provider and select it with
 `StorageBackendRef::Named(name)` or a supported inline backend specification.
-See [storage backend configuration](../README.md#storage-backends).
+See [query storage](../README.md#query-storage).
 
 Before relying on restart recovery, check all four:
 
@@ -473,8 +462,8 @@ implicitly eligible.
 | `AutoSkipGap` (`auto_skip_gap`) | Not a `RecoveryPolicy` option for queries | Deliberately skip an unrecoverable gap; data can be lost |
 
 Query policy comes from `with_recovery_policy` or the instance default.
-Reaction policy comes from its plugin/`ReactionBaseParams`; it is not set by
-`Query::with_recovery_policy`.
+A sink's policy is the `ConsumerRecoveryPolicy` of its consumer recovery; it is
+not set by `Query::with_recovery_policy`.
 
 For reactions, AutoSkipGap also applies when a query is reset or an in-memory
 query is rebuilt. It starts from the new query's current result position rather
@@ -496,7 +485,7 @@ reached when an add call returns. Use a component handle and a caller deadline
 when readiness matters.
 
 `DrasiLib::start()` returns a typed `PartialStartError` cause for failed requested
-startup, including ordinary queries. Already started components remain owned and
+startup, including configured queries. Already started components remain owned and
 `is_running()` remains true so that inspection and cleanup are available. Call
 `stop()` or `shutdown()` before retrying startup. Missing dependencies remain
 visible waits, not errors. Ordinary additions serialize with instance startup
@@ -524,8 +513,8 @@ changing a YAML instance setting takes effect when that instance is reconstructe
 
 Instance `start()` has a 600-second overall budget; `stop()` and `shutdown()` have
 a 60-second overall budget. Each budget starts before lifecycle-lock admission
-and is shared across subsequent phases, not restarted at every await. Native
-start/stop/quiesce/force-cancellation requests and deployment/startup report waits
+and is shared across subsequent phases, not restarted at every await.
+Start/stop/quiesce/force-cancellation requests and deployment/startup report waits
 also have finite budgets. Direct graph `shutdown()` and `dispose()` retain
 unfinished resources when their overall budget expires.
 

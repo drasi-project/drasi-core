@@ -1,6 +1,6 @@
 # Merge sources by source-change time
 
-`SourceTimeMergeTransformer` is an opt-in native transformer under
+`SourceTimeMergeTransformer` is an opt-in transformer under
 `drasi_lib::computation::v1`. It combines declared source streams into one
 nondecreasing source-time stream, including reordering events from the same
 source. It is available without a feature flag.
@@ -13,10 +13,10 @@ flowchart LR
     M -.->|late: optional separate output| L[Late-event handler]
 ```
 
-This is a processing component, not a pipe option or a change to ordinary query
+This is a processing component, not a pipe option or a change to configured query
 scheduling. `EventTimeAcrossStreams` still compares only available producer
 heads and preserves their sequence order. To use the merger, explicitly place
-it before the native query or sink that needs its ordered output.
+it before the query or sink that needs its ordered output.
 
 ## Source-time contract
 
@@ -74,10 +74,10 @@ let observations = merger.subscribe();
 ```
 
 Supply the instance using the graph builder's `.transformer(Box::new(merger))`
-or a native component batch. Connect each declared producer output to the
+or a component batch. Connect each declared producer output to the
 merger's `in` port. Bind `out` to `definition.output_stream` and connect it to the
 next component's input. With routing enabled, bind and connect `late` too.
-All declared ports must connect. This API supplies a constructed native
+All declared ports must connect. This API supplies a constructed
 component. Its `configuration()` result is inspectable, but does not turn the
 object into a reconstruction recipe.
 

@@ -1,4 +1,4 @@
-# Native PostgreSQL source: configuration
+# PostgreSQL source: configuration
 
 Every factory takes one flat camelCase object: the mode fields, plus the
 shared settings below. The coordinated and shared bootstrap providers in

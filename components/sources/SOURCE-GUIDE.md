@@ -1,10 +1,10 @@
-# Native source standard
+# Source standard
 
-This guide states what a production native source (`PluginComponent` +
+This guide states what a production source (`PluginComponent` +
 `PluginSource`) must do beyond compiling against the ABI 0.1 SDK. It applies to
 every crate in this directory. The HTTP and gRPC sources are the reference
 implementations. For the SDK contracts themselves, see the
-[native SDK guide](../plugin-sdk/README.md).
+[plugin SDK guide](../plugin-sdk/README.md).
 
 ## Lifecycle hooks
 
@@ -97,9 +97,9 @@ A source whose only work is network admission refuses new input while paused
 - Publish `configuration_details` (required): describe every schema field;
   `PluginDefinition::new` refuses an undescribed field. Every published default
   must equal the serde default. A computed default uses `default_description` instead of a literal.
-- Mark secrets with `ConfigOption::secret()`. The host resolves references only
-  for **top-level** fields, so keep each secret top-level. Never mark a whole
-  nested object secret.
+- Mark secrets with `ConfigOption::secret()`. The host resolves references at
+  any depth, and a secret field accepts only a secret reference. Mark each
+  secret field, never a whole nested object.
 - `Debug` must never print a secret. Use a redacting wrapper such as
   `config::SecretString`.
 - Listeners bind loopback by default. A non-loopback listener that admits data
@@ -153,7 +153,7 @@ let suite = SourceConformance::with_target(target, "<component uuid>")?;
 suite.lifecycle(config.clone(), &Probe).await?;
 ```
 
-Loaded runs differ from linked runs in one respect: the native ABI
+Loaded runs differ from linked runs in one respect: the plugin ABI
 acknowledges a repeated, already completed transition (a second Start) instead
 of refusing it, so a Host retry after a lost reply is safe. The kit checks that
 the component still works afterwards. `apply` needs a linked factory.

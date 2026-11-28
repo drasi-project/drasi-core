@@ -1,8 +1,8 @@
 # SQLite common implementation
 
 Shared SQL parameter/REST/table-key configuration, bounded schema discovery,
-SQLite value conversion and native graph identity mapping for the SQLite source
-and its native bootstrap providers.
+SQLite value conversion and graph identity mapping for the SQLite source
+and its bootstrap providers.
 
 Primary/configured keys use `sqlite:v1:` followed by the table and a sorted map
 of column names to SQLite type/value pairs. Physical-rowid identities use
@@ -18,13 +18,13 @@ The crate depends on shared core values, the plugin contracts and SQLite/data
 utilities, not the query runtime, evaluator or the plugin SDK. The optional
 `rest` feature adds the axum REST routes.
 
-## Shared native engine
+## Shared engine
 
-The crate supplies the existing bounded native SQL
+The crate supplies the existing bounded SQL
 handle, isolated transaction command lanes, capture worker, source transaction
 journal and per-consumer progress handling. `execution::runtime::SqliteRuntime`
 owns the database worker and retains caller-supplied ownership leases through
-actual worker completion. The host-linked source and independent native source
+actual worker completion. The host-linked source and independent source
 use this implementation rather than separate journals or execution engines.
 
 The coordinated snapshot engines retain the same query-owned initialization
@@ -47,15 +47,14 @@ journal tables, or add a rowid property that capture does not emit. The serializ
 JSON result is bounded by the configured transaction byte limit; configuration
 metadata is not treated as the source schema.
 
-The native `SourceSchemaReader` captures a generation-bound worker handle for
+The `SourceSchemaReader` captures a generation-bound worker handle for
 each request. Stop/drop retires that generation before cleanup; a held request
 cannot retarget a replacement worker. The stable reader can inspect a new
 generation only through a new request after successful startup.
 
 The optional `rest` feature supplies the shared HTTP routes and parameterized SQL
-generation through `SqliteRestClient`. Legacy clients and the native SQL handle
-implement that interface; REST does not select another connection or convert
-native events into legacy Source callbacks. `rest_api::router` builds the routes
+generation through `SqliteRestClient`, which the SQL handle implements; REST
+does not select another connection. `rest_api::router` builds the routes
 with `RestOptions`: bearer authentication, a body limit, a request deadline, a
 pause gate (503 with `Retry-After`), paging and the optional `/api/sql` route.
 
@@ -68,12 +67,12 @@ ever waiting for output), then the worker refuses queued commands
 (`SqliteStopping`) and exits. Expiry keeps the workers owned for a retried
 stop; undelivered volatile output is reported in `StopOutcome`.
 `drain_open_transactions` chooses whether Drain lets an open transaction scope
-finish (native plugin) or rolls it back (host-linked source).
+finish (plugin) or rolls it back (host-linked source).
 `SqliteConnectionOptions` carries `initSql` and WAL mode for every connection
 the source opens, including snapshot connections. `journal::erase_owned` drops
 a source's own journal tables in one transaction, idempotently.
 
-The native features use `drasi-contracts` and the caller's Tokio
+The plugin features use `drasi-contracts` and the caller's Tokio
 runtime. They do not create a Drasi graph or depend on `drasi-lib`, the query
 evaluator/parsers or a plugin SDK. Source/query resource identity, progress
 binding and lifecycle policy remain the responsibility of each host binding.

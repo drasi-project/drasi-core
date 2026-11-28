@@ -1,4 +1,4 @@
-# Native HTTP sinks: configuration and management
+# HTTP sinks: configuration and management
 
 Implementations `drasi.network/http-sink` and `drasi.network/http-delivery`,
 version `1`, configuration version `1`. For how they work, see
@@ -25,7 +25,7 @@ is the persistence hook, and `Debug` output redacts them.
 | `headers` | object | `{}` | Static headers. Names are case-insensitive and normalized to lower case; duplicates and reserved names reject. `content-type` defaults to `application/json`. Values are not templates. | Pause |
 | `secretHeaders` | object of **secret** strings | none | Secret static headers (API keys), merged into `headers` with the same rules. A name may not appear in both. | Pause |
 | `outputTemplates` | object | none | See [Templates](#templates). | Pause |
-| `adaptive` | object | none | The shared native adaptive object: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Identical in the gRPC sink and HTTP source (`drasi_network_common::batching`). Requires `batchEndpoint`. | Pause (bounds); enabling or disabling it also changes `batchEndpoint` |
+| `adaptive` | object | none | The shared adaptive object: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Identical in the gRPC sink and HTTP source (`drasi_network_common::batching`). Requires `batchEndpoint`. | Pause (bounds); enabling or disabling it also changes `batchEndpoint` |
 | `batchEndpoint` | string | none | Path beginning with one `/`, no template. Requires `adaptive`. | Stop |
 | `maxBatchBytes` | integer | `16777216` | `1..=67108864`. Host collection bound for one batch of inputs. | Pause |
 | `maxRequestBytes` | integer | `33554432` | `1..=33554432`. Largest rendered body; batches split here. | Pause |
@@ -156,7 +156,7 @@ Context keys: `operation`, `output.alias`, `output.component`, `output.port`,
 `after` holds only the properties it sets), `removedProperties`,
 `effectiveFrom`.
 
-Templates use the [shared native template engine](../../template-common/README.md), the same in every native sink.
+Templates use the [shared template engine](../../template-common/README.md), the same in every sink.
 Helpers: `json`, and the Handlebars built-ins `if`, `unless`, `each`, `with`,
 `lookup`, `raw`, `log`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `and`, `or`,
 `not`, `len`. Any other helper, a partial or a decorator rejects at
@@ -260,7 +260,7 @@ refuses a stale plan or the wrong boundary and leaves the object unchanged.
 
 From `drasi-reaction-http` (breaking; no automatic migration):
 
-| Legacy | Native | Notes |
+| Legacy | Plugin | Notes |
 |---|---|---|
 | `baseUrl` (default `http://localhost`) | `baseUrl` or `url` | No default; one is required. |
 | `token` (`ConfigValue`) | `token` (secret field) | Use a host secret reference. |
@@ -271,9 +271,9 @@ From `drasi-reaction-http` (breaking; no automatic migration):
 | `outputTemplates.routes` keyed by query ID | keyed by output alias | Unaliased outputs are named after their component. |
 | template context `query_id`, `query_name`, `data`, `metadata` | `output.*`, `sequence`, `identity`, `before`, `after`, … | See [Templates](#templates). |
 | render failure falls back to the default body/URL | permanent failure of that change under `onPermanentFailure` | |
-| missing field renders empty; `{{x}}` HTML-escaped | missing field is a render failure; no escaping | The shared native template engine. Guard optional images with `{{#if …}}`; use `{{json x}}` inside JSON bodies. |
+| missing field renders empty; `{{x}}` HTML-escaped | missing field is a render failure; no escaping | The shared template engine. Guard optional images with `{{#if …}}`; use `{{json x}}` inside JSON bodies. |
 | static headers in templates rendered | `headers` are static; use template `headers` | |
-| `adaptive` (`adaptiveMinBatchSize`, `adaptiveMaxBatchSize`, `adaptiveWindowSize` in 100 ms units, `adaptiveBatchTimeoutMs`), `batchEndpoint` | `adaptive` (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`), `batchEndpoint` | The shared native adaptive object; the old keys are rejected. Host-owned collection; `maxBatchBytes`, `maxRequestBytes`. |
+| `adaptive` (`adaptiveMinBatchSize`, `adaptiveMaxBatchSize`, `adaptiveWindowSize` in 100 ms units, `adaptiveBatchTimeoutMs`), `batchEndpoint` | `adaptive` (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`), `batchEndpoint` | The shared adaptive object; the old keys are rejected. Host-owned collection; `maxBatchBytes`, `maxRequestBytes`. |
 | `priorityQueueCapacity` | removed | Host pipes bound queuing. |
 | `recoveryPolicy` (strict / auto-skip-gap), poison drop | `onPermanentFailure` (`stall` / `skip`); outages are retried in place by the graph | `stall` never drops; `skip` drops only permanently rejected changes (4xx other than 408/409/425/429). |
 | pool idle 90 s, 10 per host | `poolIdleTimeoutMs`, `poolMaxIdlePerHost` | Same defaults. |

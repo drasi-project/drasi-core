@@ -1,4 +1,4 @@
-# Native HTTP source: configuration and management
+# HTTP source: configuration and management
 
 Implementation `drasi.network/http-source`, version `1`, configuration version
 `1`. For how the source works, see [DESIGN.md](DESIGN.md).
@@ -281,7 +281,7 @@ is rejected during assessment and changes nothing.
 
 ## Adaptive prefetch
 
-`adaptive` is the shared native adaptive batching object, identical in the
+`adaptive` is the shared adaptive batching object, identical in the
 HTTP source and the HTTP and gRPC sinks
 (`drasi_network_common::batching::AdaptiveBatchSettings`). Unknown
 keys are rejected; every key has a default and the configuration getter

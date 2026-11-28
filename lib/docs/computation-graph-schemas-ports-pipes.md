@@ -58,8 +58,8 @@ implement `PipeProvider`; custom components use the same port/envelope contracts
 delivery guarantee. Reconstructing it requires that external binding again.
 The graph normally receives outputs from components and supplies their inputs;
 components do not need to operate pipe senders/receivers themselves.
-Ordinary source/query/reaction APIs use adapters and pipeline builders over this
-runtime. Each DrasiLib has one root graph; ordinary query components and their
+The `DrasiLib` query and component APIs use pipeline builders over this
+runtime. Each DrasiLib has one root graph; configured query components and their
 input/output helpers are members of that graph using these same mechanisms.
 
 Pipes are in-process connections. Network protocols and network ingestion belong
@@ -162,9 +162,8 @@ registry's codec includes the two standard schemas.
 This is explicit registration, not automatic discovery through a global schema
 service.
 
-Native computation plugins use a separate binary envelope codec and versioned
-plugin contract. Legacy plugins have their own adapters and wire format. There
-is no universal automatic conversion between schema versions, and saving a
+Plugins use a separate binary envelope codec and versioned plugin contract.
+There is no universal automatic conversion between schema versions, and saving a
 descriptor does not save its executable validator.
 
 ## 4. Ports and the checks required to connect them
@@ -204,7 +203,7 @@ One data connection also carries a subscriber's addressed initial-state lane;
 only a local bootstrap provider is attached separately. When two data ports
 have the same direction and schema, declare which one a state port serves with
 `PortDescriptor::for_data_port`. The graph never substitutes the other port's
-state. For a native transformer's bootstrap input, the SDK supplies this
+state. For a transformer's bootstrap input, the SDK supplies this
 association from the input named in its capabilities.
 
 **One port does not necessarily mean one connection.** An output can feed several
@@ -245,7 +244,7 @@ declare the field with `ConfigurationSchema::with_port_formats()`, and use
 `PortFormatCatalogue::describe` in `specification_from_config`. Factories with no
 catalogue behave as before, and the built-in standard factories do not declare
 alternatives: they expose graph-change only and reject a `ports` field as an
-unknown configuration field. Native plugins list alternatives in
+unknown configuration field. Plugins list alternatives in
 `Capabilities::port_formats`; see the Host and plugin SDK READMEs.
 
 ### Primary ports for shorthand endpoints
@@ -257,8 +256,8 @@ that direction; otherwise the single port of that direction. Zero ports, or
 several without a primary, are errors that list the candidates. A port is never
 chosen by position or by the names `in`/`out`. A factory designates at most one
 primary input and one primary output by port id (`ComponentFactory::primary_ports`,
-native `Capabilities::primary_ports`). Each must name an existing port of that
-direction; the graph and the native manifest check this before construction. A
+plugin `Capabilities::primary_ports`). Each must name an existing port of that
+direction; the graph and the manifest check this before construction. A
 primary survives format selection because only the format changes, not the id.
 
 ### What the capability names promise
@@ -363,10 +362,10 @@ with an earlier timestamp cannot jump ahead of that producer's earlier work.
 It never waits for unseen events from an idle source.
 
 Wrapped source events must contain their authoritative source identity/sequence
-and timestamp. Native input uses its envelope sequence and must supply event time.
+and timestamp. Input uses its envelope sequence and must supply event time.
 Missing required metadata fails rather than inventing an order.
 
-Ordinary query pipelines use this shared inbox. Source rank comes from the
+Configured query pipelines use this shared inbox. Source rank comes from the
 query's ordered source list; scheduled notifications have their own rank.
 The **source's** dispatch mode selects waiting versus dropping on a full inbox;
 the query's own dispatch mode controls its outgoing results.
@@ -460,8 +459,7 @@ requirement. Memory stores promise none; the RocksDB query/retained provider
 promises process restart, and with `syncWrites: true`
 (`RocksIndexOptions::with_sync_writes`) it syncs its write-ahead log on every
 commit and promises power-loss survival when the storage hardware honors sync.
-Redb state stores commit with `Immediate` durability and promise the same.
-Neither promises recovery after losing the local storage. Consumer-progress
+It does not promise recovery after losing the local storage. Consumer-progress
 wrappers preserve their store's declaration.
 
 These descriptions do not change retention policy or make independent writes
@@ -547,10 +545,9 @@ so the graph validates input and commits it directly into its outgoing QoS
 channel, without a second source queue or another send. All branches must use
 that channel; its bounded mailbox also handles session and receipt operations.
 Stop closes queued requests, while interrupted writes require reconstruction
-before their outcome is resolved. Rebuilt native HTTP/gRPC plugins expose it
+before their outcome is resolved. Rebuilt HTTP/gRPC plugins expose it
 through separate versioned protocols and reject old-style submissions on a
-durable source. Unbound native sources retain their existing fast behavior;
-legacy source plugins have not adopted this service. See the
+durable source. Unbound sources retain their existing fast behavior. See the
 [admission contract](computation-graph-qos.md#opt-in-producer-admission-rust-service)
 for limits, recovery and the remaining integration boundary.
 
@@ -570,8 +567,8 @@ for limits, recovery and the remaining integration boundary.
    the pipe supplied an acknowledgement.
 
 For a sink, successful `handle` means either **accepted** or **handled**, as
-declared by the sink. A legacy reaction adapter that merely enqueues work cannot
-be treated as though the external reaction finished. The graph rejects that
+declared by the sink. A sink that merely enqueues work cannot be treated as
+though the external effect finished. The graph rejects that
 acceptance-only sink behind an acknowledgement-requiring pipe.
 
 For a transformer, forwarding success means downstream **acceptance**, not that
@@ -665,7 +662,7 @@ to follow the actual owners and completion boundaries.
 
 | Boundary | Current meaning |
 |---|---|
-| Execution | Native work uses graph-owned independent tasks. A multi-thread runtime can execute independent CPU work in parallel; current-thread execution remains cooperative. A shared controller does not serialize all processing. |
+| Execution | Work uses graph-owned independent tasks. A multi-thread runtime can execute independent CPU work in parallel; current-thread execution remains cooperative. A shared controller does not serialize all processing. |
 | Capacity | Count/encoded-byte admission quotas apply to the pipe profiles that advertise them. Payload-cache bounds are a separate policy. Component state, metadata, backend buffers and downstream work remain outside those quotas, so they are not total process-memory budgets. |
 | Acknowledgements | Retained and QoS receivers support batches. Durable progress must not skip unfinished earlier work, and pipe acknowledgement is not proof of an arbitrary external effect. |
 | Compatibility | Schemas require exact agreement. Conversion uses explicit components; there is no automatic stored-envelope migration. |

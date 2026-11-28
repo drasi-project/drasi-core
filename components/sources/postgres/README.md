@@ -1,7 +1,7 @@
-# Native PostgreSQL source
+# PostgreSQL source
 
 `drasi-source-postgres` streams a PostgreSQL logical-replication
-publication into a ComputationGraph (native ABI 0.1.0). It provides four
+publication into a ComputationGraph (plugin ABI 0.1.0). It provides four
 factories, each at implementation and configuration version `1`:
 
 | Factory | Output |

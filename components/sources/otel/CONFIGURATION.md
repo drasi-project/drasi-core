@@ -1,4 +1,4 @@
-# Native OpenTelemetry source: configuration
+# OpenTelemetry source: configuration
 
 Configuration of `drasi.network/otel-source`, configuration version `1`. Keys
 are camelCase; unknown keys are refused. [DESIGN.md](DESIGN.md) explains the

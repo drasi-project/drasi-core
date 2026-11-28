@@ -1,4 +1,4 @@
-# Native log sink: design
+# Log sink: design
 
 `drasi.standard/log` writes each graph change it receives as one text line. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
@@ -37,7 +37,7 @@ InputEnvelope ─► SinkOutputs::output_for(stream) ─► alias
 ## Rendering
 
 **Compile once.** Construction (and an in-place update) compiles every
-non-empty template once with the shared native template engine
+non-empty template once with the shared template engine
 (`drasi-template-common`). Nothing is parsed per change.
 
 **Static validation.** Each compiled template is walked, including blocks,
@@ -53,7 +53,7 @@ A walk is used instead of a trial render because a trial render only visits the
 branches that one sample context selects. The helper list is fixed in the
 shared engine, so a Handlebars feature enabled elsewhere in the build (for
 example `string_helpers`) never changes which templates are accepted. Strict
-mode is enabled, as in every native sink: a missing value is a render failure
+mode is enabled, as in every sink: a missing value is a render failure
 (the legacy reaction rendered an empty string), handled by
 `renderFailurePolicy`. A template that serves operations with and without a
 `before` image tests it with `{{#if before}}`.
@@ -149,11 +149,11 @@ redaction. Choose `output` and the host logger accordingly.
 
 ## Differences from the legacy log reaction
 
-| Legacy (`reactions/log`) | Native |
+| Legacy (`reactions/log`) | Plugin |
 |---|---|
 | Always `println!` to stdout | `output`: `log` (default, with `level` and `target`), `stdout` or `stderr` |
 | Header line per query result | Optional `includeHeader` |
-| Context: `query_id`, `query_name`, `input_alias`, `operation`, `before`, `after`, `data` | Native truthful-change context (see CONFIGURATION.md) |
+| Context: `query_id`, `query_name`, `input_alias`, `operation`, `before`, `after`, `data` | Truthful-change context (see CONFIGURATION.md) |
 | Operations `ADD`, `UPDATE`, `DELETE` | `ADD`, `REPLACE`, `PATCH`, `DELETE`; `updated` templates serve `REPLACE` and `PATCH` |
 | Dotted-suffix routes accepted by validation, never applied | Consistent resolution in validation and lookup |
 | Templates parsed per message | Compiled once at construction |

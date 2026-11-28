@@ -1,10 +1,10 @@
-# Native sink standard
+# Sink standard
 
-This guide states what a production native sink (`PluginComponent` +
+This guide states what a production sink (`PluginComponent` +
 `PluginSink`, or a `DeliveryHandler` consumer) must do beyond compiling against
-the native SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
+the plugin SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
 and log sinks are the reference implementations. The general rules in the
-[native source standard](../sources/SOURCE-GUIDE.md) for management,
+[source standard](../sources/SOURCE-GUIDE.md) for management,
 configuration, errors and documentation apply unchanged. This guide records
 what is different for sinks.
 
@@ -173,7 +173,7 @@ security settings:
 
 As for sources: lowerCamelCase keys at every level, `deny_unknown_fields` on
 every nested type, published defaults equal to serde defaults, a schema
-generated from the parsed types, and top-level secrets.
+generated from the parsed types, and secrets marked on each secret field.
 
 ## Management
 

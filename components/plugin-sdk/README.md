@@ -1,13 +1,10 @@
-# Native ComputationGraph plugin SDK
+# Plugin SDK
 
-This is a separate plugin family, not a replacement or layout change to the
-Source/Reaction/Bootstrap SDK. It uses `drasi-plugin-abi` **0.1.0**
-with native **wire version 1**, independent of workspace package versions.
-Ordinary Source/Reaction/Bootstrap ABI **0.19.0** is independently versioned.
-While the native ABI major is 0, every minor version is breaking, so a host
-accepts only a native plugin whose ABI major and minor both equal its own. From
+The SDK for writing Drasi plugins. It uses `drasi-plugin-abi` **0.1.0** with
+**wire version 1**, independent of workspace package versions. While the plugin ABI major is 0, every minor version is breaking, so a host
+accepts only a plugin whose ABI major and minor both equal its own. From
 1.0, a host accepts the same major with an older or equal minor. Hosts reject
-every other ABI version and any unknown native wire version.
+every other ABI version and any unknown wire version.
 
 ## Authoring
 
@@ -74,7 +71,7 @@ export_computation_plugin!(definition());
 ### Runtime-independent implementations
 
 Replace runtime-only imports with `drasi-contracts` data types and
-the SDK's `PluginComponent`/processing traits. A native source receives only a
+the SDK's `PluginComponent`/processing traits. A source receives only a
 `SourceProgressView`, not the host's `QuerySourceProgress` owner. It declares
 `replay_retention()` separately when needed; the SDK still verifies the exact
 negotiated reader and consumer identity. Bootstrap factories describe their
@@ -86,10 +83,10 @@ plugin-side traits.
 
 The Host SDK adapts the existing binary operations to graph-owned interfaces.
 No second executor or legacy compatibility layer is introduced. Build the host
-and native libraries from matching sources; the ABI layout version alone does
+and plugin libraries from matching sources; the ABI layout version alone does
 not establish compatibility with the current data definitions.
 
-Use `make check-plugin-dependencies` to ensure an independently selected native
+Use `make check-plugin-dependencies` to ensure an independently selected
 plugin build cannot regain an engine/runtime dependency through a helper crate.
 
 ### Telemetry registration foundations
@@ -107,15 +104,15 @@ global facade. Disabled or excluded collection returns no-op handles without
 registration. Recorder callbacks run only after shared validation and atomic
 conflict/capacity checks, independent of trace sampling.
 
-Native telemetry V2 adds completed spans, logs, and scoped metric callbacks to
+Telemetry V2 adds completed spans, logs, and scoped metric callbacks to
 the context-only V1 family, without changing V1/base tables. A cdylib never shares
 the host's Rust context, pointers or recorder. Use `ScopedMetricEmitter::current()`
-inside a bound native factory; static factories can use
+inside a bound factory; static factories can use
 `ConstructionContext::plugin_metrics(kind)`. Register handles once, then clone
 them into owned workers. Raw `MetricRegistrationContext::plugin` retains its
 older, unfenced recorder semantics and is not the scoped component API.
 
-The host derives a native plugin namespace from the implementation identity
+The host derives a plugin namespace from the implementation identity
 (ASCII letters lowercased; separators become `-`). For `test/telemetry`, a leaf
 `frames_received` becomes `drasi.plugin.test-telemetry.frames_received`. Use the
 same host-assigned kind for a direct static integration. Additional labels
@@ -137,13 +134,13 @@ It does not duplicate graph publication/processing or end-to-end measurements.
 
 The graph now owns source publication, processing/handling, lifecycle and
 acceptance observations in both build modes. Do not duplicate those wrappers
-inside a native component. A batch callback receives the graph-created batch
+inside a component. A batch callback receives the graph-created batch
 operation context, selected from all callback inputs before sampling; each input
 keeps its separate carried context. Internal plugin spans become children of
 that operation when the negotiated capture binding is enabled, including
 propagation of unsampled decisions. The SDK captures ordinary `tracing`
-instrumentation; components must not install a competing native logger,
-subscriber, recorder or exporter. Native library-local raw metric macros are
+instrumentation; components must not install a competing logger,
+subscriber, recorder or exporter. Plugin library-local raw metric macros are
 explicitly unattributed; use scoped handles rather than guessing an instance.
 
 ### Portable execution context
@@ -200,7 +197,7 @@ entered-span or context guard across an await.
 Bootstrap and scheduled/replay framework spans remain host-owned. A wakeup is
 not proof that work exists, and saved output replay is not new evaluation.
 Do not persist trace context with snapshots, future-queue items, output records,
-or producer progress. Native span export additionally requires a host-owned
+or producer progress. Span export additionally requires a host-owned
 `PluginSpanCollector`; metrics/logs remain independent of it.
 
 With a V2 binding, the SDK uses a bounded library-local capture subscriber and
@@ -211,7 +208,7 @@ test/application tracing layer. No host globals are replaced in static builds.
 `export_computation_plugin!` advertises both the unchanged context-only
 `drasi_computation_plugin_telemetry_v1` and unified
 `drasi_computation_plugin_telemetry_v2` extensions. The host negotiates them
-independently of native ABI 0.1.0/base wire version 1. Contextual creation and
+independently of plugin ABI 0.1.0/base wire version 1. Contextual creation and
 operation capsules contain unchanged base payload bytes and separate bounded
 context records. Batch operation context is distinct from every input context.
 Admission and handled-consumer callbacks use the same negotiated context family.
@@ -246,10 +243,10 @@ Their actual resource generation fences replacement, and their handles retain
 the binding through awaited cleanup. No synthetic graph component or framework
 resource-throughput metrics are created.
 Old hosts retain supported base/V1 behavior with scoped metrics disabled.
-Required native metrics fail before construction when their capability is absent.
+Required metrics fail before construction when their capability is absent.
 
-Native query instrumentation negotiates telemetry V4, alongside the unchanged
-V1/V2/V3 and native ABI 0.1.0/wire 1 contracts. Its separate query table delegates
+Query instrumentation negotiates telemetry V4, alongside the unchanged
+V1/V2/V3 and plugin ABI 0.1.0/wire 1 contracts. Its separate query table delegates
 allowlisted query boundaries to the host's existing query span and metric
 machinery; it cannot register framework metrics. `query_telemetry::QueryTelemetry`
 captures the current binding and exposes `enabled`, `begin`, and `event`.
@@ -261,7 +258,7 @@ base metadata nor its serialized capabilities gain new fields, so an old host
 can still read a new plugin's base contract while ignoring optional V4.
 An observation guard restores both host and plugin scope on each future poll
 and cancellation; `finish` releases its opaque handle and dropping an unfinished
-guard reports cancellation exactly once. Native processing work retains that
+guard reports cancellation exactly once. Processing work retains that
 scope across host-owned transaction callbacks. Handles are binding/generation
 specific and bounded by the existing open-span limits. Missing optional support
 is diagnosed; `TelemetrySettings::require_plugin_query_observations()` rejects
@@ -277,7 +274,7 @@ The host span handoff defaults to 1,024 records and 16 MiB encoded bytes with a
 64 KiB maximum record; queued, reserved and in-flight work all count. SDK capture
 limits open spans to 256 per binding (4,096 per library), with fixed bounds of 64
 attributes, 32 events, 32 links and 4 KiB text values. Unsupported/oversized
-records are diagnosed, not retried. Target/level filters are supported; native
+records are diagnosed, not retried. Target/level filters are supported;
 span/field filter directives fail explicitly. Metrics bypass this droppable
 queue and run against a nonblocking, nonrecursive host recorder.
 
@@ -289,12 +286,12 @@ Stop/join producers before collector shutdown, drain accepted records, then shut
 down the host provider. Timed-out/cancelled cleanup retains its owner for retry.
 
 Trace state is limited to 512 bytes/32 members, an encoded context to 1 KiB,
-and a capsule to the existing native message limit. Sparse sidecars include only
+and a capsule to the existing message limit. Sparse sidecars include only
 nonempty contexts and validate count, ordering and uniqueness. Batch sizing
 charges per-input context conservatively; the host reserves bounded operation
-framing space at the native message ceiling. Invalid frames fail explicitly.
+framing space at the message ceiling. Invalid frames fail explicitly.
 Old/base-only plugins continue to work without requested propagation; supplied
-context or required native propagation must not silently disappear.
+context or required propagation must not silently disappear.
 
 Rebuild actual cdylibs after SDK changes. `make test-plugin-telemetry` builds the
 SDK-only full-telemetry, frozen-V1 and base-only fixtures and tests the actual
@@ -303,7 +300,7 @@ SDK-only libraries (context-capable and base-only) and tests real parentage,
 unsampled propagation, operation/input separation, cancellation and compatibility.
 It does not build the network/database plugin families.
 
-Declare the dynamic library feature and explicit native family metadata in the
+Declare the dynamic library feature and explicit family metadata in the
 plugin manifest so `xtask` can discover it independently of legacy crate categories:
 
 ```toml
@@ -610,7 +607,7 @@ snapshot/live/downstream proofs, not just this envelope or a declared mode.
 
 ### Explicit permanent state erasure
 
-Any native role owning removable state/resources can set
+Any role owning removable state/resources can set
 `Capabilities::erases_owned_state` and honour `StateIntent::Erase` in `dispose`.
 Without that declaration the host only requests `StateIntent::Preserve`. Erasure
 never covers borrowed/shared host resources; `DisposeContext` keeps the
@@ -661,7 +658,7 @@ creates; there is no coordinator dependency to declare, and they never read
 the source's configuration. Every session carries the requesting query's
 labels and, for a provider serving a source's namespace, the served source
 and stream from the graph relation (`BootstrapSession`). See the
-[native bootstrap provider standard](../bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md).
 
 A consumer bootstraps either from its inputs' `snapshot` outputs or from one
 local provider connected directly to its `bootstrap` input. With a local
@@ -889,7 +886,7 @@ The optional `source_schema_v1` extension carries a bounded MessagePack
 The SDK permits one schema read per source at a time, limits replies to 1 MiB
 and reads to 30 seconds, and rejects results from stopped or replaced
 activations. Cancellation releases the read slot. Actual failures remain errors;
-older libraries without the extension simply have no native schema reader.
+older libraries without the extension simply have no schema reader.
 This interface exposes no SQL execution, database query or transaction methods.
 
 ## Optional per-output snapshot, replay, follow and query readers
@@ -938,9 +935,9 @@ bounded query-view pages. `QueryViewProvider::recovery_reader()` supplies the
 read-only `QueryRecoveryReader` contract to recovery consumers. Recovery heads
 contain no rows; full views capture canonical rows and history together.
 
-An application may separately bind a native query's read API to the existing
+An application may separately bind a query's read API to the existing
 graph-owned result catalogue and connect a real query-results outlet. Ordinary
-channel/broadcast subscriptions then use that existing delivery path, not native
+channel/broadcast subscriptions then use that existing delivery path, not plugin
 follow leases. This adds neither an evaluator nor mutable result state to the Host.
 
 Records and envelopes use the existing codecs: snapshot records keep their
@@ -1005,9 +1002,9 @@ error rather than an empty snapshot. Admission limits and readiness timeouts are
 host-owned. Dropping the stream releases its reader, and component stop revokes
 pending reads. Errors remain errors, including after streaming has begun.
 
-The native SSE sink uses this interface. The Host resource is a
+The SSE sink uses this interface. The Host resource is a
 `PluginOutputSnapshotsResource`, an immutable allow-list and limits policy bound
-as the factory's `output_snapshots` dependency. The native factory combines it
+as the factory's `output_snapshots` dependency. The factory combines it
 with the graph's actual output catalogue when it creates the binding. Snapshot
 callbacks enter the owning host runtime while being polled; no Tokio handle,
 catalogue or graph control crosses the ABI. This read service is distinct from
@@ -1079,7 +1076,7 @@ producer-retained comparator. The declared `SourceProgressKey` identifies the
 consumer checkpoint to compare; `is_after(event, handled)` interprets opaque
 positions, including partitioned positions, without I/O. Each position is bounded
 to `MAX_SOURCE_POSITION_BYTES` (65,536 bytes). Errors remain errors, and comparator
-panics quarantine the native instance and wake pending operations. A policy
+panics quarantine the instance and wake pending operations. A policy
 without consumer progress is rejected; absence is valid when logical replay
 identity is already stable. The Host graph owns policy installation/revocation.
 
@@ -1107,7 +1104,7 @@ Cancellation drops the future immediately; it does **not** promise rollback of
 already performed state changes or external effects. Failed, panicked, cancelled
 and invalid operations return structured failures, not empty successful output.
 
-The Host retains the original native `Failure` as the cause of a classified
+The Host retains the original plugin `Failure` as the cause of a classified
 `ComponentOperationError`. Only `FAILED` with its retryable flag is retryable;
 `PANICKED`, `PROTOCOL`, `CANCELLED`, `CLOSED` and unknown status codes remain
 terminal even if that flag is set.
@@ -1195,11 +1192,11 @@ and revoked capabilities reject further calls. Exported functions and future pol
 contain unwinding panics; as with all native code, `panic=abort` terminates the process.
 
 Libraries and their I/O runtime are **pinned for process lifetime**. There is no
-hot-unload promise. Native plugins are trusted in-process code, not a sandbox.
+hot-unload promise. Plugins are trusted in-process code, not a sandbox.
 
 ## Envelopes and schemas
 
-Metadata and configuration are UTF-8 JSON. Native wire version 1 uses named
+Metadata and configuration are UTF-8 JSON. Wire version 1 uses named
 MessagePack records and bulk MessagePack binary buffers, not JSON envelopes or
 per-byte integer arrays. Its binary envelope format is also 2.
 `BinaryEnvelopeCodec` encodes the full schema descriptor, typed images, sequence,
@@ -1283,7 +1280,7 @@ neighbor checks remain authoritative. Queue-full, stale and closed sends fail.
 An in-process graph `ControlHandler` or `ComponentControl` is not transportable:
 the SDK explicitly rejects those handlers instead of sending their Rust objects
 across FFI. Asynchronous readiness requires both `capabilities.readiness` and the
-native control interface. The component must report the same readiness requirement.
+control interface. The component must report the same readiness requirement.
 
 ## Optional transaction participants
 
@@ -1317,17 +1314,17 @@ and shared QoS outputs. Its state, the container's input progress/retained outpu
 and the selected journal appends then commit together. The host reserves pipe
 capacity before invoking the participant. No new ABI interface or storage handle
 crosses the boundary: ABI 0.1 transaction participants use their existing
-revocable mailbox. This does not give standalone native transformers output
+revocable mailbox. This does not give standalone transformers output
 tracking, make separate stores atomic, or deduplicate external effects.
 
 ## Stateful transformers
 
-`transformer::StatefulTransformer` is the native component for any
+`transformer::StatefulTransformer` is the component for any
 transformer that maintains state, a Continuous Query included. It implements
 lifecycle, durable output, durable bootstrap, recovery, rebuild, continuations,
 scheduling and the output readers over host-owned indexed processing; the
 plugin supplies only a `transformer::TransformerLogic`. See the
-[native transformer guide](../transformers/TRANSFORMER-GUIDE.md#stateful-transformers).
+[transformer guide](../transformers/TRANSFORMER-GUIDE.md#stateful-transformers).
 
 ## Optional host-owned indexed processing
 
@@ -1337,7 +1334,7 @@ declared. The
 graph must bind a host `PluginProcessingResource::new(provider)` as its
 `processing` dependency.
 For committed-progress components, the factory prepares the actual provider
-before the graph captures its recovery contract, without activating native
+before the graph captures its recovery contract, without activating
 processing. Direct constructors may call `prepare_processing()` explicitly.
 Other indexed components open their provider at start. The
 plugin calls `HostProcessing::run` with async work. Its
@@ -1356,7 +1353,7 @@ result domain. Reported checkpoint persistence and storage durability come from
 that bundle; a backend name is not evidence. Outbox, live-result and
 result-sequence methods are bound to the host component, not a plugin-supplied
 query ID. Page requests
-are limited to 1,024 records and the native frame byte budget.
+are limited to 1,024 records and the frame byte budget.
 
 Result-sequence and live-row page reads observe committed state. Do not infer
 general read-your-writes behavior from staged metadata; the typed progress
@@ -1488,7 +1485,7 @@ be replayed without waiting for another source event. Return an empty batch with
 no pending work when there is nothing to replay. Ordinary transformers that do
 not opt in acquire no extra startup work.
 
-Index failures retain their `IndexError` category across the native boundary;
+Index failures retain their `IndexError` category across the boundary;
 provider-specific error objects are represented by their display text. A failed
 or abandoned state request cannot be ignored to commit the operation. Stopping
 the binding cancels and joins its accepted operations, including handles that
@@ -1555,7 +1552,7 @@ publication follows successful commit under the existing processing
 serialization; shared transactions use the existing committed-mutation hook.
 Startup reconstructs the observation from persisted requests, and stop revokes
 pending observations before releasing storage. The common `CommittedSchedule`
-and `FutureWakeup` policy is also used by the linked and native query paths.
+and `FutureWakeup` policy is also used by the query plugin.
 Clock changes affect physical eligibility, not input timestamps or provenance.
 
 For Host construction, bind a `PluginProcessingResource::new(provider)` as the
@@ -1574,20 +1571,20 @@ unconfirmed output before new work, then use `PluginDurableOutput::delivery_comp
 delivery progress. One committed completion is not exactly-once external
 delivery; a failed delivery can replay the same logical output identity.
 
-**Native ABI negotiation:** the strict manifest capability selects the
+**Plugin ABI negotiation:** the strict manifest capability selects the
 version-1 `ScheduledProcessingV1` extension of the existing processing creation
 service. It has its own exact header, version, reserved fields and read-only
 observation callback. The SDK rejects a base table for a scheduling factory,
 an unexpected scheduling table for an ordinary factory, and malformed or
 unsupported extension versions. Transaction requests still use the same
-revocable mailbox, with no plugin commit method. Base ABI 0.1.0 layouts,
-envelope wire version 1 and the independent legacy plugin ABI are unchanged.
+revocable mailbox, with no plugin commit method. Base ABI 0.1.0 layouts
+and envelope wire version 1 are unchanged.
 
 The stateful delayed-emission transformer in
 [`host-sdk/tests/fixtures/scheduling_fixture.rs`](../host-sdk/tests/fixtures/scheduling_fixture.rs)
 exercises this contract without a query evaluator. The standalone
 [`scheduling`](../host-sdk/tests/scheduling.rs) tests use actual
-RocksDB storage, both Tokio flavors, static native tables and a separately built
+RocksDB storage, both Tokio flavors, static tables and a separately built
 library. They cover due output without new input, rollback,
 replacement/cancellation and real process exits before/after request and
 completion commits. The focused Host service tests additionally hold an
@@ -1692,7 +1689,7 @@ explicitly.
 The host factory's optional `source_progress` dependency accepts an actual
 `QuerySourceProgressResource`. It checks graph scope before foreign construction,
 retains the real owner locally, and gives the plugin only a `HostSourceProgress`
-C capability. Call `reader()` to pass the same external reader to a native source.
+C capability. Call `reader()` to pass the same external reader to a source.
 The SDK requires the source's `recovery_reader()` to return that actual reader,
 not a same-named substitute or a locally fabricated owner. A declared replay
 retention boundary must name its consumer. A reader without guaranteed retention
@@ -1880,9 +1877,9 @@ With the `test-support` feature, `testing::secret_store_conformance` and
 providers extension (present and missing secrets, bounds, redaction, declared
 concurrency, CLOSE) and `testing::ProviderUnderTest` drives single operations.
 
-## Remaining native limitations
+## Remaining limitations
 
-Arbitrary Rust resource injection across the ABI is not implemented. Native query
+Arbitrary Rust resource injection across the ABI is not implemented. Query
 construction, atomic/non-atomic publication, snapshots/outbox,
 subscriptions, scheduling and selected graph-owned resource bindings are
 implemented. Reconfiguration uses the graph's actual replacement/lifecycle
