@@ -33,12 +33,6 @@ mod tests;
 #[cfg(test)]
 mod joins_test;
 
-#[cfg(test)]
-mod checkpoint_tests;
-
-#[cfg(test)]
-mod e2e_checkpoint_tests;
-
 pub use label_extractor::*;
 pub use manager::*;
 pub use output_state::{

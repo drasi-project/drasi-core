@@ -292,8 +292,7 @@ mod query_evaluator;
 pub use query_api::QueryApi;
 #[cfg(test)]
 pub(crate) use query_evaluator::{
-    query_reset_key, test_query_factory, ContinuousQueryTransformer, QUERY_CONFIGURATION,
-    TEST_QUERY_IMPLEMENTATION,
+    test_query_factory, ContinuousQueryTransformer, TEST_QUERY_IMPLEMENTATION,
 };
 mod query_identity;
 pub use query_identity::*;

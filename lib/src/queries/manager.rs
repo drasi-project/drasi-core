@@ -261,8 +261,5 @@ impl QueryManager {
 }
 
 #[cfg(test)]
-mod pipeline_characterization_tests;
-
-#[cfg(test)]
 #[path = "temporal_tests.rs"]
 mod temporal_tests;

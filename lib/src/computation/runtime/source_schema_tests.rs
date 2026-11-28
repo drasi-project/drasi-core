@@ -1532,3 +1532,68 @@ async fn source_schema_shutdown_current_thread() {
 async fn source_schema_shutdown_multi_thread() {
     shutdown_fences_reads().await;
 }
+
+#[tokio::test]
+async fn graph_schema_merges_source_and_query_context() {
+    use crate::schema::{PropertySchema, PropertyType, RelationSchema};
+    let core = builder()
+        .with_allow_external_component_ids(true)
+        .build()
+        .await
+        .unwrap();
+    core.start().await.unwrap();
+    let property = |name: &str, data_type| PropertySchema {
+        name: name.into(),
+        data_type: Some(data_type),
+        description: None,
+    };
+    let (source, _, _) = source(
+        crate::test_helpers::component_id(790),
+        Some(Some(SourceSchema {
+            nodes: vec![
+                NodeSchema {
+                    label: "Sensor".into(),
+                    properties: vec![property("temperature", PropertyType::Float)],
+                },
+                NodeSchema {
+                    label: "Counter".into(),
+                    properties: vec![property("value", PropertyType::Integer)],
+                },
+            ],
+            relations: vec![RelationSchema {
+                label: "CONNECTS_TO".into(),
+                from: Some("Sensor".into()),
+                to: Some("Counter".into()),
+                properties: vec![property("strength", PropertyType::Float)],
+            }],
+        })),
+    );
+    let source = add(&core, ComponentName::try_new("schema-src").unwrap(), source).await;
+    source.wait_created().await.unwrap();
+    let query = core
+        .add_query_with_handle(
+            crate::Query::cypher(ComponentName::try_new("schema-query").unwrap())
+                .query("MATCH (s:Sensor)-[r:CONNECTS_TO]->(c:Counter) RETURN s, r, c")
+                .from_input_by_name(ComponentName::try_new("schema-src").unwrap())
+                .enable_bootstrap(false)
+                .build()
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let schema = bounded(core.get_graph_schema()).await.unwrap();
+    let sensor = &schema.nodes["Sensor"];
+    assert!(sensor.sources.contains(source.id()));
+    assert!(sensor.queried_by.contains(query.id()));
+    assert!(sensor
+        .properties
+        .iter()
+        .any(|property| property.name == "temperature"));
+    let relation = &schema.relations["CONNECTS_TO"];
+    assert!(relation.sources.contains(source.id()));
+    assert!(relation.queried_by.contains(query.id()));
+    assert_eq!(relation.from.as_deref(), Some("Sensor"));
+    assert_eq!(relation.to.as_deref(), Some("Counter"));
+    core.shutdown().await.unwrap();
+}

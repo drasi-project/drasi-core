@@ -31,10 +31,6 @@ impl<S> SourceFixture<S> {
         self.auto_start
     }
 
-    pub(crate) fn name(&self) -> &ComponentName {
-        &self.name
-    }
-
     pub(crate) fn map(mut self, map: impl FnOnce(S) -> S + Send + 'static) -> Self
     where
         S: 'static,

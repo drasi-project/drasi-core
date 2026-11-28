@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Integration test for bootstrap failure handling.
+//! Integration tests for query bootstrap gating and failure handling.
 //!
-//! Verifies that failed queries report `Error` and can be stopped, recreated
+//! Verifies that a pending bootstrap gates status and snapshots, and that failed
+//! queries report `Error` and can be stopped, recreated
 //! and removed through both the query runtime and managed lifecycle APIs.
 
 mod runtime_support;
@@ -555,5 +556,143 @@ async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
         );
     }
     core.stop().await?;
+    Ok(())
+}
+
+/// A query bootstrap provider that serves `rows` only after `release`.
+struct GatedBootstrapProvider {
+    release: Arc<tokio::sync::Notify>,
+    rows: drasi_lib::application::ApplicationBootstrapProvider,
+}
+
+#[async_trait]
+impl ComputationBootstrapProvider for GatedBootstrapProvider {
+    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+        self.release.notified().await;
+        self.rows.snapshot().await
+    }
+}
+
+const GATED_SOURCE_ID: &str = "00000000-0000-0000-0000-000000000395";
+
+/// A started instance with query `gated` whose bootstrap of one `Person`
+/// row waits for the returned gate.
+async fn core_with_gated_bootstrap_query() -> Result<(DrasiLib, Arc<tokio::sync::Notify>)> {
+    use drasi_core::models::{
+        Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
+    };
+    let (source, _handle) = application_source("gated-source", GATED_SOURCE_ID);
+    let core = runtime_support::builder()
+        .with_allow_external_component_ids(true)
+        .with_id("bootstrap-gate-test")
+        .with_components(source)
+        .build()
+        .await?;
+    core.start().await?;
+    let row = SourceChange::Insert {
+        element: Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new(GATED_SOURCE_ID, "alice"),
+                labels: vec!["Person".into()].into(),
+                effective_from: 1,
+            },
+            properties: ElementPropertyMap::from(serde_json::json!({"name": "Alice"})),
+        },
+    };
+    let release = Arc::new(tokio::sync::Notify::new());
+    let provider = GatedBootstrapProvider {
+        release: release.clone(),
+        rows: drasi_lib::application::ApplicationBootstrapProvider::with_shared_data(Arc::new(
+            tokio::sync::RwLock::new(vec![row]),
+        )),
+    };
+    let query_id = ComponentId::generate();
+    let query = Query::cypher(
+        drasi_core_types::ComponentName::try_new("gated").expect("fixture component name"),
+    )
+    .query("MATCH (p:Person) RETURN p.name AS name")
+    .from_input_by_id(ComponentId::try_new(GATED_SOURCE_ID)?)
+    .auto_start(true)
+    .build()?
+    .with_assigned_id(query_id.clone());
+    let pipeline = core
+        .computation_pipeline()?
+        .native_source(Endpoint::new(
+            ComponentId::try_new(GATED_SOURCE_ID)?,
+            PortId::try_new("out")?,
+        ))?
+        .query_bootstrap(&query_id, Arc::new(provider))?
+        .query(query);
+    core.add_components(pipeline.build()?).await?;
+    Ok((core, release))
+}
+
+fn gated() -> drasi_core_types::ComponentName {
+    drasi_core_types::ComponentName::try_new("gated").expect("fixture component name")
+}
+
+#[tokio::test]
+async fn a_pending_bootstrap_delays_running_status() -> Result<()> {
+    let (core, release) = core_with_gated_bootstrap_query().await?;
+    let handle = core.component_by_name(&gated())?;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), handle.wait_started())
+            .await
+            .is_err(),
+        "the query must not start before its bootstrap completes"
+    );
+    assert_ne!(
+        core.get_query_status_by_name(&gated()).await?,
+        ComponentStatus::Running
+    );
+    release.notify_one();
+    wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn bootstrap_rows_reach_the_snapshot_but_not_the_outbox() -> Result<()> {
+    let (core, release) = core_with_gated_bootstrap_query().await?;
+    release.notify_one();
+    wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
+    let query = core
+        .query_manager()
+        .get_query_instance_by_name(&gated())
+        .await?;
+    let snapshot = query.fetch_snapshot().await?;
+    assert_eq!(snapshot.as_of_sequence, 0);
+    let rows: Vec<_> = futures::StreamExt::collect(snapshot.stream_keyed()).await;
+    assert_eq!(
+        rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
+        vec![serde_json::json!({"name": "Alice"})]
+    );
+    let outbox = query.fetch_outbox(0).await?;
+    assert!(outbox.results.is_empty(), "{:?}", outbox.results);
+    assert_eq!(outbox.latest_sequence, 0);
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_snapshot_is_not_served_before_the_bootstrap_completes() -> Result<()> {
+    let (core, release) = core_with_gated_bootstrap_query().await?;
+    let query = core
+        .query_manager()
+        .get_query_instance_by_name(&gated())
+        .await?;
+    let early = tokio::time::timeout(Duration::from_secs(5), query.fetch_snapshot()).await?;
+    assert!(
+        matches!(
+            early,
+            Err(drasi_lib::queries::FetchError::NotRunning { .. })
+        ),
+        "a partial snapshot must not be served during bootstrap: {:?}",
+        early.map(|snapshot| snapshot.as_of_sequence)
+    );
+    release.notify_one();
+    wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
+    assert!(query.fetch_snapshot().await.is_ok());
+    core.shutdown().await?;
     Ok(())
 }

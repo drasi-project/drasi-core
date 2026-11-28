@@ -2083,11 +2083,33 @@ async fn ordinary_query_inputs_can_be_declared_before_the_upstream_query() {
     core.shutdown().await.unwrap();
 }
 
+/// The effective policy is the query's own, else the instance default, else Strict.
 #[rstest::rstest]
-#[case::strict(crate::RecoveryPolicy::Strict)]
-#[case::auto_reset(crate::RecoveryPolicy::AutoReset)]
+#[case::strict(
+    Some(crate::RecoveryPolicy::Strict),
+    None,
+    crate::RecoveryPolicy::Strict
+)]
+#[case::auto_reset(
+    Some(crate::RecoveryPolicy::AutoReset),
+    None,
+    crate::RecoveryPolicy::AutoReset
+)]
+#[case::default_is_strict(None, None, crate::RecoveryPolicy::Strict)]
+#[case::instance_default(
+    None,
+    Some(crate::RecoveryPolicy::AutoReset),
+    crate::RecoveryPolicy::AutoReset
+)]
+#[case::query_overrides_instance(
+    Some(crate::RecoveryPolicy::Strict),
+    Some(crate::RecoveryPolicy::AutoReset),
+    crate::RecoveryPolicy::Strict
+)]
 #[tokio::test]
 async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps(
+    #[case] query_policy: Option<crate::RecoveryPolicy>,
+    #[case] instance_policy: Option<crate::RecoveryPolicy>,
     #[case] policy: crate::RecoveryPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -2105,7 +2127,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         None,
         None,
         None,
-        None,
+        instance_policy,
         Some(crate::indexes::StorageBackendRef::Named(
             "persistent".into(),
         )),
@@ -2132,10 +2154,13 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         "mark",
         Default::default(),
     ))
-    .with_recovery_policy(policy)
     .auto_start(false)
     .build()
     .unwrap();
+    let config = crate::config::QueryConfig {
+        recovery_policy: query_policy,
+        ..config
+    };
     core.add_query(config.clone()).await.unwrap();
     core.start_query_by_name(
         &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),

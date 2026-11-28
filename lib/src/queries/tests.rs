@@ -17,7 +17,6 @@ mod manager_tests {
     use crate::channels::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
 
-    use crate::sources::tests::{create_test_bootstrap_mock_source, create_test_mock_source};
     use crate::test_helpers::managers::{QueryManager, SourceManager};
 
     use std::sync::Arc;
@@ -131,15 +130,6 @@ mod manager_tests {
         crate::component_graph::ComponentGraphView,
     ) {
         create_test_manager().await
-    }
-
-    /// Helper: register a source in the graph, then provision it in the source manager.
-    async fn add_source(
-        source_manager: &SourceManager,
-        _graph: &crate::component_graph::ComponentGraphView,
-        source: crate::test_helpers::creation::SourceFixture<impl crate::sources::Source + 'static>,
-    ) -> anyhow::Result<()> {
-        source_manager.add(source).await
     }
 
     /// Helper: register a query in the graph, then provision it in the query manager.
@@ -356,10 +346,9 @@ mod manager_tests {
     async fn test_missing_subscription_waits_without_leaking_tasks() {
         let (manager, source_manager, graph) = create_test_manager().await;
 
-        let source1 = create_test_mock_source("source1".to_string());
-        add_source(&source_manager, &graph, source1).await.unwrap();
+        let _source1 = source_manager.add_application("source1").await.unwrap();
 
-        let config = create_test_query_config(
+        let config = graph_input(create_test_query_config(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
             vec![
                 drasi_core_types::ComponentName::try_new("source1")
@@ -367,7 +356,7 @@ mod manager_tests {
                 drasi_core_types::ComponentName::try_new("source2")
                     .expect("fixture component name"),
             ],
-        );
+        ));
         add_query(&manager, &graph, config).await.unwrap();
 
         let result = manager
@@ -406,8 +395,7 @@ mod manager_tests {
         )
         .await
         .unwrap();
-        let source2 = create_test_mock_source("source2".to_string());
-        add_source(&source_manager, &graph, source2).await.unwrap();
+        let _source2 = source_manager.add_application("source2").await.unwrap();
         assert!(manager.list_queries().await.unwrap().is_empty());
     }
 
@@ -881,105 +869,6 @@ mod manager_tests {
     // Bootstrap gate tests
     // ============================================================================
 
-    /// Test that the bootstrap gate delays the query's transition from Starting to Running
-    /// until the bootstrap channel is closed (signaling bootstrap completion).
-    #[tokio::test]
-    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
-    async fn test_bootstrap_gate_delays_running_status() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
-
-        // Subscribe to graph events BEFORE adding components
-        let mut event_rx = graph.subscribe().unwrap();
-
-        // Create a bootstrap channel — test controls the sender
-        let (bootstrap_tx, bootstrap_rx) = tokio::sync::mpsc::channel::<BootstrapEvent>(100);
-
-        // Add a source that provides the bootstrap channel
-        let source = create_test_bootstrap_mock_source(
-            drasi_core_types::ComponentName::try_new("bs-source").expect("fixture component name"),
-            bootstrap_rx,
-        );
-        add_source(&source_manager, &graph, source).await.unwrap();
-
-        // Add a query subscribed to this source
-        let config = create_test_query_config(
-            drasi_core_types::ComponentName::try_new("bs-query").expect("fixture component name"),
-            vec![drasi_core_types::ComponentName::try_new("bs-source")
-                .expect("fixture component name")],
-        );
-        add_query(&manager, &graph, config).await.unwrap();
-
-        // Start the query
-        manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("bs-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
-
-        // Drain the Starting event from the graph broadcast
-        let query_id = manager
-            .0
-            .component_by_name(&crate::ComponentName::try_new("bs-query").unwrap())
-            .unwrap()
-            .id()
-            .clone();
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            while let Ok(event) = event_rx.recv().await {
-                if event.component_id == query_id
-                    && matches!(event.status, ComponentStatus::Starting)
-                {
-                    break;
-                }
-            }
-        })
-        .await
-        .expect("Timeout waiting for Starting event");
-
-        // While bootstrap channel is still open, the query should remain in Starting state
-        let status = manager
-            .get_query_status_by_name(
-                &drasi_core_types::ComponentName::try_new("bs-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
-        assert!(
-            matches!(status, ComponentStatus::Starting),
-            "Expected Starting while bootstrap is in progress, got {status:?}"
-        );
-
-        // Drop the bootstrap sender — closes the channel, signaling bootstrap completion
-        drop(bootstrap_tx);
-
-        // Wait for the Running event from graph broadcast
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while let Ok(event) = event_rx.recv().await {
-                if event.component_id == query_id
-                    && matches!(event.status, ComponentStatus::Running)
-                {
-                    return;
-                }
-            }
-        })
-        .await
-        .expect("Timeout waiting for Running event after bootstrap completion");
-
-        // Verify the query is now Running
-        let status = manager
-            .get_query_status_by_name(
-                &drasi_core_types::ComponentName::try_new("bs-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
-        assert!(
-            matches!(status, ComponentStatus::Running),
-            "Expected Running after bootstrap completed, got {status:?}"
-        );
-    }
-
     /// Test that deleting a query cleans up its log history
     #[tokio::test]
     async fn test_delete_query_cleans_up_log_history() {
@@ -1100,7 +989,6 @@ mod output_state_integration_tests {
     use crate::channels::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
     use crate::queries::output_state::FetchError;
-    use crate::sources::tests::create_test_bootstrap_mock_source;
     use crate::test_helpers::managers::{QueryManager, SourceManager};
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -1163,14 +1051,6 @@ mod output_state_integration_tests {
         )
     }
 
-    async fn add_source(
-        source_manager: &SourceManager,
-        _graph: &crate::component_graph::ComponentGraphView,
-        source: crate::test_helpers::creation::SourceFixture<impl crate::sources::Source + 'static>,
-    ) -> anyhow::Result<()> {
-        source_manager.add(source).await
-    }
-
     async fn add_query(
         manager: &QueryManager,
         _graph: &crate::component_graph::ComponentGraphView,
@@ -1195,121 +1075,6 @@ mod output_state_integration_tests {
             properties: props,
         };
         SourceChange::Insert { element }
-    }
-
-    /// Helper: create a BootstrapEvent from a SourceChange
-    fn make_bootstrap_event(
-        source_id: drasi_core_types::ComponentId,
-        change: SourceChange,
-        seq: u64,
-    ) -> BootstrapEvent {
-        BootstrapEvent {
-            source_id,
-            change,
-            timestamp: chrono::Utc::now(),
-            sequence: seq,
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
-    async fn test_fetch_snapshot_blocks_during_bootstrap() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
-        let mut event_rx = graph.subscribe().unwrap();
-
-        // Create a bootstrap channel — test controls the sender
-        let (bootstrap_tx, bootstrap_rx) = tokio::sync::mpsc::channel::<BootstrapEvent>(100);
-
-        let source = create_test_bootstrap_mock_source(
-            drasi_core_types::ComponentName::try_new("snap-src").expect("fixture component name"),
-            bootstrap_rx,
-        );
-        add_source(&source_manager, &graph, source).await.unwrap();
-
-        let config = create_test_query_config(
-            drasi_core_types::ComponentName::try_new("snap-query").expect("fixture component name"),
-            vec![drasi_core_types::ComponentName::try_new("snap-src")
-                .expect("fixture component name")],
-        );
-        add_query(&manager, &graph, config).await.unwrap();
-        manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("snap-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
-
-        // Drain the Starting event
-        crate::test_helpers::wait_for_component_status_by_name(
-            &mut event_rx,
-            &graph,
-            &crate::ComponentName::try_new("snap-query").expect("fixture component name"),
-            ComponentStatus::Starting,
-            std::time::Duration::from_secs(2),
-        )
-        .await;
-
-        let query = manager
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("snap-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
-        let snapshot_request = query.fetch_snapshot();
-        tokio::pin!(snapshot_request);
-        assert!(
-            futures::poll!(&mut snapshot_request).is_pending(),
-            "fetch_snapshot should block during bootstrap"
-        );
-
-        // Send a bootstrap event, then close the channel to complete bootstrap
-        let insert = make_person_insert("snap-src", "p1", "Alice");
-        bootstrap_tx
-            .send(make_bootstrap_event(
-                manager
-                    .0
-                    .component_by_name(&crate::ComponentName::try_new("snap-src").unwrap())
-                    .unwrap()
-                    .id()
-                    .clone(),
-                insert,
-                1,
-            ))
-            .await
-            .unwrap();
-        drop(bootstrap_tx);
-
-        // Wait for Running
-        crate::test_helpers::wait_for_component_status_by_name(
-            &mut event_rx,
-            &graph,
-            &crate::ComponentName::try_new("snap-query").expect("fixture component name"),
-            ComponentStatus::Running,
-            std::time::Duration::from_secs(5),
-        )
-        .await;
-
-        // Now fetch_snapshot should resolve
-        let snapshot = tokio::time::timeout(std::time::Duration::from_secs(5), snapshot_request)
-            .await
-            .expect("fetch_snapshot should complete after bootstrap")
-            .expect("fetch_snapshot should return Ok");
-
-        // After bootstrap: results should contain the bootstrapped data,
-        // sequence should be 0 (bootstrap doesn't advance sequence)
-        assert_eq!(snapshot.as_of_sequence, 0);
-        assert_eq!(
-            snapshot.len(),
-            1,
-            "the matching bootstrap row must be present"
-        );
-        assert_eq!(
-            snapshot.to_vec(),
-            vec![serde_json::json!({"name": "Alice"})]
-        );
-        manager.0.shutdown().await.unwrap();
     }
 
     #[tokio::test]
@@ -1564,113 +1329,6 @@ mod output_state_integration_tests {
             matches!(result, Err(FetchError::NotRunning { .. })),
             "Expected NotRunning error for stopped query, got {result:?}"
         );
-    }
-
-    #[tokio::test]
-    #[ignore = "legacy Source input; port in legacy-removal activity 7"]
-    async fn test_bootstrap_populates_results_but_not_outbox() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
-        let mut event_rx = graph.subscribe().unwrap();
-
-        let (bootstrap_tx, bootstrap_rx) = tokio::sync::mpsc::channel::<BootstrapEvent>(100);
-
-        let source = create_test_bootstrap_mock_source(
-            drasi_core_types::ComponentName::try_new("bs-src2").expect("fixture component name"),
-            bootstrap_rx,
-        );
-        add_source(&source_manager, &graph, source).await.unwrap();
-
-        let config = create_test_query_config(
-            drasi_core_types::ComponentName::try_new("bs-query2").expect("fixture component name"),
-            vec![drasi_core_types::ComponentName::try_new("bs-src2")
-                .expect("fixture component name")],
-        );
-        add_query(&manager, &graph, config).await.unwrap();
-        manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("bs-query2")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
-
-        // Wait for Starting
-        crate::test_helpers::wait_for_component_status_by_name(
-            &mut event_rx,
-            &graph,
-            &crate::ComponentName::try_new("bs-query2").expect("fixture component name"),
-            ComponentStatus::Starting,
-            std::time::Duration::from_secs(2),
-        )
-        .await;
-
-        // Send bootstrap events
-        for i in 0..3 {
-            let insert = make_person_insert("bs-src2", &format!("bp{i}"), &format!("BSPerson{i}"));
-            bootstrap_tx
-                .send(make_bootstrap_event(
-                    manager
-                        .0
-                        .component_by_name(&crate::ComponentName::try_new("bs-src2").unwrap())
-                        .unwrap()
-                        .id()
-                        .clone(),
-                    insert,
-                    i + 1,
-                ))
-                .await
-                .unwrap();
-        }
-
-        // Close bootstrap channel to complete bootstrap
-        drop(bootstrap_tx);
-
-        // Wait for Running
-        crate::test_helpers::wait_for_component_status_by_name(
-            &mut event_rx,
-            &graph,
-            &crate::ComponentName::try_new("bs-query2").expect("fixture component name"),
-            ComponentStatus::Running,
-            std::time::Duration::from_secs(5),
-        )
-        .await;
-
-        let query = manager
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("bs-query2")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
-        let snap = query.fetch_snapshot().await.unwrap();
-
-        // Key invariant: after bootstrap, outbox is empty and sequence is 0
-        assert_eq!(
-            snap.as_of_sequence, 0,
-            "Bootstrap should not advance the sequence counter"
-        );
-        let mut names: Vec<_> = snap
-            .to_vec()
-            .iter()
-            .map(|row| row["name"].clone())
-            .collect();
-        names.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
-        assert_eq!(
-            names,
-            vec![
-                serde_json::json!("BSPerson0"),
-                serde_json::json!("BSPerson1"),
-                serde_json::json!("BSPerson2")
-            ]
-        );
-
-        let outbox = query.fetch_outbox(0).await.unwrap();
-        assert!(
-            outbox.results.is_empty(),
-            "Outbox should be empty after bootstrap (only live events populate it)"
-        );
-        assert_eq!(outbox.latest_sequence, 0);
-        manager.0.shutdown().await.unwrap();
     }
 
     #[tokio::test]

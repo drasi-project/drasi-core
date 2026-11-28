@@ -623,24 +623,6 @@ impl QueryResultsCatalog {
             .get(id)
             .map(|config| config.metrics.clone()))
     }
-    #[cfg(test)]
-    pub(crate) fn checkpoint_store(
-        &self,
-        id: &ComponentId,
-    ) -> anyhow::Result<Option<Arc<dyn drasi_core::interface::CheckpointStore>>> {
-        let Some(entry) = self.get(&id.clone())? else {
-            return Ok(None);
-        };
-        let super::query_api::QueryApiOutput::Local(output) = entry.output.as_ref() else {
-            anyhow::bail!("native query checkpoints belong to its processing service");
-        };
-        let checkpoint = output
-            ._checkpoint
-            .read()
-            .map_err(|_| anyhow::anyhow!("query checkpoint view poisoned"))?
-            .clone();
-        Ok(checkpoint)
-    }
     pub(crate) async fn current_sequence(&self, id: &ComponentId) -> anyhow::Result<u64> {
         let query = self
             .get(&id.clone())?

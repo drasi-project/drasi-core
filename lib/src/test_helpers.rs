@@ -43,7 +43,6 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 use crate::channels::{ComponentEvent, ComponentStatus};
-pub(crate) mod checkpoints;
 pub(crate) mod creation;
 pub(crate) mod managers;
 mod runtime_behavior;

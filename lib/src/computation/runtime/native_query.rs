@@ -859,17 +859,6 @@ impl NativeQuery {
         self.control.inspector()
     }
 
-    #[cfg(test)]
-    pub(crate) fn checkpoint_store(
-        &self,
-    ) -> anyhow::Result<Option<Arc<dyn drasi_core::interface::CheckpointStore>>> {
-        self.access()?
-            .catalog
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("query has no result catalog"))?
-            .checkpoint_store(&self.config.id)
-    }
-
     fn status_now(&self) -> ComponentStatus {
         if matches!(
             self.control.state(),
