@@ -167,7 +167,7 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
             .header("authorization", "Bearer plugin-http-test-token")
             .header(
                 "x-signature",
-                "sha256=d0302b6518bdbfe1561a712ebf1b46031223ed010b7f1d243cc51b72882ec3d9",
+                "sha256=45d5b1a4832f3cd63488bc2a62edcd3fe52188ee7f731124ddce3dceaf27f4d3",
             )
             .body(BODY)
             .send()

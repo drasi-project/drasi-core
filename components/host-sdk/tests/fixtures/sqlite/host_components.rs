@@ -1170,7 +1170,7 @@ async fn persistent_replay(shared: bool) -> Result<()> {
 
 fn journal_tables(path: &Path) -> Result<usize> {
     Ok(rusqlite::Connection::open(path)?.query_row(
-        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name LIKE '\\_\\_drasi\\_plugin\\_%' ESCAPE '\\'",
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name LIKE '\\_\\_drasi\\_journal\\_%' ESCAPE '\\'",
         [],
         |row| row.get(0),
     )?)

@@ -130,7 +130,7 @@ fn shared_runtime(
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(workers.get())
-        .thread_name("drasi-plugin-plugin-io")
+        .thread_name("drasi-plugin-io")
         .enable_all()
         .build()
         .map(Arc::new)
