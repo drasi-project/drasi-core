@@ -751,10 +751,6 @@ struct FaultCheckpoints {
     faults: Arc<Faults>,
 }
 
-/// The query's private bootstrap checkpoint key (sequence 0: started,
-/// 1: completed).
-const BOOTSTRAP_COMPLETED: &str = "\0computation:query-bootstrap:v1";
-
 #[async_trait]
 impl CheckpointStore for FaultCheckpoints {
     fn is_persistent(&self) -> bool {
@@ -773,8 +769,8 @@ impl CheckpointStore for FaultCheckpoints {
             self.faults.exit();
         }
         if self.faults.case.point == Point::AfterCompletion
-            && matches!(key, CheckpointKey::Metadata(name) if name == BOOTSTRAP_COMPLETED)
-            // Sequence 0 records the initialization intent; 1 completes it.
+            && matches!(key, CheckpointKey::Metadata(name) if name == drasi_contracts::BOOTSTRAP_COMPLETE_CHECKPOINT)
+            // The query's processing stages 0 while it bootstraps; 1 completes it.
             && sequence == 1
         {
             self.faults.exit_after_commit.store(true, Ordering::Release);
