@@ -39,7 +39,7 @@ pub fn graph(
     let mut options = TelemetryOptions::new(
         TelemetrySettings::new(TelemetryProfile::Basic)
             .with_tracing(tracing)
-            .require_native_metrics(),
+            .require_plugin_metrics(),
     )
     .with_instance_id(instance)
     .with_metric_context(MetricRegistrationContext::new(

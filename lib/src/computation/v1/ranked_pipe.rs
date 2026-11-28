@@ -920,7 +920,7 @@ mod tests {
             .append_annotation(
                 ContextEntry::try_new(
                     crate::test_helpers::component_id(77),
-                    "drasi.legacy-source.v1",
+                    "drasi.source-change.v1",
                     ContextValue::Bytes(serde_json::to_vec(&metadata).unwrap().into()),
                 )
                 .unwrap(),

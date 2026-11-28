@@ -16,7 +16,7 @@
 //! transaction ends.
 
 use super::session::{self, ConnectFailure, Endpoint, Live, Sessions};
-use crate::native::{catalog::field, MySqlServerError};
+use crate::replication::{catalog::field, MySqlServerError};
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 pub use drasi_storedproc_common::cursor::{

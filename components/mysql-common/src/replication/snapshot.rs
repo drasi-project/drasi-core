@@ -54,7 +54,7 @@ pub(crate) async fn read_rows(
                         || !matches!(value, mysql_common::Value::NULL)),
                 "NULL in non-null MySQL snapshot column"
             );
-            let element = decoder.native_snapshot_element(
+            let element = decoder.snapshot_element(
                 &config.connection.database,
                 table,
                 &cursor.columns,

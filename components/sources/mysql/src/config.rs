@@ -10,7 +10,7 @@
 
 use anyhow::{Context, Result};
 use drasi_contracts::ComponentId;
-use drasi_mysql_common::native::{
+use drasi_mysql_common::replication::{
     definition, settings::*, MySqlConfig, MySqlOutput, MySqlRetention, MySqlSourceSettings,
 };
 use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
@@ -250,7 +250,7 @@ fn string(name: &str, required: bool, description: &str) -> ConfigOption {
 }
 
 /// The published configuration for `mode`: `stream`, every shared settings
-/// option (`drasi_mysql_common::native::definition`) and the mode fields.
+/// option (`drasi_mysql_common::replication::definition`) and the mode fields.
 pub fn definition(mode: Mode) -> ConfigDefinition {
     let mut options = vec![string(
         STREAM,

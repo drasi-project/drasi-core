@@ -174,13 +174,13 @@ pub(super) fn plan_group_snapshot(
         );
     }
     let exists: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_native_state_v1')",
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_state_v1')",
         [],
         |row| row.get(0),
     )?;
     let (epoch, sequence) = if exists {
         let (stored, epoch, head): (String, String, u64) = connection.query_row(
-            "SELECT binding,epoch,head FROM __drasi_native_state_v1 WHERE singleton=1",
+            "SELECT binding,epoch,head FROM __drasi_journal_state_v1 WHERE singleton=1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
@@ -191,7 +191,7 @@ pub(super) fn plan_group_snapshot(
         let epoch = Uuid::parse_str(&epoch)?;
         let member: Option<(u64, bool)> = connection
             .query_row(
-                "SELECT boundary,confirmed FROM __drasi_native_consumers_v1 WHERE consumer=?1",
+                "SELECT boundary,confirmed FROM __drasi_journal_consumers_v1 WHERE consumer=?1",
                 [consumer.as_str()],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -242,7 +242,7 @@ pub(super) fn enroll_group_snapshot(
     let transaction = connection.unchecked_transaction()?;
     let existing: Option<(u64, bool)> = transaction
         .query_row(
-            "SELECT boundary,confirmed FROM __drasi_native_consumers_v1 WHERE consumer=?1",
+            "SELECT boundary,confirmed FROM __drasi_journal_consumers_v1 WHERE consumer=?1",
             [handover.consumer.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -254,9 +254,9 @@ pub(super) fn enroll_group_snapshot(
         );
     } else {
         let inserted = transaction.execute(
-            "INSERT INTO __drasi_native_consumers_v1
+            "INSERT INTO __drasi_journal_consumers_v1
              SELECT ?1,?2,?2,0,1 WHERE
-             (SELECT count(*) FROM __drasi_native_consumers_v1) < ?3",
+             (SELECT count(*) FROM __drasi_journal_consumers_v1) < ?3",
             params![
                 handover.consumer.as_str(),
                 handover.sequence,
@@ -323,7 +323,7 @@ impl Journal {
             }
         };
         let existing: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_native_state_v1')",
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_state_v1')",
             [],
             |row| row.get(0),
         )?;
@@ -360,15 +360,15 @@ impl Journal {
             drop(rows);
             drop(listing);
             transaction.execute_batch(
-                "CREATE TABLE __drasi_native_state_v1(
+                "CREATE TABLE __drasi_journal_state_v1(
                    singleton INTEGER PRIMARY KEY CHECK(singleton=1), binding TEXT NOT NULL,
                    epoch TEXT NOT NULL, head INTEGER NOT NULL, retired INTEGER NOT NULL, bytes INTEGER NOT NULL,
                    source_schema TEXT NOT NULL);
-                 CREATE TABLE __drasi_native_outbox_v1(
+                 CREATE TABLE __drasi_journal_outbox_v1(
                    sequence INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, payload BLOB NOT NULL);"
             )?;
             transaction.execute(
-                "INSERT INTO __drasi_native_state_v1 VALUES(1,?1,?2,0,0,0,?3)",
+                "INSERT INTO __drasi_journal_state_v1 VALUES(1,?1,?2,0,0,0,?3)",
                 params![
                     binding,
                     bootstrap.unwrap_or_else(Uuid::new_v4).to_string(),
@@ -377,22 +377,22 @@ impl Journal {
             )?;
             if matches!(owner, Reader::Group(_)) {
                 transaction.execute_batch(
-                    "CREATE TABLE __drasi_native_consumers_v1(
+                    "CREATE TABLE __drasi_journal_consumers_v1(
                      consumer TEXT PRIMARY KEY, boundary INTEGER NOT NULL,
                      position INTEGER NOT NULL, confirmed INTEGER NOT NULL,
                      active INTEGER NOT NULL);",
                 )?;
             }
             if let Some(epoch) = bootstrap {
-                transaction.execute_batch("CREATE TABLE __drasi_native_bootstrap_v1(singleton INTEGER PRIMARY KEY CHECK(singleton=1), epoch TEXT NOT NULL)")?;
+                transaction.execute_batch("CREATE TABLE __drasi_journal_bootstrap_v1(singleton INTEGER PRIMARY KEY CHECK(singleton=1), epoch TEXT NOT NULL)")?;
                 transaction.execute(
-                    "INSERT INTO __drasi_native_bootstrap_v1 VALUES(1,?1)",
+                    "INSERT INTO __drasi_journal_bootstrap_v1 VALUES(1,?1)",
                     [epoch.to_string()],
                 )?;
             }
         }
         let coordinated: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_native_bootstrap_v1')",
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_bootstrap_v1')",
             [],
             |row| row.get(0),
         )?;
@@ -402,7 +402,7 @@ impl Journal {
         );
         if let Some(expected) = bootstrap {
             let epoch: String = transaction.query_row(
-                "SELECT epoch FROM __drasi_native_bootstrap_v1 WHERE singleton=1",
+                "SELECT epoch FROM __drasi_journal_bootstrap_v1 WHERE singleton=1",
                 [],
                 |row| row.get(0),
             )?;
@@ -412,14 +412,14 @@ impl Journal {
             );
         }
         let (stored, epoch, head, retired, bytes): (String, String, u64, u64, u64) = transaction.query_row(
-            "SELECT binding,epoch,head,retired,bytes FROM __drasi_native_state_v1 WHERE singleton=1", [],
+            "SELECT binding,epoch,head,retired,bytes FROM __drasi_journal_state_v1 WHERE singleton=1", [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )?;
         anyhow::ensure!(stored == binding, "native SQLite journal belongs to a different source, stream, consumer or table selection");
         // DDL applied while the source was stopped may only extend the
         // capture identity the journal's element IDs are bound to.
         let recorded_schema: String = transaction.query_row(
-            "SELECT source_schema FROM __drasi_native_state_v1 WHERE singleton=1",
+            "SELECT source_schema FROM __drasi_journal_state_v1 WHERE singleton=1",
             [],
             |row| row.get(0),
         )?;
@@ -427,13 +427,13 @@ impl Journal {
             super::identity::CaptureIdentity::decode(&schema)?
                 .check_extends(&super::identity::CaptureIdentity::decode(&recorded_schema)?)?;
             transaction.execute(
-                "UPDATE __drasi_native_state_v1 SET source_schema=?1 WHERE singleton=1",
+                "UPDATE __drasi_journal_state_v1 SET source_schema=?1 WHERE singleton=1",
                 [&schema],
             )?;
         }
         anyhow::ensure!(retired <= head, "native SQLite journal progress is damaged");
         let (count, total, low, high): (u64, u64, Option<u64>, Option<u64>) = transaction.query_row(
-            "SELECT count(*),coalesce(sum(length(payload)),0),min(sequence),max(sequence) FROM __drasi_native_outbox_v1", [],
+            "SELECT count(*),coalesce(sum(length(payload)),0),min(sequence),max(sequence) FROM __drasi_journal_outbox_v1", [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;
         anyhow::ensure!(
@@ -478,7 +478,7 @@ impl Journal {
                 "SQLite progress mode mismatch"
             );
             let has_members: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_native_consumers_v1')",
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_consumers_v1')",
                 [], |row| row.get(0),
             )?;
             anyhow::ensure!(
@@ -486,7 +486,7 @@ impl Journal {
                 "native SQLite shared membership metadata is missing"
             );
             let count: u64 = connection.query_row(
-                "SELECT count(*) FROM __drasi_native_consumers_v1",
+                "SELECT count(*) FROM __drasi_journal_consumers_v1",
                 [],
                 |row| row.get(0),
             )?;
@@ -583,7 +583,7 @@ impl Journal {
         let transaction = connection.unchecked_transaction()?;
         let stored = {
             let count: u64 = transaction.query_row(
-                "SELECT count(*) FROM __drasi_native_consumers_v1",
+                "SELECT count(*) FROM __drasi_journal_consumers_v1",
                 [],
                 |row| row.get(0),
             )?;
@@ -592,7 +592,7 @@ impl Journal {
                 "native SQLite recorded consumer membership limit exceeded"
             );
             let mut statement = transaction.prepare(
-                "SELECT consumer,boundary,position,confirmed,active FROM __drasi_native_consumers_v1"
+                "SELECT consumer,boundary,position,confirmed,active FROM __drasi_journal_consumers_v1"
             )?;
             let rows = statement
                 .query_map([], |row| {
@@ -628,8 +628,8 @@ impl Journal {
                     "native SQLite consumer {consumer} requires its coordinated snapshot enrollment");
                 anyhow::ensure!(
                     transaction.execute(
-                        "INSERT INTO __drasi_native_consumers_v1 SELECT ?1,0,?2,1,1 WHERE
-                     (SELECT count(*) FROM __drasi_native_consumers_v1) < ?3",
+                        "INSERT INTO __drasi_journal_consumers_v1 SELECT ?1,0,?2,1,1 WHERE
+                     (SELECT count(*) FROM __drasi_journal_consumers_v1) < ?3",
                         params![
                             consumer.as_str(),
                             position,
@@ -640,10 +640,10 @@ impl Journal {
                 );
             }
         }
-        transaction.execute("UPDATE __drasi_native_consumers_v1 SET active=0", [])?;
+        transaction.execute("UPDATE __drasi_journal_consumers_v1 SET active=0", [])?;
         for (consumer, position) in &positions {
             transaction.execute(
-                "UPDATE __drasi_native_consumers_v1 SET position=?1,confirmed=1,active=1 WHERE consumer=?2",
+                "UPDATE __drasi_journal_consumers_v1 SET position=?1,confirmed=1,active=1 WHERE consumer=?2",
                 params![position, consumer.as_str()],
             )?;
         }
@@ -677,10 +677,10 @@ impl Journal {
             "native SQLite journal is full; transaction was not committed"
         );
         connection.execute(
-            "INSERT INTO __drasi_native_outbox_v1 VALUES(?1,?2,?3)",
+            "INSERT INTO __drasi_journal_outbox_v1 VALUES(?1,?2,?3)",
             params![head, timestamp.timestamp_millis(), payload],
         )?;
-        anyhow::ensure!(connection.execute("UPDATE __drasi_native_state_v1 SET head=?1,bytes=?2 WHERE singleton=1 AND head=?3 AND bytes=?4",
+        anyhow::ensure!(connection.execute("UPDATE __drasi_journal_state_v1 SET head=?1,bytes=?2 WHERE singleton=1 AND head=?3 AND bytes=?4",
             params![head, bytes, self.head, self.bytes])? == 1, "native SQLite journal head changed unexpectedly");
         Ok((head, bytes))
     }
@@ -705,26 +705,26 @@ impl Journal {
         }
         let transaction = connection.unchecked_transaction()?;
         let removed: u64 = transaction.query_row(
-            "SELECT coalesce(sum(length(payload)),0) FROM __drasi_native_outbox_v1 WHERE sequence<=?1", [position], |row| row.get(0),
+            "SELECT coalesce(sum(length(payload)),0) FROM __drasi_journal_outbox_v1 WHERE sequence<=?1", [position], |row| row.get(0),
         )?;
         let bytes = self
             .bytes
             .checked_sub(removed)
             .context("native SQLite journal byte accounting damaged")?;
         let deleted = transaction.execute(
-            "DELETE FROM __drasi_native_outbox_v1 WHERE sequence<=?1",
+            "DELETE FROM __drasi_journal_outbox_v1 WHERE sequence<=?1",
             [position],
         )?;
         anyhow::ensure!(
             deleted as u64 == position - self.retired,
             "native SQLite retirement has missing records"
         );
-        anyhow::ensure!(transaction.execute("UPDATE __drasi_native_state_v1 SET retired=?1,bytes=?2 WHERE singleton=1 AND retired=?3 AND bytes=?4",
+        anyhow::ensure!(transaction.execute("UPDATE __drasi_journal_state_v1 SET retired=?1,bytes=?2 WHERE singleton=1 AND retired=?3 AND bytes=?4",
             params![position, bytes, self.retired, self.bytes])? == 1, "native SQLite retirement changed unexpectedly");
         if let Some(positions) = &positions {
             for (consumer, position) in positions {
                 anyhow::ensure!(transaction.execute(
-                    "UPDATE __drasi_native_consumers_v1 SET position=?1 WHERE consumer=?2 AND active=1 AND confirmed=1",
+                    "UPDATE __drasi_journal_consumers_v1 SET position=?1 WHERE consumer=?2 AND active=1 AND confirmed=1",
                     params![position, consumer.as_str()],
                 )? == 1, "native SQLite consumer membership changed outside its owner");
             }
@@ -744,7 +744,7 @@ impl Journal {
         limits: SourceTransactionLimits,
     ) -> Result<Option<(u64, DateTime<Utc>, SourceTransaction)>> {
         let row: Option<(u64, i64, Vec<u8>)> = connection.query_row(
-            "SELECT sequence,timestamp,payload FROM __drasi_native_outbox_v1 WHERE sequence>?1 ORDER BY sequence LIMIT 1",
+            "SELECT sequence,timestamp,payload FROM __drasi_journal_outbox_v1 WHERE sequence>?1 ORDER BY sequence LIMIT 1",
             [self.sent], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).optional()?;
         let Some((sequence, timestamp, payload)) = row else {
@@ -775,10 +775,10 @@ impl Journal {
 
 /// The four journal tables a persistent native SQLite source owns.
 pub const OWNED_TABLES: [&str; 4] = [
-    "__drasi_native_outbox_v1",
-    "__drasi_native_consumers_v1",
-    "__drasi_native_bootstrap_v1",
-    "__drasi_native_state_v1",
+    "__drasi_journal_outbox_v1",
+    "__drasi_journal_consumers_v1",
+    "__drasi_journal_bootstrap_v1",
+    "__drasi_journal_state_v1",
 ];
 
 /// The source identifier recorded in a stored journal binding, if any.
@@ -835,7 +835,7 @@ pub fn erase_owned(
         rusqlite::Transaction::new_unchecked(&connection, rusqlite::TransactionBehavior::Immediate)
             .context("native SQLite erase could not lock the database; retry")?;
     let state: bool = transaction.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drasi_native_state_v1')",
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drasi_journal_state_v1')",
         [],
         |row| row.get(0),
     )?;
@@ -844,7 +844,7 @@ pub fn erase_owned(
     }
     let binding: Option<String> = transaction
         .query_row(
-            "SELECT binding FROM __drasi_native_state_v1 WHERE singleton=1",
+            "SELECT binding FROM __drasi_journal_state_v1 WHERE singleton=1",
             [],
             |row| row.get(0),
         )
@@ -875,12 +875,12 @@ mod erase_tests {
         ))?;
         connection.execute_batch(
             "CREATE TABLE items(id INTEGER PRIMARY KEY);
-             CREATE TABLE __drasi_native_state_v1(singleton INTEGER PRIMARY KEY, binding TEXT NOT NULL);
-             CREATE TABLE __drasi_native_outbox_v1(sequence INTEGER PRIMARY KEY);
-             CREATE TABLE __drasi_native_bootstrap_v1(singleton INTEGER PRIMARY KEY);",
+             CREATE TABLE __drasi_journal_state_v1(singleton INTEGER PRIMARY KEY, binding TEXT NOT NULL);
+             CREATE TABLE __drasi_journal_outbox_v1(sequence INTEGER PRIMARY KEY);
+             CREATE TABLE __drasi_journal_bootstrap_v1(singleton INTEGER PRIMARY KEY);",
         )?;
         connection.execute(
-            "INSERT INTO __drasi_native_state_v1 VALUES(1,?1)",
+            "INSERT INTO __drasi_journal_state_v1 VALUES(1,?1)",
             [binding],
         )?;
         Ok(())

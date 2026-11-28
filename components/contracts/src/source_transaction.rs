@@ -1037,7 +1037,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_ordered_mixed_transaction_is_ordinary_standard_graph_records() {
+    async fn one_ordered_mixed_transaction_is_plain_standard_graph_records() {
         let changes = vec![
             change(SOURCE_ID, "0"),
             SourceChange::update_with_removals(
@@ -1516,7 +1516,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ordinary_batches_and_forged_or_inconsistent_markers_are_not_complete_groups() {
+    async fn plain_batches_and_forged_or_inconsistent_markers_are_not_complete_groups() {
         let input = envelope(2);
         let changes = GraphChangeCodec::decode_changes(&input).unwrap();
 

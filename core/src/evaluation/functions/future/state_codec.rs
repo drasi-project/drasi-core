@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_supported_values_keep_their_stored_form() {
+    fn supported_values_keep_their_stored_form() {
         let local = NaiveDate::from_ymd_opt(2024, 1, 1)
             .unwrap()
             .and_hms_nano_opt(12, 0, 0, 123_456_789)
@@ -1057,7 +1057,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_state_reads_as_before() {
+    fn unversioned_state_reads_as_before() {
         let local = NaiveDate::from_ymd_opt(2024, 1, 1)
             .unwrap()
             .and_hms_opt(12, 0, 0)

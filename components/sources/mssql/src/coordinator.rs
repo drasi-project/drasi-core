@@ -15,7 +15,7 @@ use drasi_contracts::{
     BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot,
     SourceProgressView, StreamId,
 };
-use drasi_mssql_common::native::{
+use drasi_mssql_common::cdc::{
     coordination,
     provider::{CredentialSource, SnapshotProvider},
 };

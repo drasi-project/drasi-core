@@ -199,7 +199,7 @@ pub(crate) mod tests {
             covered.push(field);
         }
         covered.push("stream");
-        for name in drasi_mssql_common::native::settings::SETTINGS_FIELDS {
+        for name in drasi_mssql_common::cdc::settings::SETTINGS_FIELDS {
             assert!(covered.contains(name), "{name} has no tested boundary");
         }
         assert_eq!(

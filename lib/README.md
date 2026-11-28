@@ -983,7 +983,7 @@ failures are observed separately as storage errors. Idle service loops do not
 create work samples.
 
 Native metric callbacks and completed-span/log collection use the separately
-negotiated shared telemetry family. `require_native_metrics()` checks the actual
+negotiated shared telemetry family. `require_plugin_metrics()` checks the actual
 plugin capability at construction. Exporters remain host-owned; none is installed
 automatically. Opaque native workers do not gain internal metrics merely
 from host wrappers.
@@ -1119,7 +1119,7 @@ Component factories use `ConstructionContext::plugin_metrics(kind)` to cache a
 `ScopedMetricEmitter`. Native SDK factories use that same emitter API through
 their negotiated binding. Counters accumulate across replacement, including
 generation-local `absolute()` reports; custom gauges reset and old handles are
-fenced. `require_native_metrics()` is validated against the actual plugin
+fenced. `require_plugin_metrics()` is validated against the actual plugin
 capability before construction. See the [native SDK guide](../components/plugin-sdk/README.md#telemetry-registration-foundations)
 for API and compatibility details.
 

@@ -403,7 +403,7 @@ fn rows(query: &Query) -> Vec<Value> {
 fn journal_state(path: &Path) -> Result<(u64, u64, u64)> {
     Ok(
         rusqlite::Connection::open(path.join("source.db"))?.query_row(
-            "SELECT head,retired,bytes FROM __drasi_native_state_v1 WHERE singleton=1",
+            "SELECT head,retired,bytes FROM __drasi_journal_state_v1 WHERE singleton=1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?,

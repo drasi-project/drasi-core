@@ -11,7 +11,7 @@ use drasi_contracts::{
     ConsumerProgressUpdates, SourceProgressSnapshot,
 };
 use drasi_core_types::interface::SourceCheckpoint;
-use drasi_mssql_common::native::{
+use drasi_mssql_common::cdc::{
     memory::{lsn, MemoryDatabase},
     Cursor,
 };

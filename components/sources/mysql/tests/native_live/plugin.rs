@@ -15,7 +15,7 @@ use drasi_lib::computation::v1::{
     ConfigurationResolver, ConfigurationValue, GraphError, GraphRevision, GraphSelection,
     QuerySourceProgress, ResourceId,
 };
-use drasi_mysql_common::native::{
+use drasi_mysql_common::replication::{
     settings::StartFrom, MySqlConfig, MySqlRetention, MySqlSourceSettings, MySqlStartPosition,
     MySqlTableKey,
 };

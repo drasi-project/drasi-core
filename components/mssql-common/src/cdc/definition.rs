@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The published options of [`NativeSettings`](super::NativeSettings): the
+//! The published options of [`CdcSettings`](super::CdcSettings): the
 //! one description, default and bound of every flat setting, used by the
 //! native source and by the bootstrap providers so their schemas cannot
 //! drift from each other or from the settings type.
@@ -72,7 +72,7 @@ mod tests {
             names.sort();
             names
         }));
-        let parsed = NativeSettings::from_value(json!({"database": "app"})).unwrap();
+        let parsed = CdcSettings::from_value(json!({"database": "app"})).unwrap();
         let exposed = serde_json::to_value(&parsed).unwrap();
         let details = definition.details();
         for (name, field) in &details.fields {

@@ -14,7 +14,7 @@ use drasi_contracts::{SourceTransactionLimits, StreamId};
 use drasi_network_common::config::{SecretString, SecuritySettings};
 use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
 use drasi_sqlite_common::{
-    native::{SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteReplayConfig},
+    execution::{SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteReplayConfig},
     TableKeyConfig,
 };
 use serde::{Deserialize, Serialize};
@@ -691,7 +691,7 @@ mod tests {
             (Mode::Changes, "initSql", json!("")),
             (Mode::Changes, "path", json!("")),
             (Mode::Replay, "walMode", json!(true)),
-            (Mode::Changes, "tables", json!(["__drasi_native_state_v1"])),
+            (Mode::Changes, "tables", json!(["__drasi_journal_state_v1"])),
             (Mode::Changes, "tlsCertificatePem", json!("not pem")),
         ];
         for (mode, field, value) in cases {

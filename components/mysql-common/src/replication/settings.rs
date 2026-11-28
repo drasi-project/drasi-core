@@ -448,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_and_legacy_fields_are_rejected() {
+    fn unknown_and_retired_fields_are_rejected() {
         for (field, value) in [
             ("settings", json!({})),
             ("ssl_mode", json!("disabled")),

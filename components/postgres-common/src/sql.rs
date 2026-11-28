@@ -58,7 +58,7 @@ pub struct ChangeRenderInput {
 /// known, and only the `element`, `before`, `after` and `removedProperties`
 /// that the record carries. A patch's `after` has only the properties it sets;
 /// a template that reads an absent field fails strictly.
-pub fn build_native_render_input(
+pub fn build_typed_render_input(
     envelope: &ChangeEnvelope,
     operation: &ChangeOperation,
     output: BoundOutput<'_>,
@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn native_sql_context_is_the_same_for_query_and_unannotated_graph_changes() -> Result<()> {
+    fn sql_context_is_the_same_for_query_and_unannotated_graph_changes() -> Result<()> {
         let evaluations = [
             QueryPartEvaluationContext::Adding {
                 after: row("added"),
@@ -326,8 +326,8 @@ mod tests {
         for (operation, (name, before, after, key)) in
             plain.changes().operations().iter().zip(expected)
         {
-            let native = build_native_render_input(&plain, operation, query_output)?;
-            let with_annotations = build_native_render_input(&annotated, operation, query_output)?;
+            let native = build_typed_render_input(&plain, operation, query_output)?;
+            let with_annotations = build_typed_render_input(&annotated, operation, query_output)?;
             assert_eq!(native.context, with_annotations.context);
             assert_eq!(native.alias, "q");
             assert_eq!(
@@ -353,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn native_sql_context_delivers_source_replacements_patches_and_deletions() -> Result<()> {
+    fn sql_context_delivers_source_replacements_patches_and_deletions() -> Result<()> {
         use drasi_contracts::GraphChangeCodec;
         use drasi_core_types::models::{
             Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
@@ -397,7 +397,7 @@ mod tests {
             .changes()
             .operations()
             .iter()
-            .map(|operation| build_native_render_input(&envelope, operation, db_output))
+            .map(|operation| build_typed_render_input(&envelope, operation, db_output))
             .collect::<Result<Vec<_>>>()?;
         assert_eq!(inputs[0].context["operation"], "REPLACE");
         assert_eq!(inputs[0].context["after"]["name"], "all");

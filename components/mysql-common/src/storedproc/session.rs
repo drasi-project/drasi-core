@@ -11,7 +11,7 @@
 //! so an abandoned transaction can never commit or hold locks behind a retry.
 
 use super::config::MySqlStoredProcConfig;
-use crate::native::{
+use crate::replication::{
     connection::{Connection, MySqlServerError},
     session::{server_id, SessionCleanup},
     MySqlConnectionConfig, MySqlTlsMode,
@@ -69,8 +69,8 @@ impl Endpoint {
 /// Connection failures worth another attempt: transport errors and timeouts,
 /// server overload (1040 too many connections, 1203 user connection limit),
 /// server shutdown (1053). Authentication and authorization fail at once.
-/// Shared with the native source in [`crate::native::errors`].
-pub use crate::native::errors::connect_retryable;
+/// Shared with the native source in [`crate::replication::errors`].
+pub use crate::replication::errors::connect_retryable;
 
 /// A failed connection attempt, classified by [`connect_retryable`].
 #[derive(Debug)]
@@ -114,7 +114,7 @@ pub async fn connect(
         connect_timeout.min(deadline.saturating_duration_since(Instant::now()))
     });
     let attempt = async {
-        let mut connection = crate::native::session::connect(
+        let mut connection = crate::replication::session::connect(
             &endpoint.connection,
             endpoint.max_bytes,
             SESSION_IO_TIMEOUT,

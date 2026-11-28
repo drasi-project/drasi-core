@@ -339,7 +339,7 @@ async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query
     drop(source);
     let journal: (u64, u64, u64) = rusqlite::Connection::open(directory.path().join("source.db"))?
         .query_row(
-            "SELECT head, retired, bytes FROM __drasi_native_state_v1 WHERE singleton=1",
+            "SELECT head, retired, bytes FROM __drasi_journal_state_v1 WHERE singleton=1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;

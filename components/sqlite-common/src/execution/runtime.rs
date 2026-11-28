@@ -507,12 +507,12 @@ impl Drop for SqliteRuntime {
 #[cfg(all(test, feature = "rest"))]
 mod tests {
     use super::*;
-    use crate::native::SqliteOutput;
+    use crate::execution::SqliteOutput;
     use drasi_contracts::SourceTransactionLimits;
     use std::num::{NonZeroU64, NonZeroUsize};
 
     #[tokio::test(flavor = "current_thread")]
-    async fn unexpected_rest_worker_failure_is_a_native_source_failure() -> Result<()> {
+    async fn unexpected_rest_worker_failure_is_a_source_failure() -> Result<()> {
         let context = || -> Result<StartContext> {
             Ok(StartContext {
                 source: ComponentId::try_new("ed31460a-3a84-513d-9642-88f49710c80e")?,

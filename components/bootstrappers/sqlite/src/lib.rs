@@ -231,7 +231,7 @@ impl BootstrapFactory for FileBootstrapFactory {
             completion: BootstrapCompletionKind::Quiescent,
             pairing: None,
             namespace: ElementNamespace::ServedSource,
-            identity: Some(drasi_sqlite_common::native::element_identity(
+            identity: Some(drasi_sqlite_common::execution::element_identity(
                 &config.tables,
                 &config.table_keys(),
             )?),
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn native_factory_is_configuration_only_and_query_scoped() -> Result<()> {
+    fn factory_is_configuration_only_and_query_scoped() -> Result<()> {
         ExportedPlugin::new(plugin()?)?;
         let request = request()?;
         let provider = create(&request)?;
@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn native_factory_rejects_unknown_options_invalid_bounds_and_absent_scope() -> Result<()> {
+    fn factory_rejects_unknown_options_invalid_bounds_and_absent_scope() -> Result<()> {
         for field in [
             "unknown", "scope", "source", "stream", "bounds", "nested", "snake",
         ] {
@@ -410,7 +410,7 @@ mod tests {
         let keyed = description.identity.expect("declared identity");
         // A source with the same selection declares an equal identity; one
         // that identifies sensors by rowid does not.
-        let source = drasi_sqlite_common::native::element_identity(
+        let source = drasi_sqlite_common::execution::element_identity(
             &["sensors".into()],
             &[TableKeyConfig {
                 table: "sensors".into(),
@@ -418,7 +418,7 @@ mod tests {
             }],
         )?;
         assert_eq!(keyed, source);
-        let rowid = drasi_sqlite_common::native::element_identity(&["sensors".into()], &[])?;
+        let rowid = drasi_sqlite_common::execution::element_identity(&["sensors".into()], &[])?;
         assert_ne!(keyed, rowid);
         Ok(())
     }
@@ -438,7 +438,9 @@ mod tests {
             let metadata = factory.metadata();
             assert_eq!(
                 metadata.pairing,
-                Some(drasi_sqlite_common::native::coordination_protocol(shared))
+                Some(drasi_sqlite_common::execution::coordination_protocol(
+                    shared
+                ))
             );
             assert!(metadata.source_progress);
             assert!(metadata.configuration.fields.is_empty());

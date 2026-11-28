@@ -345,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_fields_and_legacy_keys() {
+    fn rejects_invalid_fields_and_retired_keys() {
         for field in [
             json!({"port": 0}),
             json!({"database": "bad-name"}),

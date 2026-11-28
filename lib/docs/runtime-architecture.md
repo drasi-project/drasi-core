@@ -497,7 +497,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::graph_codec::GraphCodecError` — enum; [source](../../components/contracts/src/graph_codec.rs#L55).
 - `drasi_contracts::graph_codec::GraphControl` — enum; [source](../../components/contracts/src/graph_codec.rs#L113).
 - `drasi_contracts::graph_codec::GraphValidator` — struct; [source](../../components/contracts/src/graph_codec.rs#L707).
-- `drasi_contracts::graph_codec::LegacySourceMetadata` — struct; [source](../../components/contracts/src/graph_codec.rs#L119).
+- `drasi_contracts::graph_codec::SourceChangeMetadata` — struct; [source](../../components/contracts/src/graph_codec.rs#L119).
 - `drasi_contracts::graph_codec::OrderedFuture` — struct; [source](../../components/contracts/src/graph_codec.rs#L106).
 - `drasi_contracts::graph_codec::result_change::ResultChange` — enum; [source](../../components/contracts/src/graph_codec/result_change.rs#L8).
 - `drasi_contracts::graph_codec::result_node::ResultNodeError` — enum; [source](../../components/contracts/src/graph_codec/result_node.rs#L19).

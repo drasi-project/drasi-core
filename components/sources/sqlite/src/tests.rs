@@ -521,7 +521,7 @@ async fn paused_handle_writes_fail_typed_and_resume() {
     .await
     .expect_err("writes are refused while paused");
     assert!(
-        drasi_sqlite_common::native::error::is_paused(&error),
+        drasi_sqlite_common::execution::error::is_paused(&error),
         "{error:#}"
     );
     let rows = step(
@@ -625,7 +625,7 @@ async fn init_sql_prepares_an_in_memory_source() {
     .await
     .expect("stop");
 
-    let mut reserved = source_without_rest("CREATE TABLE __drasi_native_state_v1(x)");
+    let mut reserved = source_without_rest("CREATE TABLE __drasi_journal_state_v1(x)");
     let error = step("start", reserved.start(&mut start_ctx()))
         .await
         .expect_err("initSql may not create journal objects");
@@ -760,7 +760,7 @@ async fn sql_route_requires_authentication_and_the_authorizer() {
         "DROP TABLE items",
         "PRAGMA journal_mode=WAL",
         "BEGIN",
-        "CREATE TABLE __drasi_native_state_v1(x)",
+        "CREATE TABLE __drasi_journal_state_v1(x)",
         "ATTACH DATABASE ':memory:' AS other",
     ] {
         let response = step("denied", sql(execute(denied), Some(TOKEN)))

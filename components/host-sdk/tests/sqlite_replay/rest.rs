@@ -178,7 +178,7 @@ async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> 
             );
             assert_eq!(
                 client
-                    .get(format!("{base}/api/tables/__drasi_native_state_v1"))
+                    .get(format!("{base}/api/tables/__drasi_journal_state_v1"))
                     .send()
                     .await?
                     .status(),

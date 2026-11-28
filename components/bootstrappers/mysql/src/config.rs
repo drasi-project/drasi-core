@@ -10,7 +10,7 @@
 
 use anyhow::{Context, Result};
 use drasi_contracts::ComponentId;
-use drasi_mysql_common::native::{definition, MySqlConfig, MySqlOutput, MySqlSourceSettings};
+use drasi_mysql_common::replication::{definition, MySqlConfig, MySqlOutput, MySqlSourceSettings};
 use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
 use serde_json::{json, Value};
 
@@ -51,7 +51,7 @@ impl BootstrapConfig {
 }
 
 /// The published standalone configuration: `labels` beside the native
-/// source's own settings options (`drasi_mysql_common::native::definition`).
+/// source's own settings options (`drasi_mysql_common::replication::definition`).
 pub fn definition() -> ConfigDefinition {
     let mut options = definition::options();
     options.push(

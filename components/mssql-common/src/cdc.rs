@@ -30,7 +30,7 @@ pub use engine::{element, element_size, Change, Poll};
 pub use identifiers::{quoted, TableName};
 pub use paging::{PageLimits, Poller};
 pub use session::{CdcConnector, CdcSession};
-pub use settings::{NativeSettings, StartPosition, TableKey};
+pub use settings::{CdcSettings, StartPosition, TableKey};
 pub use snapshot::{start_snapshot, table_selected, SnapshotRows, SnapshotRun};
 pub use sql_session::{TiberiusConnector, TiberiusSession};
 pub use work::Work;

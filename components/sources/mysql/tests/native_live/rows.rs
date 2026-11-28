@@ -400,7 +400,7 @@ async fn memory_rows() -> Result<()> {
             .await?
             .context("right first output")?;
         let key = SourceProgressKey::Source(drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000004d").expect("fixture UUID"));
-        let partial = drasi_mysql_common::native::rows::RowPosition::decode(
+        let partial = drasi_mysql_common::replication::rows::RowPosition::decode(
             owners[1].snapshot().checkpoints[&key]
                 .source_position
                 .as_deref()
@@ -447,7 +447,7 @@ async fn memory_rows() -> Result<()> {
         for owner in &owners {
             let state = owner.snapshot();
             assert!(state.bootstrap_complete && !state.persistent);
-            let position = drasi_mysql_common::native::rows::RowPosition::decode(
+            let position = drasi_mysql_common::replication::rows::RowPosition::decode(
                 state.checkpoints[&SourceProgressKey::Source(drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000004d").expect("fixture UUID"))]
                     .source_position
                     .as_deref()

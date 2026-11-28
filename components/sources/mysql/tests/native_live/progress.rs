@@ -12,7 +12,7 @@ use super::*;
 use anyhow::{Context, Result};
 use drasi_core::computation::InMemoryComputationProvider;
 use drasi_lib::computation::v1::*;
-use drasi_mysql_common::native::rows::RowPosition;
+use drasi_mysql_common::replication::rows::RowPosition;
 use std::sync::Arc;
 
 const GRAPH: &str = "native-mysql";

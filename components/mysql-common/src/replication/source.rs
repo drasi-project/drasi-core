@@ -134,7 +134,7 @@ impl Scope {
                 source,
                 stream,
                 (
-                    "mysql-native-v2",
+                    "mysql-replication-v2",
                     owner
                         .as_ref()
                         .map(|(graph, owner)| (graph.as_str(), owner.as_str())),
@@ -147,7 +147,10 @@ impl Scope {
                 tables,
                 source,
                 stream,
-                ("mysql-native-consumers-v2", Some((graph, source.as_str()))),
+                (
+                    "mysql-replication-consumers-v2",
+                    Some((graph, source.as_str())),
+                ),
                 positional,
             )?,
             Self::Rows(graph) => binding(
@@ -157,7 +160,7 @@ impl Scope {
                 source,
                 stream,
                 (
-                    "mysql-native-consumer-rows-v2",
+                    "mysql-replication-consumer-rows-v2",
                     Some((graph, source.as_str())),
                 ),
                 positional,

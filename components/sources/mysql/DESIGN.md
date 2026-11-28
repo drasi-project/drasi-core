@@ -49,7 +49,7 @@ compare a producer's progress persistence with a consuming query's (MY-36
 in the remaining-work list), so that pairing is accepted. The source
 does not check durability itself at start or while running. The in-process
 wrapper in `drasi-source-mysql` declares the same description
-(`drasi_mysql_common::native::description`).
+(`drasi_mysql_common::replication::description`).
 
 ## Capture
 
@@ -140,8 +140,8 @@ capture, and is fenced after Dispose.
   fence the source.
 
 The **binding** (format version 2) is a SHA-256 over the facts a cursor
-depends on: the scope (`mysql-native-v2`, `mysql-native-consumers-v2` or
-`mysql-native-consumer-rows-v2`, plus the owner), `@@server_uuid`, the
+depends on: the scope (`mysql-replication-v2`, `mysql-replication-consumers-v2` or
+`mysql-replication-consumer-rows-v2`, plus the owner), `@@server_uuid`, the
 database, the selected table set with each table's key columns and their
 declared types, the source, the stream and the configured start
 (`snapshot` without its lock timeout). Positional sources wrap it in
@@ -155,7 +155,7 @@ with the typed `SourceFailure::SchemaChanged`.
 `startFrom: snapshot` pairs the source with a coordinated bootstrap provider
 (`drasi.mysql/coordinated-bootstrap`, `shared-transaction-bootstrap` or
 `shared-row-bootstrap`). The source declares the matching coordination
-protocol (`drasi_mysql_common::native::coordination`) and requires it; the
+protocol (`drasi_mysql_common::replication::coordination`) and requires it; the
 graph refuses any other provider on its `bootstrap` input when the edge binds.
 The source's coordinator (`coordinator.rs`) constructs the source and opens
 each query's provider from the same request, so the provider uses the

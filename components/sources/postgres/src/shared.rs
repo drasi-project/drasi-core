@@ -119,7 +119,7 @@ pub(crate) struct SharedBinding {
     pub policy: Arc<InputPositionPolicy>,
     pub counters: Arc<SharedCounters>,
     pub mode: SharedMode,
-    _native_progress: Option<HostConsumerProgress>,
+    _consumer_progress: Option<HostConsumerProgress>,
     history: Arc<Mutex<Option<SharedHistory>>>,
 }
 
@@ -148,7 +148,7 @@ impl SharedBinding {
             progress.consumer_ids(),
             SharedMode::Transactions,
         )?;
-        binding._native_progress = Some(progress);
+        binding._consumer_progress = Some(progress);
         Ok(binding)
     }
 
@@ -181,7 +181,7 @@ impl SharedBinding {
             policy,
             counters: Arc::default(),
             mode,
-            _native_progress: None,
+            _consumer_progress: None,
             history: Arc::default(),
         })
     }

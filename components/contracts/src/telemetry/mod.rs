@@ -169,8 +169,8 @@ impl TelemetryProfile {
             exclusions: Arc::from([]),
             sampling: RootSampling::Always,
             distributed_tracing: false,
-            native_metrics: false,
-            native_query_observations: false,
+            plugin_metrics: false,
+            plugin_query_observations: false,
             handled_branch: None,
         }
     }
@@ -221,8 +221,8 @@ pub struct TelemetrySettings {
     exclusions: Vec<String>,
     sampling: RootSampling,
     distributed_tracing: bool,
-    native_metrics: bool,
-    native_query_observations: bool,
+    plugin_metrics: bool,
+    plugin_query_observations: bool,
     handled_branch: Option<HandledBranchLimits>,
 }
 
@@ -241,8 +241,8 @@ impl TelemetrySettings {
             exclusions: Vec::new(),
             sampling: RootSampling::Always,
             distributed_tracing: false,
-            native_metrics: false,
-            native_query_observations: false,
+            plugin_metrics: false,
+            plugin_query_observations: false,
             handled_branch: None,
         }
     }
@@ -273,14 +273,14 @@ impl TelemetrySettings {
         self
     }
 
-    pub fn require_native_metrics(mut self) -> Self {
-        self.native_metrics = true;
+    pub fn require_plugin_metrics(mut self) -> Self {
+        self.plugin_metrics = true;
         self
     }
 
     /// Require the optional native query observation transport before construction.
-    pub fn require_native_query_observations(mut self) -> Self {
-        self.native_query_observations = true;
+    pub fn require_plugin_query_observations(mut self) -> Self {
+        self.plugin_query_observations = true;
         self
     }
 
@@ -303,18 +303,18 @@ impl TelemetrySettings {
         policy.exclusions = self.exclusions.clone().into();
         policy.sampling = self.sampling;
         policy.distributed_tracing = self.distributed_tracing;
-        policy.native_metrics = self.native_metrics;
-        policy.native_query_observations = self.native_query_observations;
+        policy.plugin_metrics = self.plugin_metrics;
+        policy.plugin_query_observations = self.plugin_query_observations;
         policy.handled_branch = self
             .handled_branch
             .map(HandledBranchLimits::validate)
             .transpose()?;
-        if self.native_metrics && !policy.metrics {
+        if self.plugin_metrics && !policy.metrics {
             return Err(TelemetryError::Invalid(
                 "required native metrics need enabled metric collection".into(),
             ));
         }
-        if self.native_query_observations && !policy.traces && !policy.metrics {
+        if self.plugin_query_observations && !policy.traces && !policy.metrics {
             return Err(TelemetryError::Invalid(
                 "required native query observations need enabled tracing or metric collection"
                     .into(),
@@ -332,8 +332,8 @@ pub struct ResolvedTelemetry {
     exclusions: Arc<[String]>,
     sampling: RootSampling,
     distributed_tracing: bool,
-    native_metrics: bool,
-    native_query_observations: bool,
+    plugin_metrics: bool,
+    plugin_query_observations: bool,
     handled_branch: Option<HandledBranchLimits>,
 }
 
@@ -350,10 +350,10 @@ impl ResolvedTelemetry {
     }
 
     pub fn plugin_metrics_required(&self) -> bool {
-        self.native_metrics
+        self.plugin_metrics
     }
     pub fn plugin_query_observations_required(&self) -> bool {
-        self.native_query_observations
+        self.plugin_query_observations
     }
     pub fn metric_exclusions(&self) -> &[String] {
         &self.exclusions
@@ -659,7 +659,7 @@ mod tests {
             .plugin_query_observations_required());
         assert!(matches!(
             TelemetrySettings::default()
-                .require_native_query_observations()
+                .require_plugin_query_observations()
                 .resolve(),
             Err(TelemetryError::Invalid(_))
         ));
@@ -667,13 +667,13 @@ mod tests {
             TelemetrySettings::new(TelemetryProfile::Basic)
                 .with_tracing(false)
                 .with_metrics(false)
-                .require_native_query_observations()
+                .require_plugin_query_observations()
                 .resolve(),
             Err(TelemetryError::Invalid(_))
         ));
         assert!(TelemetrySettings::new(TelemetryProfile::Basic)
             .with_metrics(false)
-            .require_native_query_observations()
+            .require_plugin_query_observations()
             .resolve()
             .unwrap()
             .plugin_query_observations_required());
@@ -684,12 +684,12 @@ mod tests {
             .distributed_tracing_required());
         assert!(matches!(
             TelemetrySettings::default()
-                .require_native_metrics()
+                .require_plugin_metrics()
                 .resolve(),
             Err(TelemetryError::Invalid(_))
         ));
         assert!(TelemetrySettings::new(TelemetryProfile::Basic)
-            .require_native_metrics()
+            .require_plugin_metrics()
             .resolve()
             .unwrap()
             .plugin_metrics_required());

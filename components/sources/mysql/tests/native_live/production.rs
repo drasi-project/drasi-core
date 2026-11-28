@@ -7,7 +7,7 @@
 //! transactions, database-wide selection and extended types.
 
 use super::*;
-use drasi_mysql_common::native::errors::SourceFailure;
+use drasi_mysql_common::replication::errors::SourceFailure;
 
 fn source_failure(error: &anyhow::Error) -> Option<&SourceFailure> {
     error

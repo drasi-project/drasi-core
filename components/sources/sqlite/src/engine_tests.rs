@@ -18,7 +18,7 @@ use drasi_plugin_sdk::{
     lifecycle::{StartContext, StopContext},
     PluginComponent, PluginSource,
 };
-use drasi_sqlite_common::native::journal;
+use drasi_sqlite_common::execution::journal;
 use std::{
     num::{NonZeroU64, NonZeroUsize},
     time::Duration,

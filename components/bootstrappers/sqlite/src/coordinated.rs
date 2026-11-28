@@ -10,7 +10,7 @@
 
 use drasi_contracts::ImplementationIdentity;
 use drasi_plugin_sdk::PairedBootstrapFactory;
-use drasi_sqlite_common::native::coordination_protocol;
+use drasi_sqlite_common::execution::coordination_protocol;
 
 pub const COORDINATED_BOOTSTRAP: &str = "drasi.sqlite/coordinated-bootstrap";
 pub const SHARED_BOOTSTRAP: &str = "drasi.sqlite/shared-bootstrap";

@@ -46,7 +46,7 @@ fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
 fn setup(required: bool) -> anyhow::Result<(ComputationGraph, ExecutionScope)> {
     let mut settings = TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false);
     if required {
-        settings = settings.require_native_query_observations();
+        settings = settings.require_plugin_query_observations();
     }
     setup_settings(settings)
 }
@@ -94,7 +94,7 @@ fn sdk_query_enabled_uses_host_policy_not_downgraded_v2_trace_flags() -> anyhow:
         (
             TelemetrySettings::new(TelemetryProfile::Debug)
                 .with_metrics(false)
-                .require_native_query_observations(),
+                .require_plugin_query_observations(),
             true,
         ),
     ] {

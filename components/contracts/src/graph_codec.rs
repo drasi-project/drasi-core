@@ -39,7 +39,7 @@ use super::{
     StreamId, SystemMetadata, UpdateSemantics,
 };
 
-const SOURCE_METADATA: &str = "drasi.legacy-source.v1";
+const SOURCE_METADATA: &str = "drasi.source-change.v1";
 pub(crate) const GRAPH_IDENTITY: &str = "drasi.graph-element";
 const GRAPH_CONTROL: &str = "drasi.graph-control.v1";
 
@@ -118,7 +118,7 @@ enum GraphControl {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct LegacySourceMetadata {
+pub struct SourceChangeMetadata {
     pub version: u32,
     pub source_id: ComponentId,
     pub sequence: Option<u64>,
@@ -196,7 +196,7 @@ impl GraphChangeCodec {
 
     pub fn source_metadata(
         envelope: &ChangeEnvelope,
-    ) -> Result<Option<LegacySourceMetadata>, GraphCodecError> {
+    ) -> Result<Option<SourceChangeMetadata>, GraphCodecError> {
         let Some(entry) = envelope
             .annotations()
             .entries()
@@ -208,7 +208,7 @@ impl GraphChangeCodec {
         let ContextValue::Bytes(bytes) = entry.value() else {
             return Err(GraphCodecError::Operation);
         };
-        let metadata: LegacySourceMetadata = serde_json::from_slice(&bytes)?;
+        let metadata: SourceChangeMetadata = serde_json::from_slice(&bytes)?;
         if metadata.version != 1 {
             return Err(GraphCodecError::Operation);
         }
@@ -224,7 +224,7 @@ impl GraphChangeCodec {
         sequence: u64,
         source_schema: Option<SourceSchema>,
     ) -> Result<ChangeEnvelope, GraphCodecError> {
-        let metadata = LegacySourceMetadata {
+        let metadata = SourceChangeMetadata {
             version: 1,
             source_id: event.source_id.clone(),
             sequence: Some(event.sequence),
@@ -295,7 +295,7 @@ impl GraphChangeCodec {
         position: Bytes,
         timestamp: DateTime<Utc>,
     ) -> Result<ChangeEnvelope, GraphCodecError> {
-        let metadata = LegacySourceMetadata {
+        let metadata = SourceChangeMetadata {
             version: 1,
             source_id: source.clone(),
             sequence: Some(sequence),

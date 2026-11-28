@@ -17,7 +17,7 @@ use tokio::io::{duplex, ReadBuf};
 
 #[tokio::test(flavor = "current_thread")]
 async fn denied_session_ownership_query_never_falls_back_to_kill_by_id() -> Result<()> {
-    use crate::native::session::SessionCleanup;
+    use crate::replication::session::SessionCleanup;
     use std::collections::BTreeSet;
 
     let (socket, peer) = duplex(4096);
@@ -42,7 +42,8 @@ async fn denied_session_ownership_query_never_falls_back_to_kill_by_id() -> Resu
     }];
     let mut peer = Packets::new(peer, 4096, Duration::from_secs(1));
     let server = Some("server".to_owned());
-    let settings = crate::native::tests::config(3306, crate::native::MySqlOutput::Changes);
+    let settings =
+        crate::replication::tests::config(3306, crate::replication::MySqlOutput::Changes);
     let mut killed = BTreeSet::new();
     let denied = async {
         let request = peer.read().await?;

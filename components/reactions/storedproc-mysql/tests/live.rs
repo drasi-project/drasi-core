@@ -9,7 +9,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::{delivery_failure_class, DeliveryFailureClass, PermanentFailurePolicy};
 use drasi_mysql_common::{
-    native::{catalog::field, connection::Connection},
+    replication::{catalog::field, connection::Connection},
     storedproc::{
         config::MySqlStoredProcConfig,
         delivery::{quoted, Effect, MySqlConnector, Timeouts},

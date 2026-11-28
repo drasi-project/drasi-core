@@ -82,7 +82,7 @@ mod tests {
     use drasi_plugin_sdk::ExportedPlugin;
 
     #[test]
-    fn factory_exports_a_handled_native_sink() -> anyhow::Result<()> {
+    fn factory_exports_a_handled_sink() -> anyhow::Result<()> {
         ExportedPlugin::new(plugin()?)?;
         let metadata = ProfilerSinkFactory.metadata();
         assert_eq!(metadata.role, ComponentRole::Sink);

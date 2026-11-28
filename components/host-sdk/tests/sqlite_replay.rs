@@ -200,7 +200,7 @@ async fn rows(query: &PluginComponentProxy) -> Vec<Value> {
 fn journal_state(path: &Path) -> Result<(u64, u64, u64)> {
     Ok(
         rusqlite::Connection::open(path.join("source.db"))?.query_row(
-            "SELECT head,retired,bytes FROM __drasi_native_state_v1 WHERE singleton=1",
+            "SELECT head,retired,bytes FROM __drasi_journal_state_v1 WHERE singleton=1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?,
@@ -309,12 +309,12 @@ async fn application_sql_cannot_shadow_or_attach_side_effects_to_the_replay_jour
     )
     .await?;
     for statement in [
-        "CREATE TEMP TABLE __drasi_native_outbox_v1(sequence INTEGER PRIMARY KEY,timestamp INTEGER,payload BLOB)",
-        "CREATE TRIGGER unwanted AFTER INSERT ON __drasi_native_outbox_v1 BEGIN INSERT INTO items VALUES(99,'unrecorded'); END",
-        "CREATE INDEX unwanted_index ON __drasi_native_outbox_v1(timestamp)",
+        "CREATE TEMP TABLE __drasi_journal_outbox_v1(sequence INTEGER PRIMARY KEY,timestamp INTEGER,payload BLOB)",
+        "CREATE TRIGGER unwanted AFTER INSERT ON __drasi_journal_outbox_v1 BEGIN INSERT INTO items VALUES(99,'unrecorded'); END",
+        "CREATE INDEX unwanted_index ON __drasi_journal_outbox_v1(timestamp)",
         "CREATE VIEW __drasi_alias AS SELECT 1",
-        "CREATE TABLE unwanted(id INTEGER PRIMARY KEY,parent INTEGER REFERENCES __drasi_native_state_v1(singleton))",
-        "UPDATE __drasi_native_state_v1 SET retired=head",
+        "CREATE TABLE unwanted(id INTEGER PRIMARY KEY,parent INTEGER REFERENCES __drasi_journal_state_v1(singleton))",
+        "UPDATE __drasi_journal_state_v1 SET retired=head",
     ] {
         refused(port, &["INSERT INTO items VALUES(1,'rollback')", statement])
             .await
@@ -323,7 +323,7 @@ async fn application_sql_cannot_shadow_or_attach_side_effects_to_the_replay_jour
     }
     let (status, body) = sql(
         port,
-        json!({"query": {"sql": "SELECT * FROM __drasi_native_outbox_v1"}}),
+        json!({"query": {"sql": "SELECT * FROM __drasi_journal_outbox_v1"}}),
     )
     .await?;
     assert!(!status.is_success(), "{body}");
@@ -378,7 +378,7 @@ async fn replay_requires_real_file_storage_and_never_adopts_existing_data() -> R
     );
     assert_eq!(
         connection.query_row(
-            "SELECT count(*) FROM sqlite_schema WHERE name='__drasi_native_state_v1'",
+            "SELECT count(*) FROM sqlite_schema WHERE name='__drasi_journal_state_v1'",
             [],
             |row| row.get::<_, usize>(0)
         )?,
@@ -409,7 +409,7 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
         let connection = rusqlite::Connection::open(directory.path().join("source.db"))?;
         match fault {
             "missing" => {
-                connection.execute("DELETE FROM __drasi_native_outbox_v1", [])?;
+                connection.execute("DELETE FROM __drasi_journal_outbox_v1", [])?;
             }
             "external keys" => {
                 // The table is rebuilt keyed by `value`: its element IDs change.
@@ -607,10 +607,10 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
             "payload" | "identity" => {
                 let connection = rusqlite::Connection::open(directory.path().join("source.db"))?;
                 if fault == "payload" {
-                    connection.execute("UPDATE __drasi_native_outbox_v1 SET payload=zeroblob(length(payload)) WHERE sequence=1", [])?;
+                    connection.execute("UPDATE __drasi_journal_outbox_v1 SET payload=zeroblob(length(payload)) WHERE sequence=1", [])?;
                 } else {
                     connection.execute(
-                        "UPDATE __drasi_native_state_v1 SET epoch=?1",
+                        "UPDATE __drasi_journal_state_v1 SET epoch=?1",
                         [uuid::Uuid::new_v4().to_string()],
                     )?;
                 }

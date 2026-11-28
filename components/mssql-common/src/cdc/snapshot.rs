@@ -8,7 +8,7 @@ use super::{
     quoted,
     session::CdcSession,
     sql_session::{properties, TiberiusConnector, TiberiusSession},
-    Catalog, Cursor, NativeSettings, Work,
+    Catalog, CdcSettings, Cursor, Work,
 };
 use crate::{client::Authentication, Lsn};
 use anyhow::{ensure, Context, Result};
@@ -262,7 +262,7 @@ impl Drop for SnapshotRows {
 /// [`super::markers`]) so the paired source's erasing removal can find an
 /// orphan. Without it, the snapshot is read-only and returns no CDC cut.
 pub fn start_snapshot(
-    settings: NativeSettings,
+    settings: CdcSettings,
     authentication: Authentication,
     source: String,
     labels: Vec<String>,
@@ -325,7 +325,7 @@ fn check_cancel(cancel: &watch::Receiver<bool>) -> Result<()> {
 }
 
 async fn database_snapshot(
-    settings: NativeSettings,
+    settings: CdcSettings,
     authentication: Authentication,
     source: String,
     selection: TableSelection,
@@ -526,8 +526,8 @@ async fn database_snapshot(
         session
             .client_mut()
             .simple_query(
-                "IF CURSOR_STATUS('global','drasi_native_snapshot')>=0 CLOSE drasi_native_snapshot;
-            IF CURSOR_STATUS('global','drasi_native_snapshot')>=-1 DEALLOCATE drasi_native_snapshot;
+                "IF CURSOR_STATUS('global','drasi_cdc_snapshot')>=0 CLOSE drasi_cdc_snapshot;
+            IF CURSOR_STATUS('global','drasi_cdc_snapshot')>=-1 DEALLOCATE drasi_cdc_snapshot;
             IF @@TRANCOUNT>0 ROLLBACK TRANSACTION",
             )
             .await?
@@ -615,7 +615,7 @@ async fn ensure_snapshot_isolation(session: &mut TiberiusSession) -> Result<()> 
 
 async fn stream_tables(
     session: &mut TiberiusSession,
-    settings: &NativeSettings,
+    settings: &CdcSettings,
     source: &str,
     selection: &TableSelection,
     catalog: &Catalog,
@@ -623,7 +623,7 @@ async fn stream_tables(
     cancel: &watch::Receiver<bool>,
 ) -> Result<()> {
     let batch = settings.max_rows.min(64);
-    let fetch = "FETCH NEXT FROM drasi_native_snapshot;".repeat(batch);
+    let fetch = "FETCH NEXT FROM drasi_cdc_snapshot;".repeat(batch);
     let timestamp = u64::try_from(chrono::Utc::now().timestamp_millis())?;
     let client = session.client_mut();
     for table in &catalog.tables {
@@ -635,8 +635,8 @@ async fn stream_tables(
         // batches. It is never shared with application or another provider work.
         client
             .simple_query(format!(
-                "DECLARE drasi_native_snapshot CURSOR GLOBAL FAST_FORWARD FOR SELECT {} FROM {};
-            OPEN drasi_native_snapshot;",
+                "DECLARE drasi_cdc_snapshot CURSOR GLOBAL FAST_FORWARD FOR SELECT {} FROM {};
+            OPEN drasi_cdc_snapshot;",
                 table.selection(),
                 table.sql()
             ))
@@ -659,7 +659,7 @@ async fn stream_tables(
             }
         }
         client
-            .simple_query("CLOSE drasi_native_snapshot; DEALLOCATE drasi_native_snapshot;")
+            .simple_query("CLOSE drasi_cdc_snapshot; DEALLOCATE drasi_cdc_snapshot;")
             .await?
             .into_results()
             .await?;

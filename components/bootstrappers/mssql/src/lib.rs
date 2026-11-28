@@ -19,10 +19,10 @@ use async_trait::async_trait;
 use drasi_contracts::{
     ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec, ImplementationIdentity,
 };
-use drasi_mssql_common::native::{
+use drasi_mssql_common::cdc::{
     coordination, definition,
     provider::{SnapshotProvider, DEFAULT_STOP_TIMEOUT_MS},
-    NativeSettings,
+    CdcSettings,
 };
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
@@ -49,7 +49,7 @@ pub struct Configuration {
     pub labels: Vec<String>,
     /// How long `stop` waits for snapshot cleanup.
     pub stop_timeout_ms: u64,
-    pub settings: NativeSettings,
+    pub settings: CdcSettings,
 }
 
 impl Configuration {
@@ -69,7 +69,7 @@ impl Configuration {
                 .filter(|ms| (1..=MAX_STOP_TIMEOUT_MS).contains(ms))
                 .context("stopTimeoutMs must be an integer in 1..=3600000")?,
         };
-        let settings = NativeSettings::from_value(serde_json::Value::Object(object))?;
+        let settings = CdcSettings::from_value(serde_json::Value::Object(object))?;
         Ok(Self {
             labels,
             stop_timeout_ms,
@@ -80,7 +80,7 @@ impl Configuration {
 
 /// The read-only snapshot's published configuration: `labels` and
 /// `stopTimeoutMs` beside the source's own settings options (from the shared
-/// `drasi_mssql_common::native::definition`), without the source-only
+/// `drasi_mssql_common::cdc::definition`), without the source-only
 /// `barrierTable`.
 pub fn definition() -> ConfigDefinition {
     let mut options = vec![

@@ -804,7 +804,7 @@ impl Database {
             if let Some(journal) = &self.journal {
                 self.internal(|connection| {
                     anyhow::ensure!(connection.execute(
-                        "UPDATE __drasi_native_state_v1 SET source_schema=?1 WHERE singleton=1 AND source_schema=?2",
+                        "UPDATE __drasi_journal_state_v1 SET source_schema=?1 WHERE singleton=1 AND source_schema=?2",
                         rusqlite::params![encoded, journal.schema],
                     )? == 1, "native SQLite stored capture identity changed unexpectedly");
                     Ok(())

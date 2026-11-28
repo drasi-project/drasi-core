@@ -2685,7 +2685,7 @@ A `Mode` enum drives configuration and planning, but the component still holds `
 
 ### MySQL source
 
-`drasi-core/components/sources/mysql` (engine in `drasi-core/components/mysql-common/src/native`; live suite in `drasi-core/components/sources/mysql/tests/native_live`). Production-ready: reconnection with a dead-peer watchdog, a DDL policy that ignores unrelated statements, real Pause, Drain/Abort stop within the host deadline, erase, managed updates, flat configuration with only `password` and the TLS client key secret, activation credentials, extended types and typed failures are implemented; behaviour is in its [DESIGN.md](../../components/sources/mysql/DESIGN.md) and [CONFIGURATION.md](../../components/sources/mysql/CONFIGURATION.md). The items below remain.
+`drasi-core/components/sources/mysql` (engine in `drasi-core/components/mysql-common/src/replication`; live suite in `drasi-core/components/sources/mysql/tests/native_live`). Production-ready: reconnection with a dead-peer watchdog, a DDL policy that ignores unrelated statements, real Pause, Drain/Abort stop within the host deadline, erase, managed updates, flat configuration with only `password` and the TLS client key secret, activation credentials, extended types and typed failures are implemented; behaviour is in its [DESIGN.md](../../components/sources/mysql/DESIGN.md) and [CONFIGURATION.md](../../components/sources/mysql/CONFIGURATION.md). The items below remain.
 
 <a id="my-14"></a>
 
@@ -2715,7 +2715,7 @@ GTIDs are used only for the initial start position; checkpoints store file/offse
 
 **What remains:** store the GTID set with each checkpoint and resume by GTID when the server UUID changes.
 
-**Evidence:** `MySqlStartPosition::Gtid` `drasi-core/components/mysql-common/src/native/mod.rs:146`; server UUID check `drasi-core/components/mysql-common/src/native/source.rs:932`; `drasi-core/components/sources/mysql/DESIGN.md:267-280` (Unsupported).
+**Evidence:** `MySqlStartPosition::Gtid` `drasi-core/components/mysql-common/src/replication/mod.rs:146`; server UUID check `drasi-core/components/mysql-common/src/replication/source.rs:932`; `drasi-core/components/sources/mysql/DESIGN.md:267-280` (Unsupported).
 
 **Done when:** a failover test resumes on the new primary without loss.
 
@@ -2723,7 +2723,7 @@ GTIDs are used only for the initial start position; checkpoints store file/offse
 
 #### Pair the MySQL source and bootstrapper through the coordinator (MY-16)
 
-**Kind:** Issue. **Priority:** High. **Effort:** Medium. **Status:** Resolved: the transactions, shared-transactions and shared-changes sources with `startFrom: snapshot` declare and implement a coordination protocol (`drasi_mysql_common::native::coordination`); their coordinator opens `MySqlSnapshot` from the source's own settings, binding and activation credentials, and the paired factories take no configuration. A provider on the wrong source is refused when the edge binds. SQL Server has the same pairing (`drasi.mssql/coordinated-changes`, offered by a source that owns a `barrierTable`).
+**Kind:** Issue. **Priority:** High. **Effort:** Medium. **Status:** Resolved: the transactions, shared-transactions and shared-changes sources with `startFrom: snapshot` declare and implement a coordination protocol (`drasi_mysql_common::replication::coordination`); their coordinator opens `MySqlSnapshot` from the source's own settings, binding and activation credentials, and the paired factories take no configuration. A provider on the wrong source is refused when the edge binds. SQL Server has the same pairing (`drasi.mssql/coordinated-changes`, offered by a source that owns a `barrierTable`).
 
 Original problem:
 
@@ -2759,7 +2759,7 @@ The factories are table-driven, the native build has one TLS stack (`mysql_async
 
 **What remains:** split `Binlog::decode_inner` (about 215 lines) and `prepare_connection` (about 215 lines); replace `RwLock<Option<JoinHandle>>` worker fields with plain owned fields.
 
-**Evidence:** `drasi-core/components/mysql-common/src/native/binlog.rs:495`; `drasi-core/components/mysql-common/src/native/source.rs:224,616-830`; `drasi-core/components/mysql-common/src/native/snapshot.rs:102`; `drasi-core/components/mysql-common/src/native/standalone_snapshot.rs:30`.
+**Evidence:** `drasi-core/components/mysql-common/src/replication/binlog.rs:495`; `drasi-core/components/mysql-common/src/replication/source.rs:224,616-830`; `drasi-core/components/mysql-common/src/replication/snapshot.rs:102`; `drasi-core/components/mysql-common/src/replication/standalone_snapshot.rs:30`.
 
 **Done when:** no engine function is longer than a reviewer can follow, and worker handles are plain fields.
 
@@ -2808,7 +2808,7 @@ Live tests through the in-process wrapper now cover erase twice, a pause longer 
 
 ### SQL Server source
 
-`drasi-core/components/sources/mssql` (engine in `drasi-core/components/mssql-common/src/native`). One pull-based CDC factory (`drasi.mssql/changes`) with real Pause, Drain/Abort stop, reconnection, managed updates, erase of owned snapshot markers, flat configuration, activation credentials (including Entra ID tokens) and typed failures; behaviour is in its [DESIGN.md](../../components/sources/mssql/DESIGN.md) and [CONFIGURATION.md](../../components/sources/mssql/CONFIGURATION.md). It is verified with unit tests against an in-memory database seam and database-free Host checks only: live qualification against a real server is deferred by an owner decision ([MS-30](#ms-30), [CW-78](#cw-78)), so it is not yet qualified for production.
+`drasi-core/components/sources/mssql` (engine in `drasi-core/components/mssql-common/src/cdc`). One pull-based CDC factory (`drasi.mssql/changes`) with real Pause, Drain/Abort stop, reconnection, managed updates, erase of owned snapshot markers, flat configuration, activation credentials (including Entra ID tokens) and typed failures; behaviour is in its [DESIGN.md](../../components/sources/mssql/DESIGN.md) and [CONFIGURATION.md](../../components/sources/mssql/CONFIGURATION.md). It is verified with unit tests against an in-memory database seam and database-free Host checks only: live qualification against a real server is deferred by an owner decision ([MS-30](#ms-30), [CW-78](#cw-78)), so it is not yet qualified for production.
 
 <a id="ms-06"></a>
 <a id="ms-20"></a>
@@ -2835,7 +2835,7 @@ The pager fails a group with more than two images or an unpaired before/after im
 
 **What remains:** reproduce on a real server (part of [MS-30](#ms-30)), then decode those cases instead of failing.
 
-**Evidence:** `drasi-core/components/sources/mssql/DESIGN.md:114-121`; `drasi-core/components/mssql-common/src/native/paging.rs`.
+**Evidence:** `drasi-core/components/sources/mssql/DESIGN.md:114-121`; `drasi-core/components/mssql-common/src/cdc/paging.rs`.
 
 **Done when:** primary-key updates and multi-statement transactions stream correctly in a live test.
 
@@ -2892,7 +2892,7 @@ No case has run against a real SQL Server ([CW-78](#cw-78)); an owner deferred l
 
 ### SQLite source
 
-`drasi-core/components/sources/sqlite` (engine in `drasi-core/components/sqlite-common/src/native`; the static in-process wrapper `drasi_source_sqlite::native` was removed). Production-ready: four factories that own the database connection (REST or Rust handle writes, hook-based capture, optional journal) with source/bootstrap coordination, real Pause, a two-phase stop, erase of journal tables, managed updates, published defaults, `initSql` and an authenticated `/api/sql`, and a hardened REST API; behaviour is in its [DESIGN.md](../../components/sources/sqlite/DESIGN.md) and [CONFIGURATION.md](../../components/sources/sqlite/CONFIGURATION.md). The items below remain.
+`drasi-core/components/sources/sqlite` (engine in `drasi-core/components/sqlite-common/src/execution`; the static in-process wrapper `drasi_source_sqlite::native` was removed). Production-ready: four factories that own the database connection (REST or Rust handle writes, hook-based capture, optional journal) with source/bootstrap coordination, real Pause, a two-phase stop, erase of journal tables, managed updates, published defaults, `initSql` and an authenticated `/api/sql`, and a hardened REST API; behaviour is in its [DESIGN.md](../../components/sources/sqlite/DESIGN.md) and [CONFIGURATION.md](../../components/sources/sqlite/CONFIGURATION.md). The items below remain.
 
 <a id="sq-05"></a>
 
@@ -2948,7 +2948,7 @@ Progress preparation is shared with the in-process wrapper and the coordinator's
 
 **What remains:** typed failures for schema, position and configuration errors, as the PostgreSQL and MySQL sources have.
 
-**Evidence:** `SourceFailure` is used only in `drasi-core/components/sqlite-common/src/native/journal.rs`.
+**Evidence:** `SourceFailure` is used only in `drasi-core/components/sqlite-common/src/execution/journal.rs`.
 
 **Done when:** callers can tell a permanent failure from a transient one by type, with tests.
 

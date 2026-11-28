@@ -5,7 +5,7 @@ use super::MySqlSnapshot;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_lib::computation::v1::*;
-use drasi_mysql_common::native::{
+use drasi_mysql_common::replication::{
     description,
     progress::ConsumerBinding,
     source::{Activation, MySqlSource as Source},

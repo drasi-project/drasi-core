@@ -35,7 +35,7 @@ pub mod client;
 #[cfg(feature = "sql")]
 pub mod sql;
 
-pub mod native;
+pub mod cdc;
 
 // Re-export main types
 pub use config::{

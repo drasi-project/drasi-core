@@ -24,11 +24,11 @@ use drasi_contracts::{
 };
 use drasi_core_types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_mssql_common::{
-    client::Authentication,
-    native::{
-        self, error::is_transient, markers, CdcConnector, CursorComparator, NativeSettings, Poller,
+    cdc::{
+        self, error::is_transient, markers, CdcConnector, CdcSettings, CursorComparator, Poller,
         TiberiusConnector,
     },
+    client::Authentication,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, CancellationToken, DisposeContext, InitializeContext,
@@ -54,7 +54,7 @@ use tokio::{
 /// Opens connectors for a configuration and authentication. Production uses
 /// Tiberius; tests inject an in-memory database.
 pub type ConnectorFactory =
-    Arc<dyn Fn(&NativeSettings, &Authentication) -> Arc<dyn CdcConnector> + Send + Sync>;
+    Arc<dyn Fn(&CdcSettings, &Authentication) -> Arc<dyn CdcConnector> + Send + Sync>;
 
 /// The production connector factory.
 pub fn tiberius_connectors() -> ConnectorFactory {
@@ -75,7 +75,7 @@ struct ReaderState {
 }
 
 impl ReaderState {
-    fn authentication(&self, settings: &NativeSettings) -> Result<Authentication> {
+    fn authentication(&self, settings: &CdcSettings) -> Result<Authentication> {
         if let Some(authentication) = self
             .authentication
             .lock()
@@ -175,16 +175,14 @@ impl MsSqlSource {
         })
     }
 
-    fn settings(&self) -> Result<NativeSettings> {
+    fn settings(&self) -> Result<CdcSettings> {
         self.state.shared.settings()
     }
 
     /// The credentials the source's current activation connects with, for
     /// its paired bootstrap providers: the activation identity's when one is
     /// bound (never falling back to literals), else the literal credentials.
-    pub(crate) fn credential_source(
-        &self,
-    ) -> drasi_mssql_common::native::provider::CredentialSource {
+    pub(crate) fn credential_source(&self) -> drasi_mssql_common::cdc::provider::CredentialSource {
         let state = self.state.clone();
         Arc::new(move || {
             let settings = state.shared.settings()?;
@@ -204,7 +202,7 @@ impl MsSqlSource {
     /// SQL credentials. A token is a Microsoft Entra ID access token.
     fn authentication(
         &self,
-        settings: &NativeSettings,
+        settings: &CdcSettings,
         credentials: Option<ActivationCredentials>,
     ) -> Result<Authentication> {
         match credentials {
@@ -251,7 +249,7 @@ impl MsSqlSource {
     /// committed cursor and builds the worker. Bounded by the caller.
     async fn open(
         &mut self,
-        settings: NativeSettings,
+        settings: CdcSettings,
         authentication: &Authentication,
     ) -> Result<Worker> {
         let snapshot = self.progress.wait_ready().await?;
@@ -688,7 +686,7 @@ impl SourceSchemaReader for SchemaReader {
             .saturating_add(settings.command_timeout().saturating_mul(4));
         let schema = tokio::time::timeout(timeout, async {
             let mut session = connector.connect().await?;
-            let schema = native::describe_schema(session.as_mut(), &settings).await?;
+            let schema = cdc::describe_schema(session.as_mut(), &settings).await?;
             let _ = tokio::time::timeout(CLOSE_TIMEOUT, session.close()).await;
             Ok::<_, anyhow::Error>(schema)
         })

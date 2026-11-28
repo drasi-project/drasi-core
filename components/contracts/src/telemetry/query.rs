@@ -133,7 +133,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn query_counts_reject_overflow_before_crossing_the_native_boundary() {
+    fn query_counts_reject_overflow_before_crossing_the_boundary() {
         let mut request = QueryObservationRequest {
             kind: QueryObservationKind::Evaluate,
             phase: QueryObservationPhase::Steady,

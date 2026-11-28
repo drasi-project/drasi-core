@@ -821,7 +821,7 @@ impl Binlog {
                     let map = |row: &mysql_common::binlog::row::BinlogRow| {
                         if self.positional {
                             catalog::validate_positional_row(columns, row)?;
-                            return decoder.native_positional_element(
+                            return decoder.positional_element(
                                 table,
                                 row,
                                 &keys,
@@ -832,7 +832,7 @@ impl Binlog {
                         }
                         catalog::validate_row(columns, row)
                             .map_err(|error| super::errors::schema_changed(format!("{error:#}")))?;
-                        decoder.native_element(
+                        decoder.typed_element(
                             table,
                             row,
                             &keys,

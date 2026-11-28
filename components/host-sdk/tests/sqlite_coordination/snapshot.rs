@@ -396,8 +396,8 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
         drop(producer);
         drop(consumer);
         match fault {
-            "marker" => seed(directory.path(), "DROP TABLE __drasi_native_bootstrap_v1")?,
-            "journal" => seed(directory.path(), "DROP TABLE __drasi_native_bootstrap_v1; DROP TABLE __drasi_native_outbox_v1; DROP TABLE __drasi_native_state_v1")?,
+            "marker" => seed(directory.path(), "DROP TABLE __drasi_journal_bootstrap_v1")?,
+            "journal" => seed(directory.path(), "DROP TABLE __drasi_journal_bootstrap_v1; DROP TABLE __drasi_journal_outbox_v1; DROP TABLE __drasi_journal_state_v1")?,
             _ => {}
         }
         let owner = progress();

@@ -276,7 +276,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profiling_samples_are_bounded_and_report_native_latencies() {
+    fn profiling_samples_are_bounded_and_report_latencies() {
         let mut samples = Samples::new(1);
         for offset in [0, 10] {
             samples.push(ProfilingMetadata {

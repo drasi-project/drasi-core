@@ -25,7 +25,7 @@ use super::{
     engine::{check_group, decode_rows, element, CdcRow, Change, Poll},
     error::{position_unavailable, schema_changed},
     session::{CdcSession, Key, KeyRequest},
-    Cursor, NativeSettings,
+    CdcSettings, Cursor,
 };
 use anyhow::{ensure, Context, Result};
 use std::{
@@ -43,7 +43,7 @@ pub struct PageLimits {
 }
 
 impl PageLimits {
-    pub fn of(settings: &NativeSettings) -> Self {
+    pub fn of(settings: &CdcSettings) -> Self {
         Self {
             max_rows: settings.max_rows,
             max_bytes: settings.max_bytes,
@@ -125,7 +125,7 @@ impl Poller {
     /// fingerprint and the commit-time zone.
     pub async fn open(
         session: &mut dyn CdcSession,
-        settings: &NativeSettings,
+        settings: &CdcSettings,
         source: &str,
     ) -> Result<Self> {
         let fingerprint = session.catalog_fingerprint().await?;
@@ -162,7 +162,7 @@ impl Poller {
     pub async fn refresh(
         &mut self,
         session: &mut dyn CdcSession,
-        settings: &NativeSettings,
+        settings: &CdcSettings,
         force: bool,
     ) -> Result<()> {
         let fingerprint = session.catalog_fingerprint().await?;
@@ -187,7 +187,7 @@ impl Poller {
     pub async fn origin(
         &self,
         session: &mut dyn CdcSession,
-        settings: &NativeSettings,
+        settings: &CdcSettings,
     ) -> Result<Option<Cursor>> {
         Ok(match settings.start_position {
             super::StartPosition::Current => Some(Cursor::boundary(
@@ -261,7 +261,7 @@ impl Poller {
     pub async fn poll(
         &mut self,
         session: &mut dyn CdcSession,
-        settings: &NativeSettings,
+        settings: &CdcSettings,
         cursor: Option<&Cursor>,
     ) -> Result<Poll> {
         self.refresh(session, settings, false).await?;

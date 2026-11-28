@@ -26,7 +26,7 @@ pub mod decoder;
 pub mod dto;
 pub mod keys;
 #[doc(hidden)]
-pub mod native;
+pub mod replication;
 #[cfg(feature = "storedproc")]
 pub mod storedproc;
 pub mod types;

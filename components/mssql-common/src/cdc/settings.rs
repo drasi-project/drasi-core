@@ -95,7 +95,7 @@ pub struct TableKey {
 /// Native SQL Server CDC settings.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeSettings {
+pub struct CdcSettings {
     #[serde(default = "default_host")]
     pub host: String,
     #[serde(default = "default_port")]
@@ -146,9 +146,9 @@ pub struct NativeSettings {
     pub reconnect_budget_ms: u64,
 }
 
-impl std::fmt::Debug for NativeSettings {
+impl std::fmt::Debug for CdcSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NativeSettings")
+        f.debug_struct("CdcSettings")
             .field("host", &self.host)
             .field("port", &self.port)
             .field("database", &self.database)
@@ -198,7 +198,7 @@ pub const SETTINGS_FIELDS: &[&str] = &[
     "reconnectBudgetMs",
 ];
 
-impl NativeSettings {
+impl CdcSettings {
     /// Settings with every default and the given database.
     pub fn new(database: impl Into<String>) -> Self {
         Self {
@@ -402,12 +402,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn defaults_round_trip_and_unknown_or_legacy_fields_are_rejected() {
-        let settings = NativeSettings::from_value(json!({"database": "app"})).unwrap();
-        assert_eq!(settings, NativeSettings::new("app"));
+    fn defaults_round_trip_and_unknown_or_retired_fields_are_rejected() {
+        let settings = CdcSettings::from_value(json!({"database": "app"})).unwrap();
+        assert_eq!(settings, CdcSettings::new("app"));
         assert_eq!(settings.encryption, Encryption::Required);
         let value = serde_json::to_value(&settings).unwrap();
-        assert_eq!(NativeSettings::from_value(value.clone()).unwrap(), settings);
+        assert_eq!(CdcSettings::from_value(value.clone()).unwrap(), settings);
         let mut fields: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         fields.extend(
             [
@@ -433,7 +433,7 @@ mod tests {
         ] {
             let mut config = json!({"database": "app"});
             config[field] = value;
-            assert!(NativeSettings::from_value(config).is_err(), "{field}");
+            assert!(CdcSettings::from_value(config).is_err(), "{field}");
         }
     }
 
@@ -459,29 +459,28 @@ mod tests {
         ] {
             let mut config = json!({"database": "app"});
             config[field] = value;
-            assert!(NativeSettings::from_value(config).is_err(), "{field}");
+            assert!(CdcSettings::from_value(config).is_err(), "{field}");
         }
         let barrier =
             json!({"database": "app", "tables": ["dbo.Barrier"], "barrierTable": "Barrier"});
-        assert!(NativeSettings::from_value(barrier).is_err());
+        assert!(CdcSettings::from_value(barrier).is_err());
     }
 
     #[test]
     fn password_is_redacted_and_credentials_are_checked() {
-        let settings = NativeSettings::from_value(
-            json!({"database": "app", "user": "u", "password": "hunter2"}),
-        )
-        .unwrap();
+        let settings =
+            CdcSettings::from_value(json!({"database": "app", "user": "u", "password": "hunter2"}))
+                .unwrap();
         assert!(!format!("{settings:?}").contains("hunter2"));
         settings.validate_credentials(false).unwrap();
-        let unbound = NativeSettings::new("app");
+        let unbound = CdcSettings::new("app");
         assert!(unbound.validate_credentials(false).is_err());
         unbound.validate_credentials(true).unwrap();
     }
 
     #[test]
     fn quoted_tables_and_explicit_keys_resolve() {
-        let settings = NativeSettings::from_value(json!({
+        let settings = CdcSettings::from_value(json!({
             "database": "app",
             "tables": ["[Sales Ops].[Order Lines]"],
             "tableKeys": [{"table": "[sales ops].[order lines]", "keyColumns": ["[line id]"]}]

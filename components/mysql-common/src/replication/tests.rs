@@ -88,7 +88,7 @@ fn shared_transaction_binding_uses_the_component_uuid_stably() -> Result<()> {
     let stream = drasi_contracts::StreamId::try_new("changes")?;
     // Binding format v2: only the selected table set, key columns and their
     // types are bound, so non-key column changes keep committed cursors.
-    let original = br#"["mysql-native-consumers-v2","server","test",{"items":[["id","int"]]},"8c950040-bfe1-5104-b7f0-744bb1e73e84","changes",{"mode":"position","file":"mysql-bin.000001","position":4},["graph","8c950040-bfe1-5104-b7f0-744bb1e73e84"]]"#;
+    let original = br#"["mysql-replication-consumers-v2","server","test",{"items":[["id","int"]]},"8c950040-bfe1-5104-b7f0-744bb1e73e84","changes",{"mode":"position","file":"mysql-bin.000001","position":4},["graph","8c950040-bfe1-5104-b7f0-744bb1e73e84"]]"#;
     let expected: [u8; 32] = Sha256::digest(original).into();
     assert_eq!(
         source::shared_source_binding(&value, "server", &tables, &source, &stream, "graph")?,

@@ -19,7 +19,7 @@ use super::{
         RawRow, TableFacts,
     },
     values::{binary_text, json_value, ColumnKind},
-    NativeSettings,
+    CdcSettings,
 };
 use crate::client::{connect_within, Authentication, SqlClient};
 use crate::Lsn;
@@ -43,7 +43,7 @@ pub struct TiberiusConnector {
 }
 
 impl TiberiusConnector {
-    pub fn new(settings: &NativeSettings, authentication: &Authentication) -> Self {
+    pub fn new(settings: &CdcSettings, authentication: &Authentication) -> Self {
         Self {
             config: settings.connection().tiberius_config(authentication),
             connect_timeout: settings.connect_timeout(),

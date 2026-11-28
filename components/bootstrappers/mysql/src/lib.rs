@@ -27,7 +27,7 @@ use drasi_contracts::{
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ComponentId,
     ComputationBootstrapSnapshot, GraphChangeCodec, ImplementationIdentity, SourceProgressView,
 };
-use drasi_mysql_common::native::coordination;
+use drasi_mysql_common::replication::coordination;
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, DurableBootstrapProvider,

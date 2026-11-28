@@ -693,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn retention_disables_both_legacy_and_current_expiry_settings() {
+    fn retention_disables_both_earlier_and_current_expiry_settings() {
         let validate = |values: &[(&str, &str)]| {
             let rows = values
                 .iter()

@@ -96,7 +96,7 @@ impl Config {
             settings = settings.require_distributed_tracing();
         }
         if self.metrics {
-            settings = settings.require_native_metrics();
+            settings = settings.require_plugin_metrics();
         }
         if !self.exclusion.is_empty() {
             settings = settings.exclude_metrics(&self.exclusion);

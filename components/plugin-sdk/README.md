@@ -264,7 +264,7 @@ and cancellation; `finish` releases its opaque handle and dropping an unfinished
 guard reports cancellation exactly once. Native processing work retains that
 scope across host-owned transaction callbacks. Handles are binding/generation
 specific and bounded by the existing open-span limits. Missing optional support
-is diagnosed; `TelemetrySettings::require_native_query_observations()` rejects
+is diagnosed; `TelemetrySettings::require_plugin_query_observations()` rejects
 an incapable query plugin before construction. Rebuild the actual cdylib to
 enable this optional extension.
 

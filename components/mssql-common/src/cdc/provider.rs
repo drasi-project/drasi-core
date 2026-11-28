@@ -6,7 +6,7 @@
 //! CDC boundary) and the standalone read-only snapshot. The plugins adapt it
 //! to their declared provider kind.
 
-use super::{markers, Cursor, NativeSettings, SnapshotRun};
+use super::{markers, CdcSettings, Cursor, SnapshotRun};
 use crate::client::Authentication;
 use anyhow::{ensure, Context, Result};
 use drasi_contracts::{
@@ -31,7 +31,7 @@ pub type CredentialSource = Arc<dyn Fn() -> Result<Authentication> + Send + Sync
 pub struct SnapshotProvider {
     source: ComponentId,
     stream: StreamId,
-    settings: NativeSettings,
+    settings: CdcSettings,
     /// Configured upper bound on the tables read (empty: every selected one).
     labels: Vec<String>,
     /// The query's declared labels (`None`: unrestricted).
@@ -49,7 +49,7 @@ impl SnapshotProvider {
     pub fn coordinated(
         source: ComponentId,
         stream: StreamId,
-        settings: NativeSettings,
+        settings: CdcSettings,
         progress: SourceProgressView,
         credentials: CredentialSource,
     ) -> Result<Self> {
@@ -72,7 +72,7 @@ impl SnapshotProvider {
     pub fn read_only(
         source: ComponentId,
         stream: StreamId,
-        settings: NativeSettings,
+        settings: CdcSettings,
         labels: Vec<String>,
     ) -> Result<Self> {
         settings.validate()?;
@@ -96,7 +96,7 @@ impl SnapshotProvider {
     fn build(
         source: ComponentId,
         stream: StreamId,
-        settings: NativeSettings,
+        settings: CdcSettings,
         labels: Vec<String>,
         progress: Option<SourceProgressView>,
         credentials: CredentialSource,

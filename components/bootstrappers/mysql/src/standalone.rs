@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core_types::interface::FailureSurvival;
-use drasi_mysql_common::native::standalone_snapshot::StandaloneSnapshot;
+use drasi_mysql_common::replication::standalone_snapshot::StandaloneSnapshot;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct MySqlStandaloneBootstrapFactory;

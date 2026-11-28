@@ -5093,7 +5093,7 @@
       "fields": []
     },
     {
-      "name": "drasi_contracts::graph_codec::LegacySourceMetadata",
+      "name": "drasi_contracts::graph_codec::SourceChangeMetadata",
       "kind": "struct",
       "file": "components/contracts/src/graph_codec.rs",
       "line": 119,
@@ -10227,14 +10227,14 @@
           "condition": ""
         },
         {
-          "name": "native_metrics",
+          "name": "plugin_metrics",
           "declaration": "bool",
           "variant": "",
           "line": 335,
           "condition": ""
         },
         {
-          "name": "native_query_observations",
+          "name": "plugin_query_observations",
           "declaration": "bool",
           "variant": "",
           "line": 336,
@@ -10444,14 +10444,14 @@
           "condition": ""
         },
         {
-          "name": "native_metrics",
+          "name": "plugin_metrics",
           "declaration": "bool",
           "variant": "",
           "line": 224,
           "condition": ""
         },
         {
-          "name": "native_query_observations",
+          "name": "plugin_query_observations",
           "declaration": "bool",
           "variant": "",
           "line": 225,
@@ -53576,7 +53576,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_contracts::graph_codec::LegacySourceMetadata",
+      "from": "drasi_contracts::graph_codec::SourceChangeMetadata",
       "to": "chrono::DateTime",
       "field": "timestamp",
       "variant": "",
@@ -53586,7 +53586,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_contracts::graph_codec::LegacySourceMetadata",
+      "from": "drasi_contracts::graph_codec::SourceChangeMetadata",
       "to": "drasi_core_types::component_identity::ComponentId",
       "field": "source_id",
       "variant": "",
@@ -53596,7 +53596,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_contracts::graph_codec::LegacySourceMetadata",
+      "from": "drasi_contracts::graph_codec::SourceChangeMetadata",
       "to": "drasi_core_types::profiling::ProfilingMetadata",
       "field": "profiling",
       "variant": "",
@@ -53606,7 +53606,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_contracts::graph_codec::LegacySourceMetadata",
+      "from": "drasi_contracts::graph_codec::SourceChangeMetadata",
       "to": "drasi_core_types::schema::SourceSchema",
       "field": "schema",
       "variant": "",

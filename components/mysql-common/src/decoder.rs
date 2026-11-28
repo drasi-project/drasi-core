@@ -94,28 +94,28 @@ impl MySqlDecoder {
 
     /// Decodes a binlog row image. `catalog` supplies each column's character
     /// set, so text in non-UTF-8 character sets is transcoded losslessly.
-    pub fn native_element(
+    pub fn typed_element(
         &self,
         table: &TableMapEvent<'_>,
         row: &BinlogRow,
         keys: &[String],
-        catalog: Option<&[crate::native::catalog::Column]>,
+        catalog: Option<&[crate::replication::catalog::Column]>,
         timestamp: u64,
         max_bytes: usize,
     ) -> Result<Element> {
         if let Some(columns) = catalog {
             anyhow::ensure!(columns.len() == row.len(), "MySQL catalog changed");
         }
-        self.native_element_with_catalog(table, row, keys, catalog, false, timestamp, max_bytes)
+        self.element_with_catalog(table, row, keys, catalog, false, timestamp, max_bytes)
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn native_positional_element(
+    pub fn positional_element(
         &self,
         table: &TableMapEvent<'_>,
         row: &BinlogRow,
         keys: &[String],
-        columns: &[crate::native::catalog::Column],
+        columns: &[crate::replication::catalog::Column],
         timestamp: u64,
         max_bytes: usize,
     ) -> Result<Element> {
@@ -123,24 +123,16 @@ impl MySqlDecoder {
             columns.len() == row.len(),
             "positional MySQL catalog changed"
         );
-        self.native_element_with_catalog(
-            table,
-            row,
-            keys,
-            Some(columns),
-            true,
-            timestamp,
-            max_bytes,
-        )
+        self.element_with_catalog(table, row, keys, Some(columns), true, timestamp, max_bytes)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn native_element_with_catalog(
+    fn element_with_catalog(
         &self,
         table: &TableMapEvent<'_>,
         row: &BinlogRow,
         keys: &[String],
-        columns: Option<&[crate::native::catalog::Column]>,
+        columns: Option<&[crate::replication::catalog::Column]>,
         positional: bool,
         timestamp: u64,
         max_bytes: usize,
@@ -238,7 +230,7 @@ impl MySqlDecoder {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn native_snapshot_element(
+    pub fn snapshot_element(
         &self,
         database: &str,
         table: &str,
@@ -398,7 +390,7 @@ impl MySqlDecoder {
 fn positional_value(
     value: &BinlogValue<'_>,
     context: &ColumnContext,
-    column: &crate::native::catalog::Column,
+    column: &crate::replication::catalog::Column,
     binary: bool,
     unsigned: bool,
     max_bytes: usize,
@@ -430,7 +422,7 @@ fn positional_value(
 /// it is (already UTF-8, binary or without a character set).
 fn transcode_text(
     bytes: &[u8],
-    column: &crate::native::catalog::Column,
+    column: &crate::replication::catalog::Column,
     max_bytes: usize,
 ) -> Result<Option<Value>> {
     if matches!(
@@ -1189,7 +1181,7 @@ mod tests {
 
     #[test]
     fn non_utf8_text_is_transcoded_from_the_catalog_charset() -> Result<()> {
-        let column = crate::native::catalog::Column {
+        let column = crate::replication::catalog::Column {
             name: "name".into(),
             sql_type: "varchar(10)".into(),
             key: false,
@@ -1201,7 +1193,7 @@ mod tests {
             transcode_text(&[0x63, 0x61, 0x66, 0xe9], &column, 1024)?,
             Some(Value::Bytes("café".as_bytes().to_vec()))
         );
-        let utf8 = crate::native::catalog::Column {
+        let utf8 = crate::replication::catalog::Column {
             charset: Some("utf8mb4".into()),
             ..column
         };
@@ -1211,7 +1203,7 @@ mod tests {
 
     #[test]
     fn positional_values_use_bounded_real_catalog_hints() -> Result<()> {
-        let mut column = crate::native::catalog::Column {
+        let mut column = crate::replication::catalog::Column {
             name: "description".into(),
             sql_type: "varchar(80)".into(),
             key: false,
@@ -1246,7 +1238,7 @@ mod tests {
     }
 
     #[test]
-    fn native_values_reject_lossy_text_nonfinite_numbers_and_unbounded_json() -> Result<()> {
+    fn values_reject_lossy_text_nonfinite_numbers_and_unbounded_json() -> Result<()> {
         use mysql_common::binlog::jsonb::{JsonbString, Value as Json};
         let string = ctx(ColumnType::MYSQL_TYPE_VARCHAR, None, None, None);
         let bytes = BinlogValue::Value(Value::Bytes(vec![0, 255]));
@@ -1350,7 +1342,7 @@ mod tests {
     }
 
     #[test]
-    fn native_mediumint_values_are_sign_extended_without_changing_unsigned_values() -> Result<()> {
+    fn mediumint_values_are_sign_extended_without_changing_unsigned_values() -> Result<()> {
         let context = ctx(ColumnType::MYSQL_TYPE_INT24, None, None, None);
         for (raw, signed) in [
             (0, 0),

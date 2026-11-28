@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::native::{tests::config, MySqlOutput};
+use crate::replication::{tests::config, MySqlOutput};
 use testcontainers::{runners::AsyncRunner, ImageExt};
 use testcontainers_modules::mysql::Mysql;
 
@@ -126,7 +126,7 @@ async fn limited_account_cleanup_uses_its_own_session_attributes() -> Result<()>
     Ok(())
 }
 
-async fn wait_for_connection(settings: &crate::native::MySqlConfig) -> Result<Connection> {
+async fn wait_for_connection(settings: &crate::replication::MySqlConfig) -> Result<Connection> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         match connect(&settings.connection, 1 << 20, settings.timeout()).await {

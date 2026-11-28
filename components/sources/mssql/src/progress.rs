@@ -11,7 +11,7 @@
 
 use anyhow::{ensure, Context, Result};
 use drasi_contracts::{ComponentId, ConsumerProgressSnapshot, SourceProgressKey, StreamId};
-use drasi_mssql_common::native::Cursor;
+use drasi_mssql_common::cdc::Cursor;
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},

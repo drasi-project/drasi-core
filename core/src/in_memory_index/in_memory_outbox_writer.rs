@@ -251,7 +251,7 @@ mod tests {
             .validate_page(&[(1, vec![0; 3]), (2, vec![0; 2])])
             .is_err());
         assert!(matches!(
-            LegacyOutbox(writer)
+            DefaultPagingOutbox(writer)
                 .read_page(
                     &drasi_core_types::OutputPartition::Component(
                         drasi_core_types::ComponentId::try_new(
@@ -578,10 +578,10 @@ mod tests {
         );
     }
 
-    struct LegacyOutbox(InMemoryOutboxWriter);
+    struct DefaultPagingOutbox(InMemoryOutboxWriter);
 
     #[async_trait]
-    impl OutboxWriter for LegacyOutbox {
+    impl OutboxWriter for DefaultPagingOutbox {
         async fn append(
             &self,
             query_id: &drasi_core_types::OutputPartition,
@@ -678,7 +678,7 @@ mod tests {
 
     #[tokio::test]
     async fn default_trim_before_on_gapped_outbox_keeps_sequence_window() {
-        let writer = LegacyOutbox(InMemoryOutboxWriter::new());
+        let writer = DefaultPagingOutbox(InMemoryOutboxWriter::new());
         writer
             .append(
                 &drasi_core_types::OutputPartition::Component(
@@ -755,7 +755,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_default_trim_before_uses_trim_to_capacity() {
-        let writer = LegacyOutbox(InMemoryOutboxWriter::new());
+        let writer = DefaultPagingOutbox(InMemoryOutboxWriter::new());
         for i in 1..=10 {
             writer
                 .append(

@@ -15,7 +15,7 @@ use drasi_lib::computation::v1::{
     ComponentId, ComputationComponent, EnvelopeSource, GraphChangeCodec, SourceTransactionCodec,
     SourceTransactionLimits, StreamId,
 };
-use drasi_mysql_common::native::{
+use drasi_mysql_common::replication::{
     binlog, catalog, connection, file_number, MySqlConfig, MySqlConnectionConfig, MySqlOutput,
     MySqlRetention, MySqlServerError, MySqlStartPosition, MySqlTlsMode,
 };
@@ -568,7 +568,7 @@ async fn native_column_types_preserve_values_and_unsupported_types_fail_before_s
         .context("snapshot type row")?;
     let initial =
         drasi_mysql_common::decoder::MySqlDecoder::new(source.descriptor().id().as_str(), &[])
-            .native_snapshot_element(
+            .snapshot_element(
                 "test",
                 "items",
                 &cursor.columns,
@@ -1162,8 +1162,10 @@ async fn native_transactions_replay_only_after_actual_query_commit_and_fail_on_p
             .expect_err("purged replay anchor");
         assert!(
             matches!(
-                error.downcast_ref::<drasi_mysql_common::native::source::SourceError>(),
-                Some(drasi_mysql_common::native::source::SourceError::PositionUnavailable { .. })
+                error.downcast_ref::<drasi_mysql_common::replication::source::SourceError>(),
+                Some(
+                    drasi_mysql_common::replication::source::SourceError::PositionUnavailable { .. }
+                )
             ),
             "{error:#}"
         );

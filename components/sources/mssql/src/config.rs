@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Factory configuration: one flat camelCase object, `stream` beside the
-//! shared [`NativeSettings`] that the SQL Server bootstrap providers parse
+//! shared [`CdcSettings`] that the SQL Server bootstrap providers parse
 //! too. `password` is the only secret.
 
 use anyhow::{Context, Result};
-use drasi_mssql_common::native::{definition, settings::*};
+use drasi_mssql_common::cdc::{definition, settings::*};
 use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
 use serde_json::Value;
 
@@ -16,7 +16,7 @@ const STREAM: &str = "stream";
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceConfig {
     pub stream: String,
-    pub settings: NativeSettings,
+    pub settings: CdcSettings,
 }
 
 impl SourceConfig {
@@ -32,7 +32,7 @@ impl SourceConfig {
             Some(_) => anyhow::bail!("stream must be a string"),
             None => anyhow::bail!("stream is required"),
         };
-        let settings = NativeSettings::from_value(Value::Object(object))?;
+        let settings = CdcSettings::from_value(Value::Object(object))?;
         let config = Self { stream, settings };
         config.validate()?;
         Ok(config)
@@ -55,7 +55,7 @@ impl SourceConfig {
 }
 
 /// The published configuration: `stream` beside the shared settings
-/// options of `drasi_mssql_common::native::definition`.
+/// options of `drasi_mssql_common::cdc::definition`.
 pub fn definition() -> ConfigDefinition {
     let mut options = vec![ConfigOption::new(
         STREAM,
@@ -107,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_nested_and_misspelled_fields_are_rejected() {
+    fn retired_nested_and_misspelled_fields_are_rejected() {
         for (field, value) in [
             ("settings", json!({"connection": {"host": "h"}})),
             ("connection", json!({})),

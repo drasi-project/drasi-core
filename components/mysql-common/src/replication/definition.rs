@@ -70,7 +70,7 @@ pub fn options() -> Vec<ConfigOption> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::MySqlSourceSettings;
+    use crate::replication::MySqlSourceSettings;
     use drasi_plugin_sdk::ConfigDefinition;
 
     #[test]

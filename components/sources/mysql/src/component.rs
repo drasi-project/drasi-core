@@ -13,8 +13,8 @@ use drasi_contracts::{
     SourceProgressKey, SourceProgressView,
 };
 use drasi_core_types::interface::StorageDurability;
-use drasi_mysql_common::native::source::Activation;
-use drasi_mysql_common::native::MySqlSource;
+use drasi_mysql_common::replication::source::Activation;
+use drasi_mysql_common::replication::MySqlSource;
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
@@ -29,7 +29,7 @@ pub struct MySqlComponent {
     pub(crate) source: MySqlSource,
     /// The activation credentials shared with paired bootstrap providers,
     /// when the bootstrap coordinator constructed this source.
-    pub(crate) activation: Option<drasi_mysql_common::native::ActivationCredentials>,
+    pub(crate) activation: Option<drasi_mysql_common::replication::ActivationCredentials>,
 }
 
 fn refused(reason: impl std::fmt::Display) -> ApplyError {

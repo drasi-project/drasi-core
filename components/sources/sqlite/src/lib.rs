@@ -43,7 +43,7 @@ use std::sync::Arc;
 
 pub use component::SqliteSource;
 pub use drasi_sqlite_common::{
-    native::{
+    execution::{
         SqliteConfig, SqliteHandle, SqliteOutput, SqlitePaused, SqliteReplayConfig, SqliteRow,
         SqliteStopping, SqliteTransactionHandle,
     },
@@ -122,8 +122,8 @@ pub fn describe(
     mode: Mode,
     descriptor: &drasi_contracts::ComponentDescriptor,
 ) -> drasi_plugin_sdk::ComponentDescription {
-    use drasi_sqlite_common::native::SqliteProgress;
-    drasi_sqlite_common::native::description(
+    use drasi_sqlite_common::execution::SqliteProgress;
+    drasi_sqlite_common::execution::description(
         match mode {
             Mode::Replay => SqliteProgress::Single,
             Mode::Shared => SqliteProgress::Group,
@@ -153,11 +153,11 @@ pub fn describe_configuration(
         })
         .collect();
     let description = describe(config.mode, descriptor).with_element_identity(
-        drasi_sqlite_common::native::element_identity(&config.settings.tables, &keys)?,
+        drasi_sqlite_common::execution::element_identity(&config.settings.tables, &keys)?,
     );
     Ok(if config.mode.journal() && config.coordinated_snapshot {
         description.with_coordination(drasi_plugin_sdk::BootstrapCoordination {
-            protocol: drasi_sqlite_common::native::coordination_protocol(
+            protocol: drasi_sqlite_common::execution::coordination_protocol(
                 config.mode == Mode::Shared,
             ),
             required: true,

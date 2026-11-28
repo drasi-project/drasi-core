@@ -220,9 +220,9 @@ mod tests {
             .with_env_var("MYSQL_ROOT_PASSWORD", "root")
             .start()
             .await?;
-        let config = crate::native::tests::config(
+        let config = crate::replication::tests::config(
             database.get_host_port_ipv4(3306).await?,
-            crate::native::MySqlOutput::Changes,
+            crate::replication::MySqlOutput::Changes,
         );
         let mut connection =
             Connection::connect(&config.connection, 1 << 20, Duration::from_secs(5)).await?;

@@ -53,10 +53,10 @@ The journal factories own four tables in the user's database file:
 
 | Table | Content |
 |---|---|
-| `__drasi_native_state_v1` | binding (source, stream, graph, owner, tables, keys), journal epoch, head, retired position, retained bytes, capture identity |
-| `__drasi_native_outbox_v1` | retained transactions (sequence, timestamp, payload) |
-| `__drasi_native_consumers_v1` | shared mode: per-consumer boundary and position |
-| `__drasi_native_bootstrap_v1` | coordinated mode: the snapshot epoch |
+| `__drasi_journal_state_v1` | binding (source, stream, graph, owner, tables, keys), journal epoch, head, retired position, retained bytes, capture identity |
+| `__drasi_journal_outbox_v1` | retained transactions (sequence, timestamp, payload) |
+| `__drasi_journal_consumers_v1` | shared mode: per-consumer boundary and position |
+| `__drasi_journal_bootstrap_v1` | coordinated mode: the snapshot epoch |
 
 They are created in one transaction on first start. The binding records the
 source component ID, so a journal created by one source is never adopted by

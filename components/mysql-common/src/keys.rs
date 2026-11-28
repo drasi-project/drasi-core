@@ -112,7 +112,7 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn native_keys_preserve_types_column_boundaries_and_order() -> anyhow::Result<()> {
+    fn keys_preserve_types_column_boundaries_and_order() -> anyhow::Result<()> {
         let key = |parts: &[(String, ElementValue)]| transaction_element_id("db", "rows", parts);
         let first = [
             ("a".into(), ElementValue::String("x_y".into())),

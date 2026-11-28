@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_lib::computation::v1::*;
-use drasi_mysql_common::native::{MySqlConfig, MySqlSnapshot as Snapshot, MySqlStartPosition};
+use drasi_mysql_common::replication::{MySqlConfig, MySqlSnapshot as Snapshot, MySqlStartPosition};
 use std::sync::Arc;
 
 /// The Rust boundary retains the actual query owner; the shared engine only

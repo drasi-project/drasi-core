@@ -15,7 +15,7 @@ use super::{
     identifiers::{quoted, TableName},
     session::{CaptureInstance, CdcSession, DatabaseIdentity, RawColumn, TableFacts},
     values::ColumnKind,
-    NativeSettings,
+    CdcSettings,
 };
 use anyhow::{ensure, Result};
 use drasi_core_types::schema::{NodeSchema, PropertySchema, SourceSchema};
@@ -129,7 +129,7 @@ fn column_type<'a>(columns: &'a [RawColumn], name: &str) -> Option<&'a RawColumn
 /// `tableKeys` first), classifies columns and checks that every key column
 /// is captured and keyable.
 pub fn build_table(
-    settings: &NativeSettings,
+    settings: &CdcSettings,
     capture: &CaptureInstance,
     facts: TableFacts,
 ) -> Result<Table> {
@@ -196,7 +196,7 @@ pub fn build_table(
 /// tables must each have exactly one capture instance; with no explicit
 /// tables, every captured table except the barrier is selected.
 pub fn select_captures(
-    settings: &NativeSettings,
+    settings: &CdcSettings,
     captures: &[CaptureInstance],
 ) -> Result<Vec<CaptureInstance>> {
     let selected = settings.selected_tables()?;
@@ -251,7 +251,7 @@ pub fn select_captures(
 /// table (MS-07).
 pub async fn read_catalog(
     session: &mut dyn CdcSession,
-    settings: &NativeSettings,
+    settings: &CdcSettings,
     check_permissions: bool,
 ) -> Result<Catalog> {
     let database = session.database().await?;
@@ -284,7 +284,7 @@ pub async fn read_catalog(
 /// catalog, marker or administrative grant.
 pub async fn read_snapshot_catalog(
     session: &mut dyn CdcSession,
-    settings: &NativeSettings,
+    settings: &CdcSettings,
 ) -> Result<Catalog> {
     let selected = settings.selected_tables()?;
     ensure!(
@@ -351,7 +351,7 @@ impl Catalog {
 /// Reads the selected tables' schema with one short-lived session.
 pub async fn describe_schema(
     session: &mut dyn CdcSession,
-    settings: &NativeSettings,
+    settings: &CdcSettings,
 ) -> Result<SourceSchema> {
     Ok(read_catalog(session, settings, false).await?.schema())
 }
@@ -395,8 +395,8 @@ pub(crate) mod tests {
         }
     }
 
-    fn settings() -> NativeSettings {
-        NativeSettings::new("app")
+    fn settings() -> CdcSettings {
+        CdcSettings::new("app")
     }
 
     #[test]

@@ -147,7 +147,7 @@ impl Drop for Publication {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::catalog::Column;
+    use crate::replication::catalog::Column;
 
     #[tokio::test]
     async fn captured_types_match_lossless_decoder_representations() -> Result<()> {

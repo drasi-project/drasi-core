@@ -520,11 +520,10 @@ async fn rows(results: &Results) -> Vec<serde_json::Value> {
         .snapshot(&results.id, Duration::from_secs(5))
         .await
         .unwrap();
-    let mut rows: Vec<_> =
-        QueryChangeCodec::legacy_snapshot_rows(&snapshot.projector, snapshot.rows)
-            .unwrap()
-            .map(|(_, row)| row)
-            .collect();
+    let mut rows: Vec<_> = QueryChangeCodec::snapshot_json_rows(&snapshot.projector, snapshot.rows)
+        .unwrap()
+        .map(|(_, row)| row)
+        .collect();
     rows.sort_by_key(|row| row.to_string());
     rows
 }

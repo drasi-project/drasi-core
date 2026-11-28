@@ -22,7 +22,7 @@ utilities, not the query runtime, evaluator or the plugin SDK. The optional
 
 The crate supplies the existing bounded native SQL
 handle, isolated transaction command lanes, capture worker, source transaction
-journal and per-consumer progress handling. `native::runtime::SqliteRuntime`
+journal and per-consumer progress handling. `execution::runtime::SqliteRuntime`
 owns the database worker and retains caller-supplied ownership leases through
 actual worker completion. The host-linked source and independent native source
 use this implementation rather than separate journals or execution engines.

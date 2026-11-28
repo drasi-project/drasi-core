@@ -3039,7 +3039,7 @@ A few boundaries matter to `drasi-lib` maintainers:
 - The MySQL stored-procedure sink verifies session ownership through a
   per-connection nonce before issuing `KILL`; a persistent server UUID and a saved
   numeric connection ID are not enough after a restart that reuses IDs
-  ([`session.rs`](../../components/mysql-common/src/native/session.rs)).
+  ([`session.rs`](../../components/mysql-common/src/replication/session.rs)).
 - The SQLite source cannot prune a lagging member's history or drop its
   enrollment because a reader disappeared, and a departing owner must cover the
   current journal head.

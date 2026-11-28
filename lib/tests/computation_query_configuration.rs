@@ -719,7 +719,7 @@ mod plugin_query {
             .snapshot(query, std::time::Duration::from_secs(5))
             .await?;
         Ok(
-            QueryChangeCodec::legacy_snapshot_rows(&snapshot.projector, snapshot.rows)?
+            QueryChangeCodec::snapshot_json_rows(&snapshot.projector, snapshot.rows)?
                 .map(|(_, row)| row)
                 .collect(),
         )

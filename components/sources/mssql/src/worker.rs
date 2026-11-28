@@ -37,8 +37,8 @@ use drasi_contracts::{
     ChangeOperation, ChangeSet, ComponentId, ConsumerProgressView, GraphChangeCodec,
     OutputEnvelope, PortId, StreamId,
 };
-use drasi_mssql_common::native::{
-    error::is_transient, CdcConnector, CdcSession, Change, Cursor, NativeSettings, Poller,
+use drasi_mssql_common::cdc::{
+    error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
 };
 use std::{
     collections::VecDeque,
@@ -69,7 +69,7 @@ pub(crate) const IDLE_PROGRESS: Duration = Duration::from_secs(30);
 /// State shared by the component, its worker and its schema reader.
 pub(crate) struct Shared {
     /// The live settings; in-place updates change the polling fields.
-    pub settings: RwLock<NativeSettings>,
+    pub settings: RwLock<CdcSettings>,
     /// The last logical sequence allocated, across activations.
     pub sequence: AtomicU64,
 }
@@ -82,7 +82,7 @@ pub(crate) enum Output {
 }
 
 impl Shared {
-    pub fn settings(&self) -> Result<NativeSettings> {
+    pub fn settings(&self) -> Result<CdcSettings> {
         Ok(self
             .settings
             .read()
@@ -192,10 +192,7 @@ impl Worker {
         }
     }
 
-    async fn poll(
-        &mut self,
-        settings: &NativeSettings,
-    ) -> Result<drasi_mssql_common::native::Poll> {
+    async fn poll(&mut self, settings: &CdcSettings) -> Result<drasi_mssql_common::cdc::Poll> {
         if self.session.is_none() {
             self.session = Some(self.connector.connect().await?);
         }

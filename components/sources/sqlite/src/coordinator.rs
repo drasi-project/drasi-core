@@ -20,7 +20,7 @@ use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
 };
-use drasi_sqlite_common::native::{
+use drasi_sqlite_common::execution::{
     consumer_snapshot::{SqliteConsumerSnapshot, SqliteConsumerSnapshots},
     progress::Observed,
     snapshot::SqliteSnapshot,
@@ -211,7 +211,7 @@ impl Coordinator {
 #[async_trait]
 impl PluginSourceBootstrapCoordinator for Coordinator {
     fn protocol(&self) -> BootstrapProtocol {
-        drasi_sqlite_common::native::coordination_protocol(self.config.mode == Mode::Shared)
+        drasi_sqlite_common::execution::coordination_protocol(self.config.mode == Mode::Shared)
     }
 
     fn create_source(

@@ -1039,7 +1039,7 @@ mod tests {
     }
 
     #[test]
-    fn query_results_are_ordinary_nodes_and_need_no_query_annotations() {
+    fn query_results_are_plain_nodes_and_need_no_query_annotations() {
         let projector = ResultNodeProjector::try_new("q/out", Some("RoomComfort")).unwrap();
         let row = |level: i64| {
             QueryVariables::from([

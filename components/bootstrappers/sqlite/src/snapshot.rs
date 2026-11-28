@@ -377,10 +377,9 @@ impl SnapshotWork {
         // A row's label is its table's name: the query's labels select tables
         // within the configured selection, which stays the upper bound.
         let labels = self.labels.clone();
-        for (name, table) in tables
-            .into_iter()
-            .filter(|(name, _)| drasi_sqlite_common::native::table_selected(labels.as_ref(), name))
-        {
+        for (name, table) in tables.into_iter().filter(|(name, _)| {
+            drasi_sqlite_common::execution::table_selected(labels.as_ref(), name)
+        }) {
             let outcome = read_table(
                 &connection,
                 source.as_str(),

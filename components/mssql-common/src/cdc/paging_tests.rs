@@ -4,7 +4,7 @@
 //! Paging, cursor, grouping and retention against the in-memory session.
 
 use super::*;
-use crate::native::{
+use crate::cdc::{
     memory::{lsn, MemoryDatabase},
     session::CdcConnector,
     StartPosition,
@@ -13,13 +13,13 @@ use chrono::{FixedOffset, TimeZone};
 use drasi_contracts::{source_failure, SourceFailure};
 use drasi_core_types::models::{Element, ElementValue, SourceChange};
 
-fn settings(rows: usize) -> NativeSettings {
-    let mut settings = NativeSettings::new("app");
+fn settings(rows: usize) -> CdcSettings {
+    let mut settings = CdcSettings::new("app");
     settings.max_rows = rows;
     settings
 }
 
-async fn open(db: &MemoryDatabase, settings: &NativeSettings) -> (Box<dyn CdcSession>, Poller) {
+async fn open(db: &MemoryDatabase, settings: &CdcSettings) -> (Box<dyn CdcSession>, Poller) {
     let mut session = db.connect().await.expect("connect");
     let poller = Poller::open(session.as_mut(), settings, "source")
         .await
@@ -57,7 +57,7 @@ fn failure(error: &anyhow::Error) -> Option<&SourceFailure> {
 async fn drain(
     session: &mut dyn CdcSession,
     poller: &mut Poller,
-    settings: &NativeSettings,
+    settings: &CdcSettings,
     mut cursor: Option<Cursor>,
 ) -> (Vec<Change>, Cursor, usize) {
     let mut changes = Vec::new();

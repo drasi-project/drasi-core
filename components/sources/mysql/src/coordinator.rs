@@ -20,7 +20,7 @@ use drasi_contracts::{
     BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot,
     SourceProgressView, StreamId,
 };
-use drasi_mysql_common::native::{
+use drasi_mysql_common::replication::{
     coordination, progress::ConsumerBinding, rows, ActivationCredentials, MySqlSnapshot,
     MySqlSource, StartFrom,
 };

@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn result_rows_are_ordinary_graph_nodes_with_stable_opaque_identities() {
+    fn result_rows_are_plain_graph_nodes_with_stable_opaque_identities() {
         let projector = ResultNodeProjector::try_new("instance/graph/query/out", None).unwrap();
         let identity = [0, 255, 128, 1, 0, 2, 3, 4, 5];
         let first = projector.record(&identity, &row("Alice"), 200).unwrap();

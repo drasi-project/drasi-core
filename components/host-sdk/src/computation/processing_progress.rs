@@ -26,7 +26,7 @@ use tokio::sync::watch;
 pub(super) const PREFIX: &str = "\0computation:processing-input:v1:";
 pub(super) const TRANSPORT_PREFIX: &str = "\0computation:processing-transport:v1:";
 pub(super) const RESET_GENERATION: &str = "\0computation:processing-reset-generation:v1";
-const INPUT_PRODUCER: &str = "\0native-query:input-producer:v1:";
+const INPUT_PRODUCER: &str = "\0query-plugin:input-producer:v1:";
 
 fn producer_key(stream: &StreamId) -> CheckpointKey {
     CheckpointKey::Stream(stream.clone()).associated(INPUT_PRODUCER)

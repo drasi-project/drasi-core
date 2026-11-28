@@ -689,7 +689,7 @@ impl QueryChangeCodec {
     /// those same immutable records and an owned scope, so repeating the
     /// deterministic decoder cannot introduce a new input error. An invariant
     /// violation fails loudly rather than becoming EOF or an omitted row.
-    pub fn legacy_snapshot_rows(
+    pub fn snapshot_json_rows(
         projector: &ResultNodeProjector,
         rows: im::HashMap<RecordId, Record>,
     ) -> Result<impl Iterator<Item = (u64, serde_json::Value)> + Send + 'static, QueryCodecError>
@@ -1420,13 +1420,12 @@ mod recovery_envelope_tests {
     }
 
     #[test]
-    fn legacy_snapshot_rows_validate_scope_and_signature_before_projection() {
+    fn snapshot_json_rows_validate_scope_and_signature_before_projection() {
         let scope = projector("scope/a");
         let before = QueryChangeCodec::snapshot_row_projections();
-        let projected: Vec<_> =
-            QueryChangeCodec::legacy_snapshot_rows(&scope, rows(&scope, &[3, 4]))
-                .unwrap()
-                .collect();
+        let projected: Vec<_> = QueryChangeCodec::snapshot_json_rows(&scope, rows(&scope, &[3, 4]))
+            .unwrap()
+            .collect();
         assert_eq!(projected.len(), 2);
         assert_eq!(QueryChangeCodec::snapshot_row_projections() - before, 2);
         let mut signatures: Vec<_> = projected.iter().map(|(signature, _)| *signature).collect();
@@ -1435,13 +1434,13 @@ mod recovery_envelope_tests {
         assert_eq!(projected[0].1["name"], serde_json::json!("row"));
 
         assert!(
-            QueryChangeCodec::legacy_snapshot_rows(&projector("scope/b"), rows(&scope, &[3]))
+            QueryChangeCodec::snapshot_json_rows(&projector("scope/b"), rows(&scope, &[3]))
                 .is_err()
         );
         let unsigned = scope.record(&[1, 2, 3], &vars("x"), 1).unwrap();
         let mut by_key = im::HashMap::new();
         by_key.insert(unsigned.identity().clone(), unsigned);
-        assert!(QueryChangeCodec::legacy_snapshot_rows(&scope, by_key).is_err());
+        assert!(QueryChangeCodec::snapshot_json_rows(&scope, by_key).is_err());
     }
 }
 
@@ -2091,7 +2090,7 @@ mod profiling_tests {
     }
 
     #[test]
-    fn public_result_metadata_is_projected_without_rewriting_native_metadata() {
+    fn public_result_metadata_is_projected_without_rewriting_metadata() {
         let envelope = output(None, "query", None);
         let original = metadata_bytes(&envelope);
         let expected = HashMap::from([
