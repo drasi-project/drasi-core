@@ -11,7 +11,7 @@ anyhow = "1"
 async-trait = "0.1"
 axum = "0.7"
 drasi-lib = { path = "../..", features = ["otel-context"] }
-drasi-core = { path = "../../../core", features = ["computation"] }
+drasi-core = { path = "../../../core" }
 drasi-host-sdk = { path = "../../../components/host-sdk", features = ["otel-context"] }
 drasi-http-common = { path = "../../../components/http-common" }
 drasi-computation-source-http = { path = "../../../components/computation-plugins/sources/http" }

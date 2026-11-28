@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #![cfg(test)]
-#![cfg(feature = "computation-rocksdb-tests")]
 
 #[path = "support/mod.rs"]
 mod fixture_support;

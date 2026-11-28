@@ -14,7 +14,6 @@
 
 #![cfg(test)]
 
-#[cfg(feature = "computation-rocksdb-tests")]
 #[path = "feed_support/mod.rs"]
 mod feed_support;
 #[path = "support/mod.rs"]
@@ -601,7 +600,6 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
     }
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 mod construction_scopes {
     use super::*;
     use drasi_core::computation::{ComputationIndexProvider, ComputationIndexes};
@@ -1178,7 +1176,6 @@ mod graph_run {
 
 /// Consumer progress in a persistent computation index provider: the durable
 /// `CheckpointedSink` store that replaces the state-store wrapper.
-#[cfg(feature = "computation-rocksdb-tests")]
 mod index_progress {
     use super::*;
     use drasi_core::{

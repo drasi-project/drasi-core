@@ -3444,8 +3444,7 @@ cargo test --locked -p drasi-lib \
 cargo test --locked -p drasi-lib --lib computation::v1::composite_bootstrap::tests
 
 # RocksDB query reset and deprovisioning, and merger child-crash reconstruction.
-cargo test --locked -p drasi-lib --no-default-features \
-  --features computation-rocksdb-tests \
+cargo test --locked -p drasi-lib \
   --test computation_query_recovery --test computation_time_merge \
   -- --test-threads=1
 ```

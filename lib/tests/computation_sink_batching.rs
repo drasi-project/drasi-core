@@ -697,7 +697,6 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
     Ok(())
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 mod persistent {
     use super::*;
     use drasi_core::computation::{ComputationIndexProvider, ComputationIndexes};

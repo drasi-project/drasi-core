@@ -403,7 +403,6 @@ mod tests {
         assert_eq!(replacement.identity.2, "queue-two");
     }
 
-    #[cfg(feature = "computation-rocksdb-tests")]
     #[tokio::test]
     async fn paged_retained_reconstruction_restores_current_depth_not_historical_counters() {
         use drasi_core::{computation::ComputationIndexProvider, interface::OutboxPageLimits};

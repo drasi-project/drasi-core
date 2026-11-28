@@ -803,7 +803,6 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
         .await;
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 #[tokio::test]
 async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
     use crate::computation::v1::*;

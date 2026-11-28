@@ -472,7 +472,6 @@ async fn invalid_middleware_is_rejected_before_constructing_query_resources() {
     assert_eq!(count.load(Ordering::SeqCst), 0);
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 #[tokio::test]
 async fn recovery_detects_changed_join_or_middleware_configuration() {
     use drasi_index_rocksdb::{

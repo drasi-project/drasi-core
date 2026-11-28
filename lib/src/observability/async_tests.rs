@@ -1026,7 +1026,6 @@ async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
     }
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 #[tokio::test]
 async fn output_replay_after_reconstruction_has_new_context_but_no_evaluation() {
     use drasi_index_rocksdb::{

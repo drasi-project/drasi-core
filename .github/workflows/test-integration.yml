@@ -184,11 +184,4 @@ jobs:
         run: make build-test-plugins
 
       - name: Run ignored integration tests
-        run: |
-          features=()
-          for feature in computation garnet-tests; do
-            if [[ ",${{ matrix.extra }}," == *",$feature,"* ]]; then
-              features+=(--features "$feature")
-            fi
-          done
-          cargo test --locked -p ${{ matrix.package }} --test ${{ matrix.test }} "${features[@]}" -- --ignored --nocapture --test-threads=1
+        run: cargo test --locked -p ${{ matrix.package }} --test ${{ matrix.test }} -- --ignored --nocapture --test-threads=1

@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 #![cfg(test)]
-#![cfg(feature = "computation-rocksdb-tests")]
 
 #[path = "query_support/mod.rs"]
 mod query_support;

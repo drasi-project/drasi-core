@@ -681,7 +681,7 @@ By default, query indexes are held in memory. For persistent state that
 survives restarts, register an **index provider** on the instance and select
 it from queries by name. An index provider is a `ComputationIndexProvider`:
 construct it directly (for example `RocksDbComputationProvider` from
-`drasi-index-rocksdb` with its `computation` feature), or from its provider
+`drasi-index-rocksdb`), or from its provider
 plugin as a host does, and pass it to `with_index_provider`. Each query opens
 its own namespace of the provider, nested under its instance, so instances
 can share one provider.
@@ -1543,7 +1543,6 @@ No feature is enabled by default.
 |---------|-------------|
 | `otel-context` | OpenTelemetry integration: `OpenTelemetryContextAdapter`, `OpenTelemetrySpanProcessor` and `TelemetrySampler`; the host owns exporters and shutdown |
 | `test-support` | [Managed-query test controls](docs/query-test-control.md): independent per-query clocks and awaited processing frontiers |
-| `computation-rocksdb-tests` | Enables drasi-lib's RocksDB-backed integration tests; does not enable a storage backend in the runtime |
 
 Secret stores, identity providers and index providers are provider plugins,
 not drasi-lib features; see [Secret Stores, Identity and Index Providers](#secret-stores-identity-and-index-providers).

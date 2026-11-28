@@ -10,7 +10,7 @@ readme = "README.md"
 
 [dependencies]
 drasi-computation-contracts = { workspace = true }
-drasi-core = { workspace = true, features = ["computation"] }
+drasi-core = { workspace = true }
 drasi-functions-cypher = { workspace = true }
 drasi-functions-gql = { workspace = true }
 drasi-query-ast = { workspace = true }

@@ -561,7 +561,6 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
     }
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 #[tokio::test]
 async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_output() {
     use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};

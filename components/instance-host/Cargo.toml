@@ -19,7 +19,7 @@ drasi-computation-bridge-common = { workspace = true }
 drasi-computation-source-bridge = { workspace = true }
 drasi-computation-sink-bridge = { workspace = true }
 drasi-lib = { workspace = true }
-drasi-index-rocksdb = { workspace = true, features = ["computation"] }
+drasi-index-rocksdb = { workspace = true }
 drasi-config-store-redb = { workspace = true }
 drasi-middleware = { workspace = true, features = ["engine-adapter", "map", "relabel"] }
 libc = "0.2"

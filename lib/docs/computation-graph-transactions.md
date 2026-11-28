@@ -326,9 +326,7 @@ pretending they are independently running graph nodes.
 From the drasi-core repository root:
 
 ```bash
-cargo test --locked -p drasi-lib \
-  --features computation-rocksdb-tests \
-  --test computation_transaction_transformer
+cargo test --locked -p drasi-lib --test computation_transaction_transformer
 ```
 
 The tests cover one shared commit, isolated state, failure and cancellation

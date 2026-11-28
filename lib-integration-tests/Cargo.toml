@@ -8,10 +8,6 @@ edition.workspace = true
 [lints]
 workspace = true
 
-[features]
-# Requires a Redis-compatible external service (or Docker through the test helper).
-garnet-tests = ["drasi-index-garnet/computation"]
-
 [dependencies]
 # Test dependencies and explicit native query-factory registration.
 drasi-lib = { workspace = true, features = ["test-support"] }
@@ -23,7 +19,7 @@ drasi-core.workspace = true
 drasi-core-types.workspace = true
 drasi-computation-source-sqlite.workspace = true
 drasi-computation-bootstrap-sqlite.workspace = true
-drasi-index-rocksdb = { workspace = true, features = ["computation"] }
+drasi-index-rocksdb.workspace = true
 drasi-index-garnet.workspace = true
 drasi-config-store-redb.workspace = true
 

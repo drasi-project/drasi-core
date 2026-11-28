@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #![cfg(test)]
-#![cfg(feature = "garnet-tests")]
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;

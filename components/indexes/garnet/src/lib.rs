@@ -46,7 +46,6 @@ pub(crate) mod session_state;
 mod storage_format;
 mod storage_models;
 
-#[cfg(feature = "computation")]
 pub mod computation;
 
 // Re-export the plugin provider for easy access

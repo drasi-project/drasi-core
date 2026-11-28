@@ -353,7 +353,6 @@ async fn retirement_releases_bytes_but_cancelled_publication_does_not_consume_th
     Ok(())
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 mod durable {
     use super::*;
     use drasi_core::computation::{ComputationIndexProvider, ComputationIndexes};

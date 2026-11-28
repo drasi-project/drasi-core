@@ -86,7 +86,7 @@ drasi-computation-sink-http = { workspace = true }
 drasi-computation-sink-grpc = { workspace = true }
 drasi-computation-sink-sse = { workspace = true }
 drasi-computation-sink-storedproc-mysql = { workspace = true }
-drasi-index-rocksdb = { workspace = true, features = ["computation"] }
+drasi-index-rocksdb = { workspace = true }
 drasi-grpc-common = { workspace = true }
 drasi-config-store-redb = { workspace = true }
 tempfile = "3"

@@ -425,7 +425,6 @@ async fn invalid_bootstrap_watermarks_fail_before_reading_or_publishing_snapshot
 /// A persistent plugin query over the RocksDB index provider plugin recovers
 /// its rows and checkpoints on reopen: the replayed input is deduplicated by
 /// its committed source checkpoint and only the later input is evaluated.
-#[cfg(feature = "computation-rocksdb-tests")]
 #[tokio::test]
 async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
     use drasi_host_sdk::computation::{

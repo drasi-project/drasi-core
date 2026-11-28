@@ -47,7 +47,7 @@ drasi-computation-sink-storedproc-postgres.workspace = true
 drasi-computation-transformer-query = { path = "../../transformers/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
-drasi-index-rocksdb = { workspace = true, features = ["computation"] }
+drasi-index-rocksdb = { workspace = true }
 drasi-lib.workspace = true
 native-tls = "0.2"
 rcgen = "0.13"

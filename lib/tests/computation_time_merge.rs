@@ -15,7 +15,6 @@ use chrono::{DateTime, Utc};
 use computation_support::*;
 use drasi_lib::computation::v1::*;
 
-#[cfg(feature = "computation-rocksdb-tests")]
 #[path = "computation_time_merge/recovery.rs"]
 mod recovery;
 

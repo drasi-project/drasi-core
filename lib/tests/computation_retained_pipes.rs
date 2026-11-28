@@ -708,7 +708,6 @@ async fn cancellation_revokes_admitted_sends_and_acks_before_the_store_mutation(
     );
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 mod durable {
     use super::*;
     use drasi_core::{

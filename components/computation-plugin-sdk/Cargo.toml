@@ -13,7 +13,7 @@ default = []
 test-support = []
 otel-context = ["drasi-computation-contracts/otel-context"]
 # In-process index provider factories (static-only); links drasi-core.
-indexes = ["dep:drasi-core", "drasi-core/computation"]
+indexes = ["dep:drasi-core"]
 
 [dependencies]
 drasi-computation-plugin-abi = { workspace = true }

@@ -1504,7 +1504,6 @@ async fn scheduled_results_keep_production_and_logical_event_times_separate() {
     scheduled_result_times_and_provenance().await;
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 #[tokio::test]
 async fn graph_query_atomically_persists_and_recovers_typed_output_without_legacy_managers() {
     use drasi_index_rocksdb::{
@@ -1567,7 +1566,6 @@ async fn gql_and_multi_change_envelopes_use_the_same_graph_owned_query_path() {
     );
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 mod atomic_failure {
     use super::*;
     use drasi_core::{

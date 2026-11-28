@@ -877,7 +877,7 @@ From the drasi-core repository root:
 
 ```bash
 make test
-cargo test --locked -p drasi-lib --features computation-rocksdb-tests \
+cargo test --locked -p drasi-lib \
   --test computation_query_codec --test computation_query_faults \
   --test computation_query_recovery
 cargo test --locked -p lib-integration-tests

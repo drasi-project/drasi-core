@@ -3811,7 +3811,7 @@ The first example uses `InMemoryComputationProvider`. The starter's optional
 `persistence` feature already selects this native backend:
 
 ```toml
-drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb", features = ["computation"] }
+drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb" }
 ```
 
 For a separate illustration, construct a provider with an application-owned

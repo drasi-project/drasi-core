@@ -34,7 +34,7 @@ chrono = "0.4"
 drasi-computation-contracts = { workspace = true }
 drasi-core = { workspace = true }
 drasi-host-sdk = { workspace = true }
-drasi-index-rocksdb = { workspace = true, features = ["computation"] }
+drasi-index-rocksdb = { workspace = true }
 drasi-lib = { workspace = true }
 
 [lints]

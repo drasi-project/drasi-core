@@ -276,8 +276,6 @@ From the Core repository root:
 
 ```bash
 cargo test --locked -p drasi-lib --test computation_time_merge
-cargo test --locked -p drasi-lib --no-default-features \
-  --features computation-rocksdb-tests --test computation_time_merge
 cargo test --locked -p drasi-host-sdk --test reconstruction_recipes
 ```
 

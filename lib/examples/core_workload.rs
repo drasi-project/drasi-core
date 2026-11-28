@@ -123,7 +123,7 @@ impl Options {
         );
         ensure!(
             options.workload != "persistent-aggregate" || options.execution == "native",
-            "persistent-aggregate requires native execution and computation-rocksdb-tests"
+            "persistent-aggregate requires native execution"
         );
         Ok(options)
     }
@@ -553,26 +553,16 @@ async fn native(options: &Options) -> Result<Value> {
         None
     };
     let provider: Arc<dyn ComputationIndexProvider> = if let Some(directory) = &directory {
-        #[cfg(feature = "computation-rocksdb-tests")]
-        {
-            Arc::new(
-                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
-                    directory.path(),
-                    drasi_index_rocksdb::RocksIndexOptions::new(
-                        false,
-                        false,
-                        drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
-                            32 << 20,
-                        )?,
-                    ),
+        Arc::new(
+            drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                directory.path(),
+                drasi_index_rocksdb::RocksIndexOptions::new(
+                    false,
+                    false,
+                    drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
                 ),
-            )
-        }
-        #[cfg(not(feature = "computation-rocksdb-tests"))]
-        {
-            let _ = directory;
-            anyhow::bail!("persistent-aggregate requires computation-rocksdb-tests");
-        }
+            ),
+        )
     } else {
         Arc::new(InMemoryComputationProvider)
     };

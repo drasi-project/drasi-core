@@ -88,7 +88,7 @@ def main():
     if any(not 0 <= value <= 1_048_576 for value in args.payload_bytes):
         parser.error("payload bytes must be 0..1048576")
     if "persistent-aggregate" in args.workloads and args.executions != ["native"]:
-        parser.error("persistent-aggregate requires --executions native and a computation-rocksdb-tests binary")
+        parser.error("persistent-aggregate requires --executions native")
     axes = {
         "execution": args.executions, "runtime": args.runtimes,
         "workload": args.workloads, "queries": args.queries,

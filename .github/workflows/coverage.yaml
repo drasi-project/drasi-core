@@ -118,12 +118,11 @@ jobs:
             --exclude drasi-index-rocksdb --exclude drasi-index-garnet \
             --exclude drasi-mssql-common \
             --exclude xtask --exclude query-perf --exclude query-example \
-            --features drasi-lib/computation-rocksdb-tests,lib-integration-tests/garnet-tests \
             --no-report -- --test-threads=1
           cargo llvm-cov --locked --no-report -p drasi-index-rocksdb \
-            --features computation --test computation_result_transactions --test outbox_live_results_tests
+            --test computation_result_transactions --test outbox_live_results_tests
           cargo llvm-cov --locked --no-report -p drasi-index-garnet \
-            --features computation --test computation_resources --test outbox_live_results_tests \
+            --test computation_resources --test outbox_live_results_tests \
             -- --include-ignored --test-threads=1
           cargo llvm-cov report --lcov --output-path core-lcov.info
           test -s core-lcov.info

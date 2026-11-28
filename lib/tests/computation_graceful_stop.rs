@@ -328,7 +328,6 @@ async fn graceful_deadline_refuses_stop_without_aborting_the_in_flight_handler()
     assert_eq!(gate.dropped.load(Ordering::SeqCst), 0);
 }
 
-#[cfg(feature = "computation-rocksdb-tests")]
 mod durable {
     use super::*;
     use drasi_core::{

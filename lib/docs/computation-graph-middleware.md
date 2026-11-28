@@ -336,8 +336,7 @@ From the drasi-core repository root:
 cargo test --locked -p drasi-lib --features test-support \
   --test computation_middleware --test computation_middleware_factory
 
-cargo test --locked -p drasi-lib --features computation-rocksdb-tests \
-  --test computation_middleware_recovery
+cargo test --locked -p drasi-lib --test computation_middleware_recovery
 
 cargo test --locked -p lib-integration-tests \
   --test computation_middleware_durability

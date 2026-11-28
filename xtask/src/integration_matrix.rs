@@ -95,12 +95,6 @@ pub fn discover_jobs(
             }) {
                 extras.push("podman");
             }
-            let root_source = fs::read_to_string(&root).expect("read discovered test target");
-            for feature in ["computation", "garnet-tests"] {
-                if root_source.contains(&format!("#![cfg(feature = \"{feature}\")]")) {
-                    extras.push(feature);
-                }
-            }
             let extra = if extras.is_empty() {
                 "none".to_string()
             } else {
@@ -416,22 +410,5 @@ fn database() {{
             let _ = fs::remove_dir_all(&dir);
             assert!(jobs.is_empty(), "{marker} requires explicit preparation");
         }
-    }
-
-    #[test]
-    fn keeps_feature_gated_container_tests_enabled() {
-        let dir = write_pkg(&[(
-            "tests/recovery.rs",
-            r#"
-#![cfg(feature = "garnet-tests")]
-#[tokio::test]
-#[ignore = "requires a container"]
-async fn recovery() { redis_helpers::setup_redis().await; }
-"#,
-        )]);
-        let jobs = discover_jobs([("lib-integration-tests".to_string(), dir.clone())]);
-        let _ = fs::remove_dir_all(&dir);
-        assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].extra, "garnet-tests");
     }
 }

@@ -43,7 +43,7 @@ drasi-computation-bootstrap-mysql.workspace = true
 drasi-computation-transformer-query = { path = "../../transformers/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
-drasi-index-rocksdb = { workspace = true, features = ["computation"] }
+drasi-index-rocksdb = { workspace = true }
 drasi-lib.workspace = true
 drasi-mysql-common = { workspace = true, features = ["native", "storedproc"] }
 futures-util = "0.3"

@@ -17,7 +17,7 @@ drasi-computation-sink-log = { path = "../../../components/computation-plugins/s
 drasi-lib = { path = "../../../lib" }
 
 # The RocksDB index provider plugin
-drasi-index-rocksdb = { path = "../../../components/indexes/rocksdb", features = ["computation"] }
+drasi-index-rocksdb = { path = "../../../components/indexes/rocksdb" }
 
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"

@@ -183,7 +183,7 @@ after `query.process`; their causal parentage is not time charged to the query.
 A container-free local overhead characterization is available:
 
 ```sh
-cargo test -p drasi-lib --lib --features otel-context,computation-rocksdb-tests \
+cargo test -p drasi-lib --lib --features otel-context \
   --locked --offline query_phase_enabled_overhead_characterization \
   -- --ignored --nocapture --test-threads=1
 ```

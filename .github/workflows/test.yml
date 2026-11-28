@@ -45,10 +45,6 @@ jobs:
       fail-fast: false
       matrix:
         command:
-          - >-
-            cargo test --locked -p drasi-lib -p lib-integration-tests --no-default-features
-            --features drasi-lib/computation-rocksdb-tests,lib-integration-tests/garnet-tests
-            --lib --tests
           - cargo test --locked -p drasi-core --features parallel_solver
     uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
     with:

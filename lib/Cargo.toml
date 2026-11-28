@@ -37,9 +37,6 @@ workspace = true
 [features]
 default = []
 
-# Explicit integration-test wiring; does not enable a backend in the default runtime.
-computation-rocksdb-tests = ["drasi-index-rocksdb/computation"]
-
 # Per-query clocks and awaited processing frontiers for managed-query tests.
 test-support = []
 otel-context = ["drasi-computation-contracts/otel-context"]
@@ -57,23 +54,21 @@ name = "computation_instance"
 [[example]]
 name = "computation_runtime"
 
-# The RocksDB index provider is part of the computation-rocksdb-tests wiring.
 [[example]]
 name = "stockroom_native_persistent"
-required-features = ["computation-rocksdb-tests"]
 
 [dependencies]
 drasi-core-types = { workspace = true }
 drasi-computation-contracts = { workspace = true, features = ["metrics-facade", "tracing-context"] }
 drasi-query-common = { workspace = true }
-drasi-core = { workspace = true, features = ["computation"] }
+drasi-core = { workspace = true }
 drasi-query-ast.workspace = true
 drasi-query-cypher.workspace = true
 drasi-query-gql.workspace = true
 
 # Note: Index providers (RocksDB, Garnet) are plugins and NOT direct dependencies.
 # Users who need persistent storage should:
-#   1. Add drasi-index-rocksdb or drasi-index-garnet (feature "computation")
+#   1. Add drasi-index-rocksdb or drasi-index-garnet
 #   2. Create its ComputationIndexProvider (directly or from its provider plugin)
 #   3. Pass it to DrasiLib::builder().with_index_provider(...)
 
@@ -115,7 +110,7 @@ assert_matches = "1.5"
 serial_test = "3.0"
 pretty_assertions = "1.4"
 test-case = "3.3"
-drasi-index-rocksdb = { path = "../components/indexes/rocksdb", features = ["computation"] }
+drasi-index-rocksdb = { path = "../components/indexes/rocksdb" }
 drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json", "promote", "relabel", "unwind"] }
 # Integration tests run queries through the query plugin, loaded statically.
 drasi-host-sdk = { workspace = true }
