@@ -333,7 +333,7 @@
       const lost = Object.values(status.span_losses).reduce((sum, count) => sum + count, 0);
       element("health").textContent = status.span_buffer.error
         ? `Collection error: ${status.span_buffer.error}`
-        : `Native source span buffer: ${status.span_buffer.records} records / ${status.span_buffer.bytes} bytes · span losses: ${lost} · log drops: ${status.log_losses.full + status.log_losses.closed}`;
+        : `Plugin span buffer: ${status.span_buffer.records} records / ${status.span_buffer.bytes} bytes · span losses: ${lost} · log drops: ${status.log_losses.full + status.log_losses.closed}`;
       latestMetrics = metrics;
       showMetrics();
       showLogs(logs, status);
@@ -365,7 +365,7 @@
       element("no-traces").textContent = !status.config.tracing
         ? "Tracing is disabled. Business processing and independently configured metrics/logging continue."
         : status.sampling === "never"
-        ? "Sampling is disabled. Inspection metrics and native logs still update; unsampled contexts are not exported to Jaeger."
+        ? "Sampling is disabled. Inspection metrics and plugin logs still update; unsampled contexts are not exported to Jaeger."
         : "Waiting for a sampled inspected result…";
       element("error").hidden = true;
     } catch (error) {

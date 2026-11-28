@@ -314,7 +314,7 @@ async fn sql(kind: Kind, container: &str, statement: &str) -> Result<String> {
         Kind::MySql => command.args([
             "mysql",
             "-uroot",
-            "-pdrasi-test",
+            "-pplugin-test",
             "--batch",
             "--skip-column-names",
             "test",

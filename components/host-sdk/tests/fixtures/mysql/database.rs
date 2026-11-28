@@ -153,7 +153,7 @@ impl Database {
                         "-h",
                         "127.0.0.1",
                         "-uroot",
-                        "-pdrasi-test",
+                        "-pplugin-test",
                     ])
                     .output()
                     .await?;
@@ -272,7 +272,7 @@ impl Database {
                 &self.container,
                 "mysql",
                 "-uroot",
-                "-pdrasi-test",
+                "-pplugin-test",
                 "--batch",
                 "--skip-column-names",
                 "test",
