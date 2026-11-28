@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:fa9d25cfbc830b70",
+  "source_fingerprint": "fnv1a64:a350b9dee23afcbb",
   "source_files": [
     "components/computation-contracts/src/a2_bridge.rs",
     "components/computation-contracts/src/admission_messages.rs",
@@ -2094,21 +2094,21 @@
       "name": "drasi_computation_contracts::component_data::EnvelopeMessage",
       "kind": "struct",
       "file": "components/computation-contracts/src/component_data.rs",
-      "line": 155,
+      "line": 154,
       "condition": "",
       "fields": [
         {
           "name": "envelope",
           "declaration": "ChangeEnvelope",
           "variant": "",
-          "line": 158,
+          "line": 157,
           "condition": ""
         },
         {
           "name": "execution_context",
           "declaration": "ExecutionContext",
           "variant": "",
-          "line": 159,
+          "line": 158,
           "condition": ""
         }
       ]
@@ -10151,28 +10151,28 @@
       "name": "drasi_computation_contracts::telemetry::BatchTraceParent",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 93,
+      "line": 86,
       "condition": "",
       "fields": [
         {
           "name": "parent",
           "declaration": "ExecutionContext",
           "variant": "",
-          "line": 95,
+          "line": 88,
           "condition": ""
         },
         {
           "name": "links",
           "declaration": "Vec < TraceContextV1 >",
           "variant": "",
-          "line": 96,
+          "line": 89,
           "condition": ""
         },
         {
           "name": "links_truncated",
           "declaration": "bool",
           "variant": "",
-          "line": 97,
+          "line": 90,
           "condition": ""
         }
       ]
@@ -10181,70 +10181,70 @@
       "name": "drasi_computation_contracts::telemetry::ResolvedTelemetry",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 334,
+      "line": 327,
       "condition": "",
       "fields": [
         {
           "name": "profile",
           "declaration": "TelemetryProfile",
           "variant": "",
-          "line": 336,
+          "line": 329,
           "condition": ""
         },
         {
           "name": "traces",
           "declaration": "bool",
           "variant": "",
-          "line": 337,
+          "line": 330,
           "condition": ""
         },
         {
           "name": "metrics",
           "declaration": "bool",
           "variant": "",
-          "line": 338,
+          "line": 331,
           "condition": ""
         },
         {
           "name": "exclusions",
           "declaration": "Arc < [String] >",
           "variant": "",
-          "line": 339,
+          "line": 332,
           "condition": ""
         },
         {
           "name": "sampling",
           "declaration": "RootSampling",
           "variant": "",
-          "line": 340,
+          "line": 333,
           "condition": ""
         },
         {
           "name": "distributed_tracing",
           "declaration": "bool",
           "variant": "",
-          "line": 341,
+          "line": 334,
           "condition": ""
         },
         {
           "name": "native_metrics",
           "declaration": "bool",
           "variant": "",
-          "line": 342,
+          "line": 335,
           "condition": ""
         },
         {
           "name": "native_query_observations",
           "declaration": "bool",
           "variant": "",
-          "line": 343,
+          "line": 336,
           "condition": ""
         },
         {
           "name": "handled_branch",
           "declaration": "Option < HandledBranchLimits >",
           "variant": "",
-          "line": 344,
+          "line": 337,
           "condition": ""
         }
       ]
@@ -10253,7 +10253,7 @@
       "name": "drasi_computation_contracts::telemetry::Result",
       "kind": "type alias",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 65,
+      "line": 58,
       "condition": "",
       "fields": []
     },
@@ -10261,14 +10261,14 @@
       "name": "drasi_computation_contracts::telemetry::RootSampling",
       "kind": "enum",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 186,
+      "line": 179,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "SamplingRatio",
           "variant": "Ratio",
-          "line": 191,
+          "line": 184,
           "condition": ""
         }
       ]
@@ -10277,14 +10277,14 @@
       "name": "drasi_computation_contracts::telemetry::SamplingRatio",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 194,
+      "line": 187,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "f64",
           "variant": "",
-          "line": 195,
+          "line": 188,
           "condition": ""
         }
       ]
@@ -10293,35 +10293,35 @@
       "name": "drasi_computation_contracts::telemetry::TelemetryError",
       "kind": "enum",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 48,
+      "line": 41,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "String",
           "variant": "Invalid",
-          "line": 52,
+          "line": 45,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "& 'static str",
           "variant": "Unsupported",
-          "line": 54,
+          "line": 47,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "String",
           "variant": "Conflict",
-          "line": 56,
+          "line": 49,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "& 'static str",
           "variant": "Capacity",
-          "line": 58,
+          "line": 51,
           "condition": ""
         }
       ]
@@ -10330,7 +10330,7 @@
       "name": "drasi_computation_contracts::telemetry::TelemetryProfile",
       "kind": "enum",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 145,
+      "line": 138,
       "condition": "",
       "fields": []
     },
@@ -10338,28 +10338,28 @@
       "name": "drasi_computation_contracts::telemetry::TelemetryScope",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 425,
+      "line": 418,
       "condition": "",
       "fields": [
         {
           "name": "instance_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 428,
+          "line": 421,
           "condition": ""
         },
         {
           "name": "graph_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 429,
+          "line": 422,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "Option < (ComponentId , ComponentRole , ComponentSemanticKind) >",
           "variant": "",
-          "line": 430,
+          "line": 423,
           "condition": ""
         }
       ]
@@ -10368,28 +10368,28 @@
       "name": "drasi_computation_contracts::telemetry::TelemetryScopeRecord",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 433,
+      "line": 426,
       "condition": "",
       "fields": [
         {
           "name": "instance_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 436,
+          "line": 429,
           "condition": ""
         },
         {
           "name": "graph_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 437,
+          "line": 430,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "Option < (ComponentId , ComponentRole , ComponentSemanticKind) >",
           "variant": "",
-          "line": 438,
+          "line": 431,
           "condition": ""
         }
       ]
@@ -10398,70 +10398,70 @@
       "name": "drasi_computation_contracts::telemetry::TelemetrySettings",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 223,
+      "line": 216,
       "condition": "",
       "fields": [
         {
           "name": "profile",
           "declaration": "TelemetryProfile",
           "variant": "",
-          "line": 225,
+          "line": 218,
           "condition": ""
         },
         {
           "name": "traces",
           "declaration": "bool",
           "variant": "",
-          "line": 226,
+          "line": 219,
           "condition": ""
         },
         {
           "name": "metrics",
           "declaration": "bool",
           "variant": "",
-          "line": 227,
+          "line": 220,
           "condition": ""
         },
         {
           "name": "exclusions",
           "declaration": "Vec < String >",
           "variant": "",
-          "line": 228,
+          "line": 221,
           "condition": ""
         },
         {
           "name": "sampling",
           "declaration": "RootSampling",
           "variant": "",
-          "line": 229,
+          "line": 222,
           "condition": ""
         },
         {
           "name": "distributed_tracing",
           "declaration": "bool",
           "variant": "",
-          "line": 230,
+          "line": 223,
           "condition": ""
         },
         {
           "name": "native_metrics",
           "declaration": "bool",
           "variant": "",
-          "line": 231,
+          "line": 224,
           "condition": ""
         },
         {
           "name": "native_query_observations",
           "declaration": "bool",
           "variant": "",
-          "line": 232,
+          "line": 225,
           "condition": ""
         },
         {
           "name": "handled_branch",
           "declaration": "Option < HandledBranchLimits >",
           "variant": "",
-          "line": 233,
+          "line": 226,
           "condition": ""
         }
       ]
@@ -10470,21 +10470,21 @@
       "name": "drasi_computation_contracts::telemetry::TraceLinkLimits",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/mod.rs",
-      "line": 67,
+      "line": 60,
       "condition": "",
       "fields": [
         {
           "name": "max_links",
           "declaration": "usize",
           "variant": "",
-          "line": 69,
+          "line": 62,
           "condition": ""
         },
         {
           "name": "max_bytes",
           "declaration": "usize",
           "variant": "",
-          "line": 70,
+          "line": 63,
           "condition": ""
         }
       ]
@@ -10754,21 +10754,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/execution_scope.rs",
       "line": 46,
-      "condition": "cfg (feature = \"tracing-context\")",
+      "condition": "",
       "fields": [
         {
           "name": "identity",
           "declaration": "TelemetryScope",
           "variant": "",
           "line": 49,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "generation",
           "declaration": "u64",
           "variant": "",
           "line": 50,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         }
       ]
     },
@@ -10776,29 +10776,29 @@
       "name": "drasi_computation_contracts::telemetry::execution_scope::EnteredScope",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/execution_scope.rs",
-      "line": 286,
-      "condition": "cfg (feature = \"tracing-context\")",
+      "line": 277,
+      "condition": "",
       "fields": [
         {
           "name": "previous",
           "declaration": "Option < ExecutionScope >",
           "variant": "",
-          "line": 287,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "line": 278,
+          "condition": ""
         },
         {
           "name": "backend",
           "declaration": "Option < Box < dyn TraceContextGuard > >",
           "variant": "",
-          "line": 288,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "line": 279,
+          "condition": ""
         },
         {
           "name": "_dispatch",
           "declaration": "tracing :: dispatcher :: DefaultGuard",
           "variant": "",
-          "line": 289,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "line": 280,
+          "condition": ""
         }
       ]
     },
@@ -10807,70 +10807,70 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/execution_scope.rs",
       "line": 53,
-      "condition": "cfg (feature = \"tracing-context\")",
+      "condition": "",
       "fields": [
         {
           "name": "context",
           "declaration": "ExecutionContext",
           "variant": "",
           "line": 56,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "component",
           "declaration": "Option < Arc < ComponentExecutionScope > >",
           "variant": "",
           "line": 57,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "adapter",
           "declaration": "Option < Arc < dyn TraceContextAdapter > >",
           "variant": "",
           "line": 58,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "dispatch",
           "declaration": "tracing :: Dispatch",
           "variant": "",
           "line": 59,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "transport_required",
           "declaration": "bool",
           "variant": "",
           "line": 60,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "timing_transport",
           "declaration": "Option < Arc < dyn super :: HandledBranchTransport > >",
           "variant": "",
           "line": 61,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "timing_lifetime",
           "declaration": "Option < super :: TelemetryLifetime >",
           "variant": "",
           "line": 62,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "condition": ""
         },
         {
           "name": "plugin_telemetry",
           "declaration": "Option < super :: PluginTelemetry >",
           "variant": "",
           "line": 63,
-          "condition": "cfg (feature = \"tracing-context\") && cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "disabled_plugin_metrics",
           "declaration": "bool",
           "variant": "",
-          "line": 65,
-          "condition": "cfg (feature = \"tracing-context\") && cfg (feature = \"metrics-facade\")"
+          "line": 64,
+          "condition": ""
         }
       ]
     },
@@ -10878,22 +10878,22 @@
       "name": "drasi_computation_contracts::telemetry::execution_scope::ScopedExecution",
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/execution_scope.rs",
-      "line": 302,
-      "condition": "cfg (feature = \"tracing-context\")",
+      "line": 293,
+      "condition": "",
       "fields": [
         {
           "name": "scope",
           "declaration": "ExecutionScope",
           "variant": "",
-          "line": 302,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "line": 293,
+          "condition": ""
         },
         {
           "name": "future",
           "declaration": "Option < F >",
           "variant": "",
-          "line": 302,
-          "condition": "cfg (feature = \"tracing-context\")"
+          "line": 293,
+          "condition": ""
         }
       ]
     },
@@ -10902,7 +10902,7 @@
       "kind": "trait",
       "file": "components/computation-contracts/src/telemetry/execution_scope.rs",
       "line": 17,
-      "condition": "cfg (feature = \"tracing-context\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -10910,7 +10910,7 @@
       "kind": "trait",
       "file": "components/computation-contracts/src/telemetry/execution_scope.rs",
       "line": 14,
-      "condition": "cfg (feature = \"tracing-context\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -10918,21 +10918,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/facade.rs",
       "line": 65,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "recorder",
           "declaration": "Arc < dyn Recorder + Send + Sync >",
           "variant": "",
           "line": 66,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "registrations",
           "declaration": "MetricRegistrationState",
           "variant": "",
           "line": 67,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -10941,14 +10941,14 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/facade.rs",
       "line": 70,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < Context >",
           "variant": "",
           "line": 77,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -10957,35 +10957,35 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/facade.rs",
       "line": 17,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "leaf",
           "declaration": "& 'a str",
           "variant": "",
           "line": 19,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "kind",
           "declaration": "MetricKind",
           "variant": "",
           "line": 20,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "unit",
           "declaration": "MetricUnit",
           "variant": "",
           "line": 21,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "description",
           "declaration": "& 'a str",
           "variant": "",
           "line": 22,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -10994,28 +10994,28 @@
       "kind": "enum",
       "file": "components/computation-contracts/src/telemetry/facade.rs",
       "line": 25,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Counter",
           "variant": "Counter",
           "line": 28,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "0",
           "declaration": "Gauge",
           "variant": "Gauge",
           "line": 29,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "0",
           "declaration": "Histogram",
           "variant": "Histogram",
           "line": 30,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -11685,21 +11685,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/otel_completed.rs",
       "line": 29,
-      "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))",
+      "condition": "cfg (feature = \"otel-context\")",
       "fields": [
         {
           "name": "shared",
           "declaration": "Arc < Shared < P > >",
           "variant": "",
           "line": 33,
-          "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))"
+          "condition": "cfg (feature = \"otel-context\")"
         },
         {
           "name": "sampler",
           "declaration": "S",
           "variant": "",
           "line": 34,
-          "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))"
+          "condition": "cfg (feature = \"otel-context\")"
         }
       ]
     },
@@ -11708,21 +11708,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/otel_completed.rs",
       "line": 23,
-      "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))",
+      "condition": "cfg (feature = \"otel-context\")",
       "fields": [
         {
           "name": "processor",
           "declaration": "Mutex < P >",
           "variant": "",
           "line": 25,
-          "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))"
+          "condition": "cfg (feature = \"otel-context\")"
         },
         {
           "name": "closed",
           "declaration": "AtomicBool",
           "variant": "",
           "line": 26,
-          "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))"
+          "condition": "cfg (feature = \"otel-context\")"
         }
       ]
     },
@@ -11731,35 +11731,35 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/plugin.rs",
       "line": 133,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "scope",
           "declaration": "super :: TelemetryScope",
           "variant": "",
           "line": 135,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "generation",
           "declaration": "u64",
           "variant": "",
           "line": 136,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "plugin_kind",
           "declaration": "String",
           "variant": "",
           "line": 137,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "span",
           "declaration": "CompletedSpan",
           "variant": "",
           "line": 138,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -11768,7 +11768,7 @@
       "kind": "trait",
       "file": "components/computation-contracts/src/telemetry/plugin.rs",
       "line": 141,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -11776,14 +11776,14 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/plugin.rs",
       "line": 60,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < dyn PluginTelemetryBackend >",
           "variant": "",
           "line": 61,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -11792,7 +11792,7 @@
       "kind": "trait",
       "file": "components/computation-contracts/src/telemetry/plugin.rs",
       "line": 12,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -12853,7 +12853,7 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 33,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -12861,7 +12861,7 @@
       "kind": "enum",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 355,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -12869,28 +12869,28 @@
       "kind": "enum",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 259,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < ScopedCounter >",
           "variant": "Counter",
           "line": 261,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "0",
           "declaration": "Arc < ScopedGauge >",
           "variant": "Gauge",
           "line": 262,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "0",
           "declaration": "Arc < ScopedHistogram >",
           "variant": "Histogram",
           "line": 263,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -12899,42 +12899,42 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 96,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "context",
           "declaration": "Option < MetricRegistrationContext >",
           "variant": "",
           "line": 99,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "config",
           "declaration": "Arc < PluginTelemetryConfig >",
           "variant": "",
           "line": 100,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "lifetime",
           "declaration": "TelemetryLifetime",
           "variant": "",
           "line": 101,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "diagnostics",
           "declaration": "TelemetryDiagnostics",
           "variant": "",
           "line": 102,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "registrations",
           "declaration": "Mutex < Registrations >",
           "variant": "",
           "line": 103,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -12943,21 +12943,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 304,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "lifetime",
           "declaration": "TelemetryLifetime",
           "variant": "",
           "line": 306,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "diagnostics",
           "declaration": "TelemetryDiagnostics",
           "variant": "",
           "line": 307,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -12966,21 +12966,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 90,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "series",
           "declaration": "BTreeMap < Series , (PluginMetricHandle , MetricKind , MetricUnit) >",
           "variant": "",
           "line": 92,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "handles",
           "declaration": "BTreeMap < PluginMetricHandle , Instrument >",
           "variant": "",
           "line": 93,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -12989,28 +12989,28 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 318,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "raw",
           "declaration": "Counter",
           "variant": "",
           "line": 320,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "local",
           "declaration": "Mutex < u64 >",
           "variant": "",
           "line": 321,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "common",
           "declaration": "MetricOwner",
           "variant": "",
           "line": 322,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -13019,21 +13019,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 361,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "raw",
           "declaration": "Gauge",
           "variant": "",
           "line": 363,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "common",
           "declaration": "MetricOwner",
           "variant": "",
           "line": 364,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -13042,28 +13042,28 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 401,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "raw",
           "declaration": "Histogram",
           "variant": "",
           "line": 403,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "unit",
           "declaration": "MetricUnit",
           "variant": "",
           "line": 404,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "common",
           "declaration": "MetricOwner",
           "variant": "",
           "line": 405,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -13072,7 +13072,7 @@
       "kind": "trait",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 20,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13080,21 +13080,21 @@
       "kind": "struct",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 24,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": [
         {
           "name": "backend",
           "declaration": "Arc < dyn ScopedMetricBackend >",
           "variant": "",
           "line": 27,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         },
         {
           "name": "labels",
           "declaration": "Vec < (String , String) >",
           "variant": "",
           "line": 28,
-          "condition": "cfg (feature = \"metrics-facade\")"
+          "condition": ""
         }
       ]
     },
@@ -13103,7 +13103,7 @@
       "kind": "type alias",
       "file": "components/computation-contracts/src/telemetry/scoped_metrics.rs",
       "line": 88,
-      "condition": "cfg (feature = \"metrics-facade\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13141,21 +13141,21 @@
       "name": "drasi_computation_contracts::workers::WorkerCleanupError",
       "kind": "enum",
       "file": "components/computation-contracts/src/workers.rs",
-      "line": 277,
+      "line": 271,
       "condition": "",
       "fields": [
         {
           "name": "timeout",
           "declaration": "Duration",
           "variant": "TimedOut",
-          "line": 280,
+          "line": 274,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "tokio :: task :: JoinError",
           "variant": "Join",
-          "line": 282,
+          "line": 276,
           "condition": ""
         }
       ]
@@ -13164,14 +13164,14 @@
       "name": "drasi_computation_contracts::workers::WorkerCompletion",
       "kind": "enum",
       "file": "components/computation-contracts/src/workers.rs",
-      "line": 270,
+      "line": 264,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "T",
           "variant": "Completed",
-          "line": 273,
+          "line": 267,
           "condition": ""
         }
       ]
@@ -13205,21 +13205,21 @@
       "kind": "struct",
       "file": "core/src/computation/mod.rs",
       "line": 63,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "results",
           "declaration": "Vec < crate :: evaluation :: context :: QueryPartEvaluationContext >",
           "variant": "",
           "line": 64,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "future",
           "declaration": "FutureElementRef",
           "variant": "",
           "line": 65,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13228,42 +13228,42 @@
       "kind": "enum",
       "file": "core/src/computation/mod.rs",
       "line": 68,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "QueryBuilderError",
           "variant": "Build",
           "line": 71,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "0",
           "declaration": "EvaluationError",
           "variant": "Evaluation",
           "line": 73,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "0",
           "declaration": "IndexError",
           "variant": "Index",
           "line": 75,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "failure",
           "declaration": "Box < ComputationQueryError >",
           "variant": "Rollback",
           "line": 86,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "rollback",
           "declaration": "IndexError",
           "variant": "Rollback",
           "line": 88,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13272,7 +13272,7 @@
       "kind": "type alias",
       "file": "core/src/computation/mod.rs",
       "line": 92,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13280,21 +13280,21 @@
       "kind": "struct",
       "file": "core/src/computation/group_outbox.rs",
       "line": 10,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "inner",
           "declaration": "Arc < dyn OutboxWriter >",
           "variant": "",
           "line": 11,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "journal",
           "declaration": "Option < String >",
           "variant": "",
           "line": 12,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13303,7 +13303,7 @@
       "kind": "trait",
       "file": "core/src/computation/indexes.rs",
       "line": 207,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13311,70 +13311,70 @@
       "kind": "struct",
       "file": "core/src/computation/indexes.rs",
       "line": 58,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "set",
           "declaration": "IndexSet",
           "variant": "",
           "line": 63,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "domain",
           "declaration": "Option < TransactionDomain >",
           "variant": "",
           "line": 64,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "checkpoint",
           "declaration": "Option < ComputationResource < dyn CheckpointStore > >",
           "variant": "",
           "line": 65,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "outbox",
           "declaration": "Option < ComputationResource < dyn OutboxWriter > >",
           "variant": "",
           "line": 66,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "live_results",
           "declaration": "Option < ComputationResource < dyn LiveResultsWriter > >",
           "variant": "",
           "line": 67,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "identity",
           "declaration": "Arc < () >",
           "variant": "",
           "line": 68,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "cleanup",
           "declaration": "Option < Arc < dyn ComputationResourceCleanup > >",
           "variant": "",
           "line": 69,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "durability",
           "declaration": "StorageDurability",
           "variant": "",
           "line": 70,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "group_session",
           "declaration": "Option < Arc < super :: transaction_group :: GroupSession > >",
           "variant": "",
           "line": 71,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13383,21 +13383,21 @@
       "kind": "struct",
       "file": "core/src/computation/indexes.rs",
       "line": 26,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "resource",
           "declaration": "Arc < T >",
           "variant": "",
           "line": 29,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "domain",
           "declaration": "Option < TransactionDomain >",
           "variant": "",
           "line": 30,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13406,7 +13406,7 @@
       "kind": "trait",
       "file": "core/src/computation/indexes.rs",
       "line": 241,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13414,7 +13414,7 @@
       "kind": "struct",
       "file": "core/src/computation/indexes.rs",
       "line": 254,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13422,14 +13422,14 @@
       "kind": "struct",
       "file": "core/src/computation/io_scope.rs",
       "line": 202,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Vec < IndexError >",
           "variant": "",
           "line": 203,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13438,28 +13438,28 @@
       "kind": "struct",
       "file": "core/src/computation/io_scope.rs",
       "line": 69,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "cancelled",
           "declaration": "Arc < AtomicBool >",
           "variant": "",
           "line": 73,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "work",
           "declaration": "Mutex < Work >",
           "variant": "",
           "line": 74,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "shutdown_lock",
           "declaration": "tokio :: sync :: Mutex < () >",
           "variant": "",
           "line": 75,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13468,21 +13468,21 @@
       "kind": "struct",
       "file": "core/src/computation/io_scope.rs",
       "line": 181,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "scope",
           "declaration": "& 'a BlockingScope",
           "variant": "",
           "line": 182,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "jobs",
           "declaration": "Vec < Job >",
           "variant": "",
           "line": 183,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13491,7 +13491,7 @@
       "kind": "type alias",
       "file": "core/src/computation/io_scope.rs",
       "line": 28,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13499,14 +13499,14 @@
       "kind": "enum",
       "file": "core/src/computation/io_scope.rs",
       "line": 30,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "String",
           "variant": "Poisoned",
           "line": 33,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13515,21 +13515,21 @@
       "kind": "struct",
       "file": "core/src/computation/io_scope.rs",
       "line": 38,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "jobs",
           "declaration": "Vec < Job >",
           "variant": "",
           "line": 40,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "failures",
           "declaration": "Vec < IndexError >",
           "variant": "",
           "line": 41,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13538,7 +13538,7 @@
       "kind": "trait",
       "file": "core/src/computation/observation.rs",
       "line": 22,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13546,7 +13546,7 @@
       "kind": "trait",
       "file": "core/src/computation/observation.rs",
       "line": 12,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13554,7 +13554,7 @@
       "kind": "enum",
       "file": "core/src/computation/observation.rs",
       "line": 6,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13562,49 +13562,49 @@
       "kind": "struct",
       "file": "core/src/computation/operation.rs",
       "line": 116,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "observer",
           "declaration": "std :: sync :: RwLock < Option < Arc < dyn super :: QueryObserver > > >",
           "variant": "",
           "line": 124,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "resources",
           "declaration": "ComputationIndexes",
           "variant": "",
           "line": 125,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "lock",
           "declaration": "Arc < tokio :: sync :: Mutex < () > >",
           "variant": "",
           "line": 126,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "retirement",
           "declaration": "Mutex < Weak < RetirementGate > >",
           "variant": "",
           "line": 127,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "recovery_required",
           "declaration": "AtomicBool",
           "variant": "",
           "line": 128,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "atomic",
           "declaration": "bool",
           "variant": "",
           "line": 129,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13613,28 +13613,28 @@
       "kind": "struct",
       "file": "core/src/computation/operation.rs",
       "line": 401,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "owner",
           "declaration": "Arc < ComputationTransaction >",
           "variant": "",
           "line": 404,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "_gate",
           "declaration": "Arc < RetirementGate >",
           "variant": "",
           "line": 405,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "resolved",
           "declaration": "bool",
           "variant": "",
           "line": 406,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13643,28 +13643,28 @@
       "kind": "struct",
       "file": "core/src/computation/operation.rs",
       "line": 25,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "resources",
           "declaration": "& 'a ComputationIndexes",
           "variant": "",
           "line": 26,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "recovery_required",
           "declaration": "& 'a AtomicBool",
           "variant": "",
           "line": 27,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "completed",
           "declaration": "bool",
           "variant": "",
           "line": 28,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13673,7 +13673,7 @@
       "kind": "type alias",
       "file": "core/src/computation/operation.rs",
       "line": 392,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13681,35 +13681,35 @@
       "kind": "struct",
       "file": "core/src/computation/query_adapter.rs",
       "line": 32,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "observer",
           "declaration": "Option < Arc < dyn super :: QueryObserver > >",
           "variant": "",
           "line": 38,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "inner",
           "declaration": "QueryEvaluator",
           "variant": "",
           "line": 39,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "transaction",
           "declaration": "Arc < ComputationTransaction >",
           "variant": "",
           "line": 40,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "scheduling",
           "declaration": "Arc < dyn FutureQueue >",
           "variant": "",
           "line": 41,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13718,28 +13718,28 @@
       "kind": "struct",
       "file": "core/src/computation/query_adapter.rs",
       "line": 44,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "changes",
           "declaration": "Vec < SourceChange >",
           "variant": "",
           "line": 47,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "ordering",
           "declaration": "ChangeOrdering",
           "variant": "",
           "line": 48,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "input_scope",
           "declaration": "Option < crate :: ComponentId >",
           "variant": "",
           "line": 49,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13748,21 +13748,21 @@
       "kind": "struct",
       "file": "core/src/computation/query_adapter.rs",
       "line": 157,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "transaction",
           "declaration": "Weak < ComputationTransaction >",
           "variant": "",
           "line": 158,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "queue",
           "declaration": "Arc < dyn FutureQueue >",
           "variant": "",
           "line": 159,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13771,21 +13771,21 @@
       "kind": "struct",
       "file": "core/src/computation/scoped_index.rs",
       "line": 38,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "inner",
           "declaration": "Arc < T >",
           "variant": "",
           "line": 39,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "work",
           "declaration": "Arc < BlockingScope >",
           "variant": "",
           "line": 40,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13794,21 +13794,21 @@
       "kind": "struct",
       "file": "core/src/computation/transaction.rs",
       "line": 59,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "domain",
           "declaration": "TransactionDomain",
           "variant": "",
           "line": 63,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "bundle",
           "declaration": "Arc < () >",
           "variant": "",
           "line": 64,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13817,21 +13817,21 @@
       "kind": "struct",
       "file": "core/src/computation/transaction.rs",
       "line": 19,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "identity",
           "declaration": "Arc < () >",
           "variant": "",
           "line": 26,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "session",
           "declaration": "Arc < dyn SessionControl >",
           "variant": "",
           "line": 27,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13840,21 +13840,21 @@
       "kind": "struct",
       "file": "core/src/computation/transaction_group.rs",
       "line": 384,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "_gate",
           "declaration": "OwnedMutexGuard < () >",
           "variant": "",
           "line": 385,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "committed",
           "declaration": "bool",
           "variant": "",
           "line": 386,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13863,14 +13863,14 @@
       "kind": "struct",
       "file": "core/src/computation/transaction_group.rs",
       "line": 98,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "group",
           "declaration": "Arc < Group >",
           "variant": "",
           "line": 109,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13879,49 +13879,49 @@
       "kind": "struct",
       "file": "core/src/computation/transaction_group.rs",
       "line": 55,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "resources",
           "declaration": "ComputationIndexes",
           "variant": "",
           "line": 56,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "gate",
           "declaration": "Arc < tokio :: sync :: Mutex < () > >",
           "variant": "",
           "line": 57,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "closed",
           "declaration": "AtomicBool",
           "variant": "",
           "line": 58,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "changed",
           "declaration": "tokio :: sync :: Notify",
           "variant": "",
           "line": 59,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "members",
           "declaration": "Mutex < Members >",
           "variant": "",
           "line": 60,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "retirement",
           "declaration": "Mutex < Weak < RetirementGate > >",
           "variant": "",
           "line": 61,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13930,35 +13930,35 @@
       "kind": "struct",
       "file": "core/src/computation/transaction_group.rs",
       "line": 377,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "group",
           "declaration": "Arc < Group >",
           "variant": "",
           "line": 378,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "closed",
           "declaration": "AtomicBool",
           "variant": "",
           "line": 379,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "active",
           "declaration": "Mutex < Option < ActiveOperation > >",
           "variant": "",
           "line": 380,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "mutations",
           "declaration": "tokio :: sync :: Mutex < Vec < Box < dyn TransactionGroupMutation > > >",
           "variant": "",
           "line": 381,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13967,21 +13967,21 @@
       "kind": "struct",
       "file": "core/src/computation/transaction_group.rs",
       "line": 47,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "processor",
           "declaration": "Weak < GroupSession >",
           "variant": "",
           "line": 49,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "journals",
           "declaration": "BTreeMap < String , Weak < GroupSession > >",
           "variant": "",
           "line": 50,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -13990,7 +13990,7 @@
       "kind": "type alias",
       "file": "core/src/computation/transaction_group.rs",
       "line": 53,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -13998,14 +13998,14 @@
       "kind": "struct",
       "file": "core/src/computation/transaction_group.rs",
       "line": 206,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "session",
           "declaration": "& 'a GroupSession",
           "variant": "",
           "line": 208,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -14014,14 +14014,14 @@
       "kind": "enum",
       "file": "core/src/computation/transaction_group.rs",
       "line": 21,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "String",
           "variant": "JournalInUse",
           "line": 30,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -14030,7 +14030,7 @@
       "kind": "trait",
       "file": "core/src/computation/transaction_group.rs",
       "line": 190,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": []
     },
     {
@@ -14038,28 +14038,28 @@
       "kind": "struct",
       "file": "core/src/computation/transaction_group.rs",
       "line": 112,
-      "condition": "cfg (feature = \"computation\")",
+      "condition": "",
       "fields": [
         {
           "name": "group",
           "declaration": "Arc < Group >",
           "variant": "",
           "line": 120,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "_gate",
           "declaration": "Arc < RetirementGate >",
           "variant": "",
           "line": 121,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         },
         {
           "name": "resolved",
           "declaration": "bool",
           "variant": "",
           "line": 122,
-          "condition": "cfg (feature = \"computation\")"
+          "condition": ""
         }
       ]
     },
@@ -51212,7 +51212,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 158,
+      "line": 157,
       "condition": ""
     },
     {
@@ -51222,7 +51222,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 159,
+      "line": 158,
       "condition": ""
     },
     {
@@ -57062,7 +57062,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 95,
+      "line": 88,
       "condition": ""
     },
     {
@@ -57072,7 +57072,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 96,
+      "line": 89,
       "condition": ""
     },
     {
@@ -57082,7 +57082,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 340,
+      "line": 333,
       "condition": ""
     },
     {
@@ -57092,7 +57092,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 336,
+      "line": 329,
       "condition": ""
     },
     {
@@ -57102,7 +57102,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 344,
+      "line": 337,
       "condition": ""
     },
     {
@@ -57112,7 +57112,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "shared strong",
-      "line": 339,
+      "line": 332,
       "condition": ""
     },
     {
@@ -57122,7 +57122,7 @@
       "variant": "Ratio",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 191,
+      "line": 184,
       "condition": ""
     },
     {
@@ -57132,7 +57132,7 @@
       "variant": "Conflict",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 56,
+      "line": 49,
       "condition": ""
     },
     {
@@ -57142,7 +57142,7 @@
       "variant": "Invalid",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 52,
+      "line": 45,
       "condition": ""
     },
     {
@@ -57152,7 +57152,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 430,
+      "line": 423,
       "condition": ""
     },
     {
@@ -57162,7 +57162,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 430,
+      "line": 423,
       "condition": ""
     },
     {
@@ -57172,7 +57172,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 430,
+      "line": 423,
       "condition": ""
     },
     {
@@ -57182,7 +57182,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 438,
+      "line": 431,
       "condition": ""
     },
     {
@@ -57192,7 +57192,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 438,
+      "line": 431,
       "condition": ""
     },
     {
@@ -57202,7 +57202,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 438,
+      "line": 431,
       "condition": ""
     },
     {
@@ -57212,7 +57212,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 229,
+      "line": 222,
       "condition": ""
     },
     {
@@ -57222,7 +57222,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 225,
+      "line": 218,
       "condition": ""
     },
     {
@@ -57232,7 +57232,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 233,
+      "line": 226,
       "condition": ""
     },
     {
@@ -57242,7 +57242,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 228,
+      "line": 221,
       "condition": ""
     },
     {
@@ -57333,7 +57333,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 49,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::EnteredScope",
@@ -57342,8 +57342,8 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 287,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "line": 278,
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::EnteredScope",
@@ -57352,8 +57352,8 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / owned box / trait object; concrete implementation erased",
-      "line": 288,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "line": 279,
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::EnteredScope",
@@ -57362,8 +57362,8 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 289,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "line": 280,
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ExecutionScope",
@@ -57373,7 +57373,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 56,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ExecutionScope",
@@ -57383,7 +57383,7 @@
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
       "line": 57,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ExecutionScope",
@@ -57393,7 +57393,7 @@
       "cardinality": "0..1",
       "relationship": "Option / shared strong / trait object; concrete implementation erased",
       "line": 58,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ExecutionScope",
@@ -57403,7 +57403,7 @@
       "cardinality": "0..1",
       "relationship": "Option / shared strong / trait object; concrete implementation erased",
       "line": 61,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ExecutionScope",
@@ -57413,7 +57413,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 62,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ExecutionScope",
@@ -57423,7 +57423,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 63,
-      "condition": "cfg (feature = \"tracing-context\") && cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ExecutionScope",
@@ -57433,7 +57433,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 59,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::execution_scope::ScopedExecution",
@@ -57442,8 +57442,8 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 302,
-      "condition": "cfg (feature = \"tracing-context\")"
+      "line": 293,
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::Context",
@@ -57453,7 +57453,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 67,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::Context",
@@ -57463,7 +57463,7 @@
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 66,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::MetricRegistrationContext",
@@ -57473,7 +57473,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 77,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::PluginMetricDefinition",
@@ -57483,7 +57483,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 20,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::PluginMetricDefinition",
@@ -57493,7 +57493,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 21,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::RegisteredMetric",
@@ -57503,7 +57503,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 28,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::RegisteredMetric",
@@ -57513,7 +57513,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 29,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::facade::RegisteredMetric",
@@ -57523,7 +57523,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 30,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::handled_branch::HandledBranchContext",
@@ -57723,7 +57723,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 33,
-      "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))"
+      "condition": "cfg (feature = \"otel-context\")"
     },
     {
       "from": "drasi_computation_contracts::telemetry::otel_completed::Shared",
@@ -57733,7 +57733,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 26,
-      "condition": "cfg (all (feature = \"otel-context\" , feature = \"metrics-facade\"))"
+      "condition": "cfg (feature = \"otel-context\")"
     },
     {
       "from": "drasi_computation_contracts::telemetry::plugin::CollectedSpan",
@@ -57743,7 +57743,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 135,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::plugin::CollectedSpan",
@@ -57753,7 +57753,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 138,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::plugin::CollectedSpan",
@@ -57763,7 +57763,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 137,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::plugin::PluginTelemetry",
@@ -57773,7 +57773,7 @@
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 61,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::query::QueryObservationEvent",
@@ -58503,7 +58503,7 @@
       "cardinality": "0..1",
       "relationship": "shared strong",
       "line": 261,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Instrument",
@@ -58513,7 +58513,7 @@
       "cardinality": "0..1",
       "relationship": "shared strong",
       "line": 262,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Instrument",
@@ -58523,7 +58523,7 @@
       "cardinality": "0..1",
       "relationship": "shared strong",
       "line": 263,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding",
@@ -58533,7 +58533,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 99,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding",
@@ -58543,7 +58543,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 102,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding",
@@ -58553,7 +58553,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 101,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding",
@@ -58563,7 +58563,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 100,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding",
@@ -58573,7 +58573,7 @@
       "cardinality": "1",
       "relationship": "Mutex",
       "line": 103,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::MetricOwner",
@@ -58583,7 +58583,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 307,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::MetricOwner",
@@ -58593,7 +58593,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 306,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58603,7 +58603,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
       "line": 92,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58613,7 +58613,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
       "line": 92,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58623,7 +58623,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
       "line": 93,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58633,7 +58633,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
       "line": 92,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58643,7 +58643,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
       "line": 93,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58653,7 +58653,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries / alias drasi_computation_contracts::telemetry::scoped_metrics::Series",
       "line": 92,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58663,7 +58663,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries / alias drasi_computation_contracts::telemetry::scoped_metrics::Series / Vec entries",
       "line": 92,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::Registrations",
@@ -58673,7 +58673,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries / alias drasi_computation_contracts::telemetry::scoped_metrics::Series / Vec entries",
       "line": 92,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedCounter",
@@ -58683,7 +58683,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 322,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedCounter",
@@ -58693,7 +58693,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 320,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedGauge",
@@ -58703,7 +58703,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 364,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedGauge",
@@ -58713,7 +58713,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 363,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedHistogram",
@@ -58723,7 +58723,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 404,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedHistogram",
@@ -58733,7 +58733,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 405,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedHistogram",
@@ -58743,7 +58743,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 403,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricEmitter",
@@ -58753,7 +58753,7 @@
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 27,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricEmitter",
@@ -58763,7 +58763,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries",
       "line": 28,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricEmitter",
@@ -58773,7 +58773,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries",
       "line": 28,
-      "condition": "cfg (feature = \"metrics-facade\")"
+      "condition": ""
     },
     {
       "from": "drasi_computation_contracts::workers::Observed",
@@ -58792,7 +58792,7 @@
       "variant": "TimedOut",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 280,
+      "line": 274,
       "condition": ""
     },
     {
@@ -58802,7 +58802,7 @@
       "variant": "Join",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 282,
+      "line": 276,
       "condition": ""
     },
     {
@@ -58823,7 +58823,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 65,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::ComputationFutureResult",
@@ -58833,7 +58833,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries",
       "line": 64,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::ComputationQueryError",
@@ -58843,7 +58843,7 @@
       "cardinality": "0..1",
       "relationship": "owned box",
       "line": 86,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::ComputationQueryError",
@@ -58853,7 +58853,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 71,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::ComputationQueryError",
@@ -58863,7 +58863,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 73,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::ComputationQueryError",
@@ -58873,7 +58873,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 75,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::ComputationQueryError",
@@ -58883,7 +58883,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 88,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::group_outbox::GroupOutbox",
@@ -58893,7 +58893,7 @@
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 11,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::group_outbox::GroupOutbox",
@@ -58903,7 +58903,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 12,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58913,7 +58913,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 65,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58923,7 +58923,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 67,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58933,7 +58933,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 66,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58943,7 +58943,7 @@
       "cardinality": "0..1",
       "relationship": "Option / shared strong / trait object; concrete implementation erased",
       "line": 69,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58953,7 +58953,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 64,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58963,7 +58963,7 @@
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
       "line": 71,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58973,7 +58973,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 70,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationIndexes",
@@ -58983,7 +58983,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 63,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::indexes::ComputationResource",
@@ -58993,7 +58993,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 30,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::BlockingFailures",
@@ -59003,7 +59003,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries",
       "line": 203,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::BlockingScope",
@@ -59013,7 +59013,7 @@
       "cardinality": "1",
       "relationship": "Mutex",
       "line": 74,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::BlockingScope",
@@ -59023,7 +59023,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 73,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::CleanupPass",
@@ -59033,7 +59033,7 @@
       "cardinality": "1",
       "relationship": "borrow",
       "line": 182,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::CleanupPass",
@@ -59043,7 +59043,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries / alias drasi_core::computation::io_scope::Job / task/future/callback handle; captures and output not inferred",
       "line": 183,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::ScopeError",
@@ -59053,7 +59053,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 33,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::Work",
@@ -59063,7 +59063,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries",
       "line": 41,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::io_scope::Work",
@@ -59073,7 +59073,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries / alias drasi_core::computation::io_scope::Job / task/future/callback handle; captures and output not inferred",
       "line": 40,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::ComputationTransaction",
@@ -59083,7 +59083,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 125,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::ComputationTransaction",
@@ -59093,7 +59093,7 @@
       "cardinality": "0..1",
       "relationship": "RwLock / Option / shared strong / trait object; concrete implementation erased",
       "line": 124,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::ComputationTransaction",
@@ -59103,7 +59103,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 128,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::ComputationTransaction",
@@ -59113,7 +59113,7 @@
       "cardinality": "0..1",
       "relationship": "Mutex / weak live target / alias drasi_core::computation::operation::RetirementGate / Mutex / Option",
       "line": 127,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::ComputationTransactionRetirement",
@@ -59123,7 +59123,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 404,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::ComputationTransactionRetirement",
@@ -59133,7 +59133,7 @@
       "cardinality": "0..1",
       "relationship": "shared strong / alias drasi_core::computation::operation::RetirementGate / Mutex / Option",
       "line": 405,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::PendingOperation",
@@ -59143,7 +59143,7 @@
       "cardinality": "1",
       "relationship": "borrow",
       "line": 26,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::operation::PendingOperation",
@@ -59153,7 +59153,7 @@
       "cardinality": "1",
       "relationship": "borrow",
       "line": 27,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::ComputationQuery",
@@ -59163,7 +59163,7 @@
       "cardinality": "0..1",
       "relationship": "Option / shared strong / trait object; concrete implementation erased",
       "line": 38,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::ComputationQuery",
@@ -59173,7 +59173,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 40,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::ComputationQuery",
@@ -59183,7 +59183,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 39,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::ComputationQuery",
@@ -59193,7 +59193,7 @@
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 41,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::QueryInputBatch",
@@ -59203,7 +59203,7 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 49,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::QueryInputBatch",
@@ -59213,7 +59213,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 48,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::QueryInputBatch",
@@ -59223,7 +59223,7 @@
       "cardinality": "0..*",
       "relationship": "Vec entries",
       "line": 47,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::ScheduledQueue",
@@ -59233,7 +59233,7 @@
       "cardinality": "0..1",
       "relationship": "weak live target",
       "line": 158,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::query_adapter::ScheduledQueue",
@@ -59243,7 +59243,7 @@
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 159,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::scoped_index::ScopedIndex",
@@ -59253,7 +59253,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 40,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction::AtomicResultTransaction",
@@ -59263,7 +59263,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 63,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction::TransactionDomain",
@@ -59273,7 +59273,7 @@
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 27,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::ActiveOperation",
@@ -59283,7 +59283,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 385,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::ComputationTransactionGroup",
@@ -59293,7 +59293,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 109,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Group",
@@ -59303,7 +59303,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 56,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Group",
@@ -59313,7 +59313,7 @@
       "cardinality": "1",
       "relationship": "Mutex",
       "line": 60,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Group",
@@ -59323,7 +59323,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 58,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Group",
@@ -59333,7 +59333,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 59,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Group",
@@ -59343,7 +59343,7 @@
       "cardinality": "0..1",
       "relationship": "Mutex / weak live target / alias drasi_core::computation::transaction_group::RetirementGate / Mutex / Option",
       "line": 61,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::GroupSession",
@@ -59353,7 +59353,7 @@
       "cardinality": "0..1",
       "relationship": "Mutex / Option",
       "line": 380,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::GroupSession",
@@ -59363,7 +59363,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 378,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::GroupSession",
@@ -59373,7 +59373,7 @@
       "cardinality": "0..*",
       "relationship": "Mutex / Vec entries / owned box / trait object; concrete implementation erased",
       "line": 381,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::GroupSession",
@@ -59383,7 +59383,7 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 379,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Members",
@@ -59393,7 +59393,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries / weak live target",
       "line": 50,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Members",
@@ -59403,7 +59403,7 @@
       "cardinality": "0..1",
       "relationship": "weak live target",
       "line": 49,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::Members",
@@ -59413,7 +59413,7 @@
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
       "line": 50,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::TransactionGroupContext",
@@ -59423,7 +59423,7 @@
       "cardinality": "1",
       "relationship": "borrow",
       "line": 208,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::TransactionGroupError",
@@ -59433,7 +59433,7 @@
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 30,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::TransactionGroupRetirement",
@@ -59443,7 +59443,7 @@
       "cardinality": "1",
       "relationship": "shared strong",
       "line": 120,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::computation::transaction_group::TransactionGroupRetirement",
@@ -59453,7 +59453,7 @@
       "cardinality": "0..1",
       "relationship": "shared strong / alias drasi_core::computation::transaction_group::RetirementGate / Mutex / Option",
       "line": 121,
-      "condition": "cfg (feature = \"computation\")"
+      "condition": ""
     },
     {
       "from": "drasi_core::evaluation::context::ChangeContext",
@@ -90507,7 +90507,7 @@
     },
     {
       "name": "drasi_computation_contracts::component_data",
-      "code_lines": 134,
+      "code_lines": 133,
       "types": 6,
       "files": [
         "components/computation-contracts/src/component_data.rs"
@@ -90915,7 +90915,7 @@
     },
     {
       "name": "drasi_computation_contracts::telemetry",
-      "code_lines": 448,
+      "code_lines": 441,
       "types": 11,
       "files": [
         "components/computation-contracts/src/telemetry/mod.rs"
@@ -90939,7 +90939,7 @@
     },
     {
       "name": "drasi_computation_contracts::telemetry::execution_scope",
-      "code_lines": 275,
+      "code_lines": 266,
       "types": 6,
       "files": [
         "components/computation-contracts/src/telemetry/execution_scope.rs"
@@ -90987,7 +90987,7 @@
     },
     {
       "name": "drasi_computation_contracts::telemetry::plugin",
-      "code_lines": 150,
+      "code_lines": 149,
       "types": 4,
       "files": [
         "components/computation-contracts/src/telemetry/plugin.rs"
@@ -91027,7 +91027,7 @@
     },
     {
       "name": "drasi_computation_contracts::workers",
-      "code_lines": 294,
+      "code_lines": 288,
       "types": 6,
       "files": [
         "components/computation-contracts/src/workers.rs"
@@ -91035,7 +91035,7 @@
     },
     {
       "name": "drasi_core",
-      "code_lines": 12,
+      "code_lines": 11,
       "types": 0,
       "files": [
         "core/src/lib.rs"

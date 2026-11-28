@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1609 named types**. Source fingerprint: `fnv1a64:fa9d25cfbc830b70`.
+Generated from **419 source files**; **1609 named types**. Source fingerprint: `fnv1a64:a350b9dee23afcbb`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -391,7 +391,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_computation_contracts::codec::Metadata` — struct; [source](../../components/computation-contracts/src/codec.rs#L284).
 - `drasi_computation_contracts::codec::Operation` — enum; [source](../../components/computation-contracts/src/codec.rs#L382).
 - `drasi_computation_contracts::codec::Value` — enum; [source](../../components/computation-contracts/src/codec.rs#L468).
-- `drasi_computation_contracts::component_data::EnvelopeMessage` — struct; [source](../../components/computation-contracts/src/component_data.rs#L155).
+- `drasi_computation_contracts::component_data::EnvelopeMessage` — struct; [source](../../components/computation-contracts/src/component_data.rs#L154).
 - `drasi_computation_contracts::component_data::InputEnvelope` — struct; [source](../../components/computation-contracts/src/component_data.rs#L103).
 - `drasi_computation_contracts::component_data::OutputEnvelope` — struct; [source](../../components/computation-contracts/src/component_data.rs#L111).
 - `drasi_computation_contracts::component_data::SinkBatching` — struct; [source](../../components/computation-contracts/src/component_data.rs#L34).
@@ -681,17 +681,17 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_computation_contracts::source_transaction::StoredOperation` — enum; [source](../../components/computation-contracts/src/source_transaction.rs#L284).
 - `drasi_computation_contracts::source_transaction::StoredRecord` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L292).
 - `drasi_computation_contracts::source_transaction::TransactionContext` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L57).
-- `drasi_computation_contracts::telemetry::BatchTraceParent` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L93).
-- `drasi_computation_contracts::telemetry::ResolvedTelemetry` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L334).
-- `drasi_computation_contracts::telemetry::Result` — type alias; [source](../../components/computation-contracts/src/telemetry/mod.rs#L65).
-- `drasi_computation_contracts::telemetry::RootSampling` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L186).
-- `drasi_computation_contracts::telemetry::SamplingRatio` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L194).
-- `drasi_computation_contracts::telemetry::TelemetryError` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L48).
-- `drasi_computation_contracts::telemetry::TelemetryProfile` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L145).
-- `drasi_computation_contracts::telemetry::TelemetryScope` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L425).
-- `drasi_computation_contracts::telemetry::TelemetryScopeRecord` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L433).
-- `drasi_computation_contracts::telemetry::TelemetrySettings` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L223).
-- `drasi_computation_contracts::telemetry::TraceLinkLimits` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L67).
+- `drasi_computation_contracts::telemetry::BatchTraceParent` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L86).
+- `drasi_computation_contracts::telemetry::ResolvedTelemetry` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L327).
+- `drasi_computation_contracts::telemetry::Result` — type alias; [source](../../components/computation-contracts/src/telemetry/mod.rs#L58).
+- `drasi_computation_contracts::telemetry::RootSampling` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L179).
+- `drasi_computation_contracts::telemetry::SamplingRatio` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L187).
+- `drasi_computation_contracts::telemetry::TelemetryError` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L41).
+- `drasi_computation_contracts::telemetry::TelemetryProfile` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L138).
+- `drasi_computation_contracts::telemetry::TelemetryScope` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L418).
+- `drasi_computation_contracts::telemetry::TelemetryScopeRecord` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L426).
+- `drasi_computation_contracts::telemetry::TelemetrySettings` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L216).
+- `drasi_computation_contracts::telemetry::TraceLinkLimits` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L60).
 - `drasi_computation_contracts::telemetry::catalogue::MetricDefinition` — struct; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L111).
 - `drasi_computation_contracts::telemetry::catalogue::MetricKind` — enum; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L14).
 - `drasi_computation_contracts::telemetry::catalogue::MetricUnit` — enum; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L21).
@@ -701,16 +701,16 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_computation_contracts::telemetry::execution::ExecutionContextRecord` — struct; [source](../../components/computation-contracts/src/telemetry/execution.rs#L194).
 - `drasi_computation_contracts::telemetry::execution::TraceContextFields` — struct; [source](../../components/computation-contracts/src/telemetry/execution.rs#L22).
 - `drasi_computation_contracts::telemetry::execution::TraceContextV1` — struct; [source](../../components/computation-contracts/src/telemetry/execution.rs#L12).
-- `drasi_computation_contracts::telemetry::execution_scope::ComponentExecutionScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L46); conditional: `cfg (feature = "tracing-context")`.
-- `drasi_computation_contracts::telemetry::execution_scope::EnteredScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L286); conditional: `cfg (feature = "tracing-context")`.
-- `drasi_computation_contracts::telemetry::execution_scope::ExecutionScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L53); conditional: `cfg (feature = "tracing-context")`.
-- `drasi_computation_contracts::telemetry::execution_scope::ScopedExecution` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L302); conditional: `cfg (feature = "tracing-context")`.
-- `drasi_computation_contracts::telemetry::execution_scope::TraceContextAdapter` — trait; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L17); conditional: `cfg (feature = "tracing-context")`.
-- `drasi_computation_contracts::telemetry::execution_scope::TraceContextGuard` — trait; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L14); conditional: `cfg (feature = "tracing-context")`.
-- `drasi_computation_contracts::telemetry::facade::Context` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L65); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::facade::MetricRegistrationContext` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L70); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::facade::PluginMetricDefinition` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L17); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::facade::RegisteredMetric` — enum; [source](../../components/computation-contracts/src/telemetry/facade.rs#L25); conditional: `cfg (feature = "metrics-facade")`.
+- `drasi_computation_contracts::telemetry::execution_scope::ComponentExecutionScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L46).
+- `drasi_computation_contracts::telemetry::execution_scope::EnteredScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L277).
+- `drasi_computation_contracts::telemetry::execution_scope::ExecutionScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L53).
+- `drasi_computation_contracts::telemetry::execution_scope::ScopedExecution` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L293).
+- `drasi_computation_contracts::telemetry::execution_scope::TraceContextAdapter` — trait; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L17).
+- `drasi_computation_contracts::telemetry::execution_scope::TraceContextGuard` — trait; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L14).
+- `drasi_computation_contracts::telemetry::facade::Context` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L65).
+- `drasi_computation_contracts::telemetry::facade::MetricRegistrationContext` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L70).
+- `drasi_computation_contracts::telemetry::facade::PluginMetricDefinition` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L17).
+- `drasi_computation_contracts::telemetry::facade::RegisteredMetric` — enum; [source](../../components/computation-contracts/src/telemetry/facade.rs#L25).
 - `drasi_computation_contracts::telemetry::handled_branch::Branch` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L160).
 - `drasi_computation_contracts::telemetry::handled_branch::HandledBranchContext` — enum; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L66).
 - `drasi_computation_contracts::telemetry::handled_branch::HandledBranchDiagnostics` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L133).
@@ -737,12 +737,12 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_computation_contracts::telemetry::otel::OpenTelemetryContextAdapter` — struct; [source](../../components/computation-contracts/src/telemetry/otel.rs#L21); conditional: `cfg (feature = "otel-context")`.
 - `drasi_computation_contracts::telemetry::otel::OperationSampling` — struct; [source](../../components/computation-contracts/src/telemetry/otel.rs#L26); conditional: `cfg (feature = "otel-context")`.
 - `drasi_computation_contracts::telemetry::otel::TelemetrySampler` — struct; [source](../../components/computation-contracts/src/telemetry/otel.rs#L32); conditional: `cfg (feature = "otel-context")`.
-- `drasi_computation_contracts::telemetry::otel_completed::OpenTelemetrySpanProcessor` — struct; [source](../../components/computation-contracts/src/telemetry/otel_completed.rs#L29); conditional: `cfg (all (feature = "otel-context" , feature = "metrics-facade"))`.
-- `drasi_computation_contracts::telemetry::otel_completed::Shared` — struct; [source](../../components/computation-contracts/src/telemetry/otel_completed.rs#L23); conditional: `cfg (all (feature = "otel-context" , feature = "metrics-facade"))`.
-- `drasi_computation_contracts::telemetry::plugin::CollectedSpan` — struct; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L133); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::plugin::CompletedSpanProcessor` — trait; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L141); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::plugin::PluginTelemetry` — struct; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L60); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::plugin::PluginTelemetryBackend` — trait; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L12); conditional: `cfg (feature = "metrics-facade")`.
+- `drasi_computation_contracts::telemetry::otel_completed::OpenTelemetrySpanProcessor` — struct; [source](../../components/computation-contracts/src/telemetry/otel_completed.rs#L29); conditional: `cfg (feature = "otel-context")`.
+- `drasi_computation_contracts::telemetry::otel_completed::Shared` — struct; [source](../../components/computation-contracts/src/telemetry/otel_completed.rs#L23); conditional: `cfg (feature = "otel-context")`.
+- `drasi_computation_contracts::telemetry::plugin::CollectedSpan` — struct; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L133).
+- `drasi_computation_contracts::telemetry::plugin::CompletedSpanProcessor` — trait; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L141).
+- `drasi_computation_contracts::telemetry::plugin::PluginTelemetry` — struct; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L60).
+- `drasi_computation_contracts::telemetry::plugin::PluginTelemetryBackend` — trait; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L12).
 - `drasi_computation_contracts::telemetry::query::QueryObservation` — trait; [source](../../components/computation-contracts/src/telemetry/query.rs#L123).
 - `drasi_computation_contracts::telemetry::query::QueryObservationEvent` — enum; [source](../../components/computation-contracts/src/telemetry/query.rs#L84).
 - `drasi_computation_contracts::telemetry::query::QueryObservationKind` — enum; [source](../../components/computation-contracts/src/telemetry/query.rs#L16).
@@ -778,62 +778,62 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_computation_contracts::telemetry::registration::Registrations` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L278).
 - `drasi_computation_contracts::telemetry::registration::Schema` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L265).
 - `drasi_computation_contracts::telemetry::registration::Series` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L272).
-- `drasi_computation_contracts::telemetry::scoped_metrics::<local@33>::Disabled` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L33); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::GaugeOperation` — enum; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L355); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::Instrument` — enum; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L259); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L96); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::MetricOwner` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L304); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::Registrations` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L90); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedCounter` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L318); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedGauge` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L361); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedHistogram` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L401); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricBackend` — trait; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L20); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricEmitter` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L24); conditional: `cfg (feature = "metrics-facade")`.
-- `drasi_computation_contracts::telemetry::scoped_metrics::Series` — type alias; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L88); conditional: `cfg (feature = "metrics-facade")`.
+- `drasi_computation_contracts::telemetry::scoped_metrics::<local@33>::Disabled` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L33).
+- `drasi_computation_contracts::telemetry::scoped_metrics::GaugeOperation` — enum; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L355).
+- `drasi_computation_contracts::telemetry::scoped_metrics::Instrument` — enum; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L259).
+- `drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L96).
+- `drasi_computation_contracts::telemetry::scoped_metrics::MetricOwner` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L304).
+- `drasi_computation_contracts::telemetry::scoped_metrics::Registrations` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L90).
+- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedCounter` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L318).
+- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedGauge` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L361).
+- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedHistogram` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L401).
+- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricBackend` — trait; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L20).
+- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricEmitter` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L24).
+- `drasi_computation_contracts::telemetry::scoped_metrics::Series` — type alias; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L88).
 - `drasi_computation_contracts::workers::Observed` — struct; [source](../../components/computation-contracts/src/workers.rs#L94).
 - `drasi_computation_contracts::workers::WorkerAlreadyOwned` — struct; [source](../../components/computation-contracts/src/workers.rs#L134).
-- `drasi_computation_contracts::workers::WorkerCleanupError` — enum; [source](../../components/computation-contracts/src/workers.rs#L277).
-- `drasi_computation_contracts::workers::WorkerCompletion` — enum; [source](../../components/computation-contracts/src/workers.rs#L270).
+- `drasi_computation_contracts::workers::WorkerCleanupError` — enum; [source](../../components/computation-contracts/src/workers.rs#L271).
+- `drasi_computation_contracts::workers::WorkerCompletion` — enum; [source](../../components/computation-contracts/src/workers.rs#L264).
 - `drasi_computation_contracts::workers::WorkerPanicObserver` — type alias; [source](../../components/computation-contracts/src/workers.rs#L18).
 - `drasi_computation_contracts::workers::WorkerPanicScope` — struct; [source](../../components/computation-contracts/src/workers.rs#L30).
-- `drasi_core::computation::ComputationFutureResult` — struct; [source](../../core/src/computation/mod.rs#L63); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::ComputationQueryError` — enum; [source](../../core/src/computation/mod.rs#L68); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::Result` — type alias; [source](../../core/src/computation/mod.rs#L92); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::group_outbox::GroupOutbox` — struct; [source](../../core/src/computation/group_outbox.rs#L10); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::indexes::ComputationIndexProvider` — trait; [source](../../core/src/computation/indexes.rs#L207); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::indexes::ComputationIndexes` — struct; [source](../../core/src/computation/indexes.rs#L58); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::indexes::ComputationResource` — struct; [source](../../core/src/computation/indexes.rs#L26); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::indexes::ComputationResourceCleanup` — trait; [source](../../core/src/computation/indexes.rs#L241); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::indexes::InMemoryComputationProvider` — struct; [source](../../core/src/computation/indexes.rs#L254); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::io_scope::BlockingFailures` — struct; [source](../../core/src/computation/io_scope.rs#L202); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::io_scope::BlockingScope` — struct; [source](../../core/src/computation/io_scope.rs#L69); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::io_scope::CleanupPass` — struct; [source](../../core/src/computation/io_scope.rs#L181); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::io_scope::Job` — type alias; [source](../../core/src/computation/io_scope.rs#L28); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::io_scope::ScopeError` — enum; [source](../../core/src/computation/io_scope.rs#L30); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::io_scope::Work` — struct; [source](../../core/src/computation/io_scope.rs#L38); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::observation::QueryObservation` — trait; [source](../../core/src/computation/observation.rs#L22); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::observation::QueryObserver` — trait; [source](../../core/src/computation/observation.rs#L12); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::observation::QueryOperation` — enum; [source](../../core/src/computation/observation.rs#L6); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::operation::ComputationTransaction` — struct; [source](../../core/src/computation/operation.rs#L116); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::operation::ComputationTransactionRetirement` — struct; [source](../../core/src/computation/operation.rs#L401); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::operation::PendingOperation` — struct; [source](../../core/src/computation/operation.rs#L25); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::operation::RetirementGate` — type alias; [source](../../core/src/computation/operation.rs#L392); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::query_adapter::ComputationQuery` — struct; [source](../../core/src/computation/query_adapter.rs#L32); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::query_adapter::QueryInputBatch` — struct; [source](../../core/src/computation/query_adapter.rs#L44); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::query_adapter::ScheduledQueue` — struct; [source](../../core/src/computation/query_adapter.rs#L157); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::scoped_index::ScopedIndex` — struct; [source](../../core/src/computation/scoped_index.rs#L38); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction::AtomicResultTransaction` — struct; [source](../../core/src/computation/transaction.rs#L59); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction::TransactionDomain` — struct; [source](../../core/src/computation/transaction.rs#L19); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::ActiveOperation` — struct; [source](../../core/src/computation/transaction_group.rs#L384); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::ComputationTransactionGroup` — struct; [source](../../core/src/computation/transaction_group.rs#L98); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::Group` — struct; [source](../../core/src/computation/transaction_group.rs#L55); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::GroupSession` — struct; [source](../../core/src/computation/transaction_group.rs#L377); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::Members` — struct; [source](../../core/src/computation/transaction_group.rs#L47); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::RetirementGate` — type alias; [source](../../core/src/computation/transaction_group.rs#L53); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::TransactionGroupContext` — struct; [source](../../core/src/computation/transaction_group.rs#L206); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::TransactionGroupError` — enum; [source](../../core/src/computation/transaction_group.rs#L21); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::TransactionGroupMutation` — trait; [source](../../core/src/computation/transaction_group.rs#L190); conditional: `cfg (feature = "computation")`.
-- `drasi_core::computation::transaction_group::TransactionGroupRetirement` — struct; [source](../../core/src/computation/transaction_group.rs#L112); conditional: `cfg (feature = "computation")`.
+- `drasi_core::computation::ComputationFutureResult` — struct; [source](../../core/src/computation/mod.rs#L63).
+- `drasi_core::computation::ComputationQueryError` — enum; [source](../../core/src/computation/mod.rs#L68).
+- `drasi_core::computation::Result` — type alias; [source](../../core/src/computation/mod.rs#L92).
+- `drasi_core::computation::group_outbox::GroupOutbox` — struct; [source](../../core/src/computation/group_outbox.rs#L10).
+- `drasi_core::computation::indexes::ComputationIndexProvider` — trait; [source](../../core/src/computation/indexes.rs#L207).
+- `drasi_core::computation::indexes::ComputationIndexes` — struct; [source](../../core/src/computation/indexes.rs#L58).
+- `drasi_core::computation::indexes::ComputationResource` — struct; [source](../../core/src/computation/indexes.rs#L26).
+- `drasi_core::computation::indexes::ComputationResourceCleanup` — trait; [source](../../core/src/computation/indexes.rs#L241).
+- `drasi_core::computation::indexes::InMemoryComputationProvider` — struct; [source](../../core/src/computation/indexes.rs#L254).
+- `drasi_core::computation::io_scope::BlockingFailures` — struct; [source](../../core/src/computation/io_scope.rs#L202).
+- `drasi_core::computation::io_scope::BlockingScope` — struct; [source](../../core/src/computation/io_scope.rs#L69).
+- `drasi_core::computation::io_scope::CleanupPass` — struct; [source](../../core/src/computation/io_scope.rs#L181).
+- `drasi_core::computation::io_scope::Job` — type alias; [source](../../core/src/computation/io_scope.rs#L28).
+- `drasi_core::computation::io_scope::ScopeError` — enum; [source](../../core/src/computation/io_scope.rs#L30).
+- `drasi_core::computation::io_scope::Work` — struct; [source](../../core/src/computation/io_scope.rs#L38).
+- `drasi_core::computation::observation::QueryObservation` — trait; [source](../../core/src/computation/observation.rs#L22).
+- `drasi_core::computation::observation::QueryObserver` — trait; [source](../../core/src/computation/observation.rs#L12).
+- `drasi_core::computation::observation::QueryOperation` — enum; [source](../../core/src/computation/observation.rs#L6).
+- `drasi_core::computation::operation::ComputationTransaction` — struct; [source](../../core/src/computation/operation.rs#L116).
+- `drasi_core::computation::operation::ComputationTransactionRetirement` — struct; [source](../../core/src/computation/operation.rs#L401).
+- `drasi_core::computation::operation::PendingOperation` — struct; [source](../../core/src/computation/operation.rs#L25).
+- `drasi_core::computation::operation::RetirementGate` — type alias; [source](../../core/src/computation/operation.rs#L392).
+- `drasi_core::computation::query_adapter::ComputationQuery` — struct; [source](../../core/src/computation/query_adapter.rs#L32).
+- `drasi_core::computation::query_adapter::QueryInputBatch` — struct; [source](../../core/src/computation/query_adapter.rs#L44).
+- `drasi_core::computation::query_adapter::ScheduledQueue` — struct; [source](../../core/src/computation/query_adapter.rs#L157).
+- `drasi_core::computation::scoped_index::ScopedIndex` — struct; [source](../../core/src/computation/scoped_index.rs#L38).
+- `drasi_core::computation::transaction::AtomicResultTransaction` — struct; [source](../../core/src/computation/transaction.rs#L59).
+- `drasi_core::computation::transaction::TransactionDomain` — struct; [source](../../core/src/computation/transaction.rs#L19).
+- `drasi_core::computation::transaction_group::ActiveOperation` — struct; [source](../../core/src/computation/transaction_group.rs#L384).
+- `drasi_core::computation::transaction_group::ComputationTransactionGroup` — struct; [source](../../core/src/computation/transaction_group.rs#L98).
+- `drasi_core::computation::transaction_group::Group` — struct; [source](../../core/src/computation/transaction_group.rs#L55).
+- `drasi_core::computation::transaction_group::GroupSession` — struct; [source](../../core/src/computation/transaction_group.rs#L377).
+- `drasi_core::computation::transaction_group::Members` — struct; [source](../../core/src/computation/transaction_group.rs#L47).
+- `drasi_core::computation::transaction_group::RetirementGate` — type alias; [source](../../core/src/computation/transaction_group.rs#L53).
+- `drasi_core::computation::transaction_group::TransactionGroupContext` — struct; [source](../../core/src/computation/transaction_group.rs#L206).
+- `drasi_core::computation::transaction_group::TransactionGroupError` — enum; [source](../../core/src/computation/transaction_group.rs#L21).
+- `drasi_core::computation::transaction_group::TransactionGroupMutation` — trait; [source](../../core/src/computation/transaction_group.rs#L190).
+- `drasi_core::computation::transaction_group::TransactionGroupRetirement` — struct; [source](../../core/src/computation/transaction_group.rs#L112).
 - `drasi_core::evaluation::context::ChangeContext` — struct; [source](../../core/src/evaluation/context.rs#L180).
 - `drasi_core::evaluation::context::ExpressionEvaluationContext` — struct; [source](../../core/src/evaluation/context.rs#L45).
 - `drasi_core::evaluation::context::SideEffects` — enum; [source](../../core/src/evaluation/context.rs#L37).
@@ -1965,7 +1965,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_computation_contracts::bootstrap` | 84 | 6 |
 | `drasi_computation_contracts::bootstrap_session` | 474 | 9 |
 | `drasi_computation_contracts::codec` | 477 | 13 |
-| `drasi_computation_contracts::component_data` | 134 | 6 |
+| `drasi_computation_contracts::component_data` | 133 | 6 |
 | `drasi_computation_contracts::component_reference` | 37 | 1 |
 | `drasi_computation_contracts::component_state` | 75 | 3 |
 | `drasi_computation_contracts::component_update` | 21 | 3 |
@@ -2016,22 +2016,22 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_computation_contracts::source_schema` | 6 | 1 |
 | `drasi_computation_contracts::source_transaction` | 719 | 16 |
 | `drasi_computation_contracts::source_transaction::hex` | 30 | 0 |
-| `drasi_computation_contracts::telemetry` | 448 | 11 |
+| `drasi_computation_contracts::telemetry` | 441 | 11 |
 | `drasi_computation_contracts::telemetry::catalogue` | 190 | 5 |
 | `drasi_computation_contracts::telemetry::execution` | 265 | 4 |
-| `drasi_computation_contracts::telemetry::execution_scope` | 275 | 6 |
+| `drasi_computation_contracts::telemetry::execution_scope` | 266 | 6 |
 | `drasi_computation_contracts::telemetry::facade` | 154 | 4 |
 | `drasi_computation_contracts::telemetry::handled_branch` | 485 | 15 |
 | `drasi_computation_contracts::telemetry::lifetime` | 207 | 8 |
 | `drasi_computation_contracts::telemetry::otel` | 167 | 3 |
 | `drasi_computation_contracts::telemetry::otel_completed` | 243 | 2 |
-| `drasi_computation_contracts::telemetry::plugin` | 150 | 4 |
+| `drasi_computation_contracts::telemetry::plugin` | 149 | 4 |
 | `drasi_computation_contracts::telemetry::query` | 108 | 7 |
 | `drasi_computation_contracts::telemetry::records` | 526 | 21 |
 | `drasi_computation_contracts::telemetry::registration` | 334 | 7 |
 | `drasi_computation_contracts::telemetry::scoped_metrics` | 390 | 12 |
-| `drasi_computation_contracts::workers` | 294 | 6 |
-| `drasi_core` | 12 | 0 |
+| `drasi_computation_contracts::workers` | 288 | 6 |
+| `drasi_core` | 11 | 0 |
 | `drasi_core::computation` | 61 | 3 |
 | `drasi_core::computation::group_outbox` | 90 | 1 |
 | `drasi_core::computation::indexes` | 226 | 5 |
