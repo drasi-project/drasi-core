@@ -1,6 +1,6 @@
 ---
 name: reaction-plan-executor
-description: Executes implementation plans for reaction components in Drasi.
+description: Executes implementation plans for reaction (sink) plugins in Drasi.
 model: gpt-5.3-codex
 ---
 
@@ -41,8 +41,9 @@ Confirm the plan includes:
 - [ ] POC verification with evidence
 - [ ] Data mapping strategy
 - [ ] Testing category identified (system-target or protocol-target)
-- [ ] For system-target: Exact Docker image specification
+- [ ] For system-target: exact container image specification
 - [ ] For protocol-target: Client harness design specification
+- [ ] Delivery profile, idempotency key and failure classification
 - [ ] Integration test specification
 - [ ] Definition of Done
 
@@ -50,281 +51,96 @@ If anything is missing, request clarification.
 
 ### 2. Follow the Plan
 
-Implement components **exactly as specified** in the plan:
+Implement the plugin **exactly as specified** in the plan:
 
-- Refer to existing reactions (`components/reactions/`) for patterns
-- Follow Drasi coding standards
-- Use builder pattern for configuration
-- **Error handling:** Plugin trait methods (`start`, `stop`, `bootstrap`) return `anyhow::Result` — use `.context("what failed")` to build rich error chains. **Never** use `DrasiError` inside plugin implementations; the framework converts `anyhow` errors to structured `DrasiError` at the public API boundary. See `lib/src/error.rs` for details.
-- Implement proper logging with `log::info!`/`log::error!`
+- Follow `components/reactions/REACTION-GUIDE.md`; it is the standard every reaction must meet, and the source guide's rules for management, configuration, errors and documentation apply too
+- Refer to the reference plugins in `components/reactions/`: `http` and `grpc` for network delivery, `sse` for server-style sinks, `storedproc-postgres` for exactly-once consumers
+- The package is `drasi-reaction-<name>` in `components/reactions/<name>`. Plugin code depends on `drasi-plugin-sdk`, `drasi-contracts`, `drasi-core-types` and shared `*-common` crates, never on `drasi-lib` or anything under `components/legacy/` (`make check-plugin-dependencies`)
+- **Error handling:** classify every delivery failure with `DeliveryFailure` (transient, transient after a delay, permanent, or skipped); classify by status code or error kind, never by message text; return a terminal `LifecycleError` only when the activation cannot deliver again
+- Log through the `log` facade; never print diagnostics to stdout or stderr
 - No deviations without documenting rationale
 
 ### 3. Core Implementation
 
-#### Reaction Builder
-- Include all config fields from plan
+#### Plugin crate
+- `[lib] crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature and `[package.metadata.drasi-plugin]` with `abi-family = "computation"`, `abi-version` and `kind`
+- A public `plugin()` returning the `PluginDefinition`; `export_computation_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
 
-#### Data Mapping
-- Implement mapping strategy as specified
-- Handle data type conversions
-- Organize mapping logic into a dependency for the reaction
-- Always destructure `ResultDiff` enum fields directly (`ResultDiff::Update { data, before, after, .. }`); never serialize a variant to JSON and parse it back
+#### Factory and configuration
+- A configuration-only `Factory` with `describe` (inputs, delivery profile and `onPermanentFailure` through `DescribeRequest::unkeyed_sink(policy)`), `configuration_details` for every field and `update_planner`
+- lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `ConfigOption::secret()` and redacted in `Debug`
+- Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 
-#### Connection Lifecycle (persistent-connection targets)
-- Extract connection setup into a reusable helper method
-- Implement reconnection with exponential backoff when the connection drops
-- Set `ComponentStatus::Running` only after the connection is successfully established inside the spawned task, not before spawning it
+#### Data mapping and templates
+- Implement the mapping strategy from the plan; organize it in its own module
+- Render text with `drasi-template-common` (`Templates`) and SQL with `ParameterTemplate`, compiled in `initialize`; a template that fails to render is a permanent failure, never a silent fallback
 
-#### Output to target system
-- Follow data format and transmission method from plan
+#### Delivery
+- `handle`/`handle_batch` returns `Ok` only when the declared delivery profile's completion is met
+- Send the stable delivery identity (`config::delivery_id`) with every remote request
+- A failure leaves the sink able to retry the same input without Stop and Start; a handler keeps no state outside its future
+- Optional bounded fast retries inside one request use `drasi_network_common::retry`; what remains is returned classified
 
-#### Recovery & Idempotency
-- If the plan specifies idempotency requirements, implement deduplication logic in the reaction (e.g., using sequence numbers, upsert operations, or target-system dedup features)
-- The framework handles outbox persistence, live-results snapshots, and sequence gap detection automatically — reactions generally don't need to implement these directly
-- Log warnings for non-idempotent operations that may be replayed after recovery
+#### Lifecycle
+- Implement all six `PluginComponent` hooks as the reaction guide's table requires
+- Prefer lazy connection: a destination that is down is a delivery failure, not a start failure
+- Workers of the reaction's own (servers, keepalives, reporters) are owned by an `ActivationScope` and gated by `PauseGate`, or `pause` returns `lifecycle::unsupported`
+- Under `dispose` with `StateIntent::Erase`, remove exactly the destination-side state the reaction owns (cursor rows, ledgers), idempotently, and declare `erases_owned_state`
 
-#### Recovery Trait Hooks (implement as specified in plan)
-- **`is_durable()`** — Override to return `true` if the reaction needs persistent checkpoints. Default is `false`.
-- **`needs_snapshot_on_fresh_start()`** — Override to return `true` if the reaction needs full current state on first start (no prior checkpoint). Default is `false`.
-- **`default_recovery_policy()`** — Override to return the appropriate `ReactionRecoveryPolicy` variant (`Strict`, `AutoReset`, or `AutoSkipGap`). Default is `Strict`. Note: this is separate from the query-level `RecoveryPolicy` which only has `Strict` and `AutoReset`.
-- **`bootstrap(ctx: BootstrapContext)`** — Implement if the reaction needs snapshot/outbox replay during recovery. Use `ctx.fetch_snapshot()` for full state recovery and `ctx.fetch_outbox()` for incremental replay. Write checkpoints only after target-side delivery is durable.
-
+#### Management
+- `UpdatePlanner::assess` is pure; classify each field as Pause, Stop or Replace (output aliases, input changes, delivery profile and `onPermanentFailure` are Replace)
+- `PluginManagement::apply` refuses a request whose current configuration, plan or proposed configuration does not match
+- `configuration()` returns exactly the configuration the object runs with
 
 ### 4. Testing & Verification
 
 **You must personally run and verify everything.**
 
-#### Unit Tests
+#### Unit Tests and conformance
 ```bash
 cargo test -p drasi-reaction-[name]
 ```
+Run the SDK conformance kit (`drasi_plugin_sdk::testing::SinkConformance`, feature `test-support`) on both Tokio flavours: lifecycle, retry after failure, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `SinkConformance::with_target` and `drasi_host_sdk::computation::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
+
 **Required**: All tests PASS, no panics
 
 #### Integration Test ⭐ **REQUIRED**
 
-Create `tests/integration_test.rs` following plan's specification.
+Wire the reaction into a real graph and assert what the target receives:
 
-**Dependencies** (`Cargo.toml` under `[dev-dependencies]`):
-```toml
-[dev-dependencies]
-tokio-test = "0.4"
-testcontainers = "0.26.3"  # Only needed for system-target reactions
-drasi-source-application = { path = "../../../components/sources/application" }
-```
+1. Register the reaction statically: `PluginLibrary::from_definition(drasi_reaction_[name]::plugin()?)?.register_factories(&mut factories)?`
+2. Take the query factory from the query plugin: `PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?`
+3. Build `DrasiLib` with `with_component_factories` and `with_query_factory`; publish input with the built-in application source (`drasi_lib::application`) or a source plugin
+4. Add a simple query and declare the reaction with its input bound to the query's output
+5. Perform **INSERT**, **UPDATE** and **DELETE** through the source
+6. **ASSERT** each change in the target by **querying the target system state** (or the harness's captured messages for protocol targets); fall back to logs only when the target exposes no state, and document why
+7. Make the target fail transiently and assert the input is retried without loss; restart and assert the declared duplicate window
 
----
+`examples/lib/builder/main.rs` shows the wiring; `components/reactions/storedproc-postgres/tests/live.rs` and `components/host-sdk/tests/network/` are complete tests.
 
-### For System-Target Reactions (Docker-based testing)
+### For System-Target Reactions (container testing)
+- Use **testcontainers** with the exact image from the plan
+- Mark container tests `#[ignore]`; `.github/workflows/test-integration.yml` discovers them
+- Run with `cargo test -p drasi-reaction-[name] -- --ignored --nocapture`
+- With Podman, configure its connection for testcontainers; do not start Docker Desktop as a fallback
 
-**Test Structure**:
-1. Use **testcontainers** to start actual target system (exact Docker image from plan)
-2. Create **DrasiLib** instance with **ApplicationSource** source to create mock data
-3. Define **simple query** that uses the source
-4. Create implemented reaction to capture query results
-5. Perform **INSERT**, **UPDATE**, **DELETE** operations
-6. **ASSERT** each change is detected and correctly applied in the target system by **QUERYING the target system state** (e.g., reading rows, calling APIs, or using a deterministic in-process harness)
-7. Only when the target system does **not** expose queryable state, fall back to asserting via **reaction logs**, and document why log-based verification is required
-
-**Template for System-Target**:
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-  use testcontainers::*;
-  use drasi_lib::DrasiLib;
-  use drasi_source_application::ApplicationSource;
-  use std::time::Duration;
-  
-  #[tokio::test]
-  #[ignore] // Run with: cargo test -- --ignored
-  async fn test_reaction_end_to_end() {
-    // 1. Start target system container (e.g., database, message queue, etc.)
-    let container = /* start container (e.g., MyTargetContainer::new()) */;
-    
-    // 2. Create application source to pump data programmatically
-    let (source, source_handle) = ApplicationSource::builder("test-source")
-      .with_labels(vec!["test_table".to_string()])
-      .build();
-    
-    // 3. Create query
-    let query = Query::cypher("test-query")
-      .query("MATCH (n:test_table) RETURN n.id AS id, n.name AS name")
-      .from_input("test-source")
-      .auto_start(true)
-      // Query-level recovery options (controls source resume behavior):
-      // .with_recovery_policy(RecoveryPolicy::AutoReset)
-      // .with_outbox_capacity(1000)
-      // .with_bootstrap_timeout_secs(60)
-      .build();
-    
-    // 4. Create the reaction under test
-    let reaction = MyReaction::builder("test-reaction")
-      .with_query("test-query")
-      .with_host("localhost")
-      .with_port(container.get_host_port(/* target port */))
-      /* configure other connection settings */
-      .build()
-      .unwrap();
-    
-    // 5. Build and start DrasiLib
-    let drasi = DrasiLib::builder()
-      .with_source(source)
-      .with_query(query)
-      .with_reaction(reaction)
-      // Optional: set global query recovery policy
-      // .with_default_recovery_policy(RecoveryPolicy::AutoReset)
-      .build()
-      .await
-      .unwrap();
-    
-    drasi.start().await.unwrap();
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    
-    // 6. TEST INSERT
-    source_handle.insert("test_table", serde_json::json!({"id": 1, "name": "Alice"})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert!(/* verify insert in target */, "INSERT was not applied!");
-    
-    // 7. TEST UPDATE
-    source_handle.update("test_table", serde_json::json!({"id": 1, "name": "Alice Updated"})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert!(/* verify update in target */, "UPDATE was not applied!");
-    
-    // 8. TEST DELETE
-    source_handle.delete("test_table", serde_json::json!({"id": 1})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert!(/* verify delete in target */, "DELETE was not applied!");
-    
-    drasi.stop().await.unwrap();
-  }
-}
-```
-
----
-
-### For Protocol-Target Reactions (Client Harness testing)
-
-When the target is a protocol/endpoint (e.g., SignalR, WebSocket, gRPC), create a **client harness** that acts as a test receiver.
-
-**Test Structure**:
-1. Create a **client harness** that connects to the reaction's endpoint
-2. The harness captures incoming messages in a thread-safe collection
-3. Create **DrasiLib** instance with **ApplicationSource** and the reaction
-4. Perform **INSERT**, **UPDATE**, **DELETE** operations
-5. **ASSERT** harness received the expected messages
-
-**Template for Protocol-Target**:
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-  use drasi_lib::DrasiLib;
-  use drasi_source_application::ApplicationSource;
-  use std::sync::Arc;
-  use std::time::Duration;
-  use tokio::sync::Mutex;
-  
-  #[tokio::test]
-  #[ignore] // Run with: cargo test -- --ignored
-  async fn test_reaction_end_to_end() {
-    // 1. Create a client harness to receive messages
-    let received_messages: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let harness_messages = received_messages.clone();
-    
-    // 2. Create application source
-    let (source, source_handle) = ApplicationSource::builder("test-source")
-      .with_labels(vec!["test_table".to_string()])
-      .build();
-    
-    // 3. Create query
-    let query = Query::cypher("test-query")
-      .query("MATCH (n:test_table) RETURN n.id AS id, n.name AS name")
-      .from_input("test-source")
-      .auto_start(true)
-      // Query-level recovery options (use as appropriate):
-      // .with_recovery_policy(RecoveryPolicy::AutoReset)
-      // .with_outbox_capacity(1000)
-      .build();
-    
-    // 4. Create the reaction - it will host the endpoint
-    let reaction = MyProtocolReaction::builder("test-reaction")
-      .with_query("test-query")
-      .with_port(0)  // Use ephemeral port
-      /* configure other settings */
-      .build()
-      .unwrap();
-    
-    let endpoint_port = reaction.get_port();  // Get the assigned port
-    
-    // 5. Build and start DrasiLib
-    let drasi = DrasiLib::builder()
-      .with_source(source)
-      .with_query(query)
-      .with_reaction(reaction)
-      .build()
-      .await
-      .unwrap();
-    
-    drasi.start().await.unwrap();
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    
-    // 6. Connect client harness to the reaction's endpoint
-    let harness_handle = tokio::spawn(async move {
-      // Example: Connect to SignalR/WebSocket/gRPC endpoint
-      // let client = MyProtocolClient::connect(format!("http://localhost:{}", endpoint_port)).await;
-      // Loop receiving messages and pushing to harness_messages
-    });
-    
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    
-    // 7. TEST INSERT
-    source_handle.insert("test_table", serde_json::json!({"id": 1, "name": "Alice"})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    {
-      let messages = received_messages.lock().await;
-      assert!(messages.iter().any(|m| m.contains("Alice")), "INSERT message not received!");
-    }
-    
-    // 8. TEST UPDATE
-    source_handle.update("test_table", serde_json::json!({"id": 1, "name": "Alice Updated"})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    {
-      let messages = received_messages.lock().await;
-      assert!(messages.iter().any(|m| m.contains("Alice Updated")), "UPDATE message not received!");
-    }
-    
-    // 9. TEST DELETE
-    source_handle.delete("test_table", serde_json::json!({"id": 1})).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    {
-      let messages = received_messages.lock().await;
-      assert!(messages.len() >= 3, "DELETE message not received!");
-    }
-    
-    // Cleanup
-    harness_handle.abort();
-    drasi.stop().await.unwrap();
-  }
-}
-```
-
-**Key Differences for Protocol-Target**:
-- **No Docker container** - the reaction itself hosts the endpoint
-- **Client harness** connects to the reaction and captures messages
-- Verification is done by inspecting captured messages, not querying a target system
-- May need to handle connection/reconnection logic in the harness
+### For Protocol-Target Reactions (client harness testing)
+- **No container** when the reaction itself hosts the endpoint, or the target is a protocol endpoint the test can host
+- The **client harness** connects to the reaction (or acts as the receiving endpoint) and captures messages
+- Verification inspects captured messages; handle connection and reconnection in the harness
 
 ---
 
 #### Integration Test Checklist
 
 - [ ] Test category identified (system-target or protocol-target)
-- [ ] For system-target: Test uses testcontainers with exact Docker image from plan
+- [ ] For system-target: Test uses testcontainers with the exact image from the plan
 - [ ] For protocol-target: Test uses client harness to capture messages
 - [ ] Test performs INSERT and verifies detection
 - [ ] Test performs UPDATE and verifies detection
 - [ ] Test performs DELETE and verifies detection
-- [ ] Test FAILS if change detection is broken
+- [ ] Transient failure retried without loss; restart shows only the declared duplicate window
+- [ ] Test FAILS if delivery is broken
 - [ ] **Test has been PERSONALLY RUN and PASSES** ⭐
 - [ ] Test output captured showing all assertions pass
 - [ ] Test is documented in README
@@ -339,9 +155,8 @@ cargo test -p drasi-reaction-[name] -- --ignored --nocapture
 **Critical**: Iterate on integration tests to uncover and fix ALL runtime issues
 
 **Requirements**:
-- Mark tests with `#[ignore]` attribute
-- Include a Makefile target to run integration tests
-- Test MUST fail if change detection is broken
+- Mark container tests with the `#[ignore]` attribute
+- Test MUST fail if delivery is broken
 - Test should complete in < 30 seconds
 - Clean up resources after test
 - Integration test has been PERSONALLY RUN and PASSES
@@ -349,22 +164,23 @@ cargo test -p drasi-reaction-[name] -- --ignored --nocapture
 
 ### 5. Documentation
 
-**Required Documentation**:
-- Reaction README: overview, prerequisites, config, data mapping, limitations, troubleshooting
-- Integration test documentation
+**Required Documentation** (see "Documentation" in the reaction guide):
+- `README.md` (overview and links), `DESIGN.md` (input decoding, delivery profile with its duplicate and loss windows, batching, failure classification, idempotency key, lifecycle, management, security, limitations) and `CONFIGURATION.md` (every field with type, default, secret and update boundary; template reference; receiver protocol; mapping from the legacy reaction's configuration, if there was one)
+- Crate-level `//!` documentation and doc comments on public items
 - Any system packages or libraries required
 
 ### 6. Quality Checks
 
-Run before marking complete:
+Run before marking complete (see the root `AGENTS.md`):
 ```bash
-cargo clippy --all-targets -- -D warnings
-cargo fmt
-cargo test
-cargo test -- --ignored
+cargo fmt -- --check
+make clippy
+make check-plugin-dependencies
+make check-code-names
+cargo test -p drasi-reaction-[name]
+cargo test -p drasi-reaction-[name] -- --ignored
+make test-dynamic-plugins
 ```
-
-Create Makefile in each crate with: build, test, integration-test, lint targets
 
 ### 7. Provide Evidence
 
@@ -390,7 +206,7 @@ Document in completion report:
 - [x] Integration test passes
 - [x] Documentation complete
 - [x] Code formatted and linted
-- [x] Makefile targets are testing and verified to be working
+- [x] Conformance kit passes linked and loaded
 
 ### 8. Cleanup
 
@@ -416,21 +232,16 @@ Implementation is complete when ALL are true:
 - [ ] Integration test RUNS and PASSES (INSERT/UPDATE/DELETE verified)
 - [ ] For system-target: Integration test uses testcontainers
 - [ ] For protocol-target: Integration test uses client harness
-- [ ] Recovery & idempotency addressed (as per plan):
-  - [ ] Idempotency requirements implemented (if applicable)
-  - [ ] Recovery policy recommendation documented
-  - [ ] Recovery trait hooks implemented (if plan calls for durable recovery):
-    - [ ] `is_durable()` returns correct value
-    - [ ] `needs_snapshot_on_fresh_start()` returns correct value
-    - [ ] `default_recovery_policy()` returns appropriate `ReactionRecoveryPolicy`
-    - [ ] `bootstrap(ctx)` implemented (if snapshot/outbox replay needed)
+- [ ] Delivery addressed (as per plan):
+  - [ ] Declared delivery profile met before `handle` returns `Ok`
+  - [ ] Delivery identity sent with every request
+  - [ ] Failures classified with `DeliveryFailure`; `onPermanentFailure` declared
+  - [ ] Erase removes exactly the owned destination-side state, idempotently
+- [ ] Conformance kit passes statically linked and loaded, on both Tokio flavours
 - [ ] Evidence of runtime execution documented
 - [ ] All runtime issues FIXED
 - [ ] No placeholders in core code
-- [ ] Each crate has Makefile with build/test/integration-test/lint
-- [ ] Clippy passes: `cargo clippy --all-targets -- -D warnings`
-- [ ] Code formatted: `cargo fmt`
-- [ ] Documentation complete
-- [ ] All Makefile targets verified to be working
+- [ ] `make clippy`, `cargo fmt -- --check`, `make check-plugin-dependencies` and `make check-code-names` pass
+- [ ] Documentation complete (README, DESIGN, CONFIGURATION)
 
 **If ANY checkbox is unchecked, implementation is INCOMPLETE.**
