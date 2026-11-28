@@ -20,8 +20,6 @@ use std::path::PathBuf;
 /// Category of a plugin descriptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PluginCategory {
-    Source,
-    Reaction,
     Bootstrap,
     IdentityProvider,
     SecretStore,
@@ -43,8 +41,6 @@ impl From<drasi_computation_plugin_sdk::ProviderCategory> for PluginCategory {
 impl std::fmt::Display for PluginCategory {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PluginCategory::Source => write!(f, "source"),
-            PluginCategory::Reaction => write!(f, "reaction"),
             PluginCategory::Bootstrap => write!(f, "bootstrap"),
             PluginCategory::IdentityProvider => write!(f, "identity-provider"),
             PluginCategory::SecretStore => write!(f, "secret_store"),
@@ -75,7 +71,7 @@ pub struct PluginKindEntry {
 /// Lifecycle status of a loaded plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PluginStatus {
-    /// Library loaded, descriptors registered, no instances yet.
+    /// Library loaded, factories registered, no instances yet.
     Loaded,
     /// Has running component instances.
     Active,
@@ -127,8 +123,7 @@ mod tests {
 
     #[test]
     fn plugin_category_display() {
-        assert_eq!(PluginCategory::Source.to_string(), "source");
-        assert_eq!(PluginCategory::Reaction.to_string(), "reaction");
+        assert_eq!(PluginCategory::Computation.to_string(), "computation");
         assert_eq!(PluginCategory::Bootstrap.to_string(), "bootstrap");
         assert_eq!(
             PluginCategory::IdentityProvider.to_string(),
@@ -147,7 +142,7 @@ mod tests {
     #[test]
     fn plugin_kind_entry_serde_roundtrip() {
         let entry = PluginKindEntry {
-            category: PluginCategory::Source,
+            category: PluginCategory::Computation,
             kind: "postgres".to_string(),
             config_version: "1.0.0".to_string(),
             config_schema_name: "PostgresSourceConfig".to_string(),

@@ -194,20 +194,19 @@ pub async fn fetch_from_http(url: &str, dest_dir: &Path) -> Result<FetchedPlugin
     })
 }
 
-/// Metadata extracted from the binary's explicit plugin ABI family.
+/// Metadata extracted from a plugin binary.
 #[derive(Debug, Clone, Default)]
 pub struct PluginBinaryMetadata {
     /// Plugin's own version.
     pub plugin_version: String,
-    /// drasi-plugin-sdk version.
+    /// The plugin SDK package version the library was built with.
     pub sdk_version: String,
-    pub abi_family: Option<String>,
-    pub abi_version: Option<String>,
-    /// drasi-core version; for the computation family, the drasi-core-types
-    /// version its SDK was built with.
+    /// The plugin ABI family ([`crate::loader::COMPUTATION_ABI_FAMILY`]).
+    pub abi_family: String,
+    /// The plugin ABI version.
+    pub abi_version: String,
+    /// The drasi-core-types version its SDK was built with.
     pub core_version: String,
-    /// drasi-lib version.
-    pub lib_version: String,
     /// Rust target triple.
     pub target_triple: String,
     /// Git commit SHA the plugin was built from.
@@ -216,80 +215,22 @@ pub struct PluginBinaryMetadata {
     pub build_timestamp: String,
 }
 
-/// Read metadata without creating components. Identified native libraries stay
-/// process-pinned; legacy metadata follows the existing metadata-only path.
+/// Read metadata without creating components. Identified plugin libraries stay
+/// process-pinned.
 ///
-/// Returns `None` if the binary cannot be loaded or doesn't export metadata.
+/// Returns `None` if the binary cannot be loaded, has an unsupported plugin
+/// ABI or invalid metadata.
 pub fn read_plugin_metadata(path: &Path) -> Option<PluginBinaryMetadata> {
-    use drasi_plugin_sdk::ffi::metadata::PluginMetadata;
-
-    let lib = match unsafe { libloading::Library::new(path) } {
-        Ok(lib) => std::sync::Arc::new(lib),
-        Err(e) => {
-            log::warn!("Could not load plugin to read metadata: {e}");
-            return None;
-        }
-    };
-    match crate::computation::try_read_metadata(lib.clone()) {
-        Ok(Some((metadata, info))) => {
-            let build = info.map(|info| info.build);
-            return Some(PluginBinaryMetadata {
-                plugin_version: metadata.plugin.version.to_string(),
-                sdk_version: metadata.abi_version.clone(),
-                abi_family: Some(crate::loader::COMPUTATION_ABI_FAMILY.into()),
-                abi_version: Some(metadata.abi_version),
-                target_triple: drasi_computation_plugin_sdk::metadata::TARGET.to_owned(),
-                core_version: build
-                    .as_ref()
-                    .and_then(|build| build.core_version.clone())
-                    .unwrap_or_default(),
-                git_commit: build
-                    .as_ref()
-                    .map(|build| build.git_commit.clone())
-                    .unwrap_or_default(),
-                build_timestamp: build.map(|build| build.build_timestamp).unwrap_or_default(),
-                ..Default::default()
-            });
-        }
-        Ok(None) => {}
-        Err(error) => {
-            log::error!(
-                "Invalid native plugin metadata in {}: {error:#}",
-                path.display()
-            );
-            return None;
-        }
-    }
-
-    let meta_fn = match unsafe {
-        lib.get::<unsafe extern "C" fn() -> *const PluginMetadata>(b"drasi_plugin_metadata")
-    } {
-        Ok(f) => f,
-        Err(_) => {
-            log::warn!("Plugin does not export drasi_plugin_metadata");
-            return None;
-        }
-    };
-
-    let meta_ptr = unsafe { meta_fn() };
-    if meta_ptr.is_null() {
-        log::warn!("drasi_plugin_metadata returned null");
-        return None;
-    }
-
-    let meta = unsafe { &*meta_ptr };
-    // The ordinary family's `sdk_version` field carries its FFI ABI version.
-    let abi_version = unsafe { meta.sdk_version.to_string() };
+    let summary = crate::loader::scan_plugin_metadata(path)?;
     Some(PluginBinaryMetadata {
-        plugin_version: unsafe { meta.plugin_version.to_string() },
-        sdk_version: abi_version.clone(),
-        abi_family: Some(crate::loader::ORDINARY_ABI_FAMILY.into()),
-        abi_version: Some(abi_version),
-        core_version: unsafe { meta.core_version.to_string() },
-        lib_version: unsafe { meta.lib_version.to_string() },
-        target_triple: unsafe { meta.target_triple.to_string() },
-        git_commit: unsafe { meta.git_commit.to_string() },
-        build_timestamp: unsafe { meta.build_timestamp.to_string() },
+        plugin_version: summary.version,
+        sdk_version: summary.sdk_version,
+        abi_family: summary.abi_family,
+        abi_version: summary.abi_version,
+        core_version: summary.core_version,
+        target_triple: summary.target_triple,
+        git_commit: summary.git_commit,
+        build_timestamp: summary.build_timestamp,
     })
 }
 

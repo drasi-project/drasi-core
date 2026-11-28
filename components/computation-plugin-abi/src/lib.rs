@@ -38,7 +38,6 @@ pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 /// Prefix of the NUL-terminated native ABI version that
 /// `export_computation_plugin!` embeds in every native library, so build,
 /// publication and registry tools identify the binary's ABI without loading it.
-/// Distinct from the ordinary Source/Reaction marker.
 pub const ABI_VERSION_MARKER_PREFIX: &[u8] = b"drasi-computation-plugin-abi=";
 
 const ABI_VERSION_MARKER_LEN: usize = ABI_VERSION_MARKER_PREFIX.len() + ABI_VERSION.len() + 1;
@@ -58,6 +57,34 @@ pub const ABI_VERSION_MARKER: [u8; ABI_VERSION_MARKER_LEN] = {
     }
     marker
 };
+
+/// Read the ABI version a library binary declares through its
+/// [`ABI_VERSION_MARKER`], without loading it. The binary must carry exactly
+/// one non-empty, NUL-terminated UTF-8 marker.
+pub fn read_abi_version_marker(binary: &[u8]) -> Result<&str, &'static str> {
+    let prefix = ABI_VERSION_MARKER_PREFIX;
+    let mut version = None;
+    for (offset, window) in binary.windows(prefix.len()).enumerate() {
+        if window != prefix {
+            continue;
+        }
+        if version.is_some() {
+            return Err("multiple plugin ABI version markers");
+        }
+        let value = &binary[offset + prefix.len()..];
+        let end = value
+            .iter()
+            .position(|byte| *byte == 0)
+            .ok_or("unterminated plugin ABI version marker")?;
+        let value =
+            std::str::from_utf8(&value[..end]).map_err(|_| "plugin ABI version is not UTF-8")?;
+        if value.is_empty() {
+            return Err("empty plugin ABI version marker");
+        }
+        version = Some(value);
+    }
+    version.ok_or("missing plugin ABI version marker")
+}
 
 /// The single native compatibility rule, shared by metadata validation at load
 /// time and registry resolution before download: a `major.minor.patch` version
@@ -578,6 +605,20 @@ mod tests {
         expected.extend_from_slice(ABI_VERSION.as_bytes());
         expected.push(0);
         assert_eq!(ABI_VERSION_MARKER.as_slice(), expected.as_slice());
+        let mut binary = b"\x7fELF\0".to_vec();
+        binary.extend_from_slice(&ABI_VERSION_MARKER);
+        binary.extend_from_slice(b"suffix");
+        assert_eq!(read_abi_version_marker(&binary), Ok(ABI_VERSION));
+        let twice = [binary.as_slice(), &ABI_VERSION_MARKER].concat();
+        for invalid in [
+            b"no marker".as_slice(),
+            twice.as_slice(),
+            b"drasi-computation-plugin-abi=0.1.0",
+            b"drasi-computation-plugin-abi=\0",
+            b"drasi-computation-plugin-abi=\xff\0",
+        ] {
+            assert!(read_abi_version_marker(invalid).is_err());
+        }
         assert!(accepts_abi_version(ABI_VERSION));
         assert!(accepts_abi_version(&format!("{ABI_MAJOR}.{ABI_MINOR}.99")));
         for version in [

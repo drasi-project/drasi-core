@@ -107,7 +107,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     );
     let metadata =
         scan_plugin_metadata(&plugin_path(KIND)).context("bootstrap-only metadata discovery")?;
-    assert_eq!(metadata.abi_family.as_deref(), Some("computation"));
+    assert_eq!(metadata.abi_family, "computation");
     let mut registry = PluginRegistry::new();
     let kinds = registry.register_computation_plugin(native.clone())?;
     assert!(kinds

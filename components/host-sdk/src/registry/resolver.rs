@@ -14,7 +14,7 @@
 
 //! Version resolver for finding compatible plugin versions from an OCI registry.
 
-use crate::loader::{COMPUTATION_ABI_FAMILY, ORDINARY_ABI_FAMILY};
+use crate::loader::{supported_plugin_abi, COMPUTATION_ABI_FAMILY};
 use crate::registry::oci::OciRegistryClient;
 use crate::registry::platform::{
     fallback_arch_suffixes, target_triple_to_arch_suffix, target_triple_to_oci_platform,
@@ -45,8 +45,7 @@ impl<'a> PluginResolver<'a> {
     /// Resolve a plugin reference to a specific compatible version.
     ///
     /// - If a tag is specified, validates compatibility and returns it.
-    /// - If no tag, finds the latest version compatible with the host's declared ABIs
-    ///   (and, for the ordinary family, its package versions).
+    /// - If no tag, finds the latest version compatible with the host's plugin ABI.
     pub async fn resolve(&self, reference: &str, default_registry: &str) -> Result<ResolvedPlugin> {
         let parsed = PluginReference::parse(reference, default_registry)?;
 
@@ -182,14 +181,11 @@ impl<'a> PluginResolver<'a> {
         }
 
         bail!(
-            "no compatible version found for {} on platform {}\n  Host versions: SDK package {}, FFI ABI {}, computation ABI {}, core {}, lib {}\n  Checked tags across {} platform suffix(es). Every candidate must declare its ABI family and ABI version; artifacts without them must be republished with validated metadata.",
+            "no compatible version found for {} on platform {}\n  Host plugin ABI: {} {}\n  Checked tags across {} platform suffix(es). Every candidate must declare its ABI family and ABI version; artifacts without them must be republished with validated metadata.",
             base_ref,
             arch_suffix,
-            self.host_info.sdk_version,
+            COMPUTATION_ABI_FAMILY,
             self.host_info.abi_version(),
-            self.host_info.computation_abi_version(),
-            self.host_info.core_version,
-            self.host_info.lib_version,
             suffixes.len()
         )
     }
@@ -243,26 +239,11 @@ impl<'a> PluginResolver<'a> {
             return Ok(());
         }
         let declared = |key: &str| ann.get(key).map(String::as_str).unwrap_or("<missing>");
-        let abi = if ann.get(annotations::ABI_FAMILY).map(String::as_str)
-            == Some(COMPUTATION_ABI_FAMILY)
-        {
-            format!(
-                "computation ABI: host={}, plugin={}",
-                self.host_info.computation_abi_version(),
-                declared(annotations::ABI_VERSION)
-            )
-        } else {
-            format!(
-                "SDK package: host={}, plugin={}\n  FFI ABI: host={}, plugin={}",
-                self.host_info.sdk_version,
-                declared(annotations::SDK_VERSION),
-                self.host_info.abi_version(),
-                declared(annotations::ABI_VERSION)
-            )
-        };
         bail!(
-            "plugin {reference} is incompatible with this host:\n  ABI family: {}\n  {abi}\n{}",
+            "plugin {reference} is incompatible with this host:\n  ABI family: {}\n  plugin ABI: host={}, plugin={}\n{}",
             declared(annotations::ABI_FAMILY),
+            self.host_info.abi_version(),
+            declared(annotations::ABI_VERSION),
             mismatches.join("\n")
         )
     }
@@ -275,57 +256,6 @@ impl<'a> PluginResolver<'a> {
                 "  ABI family: missing annotation ({}); artifacts must declare their plugin ABI family",
                 annotations::ABI_FAMILY
             )),
-            Some(ORDINARY_ABI_FAMILY) => {
-                if plugin_type == Some("computation") {
-                    mismatches.push(
-                        "  plugin type computation does not belong to the ordinary ABI family"
-                            .to_string(),
-                    );
-                }
-                let checks = [
-                    (
-                        "SDK package",
-                        annotations::SDK_VERSION,
-                        self.host_info.sdk_version.as_str(),
-                    ),
-                    (
-                        "FFI ABI",
-                        annotations::ABI_VERSION,
-                        self.host_info.abi_version(),
-                    ),
-                    (
-                        "core",
-                        annotations::CORE_VERSION,
-                        self.host_info.core_version.as_str(),
-                    ),
-                    (
-                        "lib",
-                        annotations::LIB_VERSION,
-                        self.host_info.lib_version.as_str(),
-                    ),
-                ];
-                for (name, key, host_ver) in checks {
-                    match ann.get(key) {
-                        Some(plugin_ver) => {
-                            let compatible = if key == annotations::ABI_VERSION {
-                                self.host_info
-                                    .family(ORDINARY_ABI_FAMILY)
-                                    .is_some_and(|family| (family.accepts)(plugin_ver))
-                            } else {
-                                major_minor_match(host_ver, plugin_ver)
-                            };
-                            if !compatible {
-                                mismatches.push(format!(
-                                    "  {name} version: host={host_ver}, plugin={plugin_ver} (major.minor mismatch)"
-                                ));
-                            }
-                        }
-                        None => mismatches.push(format!(
-                            "  {name} version: missing annotation ({key})"
-                        )),
-                    }
-                }
-            }
             Some(COMPUTATION_ABI_FAMILY) => {
                 if plugin_type != Some("computation") {
                     mismatches.push(format!(
@@ -334,17 +264,13 @@ impl<'a> PluginResolver<'a> {
                     ));
                 }
                 match ann.get(annotations::ABI_VERSION) {
-                    Some(version)
-                        if self
-                            .host_info
-                            .family(COMPUTATION_ABI_FAMILY)
-                            .is_some_and(|family| (family.accepts)(version)) => {}
+                    Some(version) if supported_plugin_abi(COMPUTATION_ABI_FAMILY, version) => {}
                     Some(version) => mismatches.push(format!(
-                        "  computation ABI version: host={}, plugin={version} (requires the same major and minor before 1.0, then the same major and an older or equal minor)",
-                        self.host_info.computation_abi_version()
+                        "  unsupported plugin ABI version: host={}, plugin={version} (requires the same major and minor before 1.0, then the same major and an older or equal minor)",
+                        self.host_info.abi_version()
                     )),
                     None => mismatches.push(format!(
-                        "  computation ABI version: missing annotation ({})",
+                        "  plugin ABI version: missing annotation ({})",
                         annotations::ABI_VERSION
                     )),
                 }
@@ -360,62 +286,29 @@ impl<'a> PluginResolver<'a> {
                     )),
                 }
             }
-            Some(family) => mismatches.push(format!("  ABI family: unsupported family {family}")),
+            Some(family) => mismatches.push(format!("  unsupported plugin ABI family {family}")),
         }
         mismatches
     }
 
-    /// Derive the expected binary filename from annotations.
+    /// The binary filename the artifact declares.
     fn derive_filename(&self, ann: &BTreeMap<String, String>) -> Result<String> {
-        if ann.get(annotations::ABI_FAMILY).map(String::as_str) == Some(COMPUTATION_ABI_FAMILY) {
-            return native_filename(ann);
-        }
-        let kind = ann
-            .get(annotations::PLUGIN_KIND)
-            .cloned()
-            .unwrap_or_default();
-        let plugin_type = ann
-            .get(annotations::PLUGIN_TYPE)
-            .cloned()
-            .unwrap_or_default();
-
-        let crate_name = format!("drasi_{}_{}", plugin_type, kind.replace('-', "_"));
-
-        let target = &self.host_info.target_triple;
-        let is_windows = target.contains("windows");
-        let ext = if is_windows {
-            "dll"
-        } else if target.contains("apple") || target.contains("darwin") {
-            "dylib"
-        } else {
-            "so"
-        };
-
-        let prefix = if is_windows { "" } else { "lib" };
-        Ok(format!("{prefix}{crate_name}.{ext}"))
+        native_filename(ann)
     }
 }
 
 fn native_filename(annotations: &BTreeMap<String, String>) -> Result<String> {
     let filename = annotations
         .get(annotations::FILENAME)
-        .context("native plugin artifact omitted its filename")?;
+        .context("plugin artifact omitted its filename")?;
     let mut components = std::path::Path::new(filename).components();
     anyhow::ensure!(
         matches!(components.next(), Some(std::path::Component::Normal(_)))
             && components.next().is_none()
             && !filename.contains(['\\', '\0', ':']),
-        "native plugin artifact filename must be a single file name",
+        "plugin artifact filename must be a single file name",
     );
     Ok(filename.clone())
-}
-
-/// Check if two semver strings match on major.minor.
-fn major_minor_match(a: &str, b: &str) -> bool {
-    match (Version::parse(a), Version::parse(b)) {
-        (Ok(va), Ok(vb)) => va.major == vb.major && va.minor == vb.minor,
-        _ => a == b, // fallback to exact match if not valid semver
-    }
 }
 
 #[cfg(test)]
@@ -458,41 +351,13 @@ mod tests {
     }
 
     const TARGET: &str = "aarch64-apple-darwin";
-    const ORDINARY_ABI: &str = "0.19.0";
-    const COMPUTATION_ABI: &str = drasi_computation_plugin_abi::ABI_VERSION;
+    const ABI: &str = drasi_computation_plugin_abi::ABI_VERSION;
 
     fn host() -> HostVersionInfo {
-        HostVersionInfo::new("0.11.0", "0.5.8", "0.9.1", TARGET)
-    }
-
-    /// The ordinary ABI with its major/minor/patch adjusted.
-    fn ordinary_abi(major: i64, minor: i64, patch: u64) -> String {
-        let host = Version::parse(ORDINARY_ABI).expect("host ABI");
-        format!(
-            "{}.{}.{}",
-            host.major as i64 + major,
-            host.minor as i64 + minor,
-            host.patch + patch
-        )
+        HostVersionInfo::new(TARGET)
     }
 
     fn plugin_annotations(abi: &str) -> BTreeMap<String, String> {
-        [
-            (annotations::ABI_FAMILY, ORDINARY_ABI_FAMILY),
-            (annotations::SDK_VERSION, "0.11.3"),
-            (annotations::ABI_VERSION, abi),
-            (annotations::CORE_VERSION, "0.5.10"),
-            (annotations::LIB_VERSION, "0.9.3"),
-            (annotations::PLUGIN_TYPE, "source"),
-            (annotations::PLUGIN_KIND, "mock"),
-            (annotations::TARGET_TRIPLE, TARGET),
-        ]
-        .into_iter()
-        .map(|(key, value)| (key.to_string(), value.to_string()))
-        .collect()
-    }
-
-    fn native_annotations(abi: &str) -> BTreeMap<String, String> {
         [
             (annotations::ABI_FAMILY, COMPUTATION_ABI_FAMILY),
             (annotations::ABI_VERSION, abi),
@@ -503,7 +368,7 @@ mod tests {
                 annotations::FILENAME,
                 "libdrasi_computation_source_counter.dylib",
             ),
-            // Rust package versions are irrelevant to the native ABI.
+            // Rust package versions are irrelevant to the plugin ABI.
             (annotations::SDK_VERSION, "99.1.0"),
             (annotations::CORE_VERSION, "98.2.0"),
             (annotations::LIB_VERSION, "97.3.0"),
@@ -511,6 +376,11 @@ mod tests {
         .into_iter()
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect()
+    }
+
+    fn newer_minor() -> String {
+        let abi = Version::parse(ABI).expect("plugin ABI");
+        format!("{}.{}.0", abi.major, abi.minor + 1)
     }
 
     /// Minimal OCI distribution endpoint serving manifests for one repository.
@@ -682,43 +552,8 @@ mod tests {
     }
 
     #[test]
-    fn host_abis_come_from_the_binary_loaders_not_package_versions() {
-        let host = host();
-        assert_eq!(host.abi_version(), ORDINARY_ABI);
-        assert_eq!(host.computation_abi_version(), COMPUTATION_ABI);
-        assert_ne!(host.abi_version(), host.sdk_version);
-    }
-
-    #[test]
-    fn accepts_package_and_abi_patch_differences() {
-        let client = OciRegistryClient::new(RegistryConfig::default());
-        let host = host();
-        let resolver = PluginResolver::new(&client, &host);
-        let ann = plugin_annotations(&ordinary_abi(0, 0, 9));
-        assert!(resolver.is_compatible(&ann));
-        resolver
-            .check_compatibility(&ann, "test")
-            .expect("compatible patches");
-    }
-
-    #[test]
-    fn rejects_each_package_major_minor_mismatch() {
-        let client = OciRegistryClient::new(RegistryConfig::default());
-        let host = host();
-        let resolver = PluginResolver::new(&client, &host);
-        for (key, version) in [
-            (annotations::SDK_VERSION, "1.11.3"),
-            (annotations::SDK_VERSION, "0.12.0"),
-            (annotations::CORE_VERSION, "1.5.10"),
-            (annotations::CORE_VERSION, "0.6.0"),
-            (annotations::LIB_VERSION, "1.9.3"),
-            (annotations::LIB_VERSION, "0.10.0"),
-        ] {
-            let mut ann = plugin_annotations(ORDINARY_ABI);
-            ann.insert(key.to_string(), version.to_string());
-            assert!(!resolver.is_compatible(&ann), "{key}={version}");
-            assert!(resolver.check_compatibility(&ann, "test").is_err());
-        }
+    fn the_host_abi_comes_from_the_binary_loader_not_package_versions() {
+        assert_eq!(host().abi_version(), ABI);
     }
 
     #[test]
@@ -728,12 +563,10 @@ mod tests {
         let resolver = PluginResolver::new(&client, &host);
         for key in [
             annotations::ABI_FAMILY,
-            annotations::SDK_VERSION,
             annotations::ABI_VERSION,
-            annotations::CORE_VERSION,
-            annotations::LIB_VERSION,
+            annotations::TARGET_TRIPLE,
         ] {
-            let mut ann = plugin_annotations(ORDINARY_ABI);
+            let mut ann = plugin_annotations(ABI);
             ann.remove(key);
             assert!(!resolver.is_compatible(&ann), "{key}");
             let error = resolver
@@ -741,86 +574,38 @@ mod tests {
                 .expect_err("missing annotation");
             assert!(error.to_string().contains(key), "{error}");
         }
-        for key in [
-            annotations::ABI_FAMILY,
-            annotations::ABI_VERSION,
-            annotations::TARGET_TRIPLE,
-        ] {
-            let mut ann = native_annotations(COMPUTATION_ABI);
-            ann.remove(key);
-            let error = resolver
-                .check_compatibility(&ann, "test")
-                .expect_err("missing native annotation");
-            assert!(error.to_string().contains(key), "{error}");
-        }
     }
 
     #[test]
-    fn rejects_abi_mismatches_and_invalid_versions_even_when_packages_match() {
+    fn families_are_declared_never_inferred_and_other_families_are_unsupported() {
         let client = OciRegistryClient::new(RegistryConfig::default());
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
-        for abi in [
-            ordinary_abi(0, 1, 0),
-            ordinary_abi(0, -1, 0),
-            ordinary_abi(1, 0, 0),
-            "invalid".to_string(),
-            "0.19".to_string(),
-            String::new(),
-        ] {
-            let ann = plugin_annotations(&abi);
-            assert!(!resolver.is_compatible(&ann), "{abi}");
-            let error = resolver
-                .check_compatibility(&ann, "test")
-                .expect_err("ABI mismatch");
-            assert!(
-                error
-                    .to_string()
-                    .contains(&format!("FFI ABI: host={ORDINARY_ABI}, plugin={abi}")),
-                "{error}"
-            );
-            assert!(
-                error
-                    .to_string()
-                    .contains("SDK package: host=0.11.0, plugin=0.11.3"),
-                "{error}"
-            );
-        }
-    }
-
-    #[test]
-    fn families_are_declared_never_inferred_from_type_or_version() {
-        let client = OciRegistryClient::new(RegistryConfig::default());
-        let host = host();
-        let resolver = PluginResolver::new(&client, &host);
-        // An ordinary-looking artifact with no family is not assumed ordinary.
-        let mut ann = plugin_annotations(ORDINARY_ABI);
-        ann.remove(annotations::ABI_FAMILY);
+        let mut ann = plugin_annotations(ABI);
+        ann.insert(annotations::PLUGIN_TYPE.into(), "source".into());
         assert!(!resolver.is_compatible(&ann));
-        // A native ABI declared under the ordinary family (or vice versa) is rejected.
-        let mut ann = native_annotations(COMPUTATION_ABI);
-        ann.insert(annotations::ABI_FAMILY.into(), ORDINARY_ABI_FAMILY.into());
-        assert!(!resolver.is_compatible(&ann));
-        let mut ann = plugin_annotations(ORDINARY_ABI);
-        ann.insert(
-            annotations::ABI_FAMILY.into(),
-            COMPUTATION_ABI_FAMILY.into(),
-        );
-        assert!(!resolver.is_compatible(&ann));
-        let mut ann = native_annotations(COMPUTATION_ABI);
+        let mut ann = plugin_annotations(ABI);
         ann.insert(annotations::ABI_FAMILY.into(), "unknown".into());
-        assert!(!resolver.is_compatible(&ann));
+        let error = resolver
+            .check_compatibility(&ann, "test")
+            .expect_err("other family");
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported plugin ABI family unknown"),
+            "{error}"
+        );
     }
 
     #[test]
-    fn computation_compatibility_uses_the_loader_rule_not_rust_package_versions() {
+    fn compatibility_uses_the_loader_rule_not_rust_package_versions() {
         let client = OciRegistryClient::new(RegistryConfig::default());
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
-        let abi = Version::parse(COMPUTATION_ABI).expect("native ABI");
+        let abi = Version::parse(ABI).expect("plugin ABI");
         let patch = format!("{}.{}.{}", abi.major, abi.minor, abi.patch + 3);
-        for accepted in [COMPUTATION_ABI, patch.as_str()] {
-            let ann = native_annotations(accepted);
+        for accepted in [ABI, patch.as_str()] {
+            let ann = plugin_annotations(accepted);
             assert!(resolver.is_compatible(&ann), "{accepted}");
             assert_eq!(
                 resolver.derive_filename(&ann).unwrap(),
@@ -828,23 +613,23 @@ mod tests {
             );
         }
         for rejected in [
-            format!("{}.{}.0", abi.major, abi.minor + 1),
+            newer_minor(),
             format!("{}.0.0", abi.major + 1),
             format!("{}.{}.0", abi.major, abi.minor - 1),
             "invalid".to_string(),
         ] {
-            let ann = native_annotations(&rejected);
+            let ann = plugin_annotations(&rejected);
             let error = resolver
                 .check_compatibility(&ann, "test")
-                .expect_err("incompatible native ABI");
+                .expect_err("incompatible plugin ABI");
             assert!(
-                error.to_string().contains(&format!(
-                    "computation ABI: host={COMPUTATION_ABI}, plugin={rejected}"
-                )),
+                error
+                    .to_string()
+                    .contains(&format!("plugin ABI: host={ABI}, plugin={rejected}")),
                 "{error}"
             );
         }
-        let mut other_target = native_annotations(COMPUTATION_ABI);
+        let mut other_target = plugin_annotations(ABI);
         other_target.insert(
             annotations::TARGET_TRIPLE.into(),
             "x86_64-unknown-linux-gnu".into(),
@@ -853,46 +638,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn floating_resolution_skips_incompatible_and_legacy_artifacts() {
-        let mut legacy = plugin_annotations(ORDINARY_ABI);
-        legacy.remove(annotations::ABI_VERSION);
-        let mut undeclared_family = plugin_annotations(ORDINARY_ABI);
+    async fn floating_resolution_skips_incompatible_and_undeclared_artifacts() {
+        let mut undeclared_abi = plugin_annotations(ABI);
+        undeclared_abi.remove(annotations::ABI_VERSION);
+        let mut undeclared_family = plugin_annotations(ABI);
         undeclared_family.remove(annotations::ABI_FAMILY);
-        let compatible_abi = ordinary_abi(0, 0, 7);
         let registry = TestRegistry::new(
-            "source/mock",
+            "computation/counter",
             &[
-                ("0.2.10-darwin-arm64", plugin_annotations(&compatible_abi)),
-                (
-                    "0.2.12-darwin-arm64",
-                    plugin_annotations(&ordinary_abi(0, 1, 0)),
-                ),
-                ("0.2.13-darwin-arm64", legacy),
-                ("0.2.14-darwin-arm64", undeclared_family),
-                (
-                    "0.2.15-dev.1-darwin-arm64",
-                    plugin_annotations(ORDINARY_ABI),
-                ),
-                ("9.0.0-linux-arm64", plugin_annotations(ORDINARY_ABI)),
+                ("1.0.0-darwin-arm64", plugin_annotations(ABI)),
+                ("1.1.0-darwin-arm64", plugin_annotations(&newer_minor())),
+                ("1.2.0-darwin-arm64", undeclared_abi),
+                ("1.3.0-darwin-arm64", undeclared_family),
+                ("1.4.0-dev.1-darwin-arm64", plugin_annotations(ABI)),
+                ("9.0.0-linux-arm64", plugin_annotations(ABI)),
             ],
         );
         let client = registry.client();
         let host = host();
         let resolved = PluginResolver::new(&client, &host)
-            .resolve("source/mock", &registry.prefix)
+            .resolve("computation/counter", &registry.prefix)
             .await
             .expect("older compatible artifact");
-        assert_eq!(resolved.version, "0.2.10");
-        assert_eq!(resolved.sdk_version, "0.11.3");
-        assert_eq!(resolved.abi_family, ORDINARY_ABI_FAMILY);
-        assert_eq!(resolved.abi_version, compatible_abi);
+        assert_eq!(resolved.version, "1.0.0");
+        assert_eq!(resolved.sdk_version, "99.1.0");
+        assert_eq!(resolved.abi_family, COMPUTATION_ABI_FAMILY);
+        assert_eq!(resolved.abi_version, ABI);
         assert_eq!(resolved.platform, "darwin/arm64");
-        assert_eq!(resolved.filename, "libdrasi_source_mock.dylib");
-        let digest = &registry.manifests["0.2.10-darwin-arm64"].1;
+        assert_eq!(
+            resolved.filename,
+            "libdrasi_computation_source_counter.dylib"
+        );
+        let digest = &registry.manifests["1.0.0-darwin-arm64"].1;
         assert_eq!(&resolved.digest, digest);
         assert!(resolved.reference.ends_with(digest));
         assert_eq!(
-            registry.manifest_requests("0.2.10-darwin-arm64"),
+            registry.manifest_requests("1.0.0-darwin-arm64"),
             1,
             "the selected digest must come from the manifest whose annotations were checked"
         );
@@ -902,114 +683,64 @@ mod tests {
             .any(|path| path.contains("/manifests/9.0.0-")));
         assert!(!requests
             .iter()
-            .any(|path| path.contains("/manifests/0.2.15-")));
-    }
-
-    #[tokio::test]
-    async fn floating_native_resolution_skips_incompatible_native_abis() {
-        let abi = Version::parse(COMPUTATION_ABI).expect("native ABI");
-        let newer_minor = format!("{}.{}.0", abi.major, abi.minor + 1);
-        let mut undeclared = native_annotations(COMPUTATION_ABI);
-        undeclared.remove(annotations::ABI_VERSION);
-        let registry = TestRegistry::new(
-            "computation/counter",
-            &[
-                ("1.0.0-darwin-arm64", native_annotations(COMPUTATION_ABI)),
-                ("1.1.0-darwin-arm64", native_annotations(&newer_minor)),
-                ("1.2.0-darwin-arm64", undeclared),
-            ],
-        );
-        let client = registry.client();
-        let host = host();
-        let resolver = PluginResolver::new(&client, &host);
-        let resolved = resolver
-            .resolve("computation/counter", &registry.prefix)
-            .await
-            .expect("compatible native artifact");
-        assert_eq!(resolved.version, "1.0.0");
-        assert_eq!(resolved.abi_family, COMPUTATION_ABI_FAMILY);
-        assert_eq!(resolved.abi_version, COMPUTATION_ABI);
-        assert_eq!(
-            resolved.filename,
-            "libdrasi_computation_source_counter.dylib"
-        );
-        assert_eq!(resolved.digest, registry.manifests["1.0.0-darwin-arm64"].1);
-        let error = resolver
-            .resolve("computation/counter:1.1.0", &registry.prefix)
-            .await
-            .expect_err("explicit pin to a newer native minor");
-        assert!(
-            error.to_string().contains(&format!(
-                "computation ABI: host={COMPUTATION_ABI}, plugin={newer_minor}"
-            )),
-            "{error}"
-        );
+            .any(|path| path.contains("/manifests/1.4.0-")));
     }
 
     #[tokio::test]
     async fn explicit_incompatible_pin_fails_during_resolution() {
-        let incompatible = ordinary_abi(0, 1, 0);
+        let incompatible = newer_minor();
         let registry = TestRegistry::new(
-            "source/mock",
+            "computation/counter",
             &[
-                ("0.2.10-darwin-arm64", plugin_annotations(ORDINARY_ABI)),
-                ("0.2.12-darwin-arm64", plugin_annotations(&incompatible)),
+                ("1.0.0-darwin-arm64", plugin_annotations(ABI)),
+                ("1.1.0-darwin-arm64", plugin_annotations(&incompatible)),
             ],
         );
         let client = registry.client();
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
         let error = resolver
-            .resolve("source/mock:0.2.12", &registry.prefix)
+            .resolve("computation/counter:1.1.0", &registry.prefix)
             .await
             .expect_err("explicit ABI mismatch");
         assert!(
-            error.to_string().contains(&format!(
-                "FFI ABI: host={ORDINARY_ABI}, plugin={incompatible}"
-            )),
-            "{error}"
-        );
-        assert!(
             error
                 .to_string()
-                .contains("SDK package: host=0.11.0, plugin=0.11.3"),
+                .contains(&format!("plugin ABI: host={ABI}, plugin={incompatible}")),
             "{error}"
         );
         let compatible = resolver
-            .resolve("source/mock:0.2.10", &registry.prefix)
+            .resolve("computation/counter:1.0.0", &registry.prefix)
             .await
             .expect("compatible explicit pin");
-        assert_eq!(compatible.abi_version, ORDINARY_ABI);
-        assert_eq!(registry.manifest_requests("0.2.10-darwin-arm64"), 1);
+        assert_eq!(compatible.abi_version, ABI);
+        assert_eq!(registry.manifest_requests("1.0.0-darwin-arm64"), 1);
     }
 
     #[tokio::test]
-    async fn legacy_pin_and_floating_reference_without_compatible_candidates_fail() {
-        let mut legacy = plugin_annotations(ORDINARY_ABI);
-        legacy.remove(annotations::ABI_VERSION);
+    async fn undeclared_pin_and_floating_reference_without_compatible_candidates_fail() {
+        let mut undeclared = plugin_annotations(ABI);
+        undeclared.remove(annotations::ABI_VERSION);
         let registry = TestRegistry::new(
-            "source/mock",
+            "computation/counter",
             &[
-                ("0.2.10-darwin-arm64", legacy),
-                (
-                    "0.2.12-darwin-arm64",
-                    plugin_annotations(&ordinary_abi(0, 1, 0)),
-                ),
+                ("1.0.0-darwin-arm64", undeclared),
+                ("1.1.0-darwin-arm64", plugin_annotations(&newer_minor())),
             ],
         );
         let client = registry.client();
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
         let pinned = resolver
-            .resolve("source/mock:0.2.10", &registry.prefix)
+            .resolve("computation/counter:1.0.0", &registry.prefix)
             .await
-            .expect_err("legacy pin");
+            .expect_err("pin without an ABI version");
         assert!(
             pinned.to_string().contains(annotations::ABI_VERSION),
             "{pinned}"
         );
         let floating = resolver
-            .resolve("source/mock", &registry.prefix)
+            .resolve("computation/counter", &registry.prefix)
             .await
             .expect_err("no compatible artifact");
         assert!(
@@ -1019,23 +750,9 @@ mod tests {
         assert!(
             floating
                 .to_string()
-                .contains(&format!("FFI ABI {ORDINARY_ABI}")),
+                .contains(&format!("Host plugin ABI: {COMPUTATION_ABI_FAMILY} {ABI}")),
             "{floating}"
         );
-    }
-
-    #[test]
-    fn test_major_minor_match() {
-        assert!(major_minor_match("0.3.1", "0.3.8"));
-        assert!(major_minor_match("1.2.0", "1.2.99"));
-        assert!(!major_minor_match("0.3.1", "0.4.0"));
-        assert!(!major_minor_match("1.0.0", "2.0.0"));
-    }
-
-    #[test]
-    fn test_major_minor_match_invalid() {
-        assert!(major_minor_match("abc", "abc"));
-        assert!(!major_minor_match("abc", "def"));
     }
 
     #[test]

@@ -23,8 +23,7 @@ use drasi_core::{
 };
 use drasi_host_sdk::computation::{self, NativeFactory, NativePlugin};
 use drasi_host_sdk::{
-    callbacks,
-    loader::{load_plugin_family_from_path, scan_plugin_metadata, LoadedPluginFamily},
+    loader::{load_plugin_from_path, scan_plugin_metadata, LoadedPlugin},
     plugin_registry::computation_plugin_id,
     PluginCategory, PluginLoader, PluginLoaderConfig, PluginRegistry,
 };
@@ -643,23 +642,13 @@ fn configuration(snapshot: &GraphConfigurationSnapshot, name: &str) -> Result<Va
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn shared_family_loader_and_registry_execute_native_factories() -> Result<()> {
+async fn loader_and_registry_execute_native_factories() -> Result<()> {
     let direct = plugin()?;
     let path = plugin_path(COUNTER);
-    let family = load_plugin_family_from_path(
-        &path,
-        std::ptr::null_mut(),
-        callbacks::default_log_callback_fn(),
-        std::ptr::null_mut(),
-        callbacks::default_lifecycle_callback_fn(),
-    )?;
-    let LoadedPluginFamily::Computation {
+    let LoadedPlugin {
         file_path,
         plugin: shared,
-    } = family
-    else {
-        anyhow::bail!("shared loader misclassified the native library as legacy");
-    };
+    } = load_plugin_from_path(&path)?;
     assert_eq!(file_path, path);
     assert_eq!(shared.metadata(), direct[0].metadata());
     assert_eq!(shared.factories().len(), 1);
@@ -673,10 +662,10 @@ async fn shared_family_loader_and_registry_execute_native_factories() -> Result<
     );
     let summary = scan_plugin_metadata(&path).context("native metadata-only scan")?;
     assert_eq!(summary.plugin_id, qualified_id);
-    assert_eq!(summary.abi_family.as_deref(), Some("computation"));
+    assert_eq!(summary.abi_family, "computation");
     assert_eq!(
-        summary.abi_version.as_deref(),
-        Some(drasi_computation_plugin_abi::ABI_VERSION)
+        summary.abi_version,
+        drasi_computation_plugin_abi::ABI_VERSION
     );
     assert_eq!(summary.version, shared.metadata().plugin.version.as_ref());
 
@@ -690,21 +679,13 @@ async fn shared_family_loader_and_registry_execute_native_factories() -> Result<
             .to_string_lossy()
             .into_owned()],
     });
-    let mut batch = loader.load_all_families(
-        std::ptr::null_mut(),
-        callbacks::default_log_callback_fn(),
-        std::ptr::null_mut(),
-        callbacks::default_lifecycle_callback_fn(),
-    )?;
+    let mut batch = loader.load_all()?;
     assert!(batch.failures.is_empty(), "{:?}", batch.failures);
     assert_eq!(batch.loaded.len(), 1);
-    let LoadedPluginFamily::Computation {
+    let LoadedPlugin {
         file_path,
         plugin: discovered,
-    } = batch.loaded.pop().context("discovered native library")?
-    else {
-        anyhow::bail!("directory discovery misclassified the native library");
-    };
+    } = batch.loaded.pop().context("discovered native library")?;
     assert_eq!(file_path, path);
     assert_eq!(discovered.metadata(), shared.metadata());
 
@@ -713,8 +694,6 @@ async fn shared_family_loader_and_registry_execute_native_factories() -> Result<
     assert_eq!(registry.version(), 1);
     assert!(!registry.is_empty());
     assert_eq!(registry.descriptor_count(), 1);
-    assert!(registry.source_kinds().is_empty());
-    assert!(registry.reaction_kinds().is_empty());
     assert_eq!(kinds.len(), 1);
     for kind in &kinds {
         assert_eq!(kind.category, PluginCategory::Computation);

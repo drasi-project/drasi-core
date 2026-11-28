@@ -43,59 +43,25 @@ impl Default for RegistryConfig {
     }
 }
 
-/// Version information from the host application, used for compatibility checks.
-///
-/// All version fields use semver format. Ordinary Source/Reaction artifacts
-/// require a major.minor match for the SDK, core and lib package versions *and*
-/// the declared FFI ABI. The host's ABIs are not fields: they always come from
-/// the SDKs the binary loader uses ([`Self::abi_version`],
-/// [`Self::computation_abi_version`]), never from a Cargo package version.
+/// Host information used for compatibility checks. The host loads plugins of
+/// one ABI family ([`crate::loader::supported_plugin_abi`]) built for its
+/// target; the ABI comes from the loader, never from a Cargo package version.
 #[derive(Debug, Clone)]
 pub struct HostVersionInfo {
-    /// The plugin ABI families the host loads ([`crate::abi_families`]).
-    pub families: Vec<crate::abi_families::AbiFamily>,
-    /// Version of drasi-plugin-sdk used by the host.
-    pub sdk_version: String,
-    /// Version of drasi-core used by the host.
-    pub core_version: String,
-    /// Version of drasi-lib used by the host.
-    pub lib_version: String,
     /// Host's Rust target triple (e.g., "x86_64-unknown-linux-gnu").
     pub target_triple: String,
 }
 
 impl HostVersionInfo {
-    /// Version information with every ABI family this host loads.
-    pub fn new(
-        sdk_version: impl Into<String>,
-        core_version: impl Into<String>,
-        lib_version: impl Into<String>,
-        target_triple: impl Into<String>,
-    ) -> Self {
+    pub fn new(target_triple: impl Into<String>) -> Self {
         Self {
-            families: crate::abi_families::host_families(),
-            sdk_version: sdk_version.into(),
-            core_version: core_version.into(),
-            lib_version: lib_version.into(),
             target_triple: target_triple.into(),
         }
     }
 
-    pub fn family(&self, name: &str) -> Option<&crate::abi_families::AbiFamily> {
-        crate::abi_families::find(&self.families, name)
-    }
-
-    /// The ordinary FFI ABI of the host's descriptor loader, or `none` when
-    /// that family is not loaded. Independent of the SDK package version.
+    /// The plugin ABI version of the host's loader.
     pub fn abi_version(&self) -> &'static str {
-        self.family(crate::loader::ORDINARY_ABI_FAMILY)
-            .map_or("none", |family| family.abi_version)
-    }
-
-    /// The native ComputationGraph ABI used by the host's native loader.
-    pub fn computation_abi_version(&self) -> &'static str {
-        self.family(crate::abi_families::COMPUTATION_ABI_FAMILY)
-            .map_or("none", |family| family.abi_version)
+        crate::loader::PLUGIN_ABI_VERSION
     }
 }
 
@@ -108,7 +74,7 @@ pub struct ResolvedPlugin {
     pub version: String,
     /// SDK Cargo package version of the plugin.
     pub sdk_version: String,
-    /// Declared ABI family (`ordinary` or `computation`), validated during resolution.
+    /// Declared ABI family, validated during resolution.
     pub abi_family: String,
     /// Declared ABI version of that family, validated during resolution.
     pub abi_version: String,
@@ -131,7 +97,7 @@ pub struct PluginMetadataJson {
     pub name: String,
     /// Plugin kind (e.g., "postgres").
     pub kind: String,
-    /// Plugin type: "source", "reaction", or "bootstrap".
+    /// Plugin type (`computation`).
     #[serde(rename = "type")]
     pub plugin_type: String,
     /// Plugin version (e.g., "0.1.8").
@@ -341,21 +307,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_metadata_is_inspectable_without_inventing_an_abi() {
+    fn metadata_without_an_abi_is_inspectable_without_inventing_one() {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
-            "name": "drasi-source-mock",
-            "kind": "mock",
-            "type": "source",
+            "name": "drasi-computation-source-mock",
+            "kind": "mock-source",
+            "type": "computation",
             "version": "0.1.0",
             "sdk_version": "0.11.3",
             "core_version": "0.5.10",
             "lib_version": "0.9.3",
             "target_triple": "aarch64-apple-darwin"
         }))
-        .expect("inspect legacy metadata");
+        .expect("inspect metadata without an ABI");
         assert_eq!(metadata.abi_family, None);
         assert_eq!(metadata.abi_version, None);
-        let serialized = serde_json::to_value(&metadata).expect("serialize legacy metadata");
+        let serialized =
+            serde_json::to_value(&metadata).expect("serialize metadata without an ABI");
         assert!(serialized.get("abi_family").is_none());
         assert!(serialized.get("abi_version").is_none());
     }
@@ -363,24 +330,24 @@ mod tests {
     #[test]
     fn metadata_keeps_package_and_abi_versions_separate() {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
-            "name": "drasi-source-mock",
-            "kind": "mock",
-            "type": "source",
+            "name": "drasi-computation-source-mock",
+            "kind": "mock-source",
+            "type": "computation",
             "version": "0.1.0",
             "sdk_version": "0.11.3",
-            "abi_family": "ordinary",
-            "abi_version": "0.19.0",
+            "abi_family": "computation",
+            "abi_version": "0.1.0",
             "core_version": "0.5.10",
             "lib_version": "0.9.3",
             "target_triple": "aarch64-apple-darwin"
         }))
         .expect("new metadata");
         assert_eq!(metadata.sdk_version, "0.11.3");
-        assert_eq!(metadata.abi_family.as_deref(), Some("ordinary"));
-        assert_eq!(metadata.abi_version.as_deref(), Some("0.19.0"));
+        assert_eq!(metadata.abi_family.as_deref(), Some("computation"));
+        assert_eq!(metadata.abi_version.as_deref(), Some("0.1.0"));
         let serialized = serde_json::to_value(&metadata).expect("serialize metadata");
         assert_eq!(serialized["sdk_version"], "0.11.3");
-        assert_eq!(serialized["abi_version"], "0.19.0");
+        assert_eq!(serialized["abi_version"], "0.1.0");
     }
 
     #[test]

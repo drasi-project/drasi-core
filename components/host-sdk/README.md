@@ -2,8 +2,7 @@
 
 ## Shared native telemetry
 
-The loader negotiates telemetry V2 separately from native base ABI 0.1.0 and ordinary
-plugin interfaces. Native factories bind the actual graph-owned telemetry before
+The loader negotiates telemetry V2 separately from the base plugin ABI 0.1.0. Native factories bind the actual graph-owned telemetry before
 calling constructors, including service-aware construction. Opaque metric tokens
 are scoped to the binding and generation; updates call the host recorder directly
 and never enter the droppable span queue. Native log records use the selected
@@ -54,8 +53,7 @@ reset acknowledgement still need a graph-owned protocol; see
 
 Externally supplied objects without an update-capable recipe use explicit graph
 changes and remove/add instead. Their normal stop/disposal hooks still run.
-The ordinary Source/Reaction ABI **0.19.0** exposes lifecycle hooks but does not
-advertise factory-managed updates. Native ABI **0.1.0** carries factory plans and
+Native ABI **0.1.0** carries factory plans and
 retained-object updates; earlier native ABI layouts are rejected. The generic
 native adapter rejects update assessment requiring unresolved configuration
 references or construction-time input bindings rather than inventing values.
@@ -602,65 +600,38 @@ Keep the benchmark source, compiler, release profile and shared dependency
 versions identical. The report retains binary/plugin hashes and every run; this
 small arithmetic workload is not a production capacity benchmark.
 
-The Drasi Host SDK provides the host-side counterpart to the [Drasi Plugin SDK](../plugin-sdk/README.md). While the Plugin SDK helps authors **build** cdylib plugins, the Host SDK helps the server **load, validate, and interact** with them at runtime.
+The Drasi Host SDK is the host-side counterpart to the
+[plugin SDK](../computation-plugin-sdk/README.md). While the plugin SDK helps
+authors **build** plugins, the Host SDK helps a host **load, validate and
+run** them.
 
 ## Overview
 
-Drasi Server uses this crate to:
+A host uses this crate to:
 
 1. **Discover** plugin shared libraries (`.so`/`.dylib`/`.dll`) in a directory
-2. **Validate** plugin metadata (SDK version, target triple) before initialization
-3. **Initialize** plugins by calling their `drasi_plugin_init()` entry point
-4. **Wire callbacks** for log routing and lifecycle event capture
-5. **Wrap FFI vtables** in proxy types that implement standard DrasiLib traits (`Source`, `Reaction`, `BootstrapProvider`, `SourcePluginDescriptor`, etc.)
-
-The result is that the rest of the server code works with normal Rust trait objects — the FFI boundary is completely hidden behind the proxies.
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│  Host (drasi-server)                                    │
-│                                                         │
-│   PluginLoader ──► LoadedPlugin                         │
-│                      ├── SourcePluginProxy              │
-│                      ├── ReactionPluginProxy            │
-│                      └── BootstrapPluginProxy           │
-│                            │                            │
-│                    create_source()                       │
-│                            │                            │
-│                       SourceProxy ─── impl Source        │
-│                                                         │
-│   StateStoreVtableBuilder ──► StateStoreVtable ─────┐   │
-│   IdentityProviderVtableBuilder ──► IdentityVtable ─┤   │
-│   CallbackContext ──► log/lifecycle callbacks ───────┤   │
-│                                                      │   │
-│ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ FFI boundary ─ ─ ─ ─ ─ ─ ─ ─ ─│─ │
-│                                                      ▼   │
-│   Plugin (.so / .dylib / .dll)                           │
-│     FfiStateStoreProxy ── impl StateStoreProvider        │
-│     FfiIdentityProviderProxy ── impl IdentityProvider    │
-│     FfiTracingLayer ── forwards logs to host              │
-└─────────────────────────────────────────────────────────┘
-```
-
-### Data flow
-
-- **Host → Plugin**: The host passes `StateStoreVtable`, `IdentityProviderVtable`, and callback function pointers into the plugin via `FfiRuntimeContext`. The plugin wraps these in proxy types from the Plugin SDK.
-- **Plugin → Host**: The plugin returns `SourceVtable`, `ReactionVtable`, and `BootstrapProviderVtable` structs. The Host SDK wraps these in proxy types that implement DrasiLib traits.
+2. **Load** libraries of the computation plugin ABI (family `computation`,
+   ABI 0.1.0) and validate their metadata and target; a library of any other
+   ABI fails with an "unsupported plugin ABI" error
+3. **Register** their component, bootstrap and provider factories in a
+   `PluginRegistry`, from which a DrasiLib instance takes its factory
+   registries
+4. **Resolve, fetch and lock** published plugin artifacts (OCI registries,
+   local directories, `file://` and HTTP sources)
 
 ## Modules
 
 | Module | Description |
 |---|---|
-| `loader` | `PluginLoader` and `PluginLoaderConfig` — discovers and loads plugins from a directory |
-| `callbacks` | `CallbackContext` and `InstanceCallbackContext` — routes plugin logs and lifecycle events into DrasiLib registries |
-| `proxies::source` | `SourceProxy` (wraps `SourceVtable` → `impl Source`) and `SourcePluginProxy` (wraps `SourcePluginVtable` → `impl SourcePluginDescriptor`) |
-| `proxies::reaction` | `ReactionProxy` (wraps `ReactionVtable` → `impl Reaction`) and `ReactionPluginProxy` (wraps `ReactionPluginVtable` → `impl ReactionPluginDescriptor`) |
-| `proxies::bootstrap_provider` | `BootstrapProviderProxy` (wraps `BootstrapProviderVtable` → `impl BootstrapProvider`) and `BootstrapPluginProxy` (wraps `BootstrapPluginVtable` → `impl BootstrapPluginDescriptor`) |
-| `proxies::change_receiver` | `ChangeReceiverProxy` and `BootstrapReceiverProxy` — proxy types for data channel receivers passed to plugins |
-| `state_store_bridge` | `StateStoreVtableBuilder` — wraps a host `Arc<dyn StateStoreProvider>` into a `StateStoreVtable` for plugin consumption |
-| `identity_bridge` | `IdentityProviderVtableBuilder` — wraps a host `Arc<dyn IdentityProvider>` into an `IdentityProviderVtable` for plugin consumption |
+| `computation` | Loaded plugins (`NativePlugin`), factory and component proxies, providers, bootstrap and consumer support |
+| `loader` | `PluginLoader` and `PluginLoaderConfig` — discovers and loads plugins from a directory; `scan_plugin_metadata` reads metadata without loading components |
+| `plugin_registry` | `PluginRegistry` — registered plugins and the registries derived from them |
+| `lifecycle` | `PluginLifecycleManager` — runtime loading with `PluginEvent`s |
+| `management` | Host management resources for recipes and managed graphs |
+| `registry` (feature `registry`) | OCI and local-directory plugin registries, resolution and cosign verification |
+| `fetcher` (feature `fetcher`) | Fetching plugin binaries by URI |
+| `lockfile` | `plugins.lock` records of resolved plugins |
+| `watcher` (feature `watcher`) | Plugin directory watching |
 
 ## Usage
 
@@ -685,8 +656,7 @@ Host unit tests also load a separately built, test-only SQLite replay plugin.
 `CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo build -p drasi-host-sdk --example native_recovery`.
 Set `DRASI_NATIVE_RECOVERY_PLUGIN` to select an explicit fixture path.
 
-The independent `computation` module loads native graph factories without changing
-the independent ordinary ABI (0.19.0; other major.minor versions are rejected):
+The `computation` module loads native graph factories:
 
 ```rust,ignore
 use drasi_host_sdk::computation;
@@ -700,14 +670,13 @@ if let Some(plugin) = computation::try_load(path)? {
     // Optional explicit participants for a TransactionalTransformerRegistry:
     let participants = plugin.transactional_factories();
 } else {
-    // Neither native symbol exists: legacy discovery may continue here.
+    // The library does not export the plugin ABI.
 }
 ```
 
 `try_load` returns an error, **not** `None`, for partial native entry points, bad
 headers, missing metadata, incompatible versions/targets/schemas or unsupported
-capabilities. Do not fall back to legacy registration after such an error.
-`load` requires this native family. Native libraries are pinned for process
+capabilities. `load` requires the plugin ABI. Native libraries are pinned for process
 lifetime, including identified candidates whose initialization fails; hot
 unloading is unsupported.
 
@@ -747,12 +716,10 @@ future, trait object, task-local, `Arc` or `Bytes` ownership crosses the C ABI.
 See the [native SDK](../computation-plugin-sdk/README.md) for authoring,
 ownership, optional read/recovery/resource capabilities and their limits.
 
-For a directory containing both families, use
-`PluginLoader::load_all_families` and match `LoadedPluginFamily::Legacy` or
-`LoadedPluginFamily::Computation`. It opens each candidate once, preserves
-reported loading failures, and never falls back after a malformed native
-declaration. Verification/allowlisting must happen before this call, as before.
-The existing `load_all`/`load_plugin_from_path` interfaces remain legacy-only.
+`PluginLoader::load_all` opens each candidate of a directory once, returns
+the loaded plugins and preserves reported loading failures; a library without
+the plugin ABI is reported as an unsupported plugin ABI.
+Verification/allowlisting must happen before this call.
 
 `PluginRegistry::register_computation_plugin` retains native factories under a
 family/version-qualified registration identity. The graph factory registry and
@@ -762,82 +729,27 @@ configuration version and actual capabilities.
 
 ### Loading plugins
 
-```rust
+```rust,ignore
 use std::path::PathBuf;
-use drasi_host_sdk::{PluginLoader, PluginLoaderConfig, default_plugin_file_patterns};
+use drasi_host_sdk::{default_plugin_file_patterns, PluginLoader, PluginLoaderConfig, PluginRegistry};
 
 let config = PluginLoaderConfig {
     plugin_dir: PathBuf::from("./plugins"),
-    // Discovers every plugin type (source, reaction, bootstrap, secret-store,
-    // identity, and any future type) via the shared `drasi_` prefix. Supply a
-    // narrower list only if you deliberately want to load a subset.
+    // Discovers every plugin via the shared `drasi_` prefix. Supply a narrower
+    // list only if you deliberately want to load a subset.
     file_patterns: default_plugin_file_patterns(),
 };
 
-let loader = PluginLoader::new(config);
-let plugins = loader.load_all(
-    log_ctx,            // *mut c_void — host callback context
-    log_callback,       // LogCallbackFn
-    lifecycle_ctx,      // *mut c_void — host callback context
-    lifecycle_callback, // LifecycleCallbackFn
-)?;
-
-for plugin in plugins {
-    // Each LoadedPlugin contains factory proxies
-    for source_factory in plugin.source_plugins {
-        // source_factory implements SourcePluginDescriptor
-        println!("Loaded source plugin: {}", source_factory.kind());
-    }
+let batch = PluginLoader::new(config).load_all()?;
+let mut registry = PluginRegistry::new();
+for loaded in batch.loaded {
+    let kinds = registry.register_computation_plugin(loaded.plugin)?;
+    println!("Loaded {}: {kinds:?}", loaded.file_path.display());
+}
+for (path, error) in batch.failures {
+    eprintln!("Failed to load {}: {error}", path.display());
 }
 ```
-
-### Creating component instances
-
-```rust
-// SourcePluginProxy implements SourcePluginDescriptor; the host assigns the UUID
-let id = ComponentId::generate();
-let source: Box<dyn Source> = source_factory
-    .create_source(&id, &config_json, true)
-    .await?;
-
-// The returned SourceProxy implements Source — use it normally
-source.start().await?;
-let status = source.status().await;
-```
-
-### Injecting host services
-
-The host can inject a `StateStoreProvider` and `IdentityProvider` into plugins:
-
-```rust
-use drasi_host_sdk::{StateStoreVtableBuilder, IdentityProviderVtableBuilder};
-
-// Build FFI vtables from host-side trait objects
-let state_store_vtable = StateStoreVtableBuilder::build(my_state_store.clone());
-let identity_vtable = IdentityProviderVtableBuilder::build(my_identity_provider.clone());
-
-// These vtables are passed to plugins via FfiRuntimeContext during initialization.
-// The plugin wraps them in FfiStateStoreProxy / FfiIdentityProviderProxy.
-```
-
-### Callback wiring
-
-```rust
-use drasi_host_sdk::CallbackContext;
-
-let ctx = Arc::new(CallbackContext {
-    instance_id: "my-instance".to_string(),
-    runtime_handle: tokio::runtime::Handle::current(),
-    log_registry: log_registry.clone(),
-    source_event_history: source_events.clone(),
-    reaction_event_history: reaction_events.clone(),
-});
-
-// Pass as raw pointer to plugin loader
-let raw_ctx = CallbackContext::into_raw(ctx);
-```
-
-Plugins route all `log` and `tracing` events through the FFI log callback. The `CallbackContext` dispatches these into the correct DrasiLib `ComponentLogRegistry` keyed by instance and component ID.
 
 ## OCI Registry and Signature Verification
 
@@ -855,51 +767,33 @@ inferred from a package version, plugin type or missing field.
 
 | OCI annotation | Meaning |
 |---|---|
-| `io.drasi.plugin.abi-family` | `ordinary` (Source/Reaction, `drasi-plugin-sdk`) or `computation` (native) |
-| `io.drasi.plugin.abi-version` | That family's ABI, read from the binary's marker at build time |
+| `io.drasi.plugin.abi-family` | `computation`; any other family is an unsupported plugin ABI |
+| `io.drasi.plugin.abi-version` | The plugin ABI, read from the binary's marker at build time |
 | `io.drasi.plugin.sdk-version` / `core-version` / `lib-version` | Cargo package versions |
 
 `PluginResolver` rejects an artifact before download when its family or ABI is
-missing, unknown or incompatible, using the same rule as the binary loader:
-ordinary artifacts need the host's FFI ABI major.minor plus matching SDK, core
-and lib package major.minor; native artifacts need the host's native ABI version
-(the same major and minor before 1.0; afterwards the same major with an older
-or equal minor) and the host target. Explicitly pinned references
-are checked the same way, and the resolved digest is the one whose annotations
-were checked. `download_plugin` then requires the manifest annotation, metadata
-layer and the binary's own marker (`drasi-plugin-ffi-abi=` or
-`drasi-computation-plugin-abi=`) to agree exactly, rejects a binary carrying the
-other family's marker, and re-checks host compatibility before writing anything.
-`HostVersionInfo.families` lists the ABI families the host loads
-(`abi_families::host_families()`: the computation family and the descriptor
-loader's family); `abi_version()` and `computation_abi_version()` report them. Artifacts without these declarations must be rebuilt and
-republished with `cargo xtask build-plugins` / `publish-plugins`, which read the
-marker from each binary (including cross-compiled targets) and refuse, before
-using credentials or uploading, any metadata that disagrees with it.
+missing, unknown or incompatible, using the same rule as the binary loader
+(`loader::supported_plugin_abi`): the host's plugin ABI version (the same major
+and minor before 1.0; afterwards the same major with an older or equal minor)
+and the host target. Explicitly pinned references are checked the same way, and
+the resolved digest is the one whose annotations were checked.
+`download_plugin` then requires the manifest annotation, metadata layer and the
+binary's own `drasi-computation-plugin-abi=` marker to agree exactly, and
+re-checks host compatibility before writing anything. `HostVersionInfo` carries
+the host target; `abi_version()` reports the loader's plugin ABI. Artifacts
+without these declarations must be rebuilt and republished with
+`cargo xtask build-plugins` / `publish-plugins`, which read the marker from each
+binary (including cross-compiled targets) and refuse, before using credentials
+or uploading, any metadata that disagrees with it.
 
 ## Plugin Load Sequence
 
-1. **Discovery** — scans the plugin directory for files matching configured glob patterns (the `DEFAULT_PLUGIN_FILE_PATTERNS` — `libdrasi_*` / `drasi_*` — match every plugin type), groups them by base name (stripping all known extensions: `.dylib`, `.so`, `.dll`, `.rlib`, `.rmeta`, `.d`)
-2. **Extension filtering** — for each plugin group, selects only cdylib files (`.dylib`, `.so`, `.dll`). Non-cdylib Cargo artifacts (`.rlib`, `.d`, `.rmeta`) are silently ignored. If multiple cdylib extensions exist for the same plugin, an error is logged and the plugin is skipped (ambiguous)
+1. **Discovery** — scans the plugin directory for files matching configured glob patterns (the `DEFAULT_PLUGIN_FILE_PATTERNS` — `libdrasi_*` / `drasi_*` — match every plugin), groups them by base name (stripping all known extensions: `.dylib`, `.so`, `.dll`, `.rlib`, `.rmeta`, `.d`)
+2. **Extension filtering** — for each plugin group, selects only cdylib files (`.dylib`, `.so`, `.dll`). Non-cdylib Cargo artifacts (`.rlib`, `.d`, `.rmeta`) are ignored. If multiple cdylib extensions exist for the same plugin, the plugin is reported as a failure (ambiguous)
 3. **Library open** — `libloading::Library::new(path)` loads the `.so`/`.dylib`/`.dll`
-4. **Metadata validation** — resolves `drasi_plugin_metadata()` symbol, checks the ordinary FFI ABI version (major.minor match, independent of the SDK package version) and target triple
-5. **Initialization** — calls `drasi_plugin_init()` which returns an `FfiPluginRegistration` containing vtable arrays and callback setters
-6. **Callback wiring** — calls `set_log_callback` and `set_lifecycle_callback` with host context pointers
-7. **Proxy extraction** — wraps each `SourcePluginVtable`, `ReactionPluginVtable`, and `BootstrapPluginVtable` in their corresponding proxy types
-8. **Library retention** — the `Arc<Library>` is stored in each proxy to keep the shared library loaded for as long as any proxy is alive
-
-### Package and configuration versions
-
-`LoadedPlugin::plugin_version()` reads the package version from the retained
-library's metadata export. Runtime registration preserves it per descriptor via
-the registry's `register_*_with_package_version` methods. This is separate from
-`config_version()`, which describes the accepted configuration format.
-
-Existing registration methods remain supported and leave the package version
-unknown. Replacing a descriptor also replaces its version metadata; registering
-another kind from the same plugin ID does not rewrite earlier registrations.
-Hosts must not substitute a configuration version when the package version is
-unknown. No plugin vtable or wire-layout change is required.
+4. **Plugin ABI** — a library without the plugin ABI's symbols is refused as an unsupported plugin ABI; an identified plugin library is pinned for the process lifetime
+5. **Metadata validation** — the plugin's metadata, ABI version, target and declared capabilities are validated before its entry point runs
+6. **Registration** — `PluginRegistry::register_computation_plugin` registers its factories
 
 ### Plugin File Naming
 
@@ -911,24 +805,15 @@ Plugin shared libraries must follow the naming convention `lib<plugin_name>.<ext
 
 ## Integration Tests
 
-The host-sdk includes integration tests that load real cdylib plugins and exercise the full pipeline:
+The host-sdk tests load real plugin libraries:
 
 ```sh
 # Prerequisites: build the test plugins as cdylib shared libraries
 make build-test-plugins
 
-# Run the integration tests
-cargo test -p drasi-host-sdk --test integration_test
+# Run the Host SDK tests
+make test-host-sdk
 ```
-
-The tests cover:
-- Plugin discovery and loading
-- Metadata validation (SDK version, target triple)
-- Source/Reaction/Bootstrap factory invocation
-- Trait method dispatch through FFI (start, stop, status, subscribe, etc.)
-- Log and lifecycle callback routing
-- State store and identity provider injection
-- Error handling and panic safety
 
 ## License
 

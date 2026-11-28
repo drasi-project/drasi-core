@@ -34,6 +34,8 @@ pub struct LocalPluginInfo {
     pub version: String,
     /// SDK version from embedded metadata (empty if metadata unavailable).
     pub sdk_version: String,
+    /// Plugin ABI family and version from embedded metadata (`None` if the
+    /// metadata is unavailable or the ABI is unsupported).
     pub abi_family: Option<String>,
     pub abi_version: Option<String>,
     /// Full path to the plugin file.
@@ -101,8 +103,8 @@ impl LocalDirRegistry {
                 Some(meta) => (
                     meta.version,
                     meta.sdk_version,
-                    meta.abi_family,
-                    meta.abi_version,
+                    Some(meta.abi_family),
+                    Some(meta.abi_version),
                 ),
                 None => (String::new(), String::new(), None, None),
             };

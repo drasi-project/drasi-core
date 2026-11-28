@@ -16,12 +16,10 @@ test-support = ["drasi-lib/test-support", "drasi-computation-plugin-sdk/test-sup
 
 [dependencies]
 im = { workspace = true }
-drasi-ffi-primitives = { workspace = true }
 drasi-lib = { workspace = true }
 drasi-core = { workspace = true }
 drasi-core-types = { workspace = true }
 drasi-query-common = { workspace = true }
-drasi-plugin-sdk = { workspace = true, features = ["computation"] }
 drasi-computation-plugin-abi = { workspace = true }
 drasi-computation-plugin-sdk = { workspace = true, features = ["indexes"] }
 drasi-computation-contracts = { workspace = true }
@@ -92,8 +90,6 @@ drasi-computation-sink-storedproc-mysql = { workspace = true }
 drasi-index-rocksdb = { workspace = true, features = ["computation"] }
 drasi-grpc-common = { workspace = true }
 drasi-config-store-redb = { workspace = true }
-drasi-state-store-redb = { workspace = true }
-drasi-wal-redb = { workspace = true }
 tempfile = "3"
 libloading = "0.8"
 rusqlite = { version = "0.32", features = ["bundled"] }

@@ -137,6 +137,7 @@ fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
     let build = plugin.build_info().expect("build info");
     assert_eq!(build.git_commit, summary.git_commit);
     assert_eq!(build.build_timestamp, summary.build_timestamp);
+    assert_eq!(build.sdk_version, summary.sdk_version);
     let mut registry = PluginRegistry::new();
     let kinds = registry.register_computation_plugin(plugin)?;
     assert!(kinds
