@@ -394,7 +394,7 @@ async fn test_source_event_streaming() {
     let statuses: Vec<_> = received_events.iter().map(|e| &e.status).collect();
     println!("Received source events: {statuses:?}");
 
-    // SourceBase.set_status sends Running event directly
+    // The graph reports Running once the source has started
     assert!(
         received_events
             .iter()
