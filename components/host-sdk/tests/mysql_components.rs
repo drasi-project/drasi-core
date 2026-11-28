@@ -331,56 +331,52 @@ pub(crate) struct QueryRowsSnapshot {
     pub(crate) rows: Vec<Value>,
 }
 
-/// A plugin query's committed result set, read again in the background so
-/// that the scenarios can inspect it synchronously. A failed read keeps the
-/// last committed rows.
-pub(crate) struct QueryRows(Arc<std::sync::Mutex<(u64, Vec<Value>)>>);
+/// A plugin query's committed result set, read from its snapshot reader when
+/// a scenario inspects it. A failed read (the query is stopped) returns the
+/// last committed rows read.
+pub(crate) struct QueryRows {
+    reader: Arc<dyn SnapshotProvider>,
+    last: std::sync::Mutex<(u64, Vec<Value>)>,
+}
 
 impl QueryRows {
     fn new(reader: Arc<dyn SnapshotProvider>) -> Self {
-        let state = Arc::new(std::sync::Mutex::new((0, Vec::new())));
-        let current = Arc::downgrade(&state);
-        tokio::spawn(async move {
-            while current.strong_count() > 0 {
-                if let Ok(snapshot) = reader.snapshot().await {
-                    let values = snapshot
-                        .records()
-                        .values()
-                        .map(|record| {
-                            Ok(QueryChangeCodec::row_values_to_json(
-                                &QueryChangeCodec::decode_row(record)?.values,
-                            ))
-                        })
-                        .collect::<Result<Vec<_>>>();
-                    match (current.upgrade(), values) {
-                        (Some(state), Ok(values)) => {
-                            *state.lock().expect("query rows") =
-                                (snapshot.cursor().sequence(), values);
-                        }
-                        (None, _) => return,
-                        (Some(_), Err(_)) => {}
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        });
-        Self(state)
+        Self {
+            reader,
+            last: std::sync::Mutex::new((0, Vec::new())),
+        }
     }
 
-    pub(crate) fn snapshot(&self) -> Result<QueryRowsSnapshot> {
-        let state = self
-            .0
+    pub(crate) async fn snapshot(&self) -> Result<QueryRowsSnapshot> {
+        if let Ok(snapshot) = self.reader.snapshot().await {
+            let rows = snapshot
+                .records()
+                .values()
+                .map(|record| {
+                    Ok(QueryChangeCodec::row_values_to_json(
+                        &QueryChangeCodec::decode_row(record)?.values,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            *self
+                .last
+                .lock()
+                .map_err(|_| anyhow::anyhow!("query rows poisoned"))? =
+                (snapshot.cursor().sequence(), rows);
+        }
+        let last = self
+            .last
             .lock()
             .map_err(|_| anyhow::anyhow!("query rows poisoned"))?;
         Ok(QueryRowsSnapshot {
-            as_of_sequence: state.0,
-            rows: state.1.clone(),
+            as_of_sequence: last.0,
+            rows: last.1.clone(),
         })
     }
 }
 
-fn rows(results: &QueryRows) -> Result<Vec<Value>> {
-    Ok(results.snapshot()?.rows)
+async fn rows(results: &QueryRows) -> Result<Vec<Value>> {
+    Ok(results.snapshot().await?.rows)
 }
 
 /// The statically linked continuous query plugin, defined once so that every
@@ -589,7 +585,7 @@ async fn family(dynamic: bool) -> Result<()> {
         }
     };
     assert!(
-        format!("{rejected:#}").contains("actual progress owner"),
+        format!("{rejected:#}").contains("actual processing owner"),
         "{rejected:#}"
     );
     let settings = ResourceHandle::new(
@@ -680,7 +676,7 @@ async fn family(dynamic: bool) -> Result<()> {
         .await?;
     let proof = async {
         tokio::time::timeout(Duration::from_secs(30),core.start()).await??;
-        for query in &results { assert_eq!(rows(query)?,[json!({"id":1,"value":"initial"})]); }
+        for query in &results { assert_eq!(rows(query).await?,[json!({"id":1,"value":"initial"})]); }
         let schema = tokio::time::timeout(Duration::from_secs(1),core.get_source_schema_by_name(&name("source")))
             .await??.context("actual MySQL catalog schema")?;
         assert_eq!(schema.nodes.len(),1);
@@ -720,7 +716,7 @@ async fn family(dynamic: bool) -> Result<()> {
         database.expect_count("SELECT COUNT(*) FROM audit", "8").await?;
         assert_eq!(database.sql("SELECT COUNT(*) FROM effects").await?,"4");
         for query in &results {
-            let mut actual = rows(query)?;
+            let mut actual = rows(query).await?;
             actual.sort_by_key(Value::to_string);
             assert_eq!(actual,[json!({"id":1,"value":"updated"}),json!({"id":2,"value":"second"})]);
         }
@@ -747,7 +743,7 @@ async fn family(dynamic: bool) -> Result<()> {
         // persistent: the restart resumes at the committed position and
         // replays the offline update instead of taking a new snapshot.
         for output in &mut outputs { next(output).await?; }
-        for query in &results { assert!(rows(query)?.contains(&json!({"id":1,"value":"offline"}))); }
+        for query in &results { assert!(rows(query).await?.contains(&json!({"id":1,"value":"offline"}))); }
         for owner in &owners {
             let state = owner.snapshot();
             assert!(state.bootstrap_complete && state.persistent && state.recovered);
@@ -1102,7 +1098,7 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
                 )
             })??;
         for query in &graph.results {
-            let mut actual = rows(query)?;
+            let mut actual = rows(query).await?;
             actual.sort_by_key(Value::to_string);
             assert_eq!(
                 actual,
@@ -1124,11 +1120,10 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
             }
         }
         graph.core.start().await?;
-        let heads = graph
-            .results
-            .iter()
-            .map(|result| result.snapshot().map(|value| value.as_of_sequence))
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut heads = Vec::new();
+        for result in &graph.results {
+            heads.push(result.snapshot().await?.as_of_sequence);
+        }
         // Unselected transactions (such as the sink's own effect and cursor
         // writes in this database) advance both members. Hold the right one
         // only once it has caught up, and record the boundary it must keep.
@@ -1158,7 +1153,10 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
             3,
             "one transaction must remain one query envelope"
         );
-        assert_eq!(graph.results[0].snapshot()?.as_of_sequence, heads[0] + 1);
+        assert_eq!(
+            graph.results[0].snapshot().await?.as_of_sequence,
+            heads[0] + 1
+        );
         if shared {
             let key = source_key();
             assert_eq!(position(&graph.owners[0], &key)?["version"], 1);
@@ -1181,7 +1179,10 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
             graph.gate.add_permits(64);
             let right = next(&mut graph.outputs[1]).await?;
             assert_eq!(right.changes().operations().len(), 3);
-            assert_eq!(graph.results[1].snapshot()?.as_of_sequence, heads[1] + 1);
+            assert_eq!(
+                graph.results[1].snapshot().await?.as_of_sequence,
+                heads[1] + 1
+            );
         }
         for output in &mut graph.outputs {
             assert!(
@@ -1200,7 +1201,7 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
         for (index, output) in graph.outputs.iter_mut().enumerate() {
             assert_eq!(next(output).await?.changes().operations().len(), 1);
             assert_eq!(
-                graph.results[index].snapshot()?.as_of_sequence,
+                graph.results[index].snapshot().await?.as_of_sequence,
                 heads[index] + 2
             );
         }
@@ -1210,7 +1211,7 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
             transports.push(state.transport_sequences[&stream("changes")]);
         }
         for query in &graph.results {
-            committed.push(query.snapshot()?.as_of_sequence);
+            committed.push(query.snapshot().await?.as_of_sequence);
         }
         Result::<()>::Ok(())
     }
@@ -1239,10 +1240,12 @@ async fn transactions(dynamic: bool, shared: bool) -> Result<()> {
                 "cold owner reconstruction must replay only the missed committed transaction"
             );
             assert_eq!(
-                recovered.results[index].snapshot()?.as_of_sequence,
+                recovered.results[index].snapshot().await?.as_of_sequence,
                 committed[index] + 1
             );
-            assert!(rows(&recovered.results[index])?.contains(&json!({"id":1,"value":"offline"})));
+            assert!(rows(&recovered.results[index])
+                .await?
+                .contains(&json!({"id":1,"value":"offline"})));
             let state = recovered.owners[index].snapshot();
             assert!(state.persistent && state.bootstrap_complete && state.recovered);
             assert!(state.transport_sequences[&stream("changes")] > transports[index]);
@@ -1307,7 +1310,7 @@ async fn persistent_rows_profile(dynamic: bool, positional: bool) -> Result<()> 
             }
         }
         for query in &graph.results {
-            assert_eq!(rows(query)?, [json!({"id":1,"value":"initial"})]);
+            assert_eq!(rows(query).await?, [json!({"id":1,"value":"initial"})]);
         }
         database
             .sql(
@@ -1359,7 +1362,7 @@ async fn persistent_rows_profile(dynamic: bool, positional: bool) -> Result<()> 
             transports.push(state.transport_sequences[&stream("changes")]);
         }
         for result in &graph.results {
-            committed.push(result.snapshot()?.as_of_sequence);
+            committed.push(result.snapshot().await?.as_of_sequence);
         }
         database
             .expect_count(
@@ -1390,10 +1393,12 @@ async fn persistent_rows_profile(dynamic: bool, positional: bool) -> Result<()> 
         for (index, output) in recovered.outputs.iter_mut().enumerate() {
             assert_eq!(next(output).await?.changes().operations().len(), 1);
             assert_eq!(
-                recovered.results[index].snapshot()?.as_of_sequence,
+                recovered.results[index].snapshot().await?.as_of_sequence,
                 committed[index] + 1
             );
-            assert!(rows(&recovered.results[index])?.contains(&json!({"id":1,"value":"offline"})));
+            assert!(rows(&recovered.results[index])
+                .await?
+                .contains(&json!({"id":1,"value":"offline"})));
             let state = recovered.owners[index].snapshot();
             assert!(state.persistent && state.recovered);
             assert_eq!(state.bootstrap_complete, !positional);
@@ -1465,7 +1470,7 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
             .await?;
         next(&mut graph.outputs[0]).await?;
         assert_eq!(
-            rows(&graph.results[0])?,
+            rows(&graph.results[0]).await?,
             [json!({"id":1,"value":"committed"})]
         );
         Result::<()>::Ok(())
@@ -1647,7 +1652,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         .await?;
     let proof = async {
         tokio::time::timeout(Duration::from_secs(30),core.start()).await??;
-        for query in &results { assert!(rows(query)?.is_empty(),"untracked streaming must not invent an initial snapshot"); }
+        for query in &results { assert!(rows(query).await?.is_empty(),"untracked streaming must not invent an initial snapshot"); }
         database.sql(if transactions {
             "BEGIN; INSERT INTO items VALUES(100,'first'),(101,'second'); COMMIT;"
         } else {
@@ -1662,7 +1667,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             }
         }
         for query in &results {
-            let mut actual = rows(query)?;
+            let mut actual = rows(query).await?;
             actual.sort_by_key(Value::to_string);
             assert_eq!(actual,[json!({"id":100,"value":"first"}),json!({"id":101,"value":"second"})]);
         }
@@ -1678,7 +1683,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         database.expect_count("SELECT COUNT(*) FROM audit","8").await?;
         assert_eq!(database.sql("SELECT query_id,id,value FROM effects ORDER BY query_id,id").await?,
             "left\t100\tchanged\nright\t100\tchanged");
-        for query in &results { assert_eq!(rows(query)?,[json!({"id":100,"value":"changed"})]); }
+        for query in &results { assert_eq!(rows(query).await?,[json!({"id":100,"value":"changed"})]); }
         if actual_input.is_some() {
             storedproc::procedure_lifecycle(&database, &sink_factory).await?;
         }

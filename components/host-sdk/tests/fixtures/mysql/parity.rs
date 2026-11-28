@@ -276,7 +276,7 @@ async fn positional_live(dynamic: bool, gtid: bool) -> Result<()> {
         }
         for result in &graph.rows {
             assert_eq!(
-                rows(result)?,
+                rows(result).await?,
                 [json!({
                     "id":2,"value":"caf\u{e9}","wide":"18446744073709551615","bytes":[0,255]
                 })]
@@ -294,7 +294,7 @@ async fn positional_live(dynamic: bool, gtid: bool) -> Result<()> {
         }
         for result in &graph.rows {
             assert_eq!(
-                rows(result)?,
+                rows(result).await?,
                 [json!({
                     "id":20,"value":"rekey","wide":"18446744073709551615","bytes":[0,255]
                 })]
@@ -308,7 +308,7 @@ async fn positional_live(dynamic: bool, gtid: bool) -> Result<()> {
             next(output).await?;
         }
         for result in &graph.rows {
-            assert!(rows(result)?.is_empty());
+            assert!(rows(result).await?.is_empty());
         }
         database
             .expect_count("SELECT COUNT(*) FROM audit", "8")
@@ -388,7 +388,7 @@ async fn positional_historical_catalog_fence(dynamic: bool) -> Result<()> {
         );
         for result in &rejected.rows {
             anyhow::ensure!(
-                result.snapshot()?.as_of_sequence == 0 && rows(result)?.is_empty(),
+                result.snapshot().await?.as_of_sequence == 0 && rows(result).await?.is_empty(),
                 "historical rows were applied using the wrong current catalog"
             );
         }
@@ -433,7 +433,10 @@ async fn positional_historical_catalog_fence(dynamic: bool) -> Result<()> {
             next(output).await?;
         }
         for result in &matching.rows {
-            assert_eq!(rows(result)?, [json!({"id":2,"value":"matching-profile"})]);
+            assert_eq!(
+                rows(result).await?,
+                [json!({"id":2,"value":"matching-profile"})]
+            );
         }
         Ok(())
     }
@@ -567,7 +570,7 @@ async fn mysql57_roles(dynamic: bool) -> Result<()> {
         assert!(mysql57.sql("SELECT VERSION()").await?.starts_with("5.7."));
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
         for result in &graph.rows {
-            assert_eq!(rows(result)?, [json!({"id":1,"value":"caf\u{e9}"})]);
+            assert_eq!(rows(result).await?, [json!({"id":1,"value":"caf\u{e9}"})]);
         }
         for owner in &graph.owners {
             assert!(owner.snapshot().checkpoints.is_empty());
@@ -668,7 +671,7 @@ async fn configured_start(dynamic: bool, gtid: bool) -> Result<()> {
             }
         }
         for result in &graph.rows {
-            let mut actual = rows(result)?;
+            let mut actual = rows(result).await?;
             actual.sort_by_key(Value::to_string);
             let expected = if gtid {
                 vec![json!({"id":2,"value":"replayed"})]
@@ -737,7 +740,7 @@ async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
     let proof = async {
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
         for result in &graph.rows {
-            let mut actual = rows(result)?;
+            let mut actual = rows(result).await?;
             actual.sort_by_key(Value::to_string);
             assert_eq!(
                 actual,
@@ -769,7 +772,7 @@ async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
             next(output).await?;
         }
         for result in &graph.rows {
-            let actual = rows(result)?;
+            let actual = rows(result).await?;
             assert_eq!(actual.len(), 2);
             assert!(!actual.iter().any(|row| row["id"] == 2));
             assert!(actual.contains(&json!({"id":3,"tenant":1,"value":"changed-key"})));
@@ -802,9 +805,9 @@ async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
         let offline = json!({"id":3,"tenant":1,"value":"offline"});
         for result in &graph.rows {
             anyhow::ensure!(
-                rows(result)?.contains(&offline) == coordinated,
+                rows(result).await?.contains(&offline) == coordinated,
                 "restart did not resume as its retention requires: {:?}",
-                rows(result)?
+                rows(result).await?
             );
         }
         for owner in &graph.owners {
@@ -819,7 +822,9 @@ async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
         }
         for result in &graph.rows {
             anyhow::ensure!(
-                rows(result)?.contains(&json!({"id":3,"tenant":1,"value":"restarted"})),
+                rows(result)
+                    .await?
+                    .contains(&json!({"id":3,"tenant":1,"value":"restarted"})),
                 "restarted source did not stream"
             );
         }
@@ -867,7 +872,10 @@ async fn database_wide(dynamic: bool) -> Result<()> {
             next(output).await?;
         }
         for result in &graph.rows {
-            assert_eq!(rows(result)?, [json!({"id":10,"value":"nontransactional"})]);
+            assert_eq!(
+                rows(result).await?,
+                [json!({"id":10,"value":"nontransactional"})]
+            );
         }
         database
             .expect_count("SELECT COUNT(*) FROM audit", "2")
@@ -899,7 +907,7 @@ async fn database_wide(dynamic: bool) -> Result<()> {
             .expect_count("SELECT COUNT(*) FROM audit", "4")
             .await?;
         for result in &graph.rows {
-            assert_eq!(rows(result)?, [json!({"id":10,"value":"updated"})]);
+            assert_eq!(rows(result).await?, [json!({"id":10,"value":"updated"})]);
         }
         Ok(())
     }
@@ -941,7 +949,7 @@ async fn readonly_view(dynamic: bool) -> Result<()> {
     let proof = async {
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
         for result in &graph.rows {
-            assert_eq!(rows(result)?, [json!({"id":1,"value":"initial"})]);
+            assert_eq!(rows(result).await?, [json!({"id":1,"value":"initial"})]);
         }
         for owner in &graph.owners {
             assert!(owner.snapshot().checkpoints.is_empty());
