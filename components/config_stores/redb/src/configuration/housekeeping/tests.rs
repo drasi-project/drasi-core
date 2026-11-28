@@ -112,7 +112,7 @@ async fn generated_batches_bound_receipts_and_reject_expired_ids_across_reopen()
 }
 
 #[tokio::test]
-async fn opting_into_expiry_preserves_configuration_and_snapshots_but_expires_legacy_receipts(
+async fn opting_into_expiry_preserves_configuration_and_snapshots_but_expires_earlier_receipts(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("configuration.redb");

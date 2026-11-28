@@ -48,7 +48,7 @@ cargo test -p drasi-reaction-storedproc-postgres --test live -- --ignored --test
 cargo build --locked --features dynamic-plugin -p drasi-source-postgres \
   -p drasi-bootstrap-postgres -p drasi-reaction-storedproc-postgres
 # copy the three libraries into target/debug/plugins/, then:
-cargo test --locked -p drasi-source-postgres --test native_transactions -- --ignored \
+cargo test --locked -p drasi-source-postgres --test live_transactions -- --ignored \
   --test-threads=1 storedproc
 ```
 

@@ -1890,7 +1890,7 @@ async fn output_generation_and_committed_head_survive_checkpoint_clear_and_reope
 }
 
 #[tokio::test]
-async fn native_retention_includes_staged_entries_and_respects_full_width_sequences() {
+async fn retention_includes_staged_entries_and_respects_full_width_sequences() {
     let temp = tempfile::tempdir().expect("temp dir");
     let resources = resources(temp.path(), "retention").await;
     let outbox = resources.outbox_writer().expect("outbox");
@@ -2188,7 +2188,7 @@ async fn native_retention_includes_staged_entries_and_respects_full_width_sequen
 }
 
 #[tokio::test]
-async fn unversioned_native_outbox_namespaces_are_rejected_without_rewriting() {
+async fn unversioned_outbox_namespaces_are_rejected_without_rewriting() {
     let temp = tempfile::tempdir().expect("temp dir");
     let graph = "persisted-format";
     let metadata_id = "recovery:people";
@@ -2261,7 +2261,7 @@ async fn unversioned_native_outbox_namespaces_are_rejected_without_rewriting() {
 }
 
 #[tokio::test]
-async fn computation_and_legacy_queries_with_same_id_use_separate_persistent_storage() {
+async fn computation_and_core_queries_with_same_id_use_separate_persistent_storage() {
     let temp = tempfile::tempdir().expect("temp dir");
     let legacy = RocksDbIndexProvider::new(temp.path(), false, false)
         .create_indexes(
@@ -2307,15 +2307,15 @@ async fn computation_and_legacy_queries_with_same_id_use_separate_persistent_sto
         .await
         .expect("legacy output")
         .is_empty());
-    let ordinary_scope = drasi_core_types::StorageScope::default();
+    let default_scope = drasi_core_types::StorageScope::default();
     let computation_scope = drasi_core_types::StorageScope::new("computation")
         .nested(&drasi_core_types::StorageScope::new("graph"));
-    let ordinary_path = temp.path().join(ordinary_scope.component_key(&query_id()));
+    let default_path = temp.path().join(default_scope.component_key(&query_id()));
     let computation_path = temp
         .path()
         .join(computation_scope.component_key(&query_id()));
-    assert_ne!(ordinary_path, computation_path);
-    assert!(ordinary_path.is_dir());
+    assert_ne!(default_path, computation_path);
+    assert!(default_path.is_dir());
     assert!(computation_path.is_dir());
 }
 

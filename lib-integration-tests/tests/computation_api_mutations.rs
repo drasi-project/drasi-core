@@ -113,7 +113,7 @@ async fn settle_managed(core: &DrasiLib) -> Result<()> {
     .context("managed reconciliation timed out")?
 }
 
-async fn accept_native_removal(core: &DrasiLib, components: &BTreeSet<ComponentId>) -> Result<()> {
+async fn accept_removal(core: &DrasiLib, components: &BTreeSet<ComponentId>) -> Result<()> {
     let saved = core.desired_configuration()?;
     let mut desired = saved.desired;
     let topology = &mut desired.topology;
@@ -155,11 +155,11 @@ async fn accept_native_removal(core: &DrasiLib, components: &BTreeSet<ComponentI
     Ok(())
 }
 
-async fn remove_native_components(
+async fn remove_graph_components(
     core: &DrasiLib,
     components: &BTreeSet<ComponentId>,
 ) -> Result<()> {
-    accept_native_removal(core, components).await?;
+    accept_removal(core, components).await?;
     settle_managed(core).await
 }
 
@@ -195,7 +195,7 @@ async fn query_mutations(native: bool) -> Result<()> {
     .build()?;
     core.add_query(config).await?;
     core.add_query(sibling).await?;
-    let native_items: Option<BTreeSet<ComponentId>> = None;
+    let graph_items: Option<BTreeSet<ComponentId>> = None;
     let mut received = add_application_reaction(
         &core,
         drasi_core::ComponentName::try_new("capture").expect("fixture component name"),
@@ -356,9 +356,9 @@ async fn query_mutations(native: bool) -> Result<()> {
 
     if native {
         assert!(
-            remove_native_components(
+            remove_graph_components(
                 &core,
-                native_items.as_ref().expect("native query component set"),
+                graph_items.as_ref().expect("native query component set"),
             )
             .await
             .is_err(),
@@ -391,9 +391,9 @@ async fn query_mutations(native: bool) -> Result<()> {
         &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
     )?;
     if native {
-        remove_native_components(
+        remove_graph_components(
             &core,
-            native_items.as_ref().expect("native query component set"),
+            graph_items.as_ref().expect("native query component set"),
         )
         .await?;
     } else {
@@ -437,8 +437,8 @@ async fn query_mutations(native: bool) -> Result<()> {
 }
 
 #[tokio::test]
-async fn ordinary_query_updates_reject_binding_changes_without_disturbing_dependents() -> Result<()>
-{
+async fn configured_query_updates_reject_binding_changes_without_disturbing_dependents(
+) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(30), query_mutations(false)).await?
 }
 

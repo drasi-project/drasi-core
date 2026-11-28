@@ -251,7 +251,7 @@ async fn fixture() -> Fixture {
         Some(Some(schema("Native"))),
     );
     let handle = add(&core, ComponentName::try_new("native").unwrap(), native).await;
-    let report = bounded(apply_native_topology(&core, |topology| {
+    let report = bounded(apply_graph_topology(&core, |topology| {
         topology.relationships.push(DesiredRelationship {
             definition: EdgeDefinition {
                 from: Endpoint::new(handle.id().clone(), PortId::try_new("out").unwrap()),
@@ -459,8 +459,8 @@ async fn remove_fences_reads() {
         .unwrap()
         .registry_snapshot();
     let read = pending_read(&fixture).await;
-    let report = bounded(apply_native_topology(&fixture.core, |topology| {
-        remove_native_definition(topology, fixture.handle.id());
+    let report = bounded(apply_graph_topology(&fixture.core, |topology| {
+        remove_definition(topology, fixture.handle.id());
     }))
     .await
     .unwrap();
@@ -501,8 +501,8 @@ async fn replacement_fences_reads() {
     let read = pending_read(&fixture).await;
     let control = fixture.core.computation_control().unwrap();
     let publication = control.registry_snapshot();
-    let report = bounded(apply_native_topology(&fixture.core, |topology| {
-        remove_native_definition(topology, fixture.handle.id());
+    let report = bounded(apply_graph_topology(&fixture.core, |topology| {
+        remove_definition(topology, fixture.handle.id());
     }))
     .await
     .unwrap();
@@ -686,7 +686,7 @@ async fn complete_schema_probe_creation(
         .await?;
     let output = PortId::try_new("out")?;
     let input = PortId::try_new("in")?;
-    let report = apply_native_topology(core, |topology| {
+    let report = apply_graph_topology(core, |topology| {
         topology.relationships.push(DesiredRelationship {
             definition: EdgeDefinition {
                 from: Endpoint::new(handle.id().clone(), output),
@@ -1369,7 +1369,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
                     .await?;
                 let output = PortId::try_new("out")?;
                 let input = PortId::try_new("in")?;
-                let report = apply_native_topology(&core, |topology| {
+                let report = apply_graph_topology(&core, |topology| {
                     topology.relationships.push(DesiredRelationship {
                         definition: EdgeDefinition {
                             from: Endpoint::new(handle.id().clone(), output),

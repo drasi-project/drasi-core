@@ -266,7 +266,7 @@ Implement one failing native case, then run its focused group and the directly
 affected preservation targets; do not rerun every connector after each edit.
 
 `make build-test-plugins` rebuilds and stages matching shared libraries.
-`cargo test --locked -p drasi-host-sdk --test native_query_plugin -- --test-threads=1`
+`cargo test --locked -p drasi-host-sdk --test query_plugin -- --test-threads=1`
 runs the native suite, including ordinary APIs, large reads and test clocks.
 Use Cargo's substring filters for focused cases; the plugin README lists useful
 filters. Run the affected library preservation targets separately. Linked

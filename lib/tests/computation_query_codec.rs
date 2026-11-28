@@ -46,7 +46,7 @@ fn variables(value: VariableValue) -> QueryVariables {
 }
 
 #[test]
-fn query_rows_retain_all_value_kinds_instead_of_using_lossy_legacy_json() {
+fn query_rows_retain_all_value_kinds_instead_of_using_lossy_json() {
     let offset = chrono::FixedOffset::east_opt(7200).expect("offset");
     let datetime = offset
         .timestamp_opt(1_700_000_000, 123456789)
@@ -144,7 +144,7 @@ fn query_rows_retain_all_value_kinds_instead_of_using_lossy_legacy_json() {
 }
 
 #[test]
-fn query_envelopes_preserve_order_aggregation_flags_and_legacy_projection() {
+fn query_envelopes_preserve_order_aggregation_flags_and_json_projection() {
     let results = vec![
         QueryPartEvaluationContext::Adding {
             after: variables(VariableValue::from(1)),
@@ -336,7 +336,7 @@ fn direct_network_row_projection_matches_the_existing_result_json_contract() {
 }
 
 #[test]
-fn native_volatile_producer_identity_preserves_scope_and_rejects_wrong_output_streams() {
+fn volatile_producer_identity_preserves_scope_and_rejects_wrong_output_streams() {
     let component = fixture_support::component_id(77);
     let stream = StreamId::try_new("source/out").expect("stream");
     let first = GraphProducerIdentity::volatile(

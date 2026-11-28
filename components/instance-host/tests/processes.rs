@@ -322,7 +322,7 @@ fn gone(pid: u32) -> Result<()> {
 }
 
 #[test]
-fn same_normal_host_hierarchy_uses_child_only_native_library_and_stable_namespaces() -> Result<()> {
+fn same_normal_host_hierarchy_uses_child_only_library_and_stable_namespaces() -> Result<()> {
     let directory = Directory::new()?;
     let mut grandchild = HostConfig::empty("grandchild", directory.join("c"));
     native(&mut grandchild, "healthy", &directory.join("native"), 0, 0)?;
@@ -384,7 +384,7 @@ fn same_normal_host_hierarchy_uses_child_only_native_library_and_stable_namespac
 }
 
 #[test]
-fn initialization_failure_is_not_readiness_and_keeps_native_desired_definition() -> Result<()> {
+fn initialization_failure_is_not_readiness_and_keeps_desired_definition() -> Result<()> {
     let directory = Directory::new()?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
     native(
@@ -437,8 +437,7 @@ fn initialization_failure_is_not_readiness_and_keeps_native_desired_definition()
 }
 
 #[test]
-fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_native_cleanup() -> Result<()>
-{
+fn accepted_stop_survives_disconnected_caller_and_force_reaps_pending_cleanup() -> Result<()> {
     let directory = Directory::new()?;
     let mut child_config = HostConfig::empty("child", directory.join("b"));
     child_config.runtime.operation_timeout_ms = 300;
@@ -954,7 +953,7 @@ fn bridge(
 }
 
 #[test]
-fn real_bidirectional_native_data_drains_through_native_cuts_before_process_exit() -> Result<()> {
+fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<()> {
     use drasi_bridge_common::{
         BridgeConfig, Limits, Namespace, PortableDelivery, Profile, Transport,
     };

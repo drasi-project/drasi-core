@@ -207,24 +207,24 @@ jobs:
           REDIS_URL: redis://localhost:6379
         run: |
           set -euo pipefail
-          native_packages="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '
+          plugin_packages="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '
             [.packages[] | select(.metadata["drasi-plugin"]["abi-family"] == "computation") | .name]
             | if length == 0 then error("no native plugins selected for coverage") else .[] end')"
-          native_package_args=()
+          package_args=()
           while IFS= read -r package; do
-            native_package_args+=(-p "$package")
-          done <<< "$native_packages"
+            package_args+=(-p "$package")
+          done <<< "$plugin_packages"
           make build-test-plugins
           export DRASI_PLUGIN_DIR="$PWD/target/debug/plugins"
-          export DRASI_NATIVE_RECOVERY_PLUGIN="$DRASI_PLUGIN_DIR/examples/libnative_recovery.so"
+          export DRASI_RECOVERY_PLUGIN="$DRASI_PLUGIN_DIR/examples/librecovery_fixture.so"
           export DRASI_HOST_TEST_PLUGINS_DIR="$DRASI_PLUGIN_DIR"
-          test -s "$DRASI_NATIVE_RECOVERY_PLUGIN"
+          test -s "$DRASI_RECOVERY_PLUGIN"
           while IFS= read -r package; do
             test -s "$DRASI_PLUGIN_DIR/lib${package//-/_}.so"
-          done <<< "$native_packages"
+          done <<< "$plugin_packages"
           cargo llvm-cov clean --profraw-only
           cargo llvm-cov --locked \
-            "${native_package_args[@]}" \
+            "${package_args[@]}" \
             --no-report
           cargo llvm-cov --locked --no-report -p drasi-host-sdk \
             --features test-support,registry,fetcher,watcher -- --test-threads=1

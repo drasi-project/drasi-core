@@ -65,8 +65,7 @@ async fn add_application_source(
 }
 
 #[tokio::test]
-async fn ordinary_graph_inspection_and_events_work_without_an_observer_source() -> anyhow::Result<()>
-{
+async fn graph_inspection_and_events_work_without_an_observer_source() -> anyhow::Result<()> {
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .build()
@@ -176,10 +175,10 @@ struct Service {
     descriptor: ComponentDescriptor,
 }
 
-struct NativeFeed(ComponentDescriptor);
+struct PluginFeed(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for NativeFeed {
+impl ComputationComponent for PluginFeed {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
         drasi_lib::computation::v1::ComponentDescription::undeclared()
     }
@@ -190,7 +189,7 @@ impl ComputationComponent for NativeFeed {
 }
 
 #[async_trait]
-impl EnvelopeSource for NativeFeed {
+impl EnvelopeSource for PluginFeed {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -299,8 +298,7 @@ impl ComponentFactory for ServiceFactory {
 }
 
 #[tokio::test]
-async fn owned_native_admission_resolves_ordinary_named_inputs_without_a_background_mirror(
-) -> anyhow::Result<()> {
+async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(10), async {
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
@@ -337,7 +335,7 @@ async fn owned_native_admission_resolves_ordinary_named_inputs_without_a_backgro
         core.add_computation_component(
             ComponentAddition::new(
                 name("native"),
-                ConstructedComponent::source(Box::new(NativeFeed(descriptor))),
+                ConstructedComponent::source(Box::new(PluginFeed(descriptor))),
             )
             .bind_stream(port, StreamId::try_new("native-stream")?)
             .auto_start(false),
@@ -490,7 +488,7 @@ async fn opt_in_preserves_external_ids_and_conflicts_keep_existing_metadata() ->
 }
 
 #[tokio::test]
-async fn scoped_native_factory_and_batch_permissions_cannot_be_reused() -> anyhow::Result<()> {
+async fn scoped_factory_and_batch_permissions_cannot_be_reused() -> anyhow::Result<()> {
     let core = DrasiLib::builder().build().await?;
     let factory = ServiceFactory::new();
     core.register_component_factory(factory.clone()).await?;

@@ -19,7 +19,7 @@ fi
 
 metadata="$(cargo metadata --locked --no-deps --format-version 1)"
 target_dir="$(printf '%s' "$metadata" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"].replace("\\", "/"))')"
-native_plugins="$(printf '%s' "$metadata" | python3 -c '
+plugin_package_names="$(printf '%s' "$metadata" | python3 -c '
 import json,sys
 packages = json.load(sys.stdin)["packages"]
 names = sorted(p["name"] for p in packages
@@ -35,7 +35,7 @@ mkdir -p "$plugin_dir/examples"
 plugins=()
 while IFS= read -r plugin; do
     plugins+=("$plugin")
-done <<< "$native_plugins"
+done <<< "$plugin_package_names"
 
 stage() {
     local source="$1" destination="$2"
@@ -56,9 +56,9 @@ for plugin in "${plugins[@]}"; do
 done
 
 cargo build --locked -p drasi-host-sdk --examples
-for fixture in native_recovery consumer_progress_metadata_fixture \
+for fixture in recovery_fixture consumer_progress_metadata_fixture \
     bootstrap_coordination_metadata_fixture bootstrap_coordination_partial_fixture \
-    native_activation_credentials native_custom_query native_scheduling native_worker_failure; do
+    activation_credentials_fixture custom_query_fixture scheduling_fixture worker_failure_fixture; do
     artifact="${prefix}${fixture}.${ext}"
     stage "$build_dir/examples/$artifact" "$plugin_dir/examples/$artifact"
 done

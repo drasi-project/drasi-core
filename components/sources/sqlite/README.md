@@ -74,7 +74,7 @@ cargo build --locked --lib -p drasi-source-sqlite --features drasi-source-sqlite
 cargo build --locked --lib -p drasi-bootstrap-sqlite --features drasi-bootstrap-sqlite/dynamic-plugin
 # copy both libraries into <target>/debug/plugins, then:
 cargo test --locked -p drasi-source-sqlite --lib
-cargo test --locked -p drasi-host-sdk --test native_sqlite_components -- --test-threads=1
+cargo test --locked -p drasi-host-sdk --test sqlite_components -- --test-threads=1
 ```
 
 The crate tests run the SDK conformance kit (lifecycle, pause gating,

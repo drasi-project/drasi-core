@@ -550,7 +550,7 @@ async fn ready_output_burst_fairness() {
                 &[1],
             ))],
         )))
-        .fixture_transformer(Box::new(NativeTransform::new(
+        .fixture_transformer(Box::new(PluginTransform::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
                 .expect("fixture UUID"),
             |_| {
@@ -834,7 +834,7 @@ async fn independent_activation() {
     source_calls.failures.store(1, Ordering::SeqCst);
     let sink_calls = Arc::new(Calls::default());
     let (received_tx, mut received) = mpsc::channel(4);
-    let transform = NativeTransform::new(
+    let transform = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
             .expect("fixture UUID"),
         |input| {

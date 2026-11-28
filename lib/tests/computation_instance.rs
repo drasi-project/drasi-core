@@ -53,7 +53,7 @@ struct ResourceCleanupFailure;
 
 #[derive(Debug, thiserror::Error)]
 #[error("incomplete native cleanup")]
-struct NativeCleanupFailure;
+struct PluginCleanupFailure;
 
 #[async_trait]
 impl ResourceCleanup for Calls {
@@ -98,7 +98,7 @@ impl ComputationComponent for Source {
             self.calls.stop_release.notified().await;
         }
         if self.calls.fail_stop.swap(false, Ordering::AcqRel) {
-            return Err(NativeCleanupFailure.into());
+            return Err(PluginCleanupFailure.into());
         }
         Ok(())
     }
@@ -252,12 +252,12 @@ async fn instance_lifecycle() {
         .await
         .expect("instance");
     let handle = drasi.computation_control().expect("instance controller");
-    let native_source_name =
+    let graph_source_name =
         drasi_core_types::ComponentName::try_new("native-source").expect("fixture component name");
     let (_, mut logs) = drasi
         .subscribe_computation_logs_by_name(
             drasi_lib::channels::ComponentType::Source,
-            &native_source_name,
+            &graph_source_name,
         )
         .await
         .expect("scoped logs");
@@ -398,7 +398,7 @@ impl ComputationService for RoleLogger {
     }
 }
 
-async fn native_role_logs(instance_id: &str) {
+async fn role_logs(instance_id: &str) {
     use drasi_lib::observability::{
         get_or_init_global_registry, ComponentLogKey, ComponentLogType,
     };
@@ -624,18 +624,15 @@ async fn native_role_logs(instance_id: &str) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_roles_preserve_log_history_and_streams_on_current_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(15),
-        native_role_logs("role-logs-current"),
-    )
-    .await
-    .expect("native log qualification stalled");
+async fn roles_preserve_log_history_and_streams_on_current_thread() {
+    tokio::time::timeout(Duration::from_secs(15), role_logs("role-logs-current"))
+        .await
+        .expect("native log qualification stalled");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_roles_preserve_log_history_and_streams_on_multiple_threads() {
-    tokio::time::timeout(Duration::from_secs(15), native_role_logs("role-logs-multi"))
+async fn roles_preserve_log_history_and_streams_on_multiple_threads() {
+    tokio::time::timeout(Duration::from_secs(15), role_logs("role-logs-multi"))
         .await
         .expect("native log qualification stalled");
 }
@@ -658,7 +655,7 @@ async fn instance_stop_preserves_typed_member_failure_and_allows_cleanup_retry()
         .expect("stop must report its failed member")
         .unwrap_err();
     assert!(
-        error.downcast_ref::<NativeCleanupFailure>().is_some(),
+        error.downcast_ref::<PluginCleanupFailure>().is_some(),
         "{error:?}"
     );
     let report = error

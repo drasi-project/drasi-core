@@ -114,7 +114,7 @@ fn debug_output_redacts_the_password() -> Result<()> {
 }
 
 #[test]
-fn invalid_and_legacy_configuration_is_rejected() {
+fn invalid_and_retired_configuration_is_rejected() {
     let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
     for (field, value) in [
         ("connection", json!({"host": "h"})),

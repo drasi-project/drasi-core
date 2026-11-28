@@ -68,14 +68,14 @@ fn named_id(value: &str) -> ComponentId {
     })
 }
 
-/// The test-only recovery fixture library (`tests/fixtures/native_recovery.rs`).
+/// The test-only recovery fixture library (`tests/fixtures/recovery_fixture.rs`).
 pub(crate) fn recovery_fixture() -> Result<Arc<super::super::PluginLibrary>> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
         .unwrap();
-    let path = if let Some(path) = std::env::var_os("DRASI_NATIVE_RECOVERY_PLUGIN") {
+    let path = if let Some(path) = std::env::var_os("DRASI_RECOVERY_PLUGIN") {
         path.into()
     } else {
         let target = match std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from) {
@@ -87,7 +87,7 @@ pub(crate) fn recovery_fixture() -> Result<Arc<super::super::PluginLibrary>> {
             .map(PathBuf::from)
             .unwrap_or_else(|| target.join("debug/plugins"));
         directory.join("examples").join(format!(
-            "{}native_recovery{}",
+            "{}recovery_fixture{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
         ))
@@ -213,8 +213,7 @@ async fn next(source: &mut PluginComponentProxy) -> Result<OutputEnvelope> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit(
-) -> Result<()> {
+async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit() -> Result<()> {
     let factory = &sqlite_replay_factory()?;
     let directory = tempfile::tempdir()?;
     let port = std::net::TcpListener::bind("127.0.0.1:0")?
@@ -435,7 +434,7 @@ fn endpoint(component: &str, port: &str) -> Endpoint {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_recovery_graph_requires_the_actual_host_owner_not_matching_names() -> Result<()> {
+async fn recovery_graph_requires_the_actual_host_owner_not_matching_names() -> Result<()> {
     let factory = &sqlite_replay_factory()?;
     for substitute in [false, true] {
         let directory = tempfile::tempdir()?;
@@ -492,8 +491,8 @@ async fn native_recovery_graph_requires_the_actual_host_owner_not_matching_names
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_recovery_cancelled_start_retains_no_sqlite_worker_and_rejects_absent_service(
-) -> Result<()> {
+async fn recovery_cancelled_start_retains_no_sqlite_worker_and_rejects_absent_service() -> Result<()>
+{
     let factory = &sqlite_replay_factory()?;
     let directory = tempfile::tempdir()?;
     assert!(factory
@@ -741,7 +740,7 @@ fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrar
 
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial(graph_progress)]
-async fn native_recovery_negotiation_rejects_forged_pairing_and_activation_changes() -> Result<()> {
+async fn recovery_negotiation_rejects_forged_pairing_and_activation_changes() -> Result<()> {
     let old = probe_plugin(false)?;
     let new = probe_plugin(true)?;
     assert!(
@@ -859,8 +858,8 @@ async fn native_recovery_negotiation_rejects_forged_pairing_and_activation_chang
 
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial(graph_progress)]
-async fn native_recovery_graph_factory_resolves_typed_resources_and_revokes_after_shutdown(
-) -> Result<()> {
+async fn recovery_graph_factory_resolves_typed_resources_and_revokes_after_shutdown() -> Result<()>
+{
     let plugin = probe_plugin(true)?;
     for graph_id in [GRAPH, "wrong-graph"] {
         let factory = plugin.factories()[0].clone();
@@ -937,7 +936,7 @@ async fn native_recovery_graph_factory_resolves_typed_resources_and_revokes_afte
 }
 
 #[test]
-fn native_recovery_rejects_malformed_extension_before_plugin_entry() {
+fn recovery_rejects_malformed_extension_before_plugin_entry() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     static CASE: AtomicUsize = AtomicUsize::new(0);
     static ENTERED: AtomicBool = AtomicBool::new(false);

@@ -1505,7 +1505,7 @@ async fn scheduled_results_keep_production_and_logical_event_times_separate() {
 }
 
 #[tokio::test]
-async fn graph_query_atomically_persists_and_recovers_typed_output_without_legacy_managers() {
+async fn graph_query_atomically_persists_and_recovers_typed_output_without_component_managers() {
     use drasi_index_rocksdb::{
         computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };

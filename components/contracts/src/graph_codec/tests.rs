@@ -1501,7 +1501,7 @@ fn due_control_cannot_carry_data() {
 }
 
 #[test]
-fn legacy_bincode_source_change_payloads_are_not_read() {
+fn bincode_source_change_payloads_are_not_read() {
     let legacy = bincode::serialize(&SourceChange::Insert {
         element: node("n", 1, vec![("a", text("v"))]),
     })

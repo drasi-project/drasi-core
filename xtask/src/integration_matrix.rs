@@ -367,7 +367,7 @@ async fn plugins() {
     }
 
     #[test]
-    fn follows_explicit_fixture_paths_and_marks_native_podman_jobs() {
+    fn follows_explicit_fixture_paths_and_marks_podman_jobs() {
         let dir = write_pkg(&[
             (
                 "tests/native.rs",

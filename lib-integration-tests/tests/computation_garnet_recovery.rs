@@ -208,7 +208,7 @@ async fn declared_garnet_recovers_primary_output_and_separate_reset_markers() ->
 
 #[tokio::test]
 #[ignore = "requires a Docker-compatible Redis container runtime"]
-async fn native_query_rejects_unqualified_garnet_without_touching_storage() -> Result<()> {
+async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;
     let result = async {
         let provider = Arc::new(GarnetComputationProvider::new(redis.url(), false));

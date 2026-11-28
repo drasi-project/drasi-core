@@ -343,7 +343,7 @@ async fn shutdown_outcome_total_deadline_retains_the_driver_for_a_later_join() {
 }
 
 #[tokio::test]
-async fn instance_stop_finishes_quiesced_ordinary_sources() {
+async fn instance_stop_finishes_quiesced_sources() {
     let name = ComponentName::try_new("source").unwrap();
     let (source, calls) = ControlledSource::fixture(name.clone());
     calls.auto_start.store(true, Ordering::Release);
@@ -673,7 +673,7 @@ async fn source_core(id: &str, auto_start: bool) -> DrasiLib {
 }
 
 #[tokio::test]
-async fn empty_native_instance_accepts_node_first_additions_without_placeholder() {
+async fn empty_instance_accepts_node_first_additions_without_placeholder() {
     let core = crate::test_helpers::managers::empty_core().await;
     let control = core.computation_control().unwrap();
     assert!(control.desired_snapshot().nodes.is_empty());
@@ -1242,7 +1242,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
         let before = query_graph.snapshot();
         let starts = Arc::new(AtomicUsize::new(0));
         let stops = Arc::new(AtomicUsize::new(0));
-        let factory = Arc::new(NativeServiceFactory {
+        let factory = Arc::new(PluginServiceFactory {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new("test/root-membership", "1")
                     .unwrap(),

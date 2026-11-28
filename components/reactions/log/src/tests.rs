@@ -522,7 +522,7 @@ use drasi_plugin_sdk::PluginManagement;
 // ------------------------------------------------- templates (legacy ports)
 
 #[test]
-fn templates_and_default_json_use_native_change_context() -> Result<()> {
+fn templates_and_default_json_use_change_context() -> Result<()> {
     let config = aliased(
         "items",
         json!({"defaultTemplate": {"added": {"template": "{{output.alias}} {{operation}} {{identity.id}}"}}}),
@@ -855,7 +855,7 @@ fn route_resolution_rejects_ambiguity_shadowing_and_partial_names() {
 // ------------------------------------------------------- formats and header
 
 #[test]
-fn compact_format_matches_the_legacy_shapes() -> Result<()> {
+fn compact_format_matches_the_established_shapes() -> Result<()> {
     let context = |value: Value| format_plain(LogFormat::Compact, &value);
     let identity = json!({"namespace": "n", "id": "1"});
     assert_eq!(

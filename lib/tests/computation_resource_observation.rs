@@ -105,12 +105,12 @@ fn binding(name: &str, handle: ResourceHandle) -> (ResourceSpecification, Resour
     )
 }
 
-struct NativeBinding(Arc<usize>);
+struct PluginBinding(Arc<usize>);
 
 fn native(provider: &Arc<usize>) -> ResourceHandle {
     ResourceHandle::new(
         ResourceRole::StateStore,
-        Arc::new(NativeBinding(provider.clone())),
+        Arc::new(PluginBinding(provider.clone())),
     )
     .with_shared_identity(provider.clone())
 }
@@ -173,7 +173,7 @@ async fn remove(control: &GraphControl, name: &str) {
 }
 
 #[tokio::test]
-async fn shared_native_reports_coalesce_before_publication_and_replace_complete_snapshots() {
+async fn shared_reports_coalesce_before_publication_and_replace_complete_snapshots() {
     let mut graph = graph(&["first", "second"]);
     let provider = Arc::new(7usize);
     let cleanup = Arc::new(AtomicUsize::new(0));
@@ -263,7 +263,7 @@ async fn shared_identity_requires_the_same_role_and_concrete_binding_interface()
                 "provider",
                 ResourceHandle::new(
                     ResourceRole::Identity,
-                    Arc::new(NativeBinding(provider.clone())),
+                    Arc::new(PluginBinding(provider.clone())),
                 )
                 .with_shared_identity(provider.clone()),
             )],
@@ -297,7 +297,7 @@ async fn shared_identity_requires_the_same_role_and_concrete_binding_interface()
 #[tokio::test]
 async fn untagged_handles_use_the_actual_binding_arc_not_wrapper_contents() {
     let provider = Arc::new(7usize);
-    let shared = Arc::new(NativeBinding(provider.clone()));
+    let shared = Arc::new(PluginBinding(provider.clone()));
     let mut graph = graph(&["first", "second", "separate-binding"]);
     let run = graph.run().unwrap();
     let control = run.control();
@@ -319,7 +319,7 @@ async fn untagged_handles_use_the_actual_binding_arc_not_wrapper_contents() {
             "separate-binding",
             vec![binding(
                 "store",
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(NativeBinding(provider))),
+                ResourceHandle::new(ResourceRole::StateStore, Arc::new(PluginBinding(provider))),
             )],
         );
         let desired = published(&control, revision + 3).await;
@@ -423,7 +423,7 @@ async fn probe_binding<T: Any + Send + Sync>(
 #[tokio::test]
 async fn observing_an_owned_instance_preserves_its_binding_and_cleanup_responsibility() {
     let provider = Arc::new(7usize);
-    let original_binding = Arc::new(NativeBinding(provider.clone()));
+    let original_binding = Arc::new(PluginBinding(provider.clone()));
     assert!(Arc::ptr_eq(&original_binding.0, &provider));
     let cleanup = Arc::new(AtomicUsize::new(0));
     let id = resource("attached/owned-store");

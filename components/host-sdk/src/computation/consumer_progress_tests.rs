@@ -801,7 +801,7 @@ fn consumer_progress_sdk_rejects_unbound_base_creation_even_without_host_negotia
 }
 
 #[test]
-fn native_input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<()> {
+fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<()> {
     for plugin in [
         plugin()?,
         super::super::factory::recovery_tests::recovery_fixture()?,
@@ -1211,7 +1211,7 @@ mod graph_fanout {
         let initial_nodes = graph_control.desired_snapshot().nodes.len();
         let source_stops = Arc::new(AtomicUsize::new(0));
         let mut captures = Vec::new();
-        let mut native_sinks = Vec::new();
+        let mut plugin_sinks = Vec::new();
         let mut remote = None;
         let mut sender = None;
         let result = tokio::time::timeout(TIMEOUT, async {
@@ -1334,7 +1334,7 @@ mod graph_fanout {
                         None,
                     )?
                 };
-                native_sinks.push((name.clone(), sink.inner.clone()));
+                plugin_sinks.push((name.clone(), sink.inner.clone()));
                 builder = builder
                     .sink(ComponentName::try_new(name.as_str())?, Box::new(sink))
                     .connect(
@@ -1422,7 +1422,7 @@ mod graph_fanout {
             for name in ["input", "producer", "first", "second"]
                 .into_iter()
                 .chain(captures.iter().map(|(_, name, _, _)| name.as_str()))
-                .chain(native_sinks.iter().map(|(name, _)| name.as_str()))
+                .chain(plugin_sinks.iter().map(|(name, _)| name.as_str()))
             {
                 let component_name = ComponentName::try_new(name)?;
                 let component = core.component_by_name(&component_name)?;
@@ -1476,7 +1476,7 @@ mod graph_fanout {
                         result = input_updates.changed() => result?,
                     }
                 }
-                for (_, sink) in &native_sinks {
+                for (_, sink) in &plugin_sinks {
                     sink.unit(
                         abi::operation::CONTROL,
                         &command(
@@ -1568,7 +1568,7 @@ mod graph_fanout {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn native_input_progress_proxy_never_publishes_on_its_own() -> anyhow::Result<()> {
+    async fn input_progress_proxy_never_publishes_on_its_own() -> anyhow::Result<()> {
         for native in [
             plugin()?,
             super::super::super::factory::recovery_tests::recovery_fixture()?,
@@ -1617,8 +1617,7 @@ mod graph_fanout {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn native_input_progress_factory_resolves_a_real_checkpoint_resource(
-    ) -> anyhow::Result<()> {
+    async fn input_progress_factory_resolves_a_real_checkpoint_resource() -> anyhow::Result<()> {
         for native in [
             plugin()?,
             super::super::super::factory::recovery_tests::recovery_fixture()?,
@@ -1751,14 +1750,12 @@ mod graph_fanout {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn consumer_progress_native_transformer_graph_fanout_current_thread() -> anyhow::Result<()>
-    {
+    async fn consumer_progress_transformer_graph_fanout_current_thread() -> anyhow::Result<()> {
         qualify("current").await
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn consumer_progress_native_transformer_graph_fanout_multi_thread() -> anyhow::Result<()>
-    {
+    async fn consumer_progress_transformer_graph_fanout_multi_thread() -> anyhow::Result<()> {
         qualify("multi").await
     }
 }

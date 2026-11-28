@@ -16,7 +16,7 @@ use std::{
     },
 };
 
-#[path = "../../tests/fixtures/native_activation_credentials.rs"]
+#[path = "../../tests/fixtures/activation_credentials_fixture.rs"]
 pub(super) mod fixture;
 
 struct Fixture {
@@ -43,7 +43,7 @@ fn fixtures() -> anyhow::Result<Vec<Fixture>> {
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     let path = directory.join("examples").join(format!(
-        "{}native_activation_credentials{}",
+        "{}activation_credentials_fixture{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
     ));
@@ -924,7 +924,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         ),
         (
             &specification,
-            json!({"kind":"nativeIdentity","provider":{"kind":TEST_IDENTITY,
+            json!({"kind":"retiredIdentity","provider":{"kind":TEST_IDENTITY,
                 "config_version":"1","config":{}}}),
         ),
     ] {

@@ -77,7 +77,7 @@ impl ComputationService for BlockingStop {
     }
 }
 
-struct NativeInput {
+struct PluginInput {
     descriptor: ComponentDescriptor,
     receiver: tokio::sync::mpsc::Receiver<OutputEnvelope>,
 }
@@ -132,7 +132,7 @@ impl Transformer for PendingQuery {
 }
 
 #[tokio::test]
-async fn native_query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
+async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(20), async {
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)
@@ -146,7 +146,7 @@ async fn native_query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
         let batch = ComponentBatch::builder()
             .source(
                 ComponentName::try_new("input")?,
-                Box::new(NativeInput {
+                Box::new(PluginInput {
                     descriptor: ComponentDescriptor::try_new(
                         fixture_support::component_id(113),
                         vec![PortDescriptor::new(
@@ -186,7 +186,7 @@ async fn native_query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
             )
             .sink(
                 ComponentName::try_new("output")?,
-                Box::new(NativeOutput {
+                Box::new(PluginOutput {
                     descriptor: ComponentDescriptor::try_new(
                         fixture_support::component_id(311),
                         vec![PortDescriptor::new(
@@ -244,7 +244,7 @@ async fn native_query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for NativeInput {
+impl ComputationComponent for PluginInput {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
         drasi_lib::computation::v1::ComponentDescription::undeclared()
     }
@@ -255,19 +255,19 @@ impl ComputationComponent for NativeInput {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSource for NativeInput {
+impl EnvelopeSource for PluginInput {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(self.receiver.recv().await)
     }
 }
 
-struct NativeOutput {
+struct PluginOutput {
     descriptor: ComponentDescriptor,
     sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for NativeOutput {
+impl ComputationComponent for PluginOutput {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
         drasi_lib::computation::v1::ComponentDescription::undeclared()
     }
@@ -278,7 +278,7 @@ impl ComputationComponent for NativeOutput {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for NativeOutput {
+impl EnvelopeSink for PluginOutput {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }
@@ -289,7 +289,7 @@ impl EnvelopeSink for NativeOutput {
 }
 
 #[tokio::test]
-async fn preconstructed_native_query_exposes_its_existing_results_without_a_catalogue(
+async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
 ) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(20), async {
         use drasi_core::models::{
@@ -319,7 +319,7 @@ async fn preconstructed_native_query_exposes_its_existing_results_without_a_cata
         let batch = ComponentBatch::builder()
             .source(
                 ComponentName::try_new("input")?,
-                Box::new(NativeInput {
+                Box::new(PluginInput {
                     descriptor: ComponentDescriptor::try_new(
                         fixture_support::component_id(113),
                         vec![PortDescriptor::new(
@@ -352,7 +352,7 @@ async fn preconstructed_native_query_exposes_its_existing_results_without_a_cata
             )
             .sink(
                 ComponentName::try_new("output")?,
-                Box::new(NativeOutput {
+                Box::new(PluginOutput {
                     descriptor: ComponentDescriptor::try_new(
                         fixture_support::component_id(311),
                         vec![PortDescriptor::new(

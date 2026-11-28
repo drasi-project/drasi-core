@@ -335,10 +335,10 @@ impl ComponentFactory for PluginComponentFactory {
     }
 }
 
-struct NativeResources;
+struct PluginResources;
 
 #[async_trait]
-impl ManagementResourceResolver for NativeResources {
+impl ManagementResourceResolver for PluginResources {
     async fn resolve(
         &self,
         _: &str,
@@ -359,7 +359,7 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
     let file = OwnedFile::new()?;
     let core = DrasiLib::builder()
         .with_id("resource-owner")
-        .with_management_resources(Arc::new(NativeResources))
+        .with_management_resources(Arc::new(PluginResources))
         .with_configuration_store(Arc::new(Provider(Arc::new(FileStore::new(file.0.clone())))))
         .build()
         .await?;

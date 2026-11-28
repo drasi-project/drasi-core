@@ -32,7 +32,7 @@ tempfile = "3"
 
 [[example]]
 name = "instance_host_fixture"
-path = "tests/fixtures/native.rs"
+path = "tests/fixtures/instance_host_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 

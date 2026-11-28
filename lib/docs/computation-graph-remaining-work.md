@@ -206,12 +206,12 @@ assessment is never reached through a managed update. Construction-time input
 binding and a preview's replacement decision do not count as permission to
 update a managed component.
 
-**Disabled tests:** In `drasi-core/components/host-sdk/tests/native_network/sse.rs:915-931`
-(test target `native_network_loopback`), both tests carry
+**Disabled tests:** In `drasi-core/components/host-sdk/tests/network/sse.rs:915-931`
+(test target `network_loopback`), both tests carry
 `#[ignore = "CW-94: deferred pending graph-change design review"]`:
 
-- `native_sse_declared_inputs_follow_a_live_rebind_on_current_thread`
-- `native_sse_declared_inputs_follow_a_live_rebind_on_multi_thread`
+- `sse_declared_inputs_follow_a_live_rebind_on_current_thread`
+- `sse_declared_inputs_follow_a_live_rebind_on_multi_thread`
 
 Their bodies and assertions are kept intact as a reference, covering both
 statically linked and dynamically loaded plugins. They provide no passing
@@ -408,7 +408,7 @@ group's report before it proceeds and starts the waiting members. The start
 deadlock itself is fixed (`Operations::conflicts` no longer keeps settled
 members reserved), but the hold remains, so such graphs start about 5 s late.
 
-Removing the hold outright broke `managed_native_wiring_multi_thread`, because
+Removing the hold outright broke `managed_wiring_multi_thread`, because
 the same wait also keeps management and stop requests queued behind the
 in-flight start. The hold is the start-report wait: the binding reconciliation
 drives the start for up to `cleanup_timeout` while awaiting its report.
@@ -430,7 +430,7 @@ report); `drasi-core/lib/src/computation/v1/lifecycle.rs:29`
 (staggered-binding tests and the comment at `:945-946`).
 
 **Done when:** both staggered-binding tests finish well under the cleanup
-timeout on both Tokio flavours, and `managed_native_wiring_multi_thread` and
+timeout on both Tokio flavours, and `managed_wiring_multi_thread` and
 the other management and stop ordering tests still pass.
 
 <a id="cw-107"></a>
@@ -1133,7 +1133,7 @@ Decisions taken while implementing it:
   sink) end to end with a bound identity; current coverage binds identity to
   the activation fixture sink through a graph and the consumer creation path.
 - Optional: zeroize credential and secret buffers after use.
-- Drasi Server still uses the removed `nativeIdentity` recipe,
+- Drasi Server still uses the removed `retiredIdentity` recipe,
   `HostManagementResources::new(.., secrets)` and `HostVersionInfo` literals;
   it moves in phase 2.
 
@@ -1821,7 +1821,7 @@ old evaluator covered. Activity 6b closed each one and re-enabled its test:
 - `query.bootstrap` and `bootstrap.snapshot` spans reach the host subscriber
   for a statically linked plugin (`lib/tests/asynchronous_observability.rs`);
 - the eleven `QueryReplayTransformer` scenarios run against the plugin in
-  `components/host-sdk/tests/native_query_plugin/consumer_replay.rs`. A volatile
+  `components/host-sdk/tests/query_plugin/consumer_replay.rs`. A volatile
   plugin reset starts a new output incarnation, so the reset scenario expects a
   new identity;
 - a shutdown after `stop_query` completes: a stop for shutdown releases a send
@@ -1829,7 +1829,7 @@ old evaluator covered. Activity 6b closed each one and re-enabled its test:
 - the intermittent hang of the application-host update test: update planning
   waits for an in-flight creation attempt to settle instead of planning an
   accepted update against a transient `Creating` state
-  (`lib-integration-tests/tests/native_application_host.rs`, 60 concurrent runs).
+  (`lib-integration-tests/tests/application_host.rs`, 60 concurrent runs).
 
 Two ignored tests were not plugin gaps; the retired linked query behaved the
 same way:
@@ -1839,7 +1839,7 @@ same way:
   relationship connects them;
 - a graceful stop delivers retained output before it stops, so a sink handler
   that never finishes makes shutdown report its missed deadline while cleanup
-  completes (`lib/examples/stockroom_native_persistent.rs` expects that report).
+  completes (`lib/examples/stockroom_plugins_persistent.rs` expects that report).
 
 **What remains:** Drasi Server's `ContinuousQueryFactory::default()` lookup
 (`drasi-server/src/computation.rs:335`) and its use of
@@ -1896,7 +1896,7 @@ existing guarded reset policy. A paired source instead restores its connector
 handover from opaque session state. That state is not an output cursor.
 
 **Regression coverage:** [Session implementation](../src/computation/v1/graph_bootstrap.rs)
-and [loaded query-chain tests](../../components/host-sdk/tests/native_query_plugin/durable_chain.rs).
+and [loaded query-chain tests](../../components/host-sdk/tests/query_plugin/durable_chain.rs).
 The `indexed_edge_restart_*` cases use the ordinary data connection without
 an application-supplied downstream provider. These consumer-restart cases
 are distinct from both the output-resource tests and the process-kill matrix.
@@ -1929,13 +1929,13 @@ current tree for the middleware facts):
 - `query → view`: supported. The view initializes from an upstream query
   through the edge or a bound output bootstrap provider, and its output is
   persistent with a persistent processing provider
-  (`components/host-sdk/tests/native_query_plugin/durable_chain.rs`,
+  (`components/host-sdk/tests/query_plugin/durable_chain.rs`,
   `stateful_in_the_middle`).
 - Arithmetic has no bootstrap ports; native sinks have none, so a sink never
   receives initial rows as changes, only through snapshot reads.
 - `query → geometry`: supported in the same way as the view, through the
   same chain test; geometry also bootstraps from a SQLite provider
-  (`components/host-sdk/tests/native_query_plugin/middleware_bootstrap.rs`).
+  (`components/host-sdk/tests/query_plugin/middleware_bootstrap.rs`).
 - The optimization and policy transformers were not part of the survey; their
   bootstrap ports need the same review.
 
@@ -2052,7 +2052,7 @@ conformance kit checks erase twice for every plugin that runs it.
 
 The kit's suites are generic over a `ConformanceTarget`. `LinkedTarget` wraps a
 linked factory; the Host SDK's `LoadedTarget` (feature `test-support`) loads a
-built `cdylib` and drives it through the C ABI. `tests/native_conformance.rs`
+built `cdylib` and drives it through the C ABI. `tests/plugin_conformance.rs`
 runs the HTTP source and capture sink through it on both Tokio flavours. The
 kit also covers the full `DisposeReason` matrix and dispose after a failed
 initialization. Loaded runs accept the ABI's acknowledgment of a repeated,
@@ -2079,8 +2079,8 @@ through its built library.
 **Evidence:** `drasi-core/components/plugin-sdk/src/testing.rs`
 (`ConformanceTarget`, `LinkedTarget`);
 `drasi-core/components/host-sdk/src/computation/conformance.rs`;
-`drasi-core/components/host-sdk/tests/native_conformance.rs`;
-`drasi-core/components/host-sdk/tests/native_computation_pipeline.rs:67-76`.
+`drasi-core/components/host-sdk/tests/plugin_conformance.rs`;
+`drasi-core/components/host-sdk/tests/plugin_pipeline.rs:67-76`.
 
 **Done when:** every native plugin passes the kit both linked and loaded on both
 Tokio flavours, including the missing scenarios; and a vendor can run the kit
@@ -2423,7 +2423,7 @@ reports "not run" when its container is unavailable.
 **Example:** a new native source cannot be loaded by the pipeline suite without
 editing a `match` arm.
 
-**Evidence:** `drasi-core/components/host-sdk/tests/native_computation_pipeline.rs:67-76`.
+**Evidence:** `drasi-core/components/host-sdk/tests/plugin_pipeline.rs:67-76`.
 
 **Done when:** all native plugins load in the pipeline suite and each has a named
 job.
@@ -2546,9 +2546,9 @@ standards (lifecycle hooks, erase, update planning, configuration and secrets,
 retries, tests, documentation) and record the findings as per-plugin entries
 here, as the source and sink sections do. Port the container suites that
 still construct coordinated providers outside the graph
-(`components/sources/postgres/tests/native_transactions`,
-`host-sdk/tests/native_mysql_components.rs`,
-`host-sdk/tests/fixtures/native_mysql`, `host-sdk/tests/fixtures/native_mssql`)
+(`components/sources/postgres/tests/live_transactions`,
+`host-sdk/tests/mysql_components.rs`,
+`host-sdk/tests/fixtures/mysql`, `host-sdk/tests/fixtures/mssql`)
 to the paired path: create the source's coordinator
 (`PluginComponentFactory::create_source_bootstrap`) and open providers with
 `create_paired_query_provider`, or wire the provider node into the graph.
@@ -2643,9 +2643,9 @@ The live suite runs against both the static plugin and the built library, but se
 - Live tests: activation credentials through the built library; the refusal of PostgreSQL 12; a fault injected mid-transaction with reconnect in rows and shared modes; SQLSTATE 55006 classification.
 - Add the rows and shared modes to the [CW-14](#cw-14) crash matrix.
 
-**Example:** `cargo test -p drasi-source-postgres --test native_transactions -- --ignored` should include a case that kills the walsender between `BEGIN` and `COMMIT` of a rows-mode source and checks that no change is lost or duplicated.
+**Example:** `cargo test -p drasi-source-postgres --test live_transactions -- --ignored` should include a case that kills the walsender between `BEGIN` and `COMMIT` of a rows-mode source and checks that no change is lost or duplicated.
 
-**Evidence:** conformance kit used only by `drasi-core/components/sources/{http,grpc}/src/tests.rs`; live suite `drasi-core/components/sources/postgres/tests/native_transactions/` has no activation-credential or version-refusal case.
+**Evidence:** conformance kit used only by `drasi-core/components/sources/{http,grpc}/src/tests.rs`; live suite `drasi-core/components/sources/postgres/tests/live_transactions/` has no activation-credential or version-refusal case.
 
 **Done when:** the kit and the listed live tests pass in a named CI job ([CW-85](#cw-85)).
 
@@ -2685,7 +2685,7 @@ A `Mode` enum drives configuration and planning, but the component still holds `
 
 ### MySQL source
 
-`drasi-core/components/sources/mysql` (engine in `drasi-core/components/mysql-common/src/replication`; live suite in `drasi-core/components/sources/mysql/tests/native_live`). Production-ready: reconnection with a dead-peer watchdog, a DDL policy that ignores unrelated statements, real Pause, Drain/Abort stop within the host deadline, erase, managed updates, flat configuration with only `password` and the TLS client key secret, activation credentials, extended types and typed failures are implemented; behaviour is in its [DESIGN.md](../../components/sources/mysql/DESIGN.md) and [CONFIGURATION.md](../../components/sources/mysql/CONFIGURATION.md). The items below remain.
+`drasi-core/components/sources/mysql` (engine in `drasi-core/components/mysql-common/src/replication`; live suite in `drasi-core/components/sources/mysql/tests/live_replication`). Production-ready: reconnection with a dead-peer watchdog, a DDL policy that ignores unrelated statements, real Pause, Drain/Abort stop within the host deadline, erase, managed updates, flat configuration with only `password` and the TLS client key secret, activation credentials, extended types and typed failures are implemented; behaviour is in its [DESIGN.md](../../components/sources/mysql/DESIGN.md) and [CONFIGURATION.md](../../components/sources/mysql/CONFIGURATION.md). The items below remain.
 
 <a id="my-14"></a>
 
@@ -2779,7 +2779,7 @@ The untracked factories now declare `ProgressPersistence::Volatile` (and the tra
 
 **Example:** stop a graph whose `drasi.mysql/changes` source feeds a RocksDB-backed query, run `UPDATE items SET value='offline' WHERE code=3`, start again: the query still shows the old value, and only a later update reaches it.
 
-**Evidence:** `drasi-core/components/host-sdk/tests/fixtures/native_mysql/parity.rs:799-836` (`manual_keys`, assertion `rows(result)?.contains(&offline) == coordinated`).
+**Evidence:** `drasi-core/components/host-sdk/tests/fixtures/mysql/parity.rs:799-836` (`manual_keys`, assertion `rows(result)?.contains(&offline) == coordinated`).
 
 **Done when:** the decision is recorded, and either the behaviour is documented with that test as its proof or the pairing is refused with a test.
 
@@ -2800,7 +2800,7 @@ Live tests through the in-process wrapper now cover erase twice, a pause longer 
 - Fault injection not yet covered: a proxy kill and a half-open connection detected by the dead-peer watchdog.
 - Credential rotation through activation credentials across a restart; a duplicate `serverId`; one live test per decoded type (spatial, `VECTOR`, non-UTF-8 character sets beyond latin1).
 
-**Evidence:** `drasi-core/components/sources/mysql/src/tests.rs`; `drasi-core/components/sources/mysql/tests/native_live/production.rs`.
+**Evidence:** `drasi-core/components/sources/mysql/src/tests.rs`; `drasi-core/components/sources/mysql/tests/live_replication/production.rs`.
 
 **Done when:** these pass and run in a named CI job ([CW-85](#cw-85)).
 
@@ -2884,7 +2884,7 @@ No case has run against a real SQL Server ([CW-78](#cw-78)); an owner deferred l
 
 **What remains:** run the Host and Server real cases; port the legacy integration suite ([CW-41](#cw-41)); the SDK conformance kit through the loaded library; live tests for column types, split updates ([MS-15](#ms-15)), commit times across a DST change, least privilege, orphan markers, reconnection, backlog performance, retention-gap and binding-change errors; check element labels match the legacy `normalize_table_label` output.
 
-**Evidence:** `drasi-core/components/host-sdk/tests/fixtures/native_mssql/README.md`; `drasi-core/components/host-sdk/tests/native_mssql_components.rs:487-502` (ignored); `drasi-core/components/sources/mssql/DESIGN.md:15-22`.
+**Evidence:** `drasi-core/components/host-sdk/tests/fixtures/mssql/README.md`; `drasi-core/components/host-sdk/tests/mssql_components.rs:487-502` (ignored); `drasi-core/components/sources/mssql/DESIGN.md:15-22`.
 
 **Done when:** these pass in a named CI job against a real server.
 
@@ -2904,7 +2904,7 @@ The SQL and DDL access decision is implemented (`initSql`, `/api/sql`, and refus
 
 **What remains:** accept `null` for `path` in the published schema so the plugin's message applies, or document the type error.
 
-**Evidence:** `drasi-core/components/sources/sqlite/DESIGN.md:160-169`; `drasi-core/components/host-sdk/tests/fixtures/native_sqlite/host_components.rs:1113`.
+**Evidence:** `drasi-core/components/sources/sqlite/DESIGN.md:160-169`; `drasi-core/components/host-sdk/tests/fixtures/sqlite/host_components.rs:1113`.
 
 **Done when:** `path: null` produces the same refusal as an absent `path`, or the difference is documented.
 
@@ -3133,7 +3133,7 @@ The ordinary HTTP source's webhook end-to-end and integration suites test only t
 
 **Example:** a webhook configured with `errorBehavior: "accept_and_log"` that receives an unmappable body should return 200 and emit nothing; no native test asserts this.
 
-**Evidence:** `drasi-core/components/sources/http/tests/webhook_e2e.rs`, `webhook_integration.rs`; `drasi-core/components/sources/http/src/webhook.rs`, `durable_http.rs` (no tests); `drasi-core/components/host-sdk/tests/native_network/http_family.rs:168-175`.
+**Evidence:** `drasi-core/components/sources/http/tests/webhook_e2e.rs`, `webhook_integration.rs`; `drasi-core/components/sources/http/src/webhook.rs`, `durable_http.rs` (no tests); `drasi-core/components/host-sdk/tests/network/http_family.rs:168-175`.
 
 **Done when:** the ported suites and new unit tests pass against the native source in CI.
 
@@ -3520,7 +3520,7 @@ holds `{"x-api-key":"..."}`) both resolve; `"secretHeaders": {"x-api-key":
 `drasi-core/components/reactions/grpc/CONFIGURATION.md:48-49,73`,
 `drasi-core/lib/src/computation/v1/graph/specification.rs` (`validate_value`),
 `drasi-core/components/host-sdk/tests/configuration_references.rs`,
-`drasi-server/tests/native_computation_test.rs:236`.
+`drasi-server/tests/computation_test.rs:236`.
 
 **Done when:** an HTTP test and a gRPC test resolve the map from secret
 references into sent headers and show the values are never logged.
@@ -3649,7 +3649,7 @@ batch 6.
 
 **Evidence:** `drasi-core/components/reactions/http/src/tests/consumer.rs:90-226`,
 `drasi-core/components/reactions/http/DESIGN.md:196-223`,
-`drasi-core/components/host-sdk/tests/native_network_loopback.rs:111-113`.
+`drasi-core/components/host-sdk/tests/network_loopback.rs:111-113`.
 
 **Done when:** both tests pass through the loaded library.
 
@@ -3764,10 +3764,10 @@ running test.
 **What remains:** once CW-94 settles the rebind design, update and enable both
 tests.
 
-**Example:** `cargo test -p drasi-host-sdk --test native_network_loopback
-native_sse_declared_inputs_follow_a_live_rebind` reports both as ignored.
+**Example:** `cargo test -p drasi-host-sdk --test network_loopback
+sse_declared_inputs_follow_a_live_rebind` reports both as ignored.
 
-**Evidence:** `drasi-core/components/host-sdk/tests/native_network/sse.rs:916-927`.
+**Evidence:** `drasi-core/components/host-sdk/tests/network/sse.rs:916-927`.
 
 **Done when:** both tests run and pass on both runtime flavours.
 
@@ -3799,7 +3799,7 @@ the loaded library.
 **Example:** a query → log pipeline with `output: stdout` and a template using
 `{{json after}}`, checked line by line after an add, an update and a delete.
 
-**Evidence:** `drasi-core/components/host-sdk/tests/native_network_loopback.rs:70-77`.
+**Evidence:** `drasi-core/components/host-sdk/tests/network_loopback.rs:70-77`.
 
 **Done when:** the tests run in CI through the loaded library.
 
@@ -4144,7 +4144,7 @@ affects the HTTP `drasi.network/http-delivery` consumer.
 **What remains:**
 
 - Done: consumer factories declare activation credentials and bind a
-  `NativeIdentityResource`, as plain sinks do; the consumer proxy's start
+  `PluginIdentityResource`, as plain sinks do; the consumer proxy's start
   resolves them. Add an end-to-end test through a stored-procedure sink.
 - Refresh credentials on restart; decide whether a running consumer reconnects
   with refreshed credentials.
@@ -4158,8 +4158,8 @@ server whose password an identity provider rotates, cannot be targeted today.
 **Evidence (before the change):** the Host factory's `identity` binding
 excluded consumers and `create_consumer_with_inputs` sent
 `activation_credentials_bound: false`;
-`drasi-core/components/host-sdk/tests/fixtures/native_mssql/credentials.rs`;
-`drasi-core/components/host-sdk/tests/fixtures/native_mysql/identity.rs`.
+`drasi-core/components/host-sdk/tests/fixtures/mssql/credentials.rs`;
+`drasi-core/components/host-sdk/tests/fixtures/mysql/identity.rs`.
 
 **Done when:** a consumer sink connects with provider-supplied credentials
 through the loaded library, a test rotates them across a restart, and SQL
@@ -4321,8 +4321,8 @@ Podman, and no CI job runs them.
 
 **What remains:**
 
-- Run `drasi-source-postgres --test native_transactions` (the `storedproc`
-  module), `drasi-host-sdk --test native_mysql_components`
+- Run `drasi-source-postgres --test live_transactions` (the `storedproc`
+  module), `drasi-host-sdk --test mysql_components`
   (`native_mysql_storedproc_*`) and
   `drasi-reaction-storedproc-{postgres,mysql} --test live` in named CI
   jobs ([CW-85](#cw-85)).
@@ -4334,8 +4334,8 @@ Podman, and no CI job runs them.
 **Example:** restart the MySQL container during a 5,000-change input; the sink
 should finish without Stop/Start and without repeating committed operations.
 
-**Evidence:** `drasi-core/components/sources/postgres/tests/native_transactions/storedproc.rs`;
-`drasi-core/components/host-sdk/tests/fixtures/native_mysql/storedproc.rs`.
+**Evidence:** `drasi-core/components/sources/postgres/tests/live_transactions/storedproc.rs`;
+`drasi-core/components/host-sdk/tests/fixtures/mysql/storedproc.rs`.
 
 **Done when:** both suites run in CI with the added scenarios.
 
@@ -4480,9 +4480,9 @@ operation's dead-letter row, a definite versus lost COMMIT reply, Abort
 dropping the connection, erase twice, the 2,098-parameter limit, Azure
 redirect handling and Entra ID tokens (after [SP-10](#sp-10)).
 
-**Evidence:** `drasi-core/components/host-sdk/tests/native_mssql_components.rs`;
-`drasi-core/components/host-sdk/tests/fixtures/native_mssql/sink_effects.rs`;
-`drasi-core/components/host-sdk/tests/fixtures/native_mssql/README.md`.
+**Evidence:** `drasi-core/components/host-sdk/tests/mssql_components.rs`;
+`drasi-core/components/host-sdk/tests/fixtures/mssql/sink_effects.rs`;
+`drasi-core/components/host-sdk/tests/fixtures/mssql/README.md`.
 
 **Done when:** the SQL Server live suite runs in CI.
 
@@ -5260,7 +5260,7 @@ developer book check runs in `test.yml`. The gaps are elsewhere.
 
 | Repository | Suite not run in CI | Evidence |
 |---|---|---|
-| Core | Python tests for CI tooling: `ci/test_native_dependencies.py`, `ci/test_install_protoc.py`. Node test `xtask/src/runtime_architecture/report.test.cjs`. | No workflow or Makefile target references them (`grep` of `drasi-core/.github/workflows`, `Makefile`). |
+| Core | Python tests for CI tooling: `ci/test_plugin_dependencies.py`, `ci/test_install_protoc.py`. Node test `xtask/src/runtime_architecture/report.test.cjs`. | No workflow or Makefile target references them (`grep` of `drasi-core/.github/workflows`, `Makefile`). |
 | Core | `make test-ffi-layout-mismatch` (nightly-toolchain layout-randomization regression for issue #602). | `drasi-core/Makefile:116-134`; not referenced by any workflow. |
 | Core | Native SQL Server tests and cross-OS network peers. They need explicit credentials or prebuilt peers, so the integration-matrix discovery deliberately skips files that read `DRASI_MSSQL_TEST_MODE` or `DRASI_NETWORK_CONTAINER`. | `drasi-core/xtask/src/integration_matrix.rs:59-70`; `make test-native-mssql` at `drasi-core/Makefile:90-92`. Needs a declared environment job (scheduled or manual) that reports "not run" rather than passing. |
 | Learning | Deterministic tutorial tests: `tutorials/*/scripts/test_demo.py` (6 tutorials), `tutorials/sse-cli/tests/test_{build,cli}.py` and the SSE CLI's `cargo test`, and the shared `scripts/test_{local_build,graph_view,webhook_receiver}.py`. The repository has no pull-request workflow. | Its only workflow, `learning-drasi-server/.github/workflows/release-tutorials.yml:17-22`, is started by hand and packages the tutorials for a release. |
@@ -5409,7 +5409,7 @@ re-derived from the repository.
 
 In that run, discovery compiled `drasi-lib` and `drasi-plugin-sdk` 22 times
 each because successive package/feature selections changed the build graph.
-`native_mysql_components` took about 1,021 s for 31 tests, and the MySQL
+`mysql_components` took about 1,021 s for 31 tests, and the MySQL
 source lifecycle tests about 744 s.
 
 **What remains, in order:**
@@ -5505,7 +5505,7 @@ correct final rows but emitted a wrong or extra delta (for example, an
   from test names or counts.
 - Native Garnet is not qualified: the current Garnet provider lacks an explicit
   restart-durability guarantee and the bounded reads the native query needs.
-  `native_query_rejects_unqualified_garnet_without_touching_storage` proves the
+  `query_rejects_unqualified_garnet_without_touching_storage` proves the
   native query refuses it without writing; the
   `garnet_native_and_standard_adapters_..._reset_markers` test uses the linked
   transformer and does not count as native evidence. Qualify Garnet natively or
@@ -5514,7 +5514,7 @@ correct final rows but emitted a wrong or extra delta (for example, an
 **Evidence:** `Step { rows, changes }` and the change assertion in
 `drasi-core/lib/tests/fixtures/query_semantics.rs:49-67,137-160`; cases at
 `:216-435` (`changes` set only at `:385` and `:454`); native runner
-`drasi-core/components/host-sdk/tests/native_query_plugin/semantics.rs:10-99`;
+`drasi-core/components/host-sdk/tests/query_plugin/semantics.rs:10-99`;
 Garnet `drasi-core/lib-integration-tests/tests/computation_garnet_recovery.rs:148-219`.
 
 **Done when:** every shared semantic step asserts both rows and changes, each
@@ -5666,18 +5666,18 @@ admission path are not yet covered by a real process-kill test.
 
 | Test | Covers |
 |---|---|
-| `drasi-core/lib-integration-tests/tests/native_input_crash_recovery.rs:1228-1325` | 28 cases: lossless admission QoS (including a lost admission reply), standalone retained input and a shared journal; eager and paged storage; kill before and after query commit. Compares outputs, identities, payloads and progress with an uninterrupted oracle run. |
-| `drasi-core/components/host-sdk/tests/native_network/durable.rs:352-626` | Native HTTP and gRPC sources recover accepted input after process exit when the client never received its receipt. |
-| `drasi-core/components/host-sdk/tests/native_query_plugin/durable_shared.rs:487-561`, `durable_bootstrap_crash.rs:54-152` | Loaded query plugin: shared-journal exit before/after commit; SQLite bootstrap exit while partial and after completion. |
+| `drasi-core/lib-integration-tests/tests/input_crash_recovery.rs:1228-1325` | 28 cases: lossless admission QoS (including a lost admission reply), standalone retained input and a shared journal; eager and paged storage; kill before and after query commit. Compares outputs, identities, payloads and progress with an uninterrupted oracle run. |
+| `drasi-core/components/host-sdk/tests/network/durable.rs:352-626` | Native HTTP and gRPC sources recover accepted input after process exit when the client never received its receipt. |
+| `drasi-core/components/host-sdk/tests/query_plugin/durable_shared.rs:487-561`, `durable_bootstrap_crash.rs:54-152` | Loaded query plugin: shared-journal exit before/after commit; SQLite bootstrap exit while partial and after completion. |
 | `drasi-core/components/sources/{http,grpc}/tests/wal_integration.rs` | Ordinary HTTP/gRPC source WAL crash/replay. WAL pruning waits for the initial subscriptions (`drasi-core/lib/src/sources/base.rs:589-640`). |
-| `drasi-core/components/host-sdk/tests/native_storedproc_crash.rs` (RCA-5, Podman, `make test-native-storedproc-crash`) | Loaded MySQL and PostgreSQL stored-procedure consumers: a child process exits after the destination committed an operation but before the host recorded its progress, and after the last progress commit but before acknowledgement, for `exactlyOnce` (rows == inputs; empty cursor epoch) and `atLeastOnce` (inputs plus at most the one in-flight batch for a restarted in-memory producer under a new epoch; a persistent producer keeps its epoch and repeats nothing). SQL Server needs its explicit fixture and is not in this matrix. |
-| `drasi-core/components/host-sdk/tests/native_paired_crash.rs` (RCA-4, RCA-6, Podman for PostgreSQL/MySQL, `make test-native-paired-crash`) | Loaded native PostgreSQL (`drasi/postgres-transactions`, coordinated), MySQL (`drasi.mysql/transactions`, `startFrom: snapshot`) and SQLite (`replay-transactions`, coordinated) sources with their paired provider node connected to the source's bootstrap input, a durable reference query (RocksDB, `auto_reset`) and a capture sink. A child exits (a) mid-snapshot with another provider page ready, (b) after every snapshot row before the completion commit, (c) right after the completion commit before any change-stream commit, and (d) after the query applied 2 of the 4 changes of one upstream transaction, before it commits it. Concurrent writes after the first snapshot page (PostgreSQL, MySQL) and a write while no process runs must arrive exactly once: replaying the delivered result envelopes over the completed initialization never adds a present row or touches an absent one and ends at the database's rows; (a)/(b) redo the initialization once (`reset_generation` 1), (c)/(d) do not; the transaction arrives as one 4-operation envelope and nothing else carries it; PostgreSQL slots never confirm past the WAL position preceding the uncommitted changes. With `strict` recovery a restart after (a)/(b) stops with `IncompleteBootstrap` for an operator reset instead (observed, not asserted). SQL Server needs its explicit fixture and is not in this matrix. |
-| `drasi-core/components/host-sdk/src/computation/consumer_handoff_tests.rs` (`native_consumer_storage_failure_is_retryable_and_resumes_without_loss`, RCA-7) | Loaded native consumer (external and transactional) in a graph whose consumer-progress storage fails from the first completion commit (applied or refused) until it recovers: the node shows a retryable `Processing` failure and does not acknowledge its input; after recovery the graph's in-place retry reopens the fenced ledger and resumes in the same generation without loss or a second effect. Operator Retry (replacement) while storage is still down is not qualified: replacement waits on the sink's drain. |
+| `drasi-core/components/host-sdk/tests/storedproc_crash.rs` (RCA-5, Podman, `make test-native-storedproc-crash`) | Loaded MySQL and PostgreSQL stored-procedure consumers: a child process exits after the destination committed an operation but before the host recorded its progress, and after the last progress commit but before acknowledgement, for `exactlyOnce` (rows == inputs; empty cursor epoch) and `atLeastOnce` (inputs plus at most the one in-flight batch for a restarted in-memory producer under a new epoch; a persistent producer keeps its epoch and repeats nothing). SQL Server needs its explicit fixture and is not in this matrix. |
+| `drasi-core/components/host-sdk/tests/paired_crash.rs` (RCA-4, RCA-6, Podman for PostgreSQL/MySQL, `make test-native-paired-crash`) | Loaded native PostgreSQL (`drasi/postgres-transactions`, coordinated), MySQL (`drasi.mysql/transactions`, `startFrom: snapshot`) and SQLite (`replay-transactions`, coordinated) sources with their paired provider node connected to the source's bootstrap input, a durable reference query (RocksDB, `auto_reset`) and a capture sink. A child exits (a) mid-snapshot with another provider page ready, (b) after every snapshot row before the completion commit, (c) right after the completion commit before any change-stream commit, and (d) after the query applied 2 of the 4 changes of one upstream transaction, before it commits it. Concurrent writes after the first snapshot page (PostgreSQL, MySQL) and a write while no process runs must arrive exactly once: replaying the delivered result envelopes over the completed initialization never adds a present row or touches an absent one and ends at the database's rows; (a)/(b) redo the initialization once (`reset_generation` 1), (c)/(d) do not; the transaction arrives as one 4-operation envelope and nothing else carries it; PostgreSQL slots never confirm past the WAL position preceding the uncommitted changes. With `strict` recovery a restart after (a)/(b) stops with `IncompleteBootstrap` for an operator reset instead (observed, not asserted). SQL Server needs its explicit fixture and is not in this matrix. |
+| `drasi-core/components/host-sdk/src/computation/consumer_handoff_tests.rs` (`consumer_storage_failure_is_retryable_and_resumes_without_loss`, RCA-7) | Loaded native consumer (external and transactional) in a graph whose consumer-progress storage fails from the first completion commit (applied or refused) until it recovers: the node shows a retryable `Processing` failure and does not acknowledge its input; after recovery the graph's in-place retry reopens the fenced ledger and resumes in the same generation without loss or a second effect. Operator Retry (replacement) while storage is still down is not qualified: replacement waits on the sink's drain. |
 
 **What remains:**
 
 1. The 28-case matrix builds the query with the linked reference
-   `ContinuousQueryTransformer::new` (`native_input_crash_recovery.rs:511-528`),
+   `ContinuousQueryTransformer::new` (`input_crash_recovery.rs:511-528`),
    not the loaded `drasi-transformer-query` plugin. Run the same
    admission/retained/shared boundaries, including the lost-admission-reply case,
    through the loaded plugin (coordinate with [CW-77](#cw-77) and
@@ -5775,9 +5775,9 @@ healthy. This is proven for RocksDB only.
   (`drasi-core/lib/tests/computation_query_recovery/processes.rs:422-431`,
   current-thread runtime only).
 - Loaded query plugin, non-atomic profile: process exits preserve publication and
-  reset intent (`drasi-core/components/host-sdk/tests/native_query_plugin/non_atomic.rs:392-401`).
+  reset intent (`drasi-core/components/host-sdk/tests/query_plugin/non_atomic.rs:392-401`).
 - Loaded query plugin, corrupt rows/output with AutoReset
-  (`native_query_plugin/corrupt_recovery.rs:327-338`).
+  (`query_plugin/corrupt_recovery.rs:327-338`).
 - RocksDB and Garnet checkpoint clear followed by in-process reopen
   (`drasi-core/components/indexes/rocksdb/tests/computation_result_transactions.rs:1688`,
   `drasi-core/components/indexes/garnet/tests/computation_resources.rs:301`); no
@@ -5821,7 +5821,7 @@ topologies are not.
 (`drasi-core/lib/tests/computation_graceful_stop.rs:235-252`), source admission
 feedback shutdown (`drasi-core/lib/tests/source_admission_feedback_shutdown.rs:543-559`),
 native network source stop with in-flight commits
-(`drasi-core/components/host-sdk/tests/native_network/durable.rs:310-348`), and
+(`drasi-core/components/host-sdk/tests/network/durable.rs:310-348`), and
 bidirectional native data draining before process exit
 (`drasi-core/components/instance-host/tests/processes.rs:946`).
 
@@ -5900,7 +5900,7 @@ and reported so a later retry can finish. The loaded query plugin has this
 coverage; other native components and storage providers do not.
 
 **Existing coverage (query plugin):**
-`drasi-core/components/host-sdk/tests/native_query_plugin/retained_recovery.rs:396-451`
+`drasi-core/components/host-sdk/tests/query_plugin/retained_recovery.rs:396-451`
 (retained reads wait for Host cleanup after plugin stop; failed queries do not
 expose uncertain state).
 
@@ -6114,9 +6114,9 @@ together.
 connector, evaluator or graph owner:
 
 - native SQLite source with bootstrap
-  (`drasi-core/components/host-sdk/tests/fixtures/native_sqlite`);
+  (`drasi-core/components/host-sdk/tests/fixtures/sqlite`);
 - the stateful non-query scheduling transformer
-  (`drasi-core/components/host-sdk/tests/fixtures/native_scheduling.rs`);
+  (`drasi-core/components/host-sdk/tests/fixtures/scheduling_fixture.rs`);
 - the loaded query plugin;
 - a handled capture sink;
 - real persistent (RocksDB) storage.
@@ -6153,12 +6153,12 @@ is tested for chains that start at a source (relay fan-out, fan-in of two
 relays, a late consumer off a relay, restart via a relay) but query-to-query
 bootstrap is tested for only two hops: once in-process
 (`source_relay_and_upstream_query_snapshot_merge`) and once with two volatile
-loaded queries (`native_query_plugin/upstream_snapshot.rs`).
+loaded queries (`query_plugin/upstream_snapshot.rs`).
 
 **What remains** (build a topology matrix, linked components first, then loaded
 plugins; harnesses: `lib/tests/computation_graph_bootstrap.rs` helpers,
 including late join via `control.add_component` + `control.connect`, and
-`native_query_plugin/{upstream_snapshot,durable_chain,durable_sqlite,middleware_bootstrap}.rs`):
+`query_plugin/{upstream_snapshot,durable_chain,durable_sqlite,middleware_bootstrap}.rs`):
 
 1. Three or more queries in a row over bootstrap edges.
 2. A consumer added to a running chain off an upstream query or transformer,
@@ -6180,7 +6180,7 @@ compared along edges), [CW-104](#cw-104) (late progress binding hold),
 
 **Evidence:** `drasi-core/lib/tests/computation_graph_bootstrap.rs:607`
 (two-hop merge), `:770` (late consumer via relay only);
-`drasi-core/components/host-sdk/tests/native_query_plugin/upstream_snapshot.rs`;
+`drasi-core/components/host-sdk/tests/query_plugin/upstream_snapshot.rs`;
 `drasi-core/lib/src/computation/v1/graph_bootstrap.rs:62` (`served_source`),
 `:611-660` (`serve_output_snapshot`, `BootstrapSnapshotServer`).
 
@@ -6359,7 +6359,7 @@ failures, and record results against the current revision:
 
 | Gated cases | Location | Requirement |
 |---|---|---|
-| Real SQL Server source/sink (static and dynamic, both runtimes) | `drasi-core/components/host-sdk/tests/native_mssql_components.rs:335-351` (ignored); `drasi-server/tests/native_mssql_test.rs` (needs `DRASI_MSSQL_*` settings) | User-approved isolated SQL Server environment |
+| Real SQL Server source/sink (static and dynamic, both runtimes) | `drasi-core/components/host-sdk/tests/mssql_components.rs:335-351` (ignored); `drasi-server/tests/mssql_test.rs` (needs `DRASI_MSSQL_*` settings) | User-approved isolated SQL Server environment |
 | SQL Server connector integration tests | `drasi-core/components/sources/mssql/tests/integration_test.rs` (e.g. `:1989`) | `#[ignore]` and also compiled out on `aarch64` by `#[cfg(not(target_arch = "aarch64"))]`, so on ARM they do not even appear in ignore totals; needs an x86_64 run with SQL Server |
 | FFI layout-mismatch tests | `drasi-core/components/host-sdk/tests/ffi_layout_mismatch_test.rs:78,184` | Nightly `-Zlayout-seed` + `MALLOC_CHECK_` via `make test-ffi-layout-mismatch` (`Makefile:116`); not in any workflow |
 | Cross-OS instance-host network case | `drasi-core/components/instance-host/tests/network/mod.rs:397` | `DRASI_NETWORK_CONTAINER` Podman peer |
@@ -6452,7 +6452,7 @@ Until they are, performance parity with the linked implementation cannot be clai
 3. Agree workload-specific bounds, then fix material regressions in Core/shared
    helpers — not by adding another evaluator, a cached row mirror or weaker recovery.
 
-Existing starting points: `drasi-core/components/host-sdk/examples/native_fast_path.rs`
+Existing starting points: `drasi-core/components/host-sdk/examples/plugin_fast_path.rs`
 (recovery-disabled native arithmetic through the cdylib ABI) and
 `drasi-core/lib/examples/fast_path.rs`. Unverified: whether a linked query can
 still be constructed on the current revision for a same-revision comparison,
@@ -6487,7 +6487,7 @@ citing test results:
   marked ```` ```ignore ````, which are not meant to build, so doctests fail in
   that mode only. Run ignored tests with `--lib --tests` or per target.
 - Some tests named "native" still use the linked query; only targets such as
-  `drasi-core/components/host-sdk/tests/native_query_plugin.rs` load actual
+  `drasi-core/components/host-sdk/tests/query_plugin.rs` load actual
   factories. Check construction before citing a test as native-path evidence.
 - Standalone GDELT/Wikidata generated-file tests in `test-infra` and the
   standalone GPU Lab workspace are outside their parent Cargo workspaces and run

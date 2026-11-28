@@ -218,7 +218,7 @@ async fn transaction_case() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_trims_large_output_after_projection_without_invalidating_iteration(
+async fn indexed_processing_trims_large_output_after_projection_without_invalidating_iteration(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
@@ -283,8 +283,7 @@ async fn native_indexed_processing_trims_large_output_after_projection_without_i
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_rejects_atomic_state_on_an_unqualified_bundle(
-) -> anyhow::Result<()> {
+async fn indexed_processing_rejects_atomic_state_on_an_unqualified_bundle() -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
         Arc::new(InMemoryComputationProvider),
         "graph".into(),
@@ -305,7 +304,7 @@ async fn native_indexed_processing_rejects_atomic_state_on_an_unqualified_bundle
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_rejects_atomic_state_pages_over_budget() -> anyhow::Result<()> {
+async fn indexed_processing_rejects_atomic_state_pages_over_budget() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::consumer_tests::provider(directory.path())?,
@@ -360,20 +359,17 @@ async fn native_indexed_processing_rejects_atomic_state_pages_over_budget() -> a
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_commits_rolls_back_and_revokes_current_thread(
-) -> anyhow::Result<()> {
+async fn indexed_processing_commits_rolls_back_and_revokes_current_thread() -> anyhow::Result<()> {
     transaction_case().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_indexed_processing_commits_rolls_back_and_revokes_multi_thread(
-) -> anyhow::Result<()> {
+async fn indexed_processing_commits_rolls_back_and_revokes_multi_thread() -> anyhow::Result<()> {
     transaction_case().await
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_exposes_slots_joins_archive_and_future_queue(
-) -> anyhow::Result<()> {
+async fn indexed_processing_exposes_slots_joins_archive_and_future_queue() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
@@ -463,7 +459,7 @@ async fn native_indexed_processing_exposes_slots_joins_archive_and_future_queue(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_failed_join_configuration_fences_owner() -> anyhow::Result<()> {
+async fn indexed_processing_failed_join_configuration_fences_owner() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
@@ -490,7 +486,7 @@ async fn native_indexed_processing_failed_join_configuration_fences_owner() -> a
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_uses_and_fences_the_actual_shared_group() -> anyhow::Result<()> {
+async fn indexed_processing_uses_and_fences_the_actual_shared_group() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = super::consumer_tests::provider(directory.path())?;
     let indexes = provider
@@ -553,7 +549,7 @@ async fn native_indexed_processing_uses_and_fences_the_actual_shared_group() -> 
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_cancelled_work_fences_its_owner() -> anyhow::Result<()> {
+async fn indexed_processing_cancelled_work_fences_its_owner() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
@@ -618,8 +614,7 @@ unsafe extern "C" fn begin_unpolled(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_closes_with_an_unpolled_foreign_operation() -> anyhow::Result<()>
-{
+async fn indexed_processing_closes_with_an_unpolled_foreign_operation() -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
         Arc::new(InMemoryComputationProvider),
         "graph".into(),
@@ -652,7 +647,7 @@ async fn native_indexed_processing_closes_with_an_unpolled_foreign_operation() -
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_close_cancels_started_work() -> anyhow::Result<()> {
+async fn indexed_processing_close_cancels_started_work() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = super::consumer_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
@@ -764,8 +759,8 @@ impl ComputationIndexProvider for UnsupportedProvider {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_preserves_index_errors_and_rejects_ignored_errors(
-) -> anyhow::Result<()> {
+async fn indexed_processing_preserves_index_errors_and_rejects_ignored_errors() -> anyhow::Result<()>
+{
     for ignore in [false, true] {
         let mut binding = ProcessingBinding::new(
             Arc::new(UnsupportedProvider),
@@ -861,7 +856,7 @@ impl ComputationIndexProvider for DelayedProvider {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_cancelled_open_is_owned_until_stop() -> anyhow::Result<()> {
+async fn indexed_processing_cancelled_open_is_owned_until_stop() -> anyhow::Result<()> {
     let delayed = Arc::new(Delayed::default());
     let provider = Arc::new(DelayedProvider(delayed.clone()));
     let mut binding = ProcessingBinding::new(
@@ -884,7 +879,7 @@ async fn native_indexed_processing_cancelled_open_is_owned_until_stop() -> anyho
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_dropped_open_keeps_cleanup_ownership() -> anyhow::Result<()> {
+async fn indexed_processing_dropped_open_keeps_cleanup_ownership() -> anyhow::Result<()> {
     let delayed = Arc::new(Delayed::default());
     let provider = Arc::new(DelayedProvider(delayed.clone()));
     let mut binding = ProcessingBinding::new(
@@ -905,7 +900,7 @@ async fn native_indexed_processing_dropped_open_keeps_cleanup_ownership() -> any
 }
 
 #[test]
-fn native_indexed_processing_drop_uses_its_host_runtime_outside_a_runtime() -> anyhow::Result<()> {
+fn indexed_processing_drop_uses_its_host_runtime_outside_a_runtime() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -1045,7 +1040,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_linked_plugin_uses_host_transaction() -> anyhow::Result<()> {
+async fn indexed_processing_linked_plugin_uses_host_transaction() -> anyhow::Result<()> {
     let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "processing-fixture",
         "1",
@@ -1056,8 +1051,7 @@ async fn native_indexed_processing_linked_plugin_uses_host_transaction() -> anyh
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_indexed_processing_separately_loaded_plugin_uses_host_transaction(
-) -> anyhow::Result<()> {
+async fn indexed_processing_separately_loaded_plugin_uses_host_transaction() -> anyhow::Result<()> {
     let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     loaded_plugin_case(&plugin).await
 }
@@ -1233,13 +1227,11 @@ async fn graph_case() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_graph_resolves_real_provider_current_thread(
-) -> anyhow::Result<()> {
+async fn indexed_processing_graph_resolves_real_provider_current_thread() -> anyhow::Result<()> {
     graph_case().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_indexed_processing_graph_resolves_real_provider_multi_thread() -> anyhow::Result<()>
-{
+async fn indexed_processing_graph_resolves_real_provider_multi_thread() -> anyhow::Result<()> {
     graph_case().await
 }

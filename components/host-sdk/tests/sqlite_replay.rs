@@ -526,7 +526,11 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
         // A table the source does not capture may be dropped, but never
         // renamed onto a reserved journal name.
         if selected != json!([]) {
-            refused(port, &["ALTER TABLE audit RENAME TO __drasi_native_shadow"]).await?;
+            refused(
+                port,
+                &["ALTER TABLE audit RENAME TO __drasi_journal_shadow"],
+            )
+            .await?;
             execute(port, &["DROP TABLE audit"]).await?;
         }
         producer.stop(&hooks::stop_ctx()).await?;

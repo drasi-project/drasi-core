@@ -219,7 +219,7 @@ async fn grouping_numeric_unsigned_max_keeps_negative_accumulator_distinct() {
 }
 
 #[test]
-fn grouping_numeric_encoding_does_not_change_ordinary_integer_hash() {
+fn grouping_numeric_encoding_does_not_change_plain_integer_hash() {
     #[derive(Default)]
     struct HashBytes(Vec<u8>);
     impl Hasher for HashBytes {

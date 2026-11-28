@@ -1337,10 +1337,10 @@ both_flavors!(
 );
 
 #[test]
-fn native_cpu_work_is_parallel_with_external_watchdog() {
+fn cpu_work_is_parallel_with_external_watchdog() {
     let output = tempfile::NamedTempFile::new().unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "native_cpu_parallel_probe", "--nocapture"])
+        .args(["--ignored", "--exact", "cpu_parallel_probe", "--nocapture"])
         .env("DRASI_CPU_PARALLEL_PROBE", "1")
         .stdout(output.as_file().try_clone().unwrap())
         .stderr(output.as_file().try_clone().unwrap())
@@ -1369,8 +1369,8 @@ fn native_cpu_work_is_parallel_with_external_watchdog() {
 }
 
 #[test]
-#[ignore = "subprocess helper for native_cpu_work_is_parallel_with_external_watchdog"]
-fn native_cpu_parallel_probe() {
+#[ignore = "subprocess helper for cpu_work_is_parallel_with_external_watchdog"]
+fn cpu_parallel_probe() {
     assert!(
         std::env::var_os("DRASI_CPU_PARALLEL_PROBE").is_some(),
         "launch this probe through its external watchdog"
@@ -1399,7 +1399,7 @@ fn native_cpu_parallel_probe() {
                     source_id.clone(),
                     vec![output(root(&source_id, source, 1, &[value]))],
                 )))
-                .fixture_transformer(Box::new(NativeTransform::new(
+                .fixture_transformer(Box::new(PluginTransform::new(
                     transform_id.clone(),
                     move |input| {
                         threads.lock().unwrap().push(std::thread::current().id());

@@ -36,7 +36,7 @@ use drasi_lib::{
 use ordered_float::OrderedFloat;
 
 #[test]
-fn legacy_graph_codec_preserves_all_raw_metadata_and_typed_float_datetime_values() {
+fn source_change_codec_preserves_all_raw_metadata_and_typed_float_datetime_values() {
     let bits = [(-0.0f64).to_bits(), f64::INFINITY.to_bits(), 0x7ff8000000001234];
     let offset = chrono::FixedOffset::east_opt(3600).expect("offset");
     let datetime = offset

@@ -777,7 +777,7 @@ async fn prepare(
 }
 
 #[tokio::test]
-async fn ordinary_factory_facades_retain_failures_retry_and_restore_the_same_connections(
+async fn component_factory_facades_retain_failures_retry_and_restore_the_same_connections(
 ) -> Result<()> {
     let (fixtures, sender) = fixtures();
     let source = Factory::new(true, fixtures.clone());

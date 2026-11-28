@@ -36,7 +36,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["sync", "rt", "time", "macros"] }
 
 [dev-dependencies]
-# The live tests (`tests/native_live.rs`) drive the shared engine through
+# The live tests (`tests/live_replication.rs`) drive the shared engine through
 # test-only DrasiLib adapters and build graphs from this plugin's factories
 # through the Host SDK.
 drasi-bootstrap-mysql.workspace = true

@@ -412,10 +412,7 @@ async fn failed_handler_never_records_success_latency() {
 }
 
 #[allow(dead_code)]
-pub(crate) async fn native_transformer_pipeline(
-    transformer: Box<dyn Transformer>,
-    expected_sample: bool,
-) {
+pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expected_sample: bool) {
     let metrics = RecordingMetrics::default();
     let (sink, gate) = sink("sink", SinkCompletion::Handled, false);
     let mut graph = ComputationGraph::builder("handled-latency")

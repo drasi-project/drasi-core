@@ -138,7 +138,7 @@ stopped. Restart cancels earlier transfers, and replacement or deletion retires
 old readers. Waiting consumers use publication/lifecycle notifications, not a
 polling task or a Host-side row mirror.
 
-Use `cargo test --locked -p drasi-host-sdk --test native_query_plugin retained_recovery::`
+Use `cargo test --locked -p drasi-host-sdk --test query_plugin retained_recovery::`
 for these native boundaries, and
 `cargo test --locked -p drasi-lib --test computation_consumer_recovery` for the
 consumer-policy preservation baseline.
@@ -196,15 +196,15 @@ After rebuilding the actual cdylib from the same SDK/Host contracts:
 
 ```bash
 cargo build --locked -p drasi-transformer-query --features dynamic-plugin
-cargo test --locked -p drasi-host-sdk --features otel-context --test native_query_observability
-cargo test --locked -p drasi-host-sdk --no-default-features --test native_query_observability
+cargo test --locked -p drasi-host-sdk --features otel-context --test query_observability
+cargo test --locked -p drasi-host-sdk --no-default-features --test query_observability
 ```
 
 Both commands accept a shared absolute `CARGO_TARGET_DIR`; use the same directory
 for the library build and tests. The tests load the rebuilt library rather than
 substituting the linked reference query.
 
-From the Core checkout, `cargo test --locked -p drasi-host-sdk --test native_query_plugin retained_evaluator` exercises
+From the Core checkout, `cargo test --locked -p drasi-host-sdk --test query_plugin retained_evaluator` exercises
 scoped access, actual loaded Core setup counts, SQLite bootstrap, live changes,
 restart, prepared refresh and setup/processing failures.
 
@@ -263,7 +263,7 @@ naming an unregistered kind when it binds the query; the published list is
 exactly the registry the library was built with, never inferred later.
 Construction checks the same registry before indexes are opened.
 
-`cargo test --locked -p drasi-host-sdk --test native_query_plugin shared_query_middleware_` compares loaded and linked query
+`cargo test --locked -p drasi-host-sdk --test query_plugin shared_query_middleware_` compares loaded and linked query
 behavior and covers aliases, derived query input, bootstrap origins and an actual
 custom query cdylib whose middleware reads the query's scoped indexes.
 
@@ -304,7 +304,7 @@ rebuilds through it and starts a new output epoch. The currently integrated
 coordinated SQLite profile requires explicit retirement of a completed handover;
 AutoReset does not bypass that ownership requirement.
 
-`cargo test --locked -p drasi-host-sdk --test native_query_plugin synthetic_join` covers the shared settings, comparison
+`cargo test --locked -p drasi-host-sdk --test query_plugin synthetic_join` covers the shared settings, comparison
 with the built-in query, real SQLite bootstrap/live transactions, restart,
 equivalent reordered settings and incompatible configuration changes.
 
@@ -366,7 +366,7 @@ Backends must implement bounded
 `LiveResultsWriter::read_page`; an unsupported method is an error, not an empty
 snapshot. The RocksDB implementation is qualified here.
 
-The [durability cases](../../host-sdk/tests/native_query_plugin/durable.rs)
+The [durability cases](../../host-sdk/tests/query_plugin/durable.rs)
 cover clean recreation, duplicate input, rejected configuration/confirmation,
 and an actual process exit after commit without delivery or cleanup. On both
 Tokio runtimes, the graph replays that pending output even when no new input
@@ -374,7 +374,7 @@ arrives, confirms it, and continues from the retained aggregate state. Host
 boundary cases separately prove that indexes, checkpoints, live rows,
 result-sequence and outbox changes roll back together.
 
-The [snapshot cases](../../host-sdk/tests/native_query_plugin/durable_snapshots.rs)
+The [snapshot cases](../../host-sdk/tests/query_plugin/durable_snapshots.rs)
 create 260 rows, update and delete rows, then exit without cleanup or confirming
 the last output. Both runtimes restore the complete multi-page projection even
 though only the last output remains in the outbox. They also cover clean reopen,
@@ -494,7 +494,7 @@ state and scheduling behavior. Non-atomic publication cannot bind shared
 transaction-group destinations or claim complete source-transaction atomicity.
 Provider-specific bootstrap/retirement requirements still apply.
 
-`cargo test --locked -p drasi-host-sdk --lib --test native_query_plugin non_atomic` covers ordinary APIs, declared
+`cargo test --locked -p drasi-host-sdk --lib --test query_plugin non_atomic` covers ordinary APIs, declared
 resources, independent persistent writers, partial publication, actual process
 exit, provider-backed reset, numeric generation, timers, replay and deletion.
 
@@ -531,7 +531,7 @@ Factory-created indexed components prepare actual resources before the graph
 captures recovery evidence. Direct constructors can call `prepare_processing()`
 before adding a component to a graph with asserted recovery requirements;
 preparation does not admit native processing or publish recovered data.
-The [loaded progress cases](../../host-sdk/tests/native_query_plugin/durable_progress.rs)
+The [loaded progress cases](../../host-sdk/tests/query_plugin/durable_progress.rs)
 and Host storage-boundary cases cover publication after commit, pre-ready
 recovery, independent streams, real zero positions, rollback/cancellation,
 readiness changes during work, and reader revocation on both runtimes.
@@ -552,8 +552,8 @@ Incomplete initialization is rejected under Strict recovery. AutoReset clears
 partial rows/indexes atomically while retaining real provider intent; neither
 partial rows nor snapshot item ordinals become published progress.
 
-The loaded [file bootstrap](../../host-sdk/tests/native_query_plugin/durable_bootstrap.rs)
-and [coordinated SQLite](../../host-sdk/tests/native_query_plugin/durable_sqlite.rs)
+The loaded [file bootstrap](../../host-sdk/tests/query_plugin/durable_bootstrap.rs)
+and [coordinated SQLite](../../host-sdk/tests/query_plugin/durable_sqlite.rs)
 cases use the existing native provider libraries. The coordinated case binds
 `drasi.sqlite/replay-transactions` and `drasi.sqlite/coordinated-bootstrap` to the
 indexed query's actual local progress owner. It proves source watermark zero
@@ -581,7 +581,7 @@ From the Core checkout, prepare the libraries and run the loaded-plugin suite:
 
 ```sh
 make build-test-plugins
-cargo test --locked -p drasi-host-sdk --features test-support --test native_query_plugin -- --test-threads=1
+cargo test --locked -p drasi-host-sdk --features test-support --test query_plugin -- --test-threads=1
 ```
 
 Use the `durable::bootstrap::` Cargo test filter for the real file-provider
@@ -594,7 +594,7 @@ children are ignored drivers launched by their parent cases, not skipped
 regressions. After rebuilding the libraries, select only the snapshot cases with:
 
 ```sh
-cargo test --locked -p drasi-host-sdk --test native_query_plugin durable::snapshots:: -- --test-threads=1
+cargo test --locked -p drasi-host-sdk --test query_plugin durable::snapshots:: -- --test-threads=1
 ```
 
 Use the `durable::progress::` filter for only the loaded committed

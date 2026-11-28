@@ -237,7 +237,7 @@ transport V3 ownership or changing their completion/durability semantics.
 
 Build the actual SDK fixture before qualification:
 `make build-native-telemetry-fixtures`; the
-`native_handled_branch_latency` test then exercises a native transformer retaining
+`plugin_handled_branch_latency` test then exercises a native transformer retaining
 input across a continuation and the final source-to-sink histogram without OTel.
 An optional immutable native cursor comparator is captured separately and attached
 with `with_consumer_positions`. It interprets bounded source positions, not a
@@ -573,17 +573,17 @@ its plugin's exact package and version and stores the plugin's full descriptor.
 
 ## Native fast-path measurement
 
-`examples/native_fast_path.rs` runs a graph with bounded host input/output and a
+`examples/plugin_fast_path.rs` runs a graph with bounded host input/output and a
 separately loaded standard arithmetic transformer, on Tokio current-thread.
 No admission, progress, transactions, durable pipes or consumer recovery are
 enabled. Each output is checked; 2,048 warmup events precede measurement.
 
 ```sh
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
-cargo build --offline -p drasi-host-sdk --example native_fast_path --release
+cargo build --offline -p drasi-host-sdk --example plugin_fast_path --release
 cargo build --offline -p drasi-transformer-arithmetic --features dynamic-plugin --release
-DRASI_NATIVE_ARITHMETIC_PLUGIN="$PWD/target/release/libdrasi_transformer_arithmetic.dylib" \
-  target/release/examples/native_fast_path 300000 32
+DRASI_ARITHMETIC_PLUGIN="$PWD/target/release/libdrasi_transformer_arithmetic.dylib" \
+  target/release/examples/plugin_fast_path 300000 32
 ```
 
 Use `.so` or `.dll` as appropriate. The System-backed allocation counter measures
@@ -653,8 +653,8 @@ consequence of ABI compatibility. See the [native progress contract](../plugin-s
 
 Host unit tests also load a separately built, test-only SQLite replay plugin.
 `make build-test-plugins` builds it, or use
-`CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo build -p drasi-host-sdk --example native_recovery`.
-Set `DRASI_NATIVE_RECOVERY_PLUGIN` to select an explicit fixture path.
+`CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo build -p drasi-host-sdk --example recovery_fixture`.
+Set `DRASI_RECOVERY_PLUGIN` to select an explicit fixture path.
 
 The `computation` module loads native graph factories:
 

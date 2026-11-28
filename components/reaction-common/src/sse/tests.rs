@@ -134,7 +134,7 @@ fn routes_select_by_query_id_regardless_of_name_and_fall_back_to_default() {
 }
 
 #[test]
-fn empty_templates_use_the_legacy_singular_result_shape() {
+fn empty_templates_use_the_singular_result_shape() {
     let renderer = SseRenderer::new(
         "/events".into(),
         HashMap::new(),

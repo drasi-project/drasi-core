@@ -273,7 +273,7 @@ async fn keyed(snapshot: SnapshotResponse) -> BTreeMap<u64, serde_json::Value> {
 }
 
 #[tokio::test]
-async fn ordinary_persistent_query_reopens_snapshot_and_trimmed_outbox_without_replaying_input(
+async fn configured_persistent_query_reopens_snapshot_and_trimmed_outbox_without_replaying_input(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let instance = "computation-output-reopen";

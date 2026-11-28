@@ -38,9 +38,9 @@ serde_json = "1"
 tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
 uuid = { version = "1", features = ["v4"] }
 
-# The live qualification suite (tests/native_transactions.rs) drives the
+# The live qualification suite (tests/live_transactions.rs) drives the
 # plugin through drasi-lib graphs and the Host SDK. Dev-only edges are outside
-# the native dependency boundary (ci/check_native_dependencies.py).
+# the native dependency boundary (ci/check_plugin_dependencies.py).
 [dev-dependencies]
 drasi-bootstrap-postgres.workspace = true
 drasi-reaction-storedproc-postgres.workspace = true

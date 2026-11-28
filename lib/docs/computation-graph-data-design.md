@@ -2052,7 +2052,7 @@ undrained native persistent input-pipe frames. Having saved consumer checkpoints
 alone is not a universal description of every queued transport frame.
 
 The native admission QoS, retained-input and shared-journal implementations have
-separate [process-crash coverage](../../lib-integration-tests/tests/native_input_crash_recovery.rs).
+separate [process-crash coverage](../../lib-integration-tests/tests/input_crash_recovery.rs).
 Twenty-eight SIGKILL cases cover eager/paged RocksDB storage on both Tokio
 runtimes, including input beyond a committed consumer cursor, pre/post-query
 commit and a committed admission whose reply never reached its caller. Fresh

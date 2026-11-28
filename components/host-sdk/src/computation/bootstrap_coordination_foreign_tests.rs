@@ -444,8 +444,8 @@ async fn bootstrap_coordination_validates_every_returned_handle_field() -> anyho
     Ok(())
 }
 
-struct OrdinaryFactory(bool);
-impl sdk::Factory for OrdinaryFactory {
+struct CoordinationFreeFactory(bool);
+impl sdk::Factory for CoordinationFreeFactory {
     /// Every field described (fixture).
     fn configuration_details(&self) -> sdk::ConfigDetails {
         sdk::ConfigDetails {
@@ -482,19 +482,16 @@ impl sdk::Factory for OrdinaryFactory {
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
-        Ok(
-            sdk::Component::Source(Box::new(OrdinarySource(ComponentDescriptor::try_new(
-                request.id.clone(),
-                metadata().ports,
-            )?)))
-            .into(),
-        )
+        Ok(sdk::Component::Source(Box::new(CoordinationFreeSource(
+            ComponentDescriptor::try_new(request.id.clone(), metadata().ports)?,
+        )))
+        .into())
     }
 }
 
-struct OrdinarySource(ComponentDescriptor);
+struct CoordinationFreeSource(ComponentDescriptor);
 #[async_trait]
-impl sdk::PluginComponent for OrdinarySource {
+impl sdk::PluginComponent for CoordinationFreeSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
     }
@@ -504,38 +501,45 @@ impl sdk::PluginComponent for OrdinarySource {
     drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::PluginSource for OrdinarySource {
+impl sdk::PluginSource for CoordinationFreeSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(None)
     }
 }
-fn ordinary_definition(supported: bool) -> anyhow::Result<sdk::PluginDefinition> {
+fn coordination_free_definition(supported: bool) -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
         "fixture/ordinary-source",
         "1",
-        vec![Arc::new(OrdinaryFactory(supported))],
+        vec![Arc::new(CoordinationFreeFactory(supported))],
         vec![GraphChangeCodec::schema()],
     )
 }
-fn ordinary_export() -> &'static sdk::ExportedPlugin {
+fn coordination_free_export() -> &'static sdk::ExportedPlugin {
     static EXPORT: OnceLock<sdk::ExportedPlugin> = OnceLock::new();
-    EXPORT.get_or_init(|| sdk::ExportedPlugin::new(ordinary_definition(false).unwrap()).unwrap())
+    EXPORT.get_or_init(|| {
+        sdk::ExportedPlugin::new(coordination_free_definition(false).unwrap()).unwrap()
+    })
 }
-unsafe extern "C" fn ordinary_metadata() -> *const abi::Metadata {
-    ordinary_export().metadata()
+unsafe extern "C" fn coordination_free_metadata() -> *const abi::Metadata {
+    coordination_free_export().metadata()
 }
-unsafe extern "C" fn ordinary_entry(out: *mut abi::PluginHandle) -> abi::Status {
-    transport::status_boundary(|| unsafe { ordinary_export().entry(out) })
+unsafe extern "C" fn coordination_free_entry(out: *mut abi::PluginHandle) -> abi::Status {
+    transport::status_boundary(|| unsafe { coordination_free_export().entry(out) })
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_ordinary_sources(
+async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_uncoordinated_sources(
 ) -> anyhow::Result<()> {
     for present in [false, true] {
         let plugin = if present {
-            PluginLibrary::from_definition(ordinary_definition(false)?)?
+            PluginLibrary::from_definition(coordination_free_definition(false)?)?
         } else {
-            unsafe { PluginLibrary::from_entry_points(ordinary_metadata, ordinary_entry)? }
+            unsafe {
+                PluginLibrary::from_entry_points(
+                    coordination_free_metadata,
+                    coordination_free_entry,
+                )?
+            }
         };
         let mut registry = crate::PluginRegistry::new();
         registry.register_computation_plugin(plugin.clone())?;
@@ -576,6 +580,6 @@ async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_ordinary
     }
     // Merely advertising the extension cannot grant coordination without its
     // required source progress service.
-    assert!(ordinary_definition(true).is_err());
+    assert!(coordination_free_definition(true).is_err());
     Ok(())
 }

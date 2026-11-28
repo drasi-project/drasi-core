@@ -1584,7 +1584,7 @@ revocable mailbox, with no plugin commit method. Base ABI 0.1.0 layouts,
 envelope wire version 1 and the independent legacy plugin ABI are unchanged.
 
 The stateful delayed-emission transformer in
-[`host-sdk/tests/fixtures/native_scheduling.rs`](../host-sdk/tests/fixtures/native_scheduling.rs)
+[`host-sdk/tests/fixtures/scheduling_fixture.rs`](../host-sdk/tests/fixtures/scheduling_fixture.rs)
 exercises this contract without a query evaluator. The standalone
 [`scheduling`](../host-sdk/tests/scheduling.rs) tests use actual
 RocksDB storage, both Tokio flavors, static native tables and a separately built
@@ -1720,13 +1720,13 @@ join their workers before replacement. No write, acknowledge, reset or commit
 operation is exposed. Unbound fast sources allocate no progress capability or
 subscription, and data envelopes remain unchanged.
 
-The Host SDK's `native_recovery` **test-only cdylib** exercises the real SQLite
+The Host SDK's `recovery_fixture` **test-only cdylib** exercises the real SQLite
 source against a host-owned RocksDB query, including uncommitted replay,
 whole-transaction results, committed journal retirement, reconstruction and stale
 callback rejection. Build it before Host SDK unit tests:
 
 ```sh
-CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo build -p drasi-host-sdk --example native_recovery
+CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo build -p drasi-host-sdk --example recovery_fixture
 ```
 
 This proves the read-only service, not production database plugin registration.

@@ -57,7 +57,7 @@ fn scope(deadline: Option<tokio::time::Instant>, token: CancellationToken) -> Op
     )
 }
 
-fn source(factory: &dyn Factory, configuration: Value) -> Result<Box<dyn NativeSourceObject>> {
+fn source(factory: &dyn Factory, configuration: Value) -> Result<Box<dyn PluginSourceObject>> {
     let created = factory.create(
         &request(factory, configuration)?,
         ControlSender::default(),
@@ -69,7 +69,7 @@ fn source(factory: &dyn Factory, configuration: Value) -> Result<Box<dyn NativeS
     }
 }
 
-use drasi_plugin_sdk::PluginSource as NativeSourceObject;
+use drasi_plugin_sdk::PluginSource as PluginSourceObject;
 
 #[test]
 fn positional_factories_are_explicit_and_do_not_claim_coordinated_loading() -> Result<()> {

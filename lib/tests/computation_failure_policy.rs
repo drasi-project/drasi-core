@@ -363,7 +363,7 @@ async fn scenario(invalid_emission: bool) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_errors_keep_nodes_controller_siblings_and_control_requests_usable_current_thread() {
+async fn errors_keep_nodes_controller_siblings_and_control_requests_usable_current_thread() {
     for invalid in [false, true] {
         tokio::time::timeout(Duration::from_secs(10), scenario(invalid))
             .await
@@ -371,7 +371,7 @@ async fn native_errors_keep_nodes_controller_siblings_and_control_requests_usabl
     }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_errors_keep_nodes_controller_siblings_and_control_requests_usable_multi_thread() {
+async fn errors_keep_nodes_controller_siblings_and_control_requests_usable_multi_thread() {
     for invalid in [false, true] {
         tokio::time::timeout(Duration::from_secs(10), scenario(invalid))
             .await

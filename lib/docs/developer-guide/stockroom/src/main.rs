@@ -1308,7 +1308,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
         #[cfg(not(feature = "persistence"))]
         anyhow::bail!("--state {directory} (hold={hold}) requires --features persistence");
     }
-    let native_directory = if matches!(mode.as_deref(), Some("plugins" | "webhook" | "live")) {
+    let plugin_directory = if matches!(mode.as_deref(), Some("plugins" | "webhook" | "live")) {
         Some(PathBuf::from(
             args.next()
                 .context("this mode requires a native library directory")?,
@@ -1361,21 +1361,21 @@ async fn run_cli_inner() -> anyhow::Result<()> {
         "Starting Stockroom for {}. Press Ctrl-C to stop.",
         scenario.query().0,
     );
-    let plugins = native_directory
+    let plugins = plugin_directory
         .as_deref()
         .filter(|_| mode.as_deref() == Some("plugins"))
         .map(|directory| (directory, http_port, sse_port));
     let (core, view, mut events, mut health) = build_application(path, scenario, plugins).await?;
     let work = async {
         if mode.as_deref() == Some("live") {
-            let directory = native_directory.as_deref().context("missing native library directory")?;
+            let directory = plugin_directory.as_deref().context("missing native library directory")?;
             #[cfg(feature = "plugins")]
             return network::watch_destination(&core, directory, &mut shutdown, &mut health).await;
             #[cfg(not(feature = "plugins"))]
             anyhow::bail!("live {} requires --features plugins", directory.display());
         }
         if let Some(url) = webhook_url {
-            let directory = native_directory.as_deref().context("missing native library directory")?;
+            let directory = plugin_directory.as_deref().context("missing native library directory")?;
             #[cfg(feature = "plugins")]
             network::add_webhook(&core, directory, &url).await?;
             #[cfg(not(feature = "plugins"))]
@@ -2264,7 +2264,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn native_outlet_stream_preserves_before_and_after() -> anyhow::Result<()> {
+    async fn outlet_stream_preserves_before_and_after() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("inventory.json");
         save(&path, &inventory(8)).await?;
@@ -2306,7 +2306,7 @@ mod tests {
 
     #[cfg(feature = "callbacks")]
     #[tokio::test(flavor = "current_thread")]
-    async fn native_application_callback_updates_the_view() -> anyhow::Result<()> {
+    async fn application_callback_updates_the_view() -> anyhow::Result<()> {
         file_changes(Scenario::Callback).await
     }
 

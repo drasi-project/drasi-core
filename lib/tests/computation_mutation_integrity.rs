@@ -262,14 +262,14 @@ async fn persisted_model() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_persistent_mutations_match_independent_model_current_thread() {
+async fn persistent_mutations_match_independent_model_current_thread() {
     tokio::time::timeout(Duration::from_secs(60), persisted_model())
         .await
         .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_persistent_mutations_match_independent_model_multi_thread() {
+async fn persistent_mutations_match_independent_model_multi_thread() {
     tokio::time::timeout(Duration::from_secs(60), persisted_model())
         .await
         .unwrap();

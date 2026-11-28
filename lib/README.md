@@ -1567,7 +1567,7 @@ For focused library or loaded-plugin development:
 ```bash
 cargo test --locked -p drasi-lib --lib --tests
 make build-test-plugins
-cargo test --locked -p drasi-host-sdk --test native_query_plugin -- --test-threads=1
+cargo test --locked -p drasi-host-sdk --test query_plugin -- --test-threads=1
 ```
 
 The shared preparation script stages matched native libraries under Cargo's

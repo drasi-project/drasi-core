@@ -190,7 +190,7 @@ async fn event_pipelines_fan_out_and_apply_later_steps_to_every_output() -> Resu
 }
 
 #[tokio::test]
-async fn stateless_kinds_previously_missing_from_the_native_path_now_run() -> Result<()> {
+async fn stateless_kinds_previously_missing_from_the_path_now_run() -> Result<()> {
     let pipeline = pipeline(
         Mode::Events,
         json!([

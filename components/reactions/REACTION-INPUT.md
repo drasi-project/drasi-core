@@ -151,7 +151,7 @@ qualification is explicitly deferred.
 
 Use `GraphChangeCodec::encode_changes` for a source-shaped envelope. It has no
 query annotation, and `QueryChangeCodec::is_query_output` on it is `false`. The
-host-sdk `native_network_loopback` test delivers such envelopes through the real
-HTTP and gRPC sink libraries, and `native_network_wire` projects the same
+host-sdk `network_loopback` test delivers such envelopes through the real
+HTTP and gRPC sink libraries, and `network_wire` projects the same
 records from a source and from a query, including a second output port of one
 component and an untimed identity-only deletion.

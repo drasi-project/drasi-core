@@ -28,7 +28,7 @@ use std::{
 };
 
 /// Inspect the actual native checkpoint format, not the retired linked-query keys.
-pub async fn native_source_checkpoints(
+pub async fn source_checkpoints(
     store: &dyn CheckpointStore,
 ) -> Result<BTreeMap<drasi_core::ComponentId, SourceCheckpoint>> {
     let mut sources = BTreeMap::new();

@@ -22,7 +22,7 @@ use drasi_lib::computation::v1::*;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-#[path = "fixtures/native_worker_failure.rs"]
+#[path = "fixtures/worker_failure_fixture.rs"]
 mod fixture;
 
 /// Generous bound for a prompt failure; the worker panics immediately.
@@ -50,7 +50,7 @@ fn library() -> Result<PathBuf> {
         .map(PathBuf::from)
         .unwrap_or_else(|| debug.join("plugins"));
     let library = directory.join("examples").join(format!(
-        "{}native_worker_failure{}",
+        "{}worker_failure_fixture{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
     ));

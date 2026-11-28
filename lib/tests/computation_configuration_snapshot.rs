@@ -112,7 +112,7 @@ fn values(snapshot: &GraphConfigurationSnapshot, id: &ComponentId) -> serde_json
 }
 
 #[tokio::test]
-async fn instance_snapshot_covers_ordinary_and_native_components_without_pausing_work() {
+async fn instance_snapshot_covers_configured_and_graph_components_without_pausing_work() {
     let core = DrasiLib::builder()
         .with_query_factory(query_support::query_factory())
         .with_id("configuration-owner")

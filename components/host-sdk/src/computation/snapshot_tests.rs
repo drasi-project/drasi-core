@@ -224,8 +224,8 @@ fn input(port: &str) -> anyhow::Result<InputEnvelope> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_snapshot_replacement_is_registered_per_input_and_reaches_the_handler(
-) -> anyhow::Result<()> {
+async fn snapshot_replacement_is_registered_per_input_and_reaches_the_handler() -> anyhow::Result<()>
+{
     let plugin = plugin(Claim::Exact)?;
     let factory = plugin.factories()[0].clone();
     assert_eq!(factory.metadata().capabilities.snapshot_inputs, ids(&["a"]));
@@ -267,7 +267,7 @@ async fn native_snapshot_replacement_is_registered_per_input_and_reaches_the_han
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_sink_without_snapshot_handlers_has_no_snapshot_capability() -> anyhow::Result<()> {
+async fn sink_without_snapshot_handlers_has_no_snapshot_capability() -> anyhow::Result<()> {
     let plugin = super::plugin();
     let factory = plugin.factories()[2].clone();
     assert!(factory.metadata().capabilities.snapshot_inputs.is_empty());
@@ -286,7 +286,7 @@ async fn native_sink_without_snapshot_handlers_has_no_snapshot_capability() -> a
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_snapshot_claims_must_match_registered_input_handlers() -> anyhow::Result<()> {
+async fn snapshot_claims_must_match_registered_input_handlers() -> anyhow::Result<()> {
     for claim in [Claim::Missing, Claim::Extra] {
         let plugin = plugin(claim)?;
         assert!(

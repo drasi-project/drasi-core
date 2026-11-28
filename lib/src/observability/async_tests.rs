@@ -201,7 +201,7 @@ fn finish_query(observation: &mut dyn QueryObservation) {
 }
 
 #[tokio::test]
-async fn native_query_actual_commit_selects_the_late_root_without_evaluator_context_leaks() {
+async fn query_actual_commit_selects_the_late_root_without_evaluator_context_leaks() {
     use drasi_core::computation::QueryOperation;
 
     let spans = record(async {
@@ -311,7 +311,7 @@ async fn native_query_actual_commit_selects_the_late_root_without_evaluator_cont
 }
 
 #[tokio::test]
-async fn native_query_bootstrap_detail_and_unsampled_phase_filters_match_reference_policy() {
+async fn query_bootstrap_detail_and_unsampled_phase_filters_match_reference_policy() {
     for bootstrap in [false, true] {
         let spans = record(async {
             let binding = query_binding();
@@ -382,7 +382,7 @@ async fn native_query_bootstrap_detail_and_unsampled_phase_filters_match_referen
 }
 
 #[tokio::test]
-async fn native_query_bootstrap_inputs_follow_retained_root_after_transaction_returns() {
+async fn query_bootstrap_inputs_follow_retained_root_after_transaction_returns() {
     let spans = record(async {
         let binding = query_binding();
         let mut request = query_request(QueryObservationKind::Transaction);

@@ -535,7 +535,7 @@ fn transaction_keys_preserve_tuple_boundaries_and_namespace() {
 }
 
 #[test]
-fn native_checkpoint_rejects_missing_damaged_or_rebound_positions() {
+fn checkpoint_rejects_missing_damaged_or_rebound_positions() {
     use drasi_core_types::interface::SourceCheckpoint;
 
     let source = ComponentId::try_new(SOURCE_ID).unwrap();
@@ -581,7 +581,7 @@ fn native_checkpoint_rejects_missing_damaged_or_rebound_positions() {
 }
 
 #[test]
-fn native_configuration_rejects_malformed_connection_and_limits_before_start() {
+fn configuration_rejects_malformed_connection_and_limits_before_start() {
     let valid = serde_json::json!({
         "database": "database",
         "user": "user",
@@ -711,8 +711,7 @@ fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() ->
 }
 
 #[tokio::test]
-async fn ordinary_rows_preserve_partial_replay_and_confirm_only_complete_transactions() -> Result<()>
-{
+async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactions() -> Result<()> {
     use drasi_core_types::interface::SourceCheckpoint;
     use drasi_postgres_common::replication::rows::RowPosition;
     let limits = limits(16);
@@ -1021,7 +1020,7 @@ fn ready_progress() -> (
 }
 
 #[tokio::test]
-async fn native_worker_enforces_idle_transaction_deadline_without_publishing() -> Result<()> {
+async fn worker_enforces_idle_transaction_deadline_without_publishing() -> Result<()> {
     let limits = SourceTransactionLimits {
         max_duration_ms: NonZeroU64::new(25).unwrap(),
         ..limits(16)

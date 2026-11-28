@@ -1731,7 +1731,7 @@ release children when a caller stops waiting.
 A graph query that has both a resource provider and bootstrap edges wraps them in
 a composite (children `inputs` and `bootstrap-edges`). Direct Rust callers can
 attach a composite with `with_bootstrap`; see the
-[PostgreSQL/HTTP composition test](../../components/host-sdk/tests/native_postgres_http_bootstrap.rs).
+[PostgreSQL/HTTP composition test](../../components/host-sdk/tests/postgres_http_bootstrap.rs).
 This adds no execution ABI or envelope schema and does not turn an HTTP snapshot
 into a durable or globally atomic snapshot protocol.
 
@@ -2914,7 +2914,7 @@ service.
 A factory that declares `HostServices::activation_credentials` describes its
 hostname and port through `Factory::activation_credentials()`
 (`ActivationCredentialEndpoint`), without I/O. The Host binds a
-`NativeIdentityResource` under the `identity` dependency; ordinary
+`PluginIdentityResource` under the `identity` dependency; ordinary
 identity-provider traits and provider construction stay outside the native
 library. The separately negotiated `activation_credentials_v1` construction
 envelope sets `CreateRequest::activation_credentials_bound`; that marker is
@@ -2922,7 +2922,7 @@ skipped by serde and cannot be set through the base wire request. A bound
 construction may omit literal credentials, but it cannot substitute dummy values
 or read credentials.
 
-`nativeIdentity` recipes use the loaded provider catalogue and the normal
+`retiredIdentity` recipes use the loaded provider catalogue and the normal
 `PluginConfiguration` and descriptor validation. Injected providers take
 precedence over configured ones, and an error never falls through to a
 lower-priority provider or to literals. Without the binding, literal-only
@@ -3049,7 +3049,7 @@ A few boundaries matter to `drasi-lib` maintainers:
 
 RocksDB-backed native admission QoS, retained inputs and shared journals have
 process-crash coverage with eager and paged storage on both Tokio runtimes. The
-[native-input matrix](../../lib-integration-tests/tests/native_input_crash_recovery.rs)
+[native-input matrix](../../lib-integration-tests/tests/input_crash_recovery.rs)
 checks pending accepted frames, lost admission replies and reconstruction before
 and after the query commit against exact identities, progress and outputs. It does
 not qualify every provider and connector combination or power-loss behavior.
@@ -3385,7 +3385,7 @@ branches avoids charging all ordinary processing for them.
 Use [`fast_path.rs`](../examples/fast_path.rs) for ordinary in-process work,
 [`core_workload.rs`](../examples/core_workload.rs) for projection, aggregation
 and join workloads, and the
-[native Host benchmark](../../components/host-sdk/examples/native_fast_path.rs)
+[native Host benchmark](../../components/host-sdk/examples/plugin_fast_path.rs)
 for the dynamic-plugin boundary. The
 [interleaved measurement driver](../tests/measure-fast-path.py) helps separate
 real regressions from run-to-run noise. Compare the same dependency features,
@@ -3462,7 +3462,7 @@ features.
 For native progress and position interfaces, include the
 [Host consumer-progress suite](../../components/host-sdk/src/computation/consumer_progress_tests.rs)
 with freshly built independent libraries. For composed bootstrap, include the
-[PostgreSQL/HTTP test](../../components/host-sdk/tests/native_postgres_http_bootstrap.rs)
+[PostgreSQL/HTTP test](../../components/host-sdk/tests/postgres_http_bootstrap.rs)
 on both Tokio flavors. It runs against a fresh Podman database and exercises
 static and dynamic providers, a held HTTP snapshot with concurrent PostgreSQL
 writes and a feedback fence, live input, restart and retirement hold and resume.
@@ -3472,8 +3472,8 @@ evidence. For a new or changed native plugin, run the
 linked factory and the built library.
 
 Use the connector-specific suites for shared source behavior: PostgreSQL
-[row, snapshot and transaction cases](../../components/sources/postgres/tests/native_transactions),
-MySQL [shared recovery](../../components/sources/mysql/tests/native_live/shared.rs)
+[row, snapshot and transaction cases](../../components/sources/postgres/tests/live_transactions),
+MySQL [shared recovery](../../components/sources/mysql/tests/live_replication/shared.rs)
 and SQLite [consumer enrollment](../../components/sources/sqlite/tests/native/consumers.rs).
 Check unequal snapshot positions and unrelated counters, the slow member's
 retention floor, exact transaction effects, failure and cancellation, and
@@ -3487,8 +3487,8 @@ ordinary builders and configuration, keys and types, initialization, progress,
 effects and cleanup assertions with the native path. A safer explicit failure or a
 new profile is not permission to silently drop a working ordinary mode.
 
-Use the [MySQL Host cases](../../components/host-sdk/tests/native_mysql_components.rs),
-[SQLite Host cases](../../components/host-sdk/tests/native_sqlite_components.rs),
+Use the [MySQL Host cases](../../components/host-sdk/tests/mysql_components.rs),
+[SQLite Host cases](../../components/host-sdk/tests/sqlite_components.rs),
 the [activation tests](../../components/host-sdk/src/computation/activation_credentials_tests.rs)
 and the [coordination cases](../../components/host-sdk/src/computation/bootstrap_coordination_tests.rs).
 Rebuild the libraries before dynamic runs and record their hashes. Cover both

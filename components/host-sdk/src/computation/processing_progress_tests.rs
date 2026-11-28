@@ -7,7 +7,7 @@ use drasi_contracts::{SourceProgressKey, SourceProgressView};
 use std::time::Duration;
 
 #[test]
-fn native_progress_graceful_suspension_revokes_views_without_failure() -> anyhow::Result<()> {
+fn progress_graceful_suspension_revokes_views_without_failure() -> anyhow::Result<()> {
     let binding = ProcessingBinding::new(
         Arc::new(InMemoryComputationProvider),
         "graceful-stop".into(),
@@ -29,7 +29,7 @@ fn native_progress_graceful_suspension_revokes_views_without_failure() -> anyhow
 }
 
 #[test]
-fn native_progress_cancelled_cleanup_fences_the_suspended_owner() -> anyhow::Result<()> {
+fn progress_cancelled_cleanup_fences_the_suspended_owner() -> anyhow::Result<()> {
     let binding = ProcessingBinding::new(
         Arc::new(InMemoryComputationProvider),
         "cancelled-stop".into(),
@@ -52,7 +52,7 @@ fn native_progress_cancelled_cleanup_fences_the_suspended_owner() -> anyhow::Res
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_volatile_processing_preserves_actual_indexes_without_claiming_atomicity(
+async fn volatile_processing_preserves_actual_indexes_without_claiming_atomicity(
 ) -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
         Arc::new(InMemoryComputationProvider),
@@ -133,8 +133,7 @@ async fn native_volatile_processing_preserves_actual_indexes_without_claiming_at
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_progress_requires_prepared_input_to_be_staged(
-) -> anyhow::Result<()> {
+async fn indexed_processing_progress_requires_prepared_input_to_be_staged() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(directory.path())?,
@@ -196,8 +195,7 @@ async fn native_indexed_processing_progress_requires_prepared_input_to_be_staged
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_bootstrap_reset_is_atomic_and_preserves_intent(
-) -> anyhow::Result<()> {
+async fn indexed_processing_bootstrap_reset_is_atomic_and_preserves_intent() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(directory.path())?,
@@ -325,8 +323,7 @@ async fn native_indexed_processing_bootstrap_reset_is_atomic_and_preserves_inten
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_bootstrap_state_uses_its_actual_atomic_owner(
-) -> anyhow::Result<()> {
+async fn indexed_processing_bootstrap_state_uses_its_actual_atomic_owner() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(directory.path())?,
@@ -590,19 +587,19 @@ async fn publication_case() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_progress_is_recovered_and_published_only_after_commit_current_thread(
+async fn indexed_processing_progress_is_recovered_and_published_only_after_commit_current_thread(
 ) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(15), publication_case()).await?
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_indexed_processing_progress_is_recovered_and_published_only_after_commit_multi_thread(
+async fn indexed_processing_progress_is_recovered_and_published_only_after_commit_multi_thread(
 ) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(15), publication_case()).await?
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_indexed_processing_progress_rejects_reserved_writes_and_oversized_positions(
+async fn indexed_processing_progress_rejects_reserved_writes_and_oversized_positions(
 ) -> anyhow::Result<()> {
     for reserved in [false, true] {
         let directory = tempfile::tempdir()?;

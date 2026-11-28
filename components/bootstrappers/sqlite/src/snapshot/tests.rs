@@ -129,7 +129,7 @@ fn both<F: Future<Output = Result<()>>>(test: impl Fn() -> F) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn file_snapshots_filter_tables_preserve_types_and_native_typed_keys() -> Result<()> {
+async fn file_snapshots_filter_tables_preserve_types_and_typed_keys() -> Result<()> {
     let (_directory, path) = seed(
         "CREATE TABLE items(a,b,real_value REAL,missing,payload BLOB,text_value TEXT,PRIMARY KEY(a,b)) WITHOUT ROWID;
          INSERT INTO items VALUES(X'61','a:b|c',1.5,NULL,X'00FF','hello'),

@@ -33,7 +33,7 @@ For focused work:
 cargo test --locked -p drasi-core-types --lib
 make test-host-sdk
 make build-test-plugins
-cargo test --locked -p drasi-host-sdk --test native_query_plugin -- --test-threads=1
+cargo test --locked -p drasi-host-sdk --test query_plugin -- --test-threads=1
 ```
 
 Both `make test` and `make test-host-sdk` prepare the shared libraries.
@@ -79,14 +79,14 @@ Locally, start a Docker-compatible API (Podman is supported) and run:
 
 ```sh
 make build-test-plugins
-cargo test --locked -p drasi-source-postgres --test native_transactions -- --ignored --nocapture --test-threads=1
+cargo test --locked -p drasi-source-postgres --test live_transactions -- --ignored --nocapture --test-threads=1
 cargo run --locked -p xtask -- list-integration-test-matrix
 ```
 
 Running `cargo test` in the `index-rocksdb` folder will run them against a real RocksDb, which is embedded as an in-process library. Running the tests will create a `test-data` directory where the RocksDb files will be stored.
 
 SQL Server tests require an explicitly configured isolated fixture; see the
-[fixture instructions](../../../../components/host-sdk/tests/fixtures/native_mssql/README.md).
+[fixture instructions](../../../../components/host-sdk/tests/fixtures/mssql/README.md).
 With those approved inputs supplied, `make test-native-mssql` selects the
 ignored database tests. The
 [cross-OS instance-host test](../../../../components/instance-host/README.md#qualified-unix-platforms-and-prepared-network-peer)

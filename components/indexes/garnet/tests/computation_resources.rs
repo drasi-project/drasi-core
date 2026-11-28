@@ -522,7 +522,7 @@ async fn output_generation_and_committed_head_survive_checkpoint_clear_and_reope
 
 #[tokio::test]
 #[ignore = "requires Docker through the existing Redis fixture"]
-async fn native_output_namespaces_keep_primary_keys_and_isolate_recovery_metadata() {
+async fn output_namespaces_keep_primary_keys_and_isolate_recovery_metadata() {
     let redis = setup_redis().await;
     let provider = GarnetComputationProvider::new(redis.url(), false);
     let query_id = query_id();
@@ -605,9 +605,9 @@ async fn native_output_namespaces_keep_primary_keys_and_isolate_recovery_metadat
         .get_multiplexed_async_connection()
         .await
         .expect("connection");
-    let legacy_reader = GarnetOutboxWriter::new(&storage_scope, &query_id, connection.clone());
+    let outbox_reader = GarnetOutboxWriter::new(&storage_scope, &query_id, connection.clone());
     assert_eq!(
-        legacy_reader
+        outbox_reader
             .read_from(&output, 0)
             .await
             .expect("unchanged primary storage key"),
@@ -682,7 +682,7 @@ async fn native_output_namespaces_keep_primary_keys_and_isolate_recovery_metadat
 
 #[tokio::test]
 #[ignore = "requires Docker through the existing Redis fixture"]
-async fn native_retention_handles_staged_appends_and_full_width_sequences() {
+async fn retention_handles_staged_appends_and_full_width_sequences() {
     let redis = setup_redis().await;
     let provider = GarnetComputationProvider::new(redis.url(), false);
     let query_id = query_id();

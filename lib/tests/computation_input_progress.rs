@@ -236,7 +236,7 @@ async fn fanout(batched: bool) -> Result<()> {
         component(429),
         stream("transform"),
     )?;
-    let transformer = NativeTransform::new(
+    let transformer = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
             .expect("fixture UUID"),
         move |input| {

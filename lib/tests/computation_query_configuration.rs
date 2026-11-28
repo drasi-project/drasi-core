@@ -375,7 +375,7 @@ fn order() -> InputEnvelope {
 }
 
 #[tokio::test]
-async fn native_query_executes_synthetic_joins_and_the_configured_source_middleware_pipeline() {
+async fn query_executes_synthetic_joins_and_the_configured_source_middleware_pipeline() {
     let config = config();
     let calls = Arc::new(AtomicUsize::new(0));
     let settings =

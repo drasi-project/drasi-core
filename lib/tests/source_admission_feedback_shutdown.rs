@@ -622,7 +622,7 @@ async fn self_capacity_cycle_preserves_input_multithread() {
 }
 
 #[tokio::test]
-async fn ordinary_drain_reports_failed_consumer_without_timeout() {
+async fn drain_reports_failed_consumer_without_timeout() {
     assert!(tokio::time::timeout(DEADLINE, scenario(true, false, 4))
         .await
         .expect("bounded failure")
@@ -630,7 +630,7 @@ async fn ordinary_drain_reports_failed_consumer_without_timeout() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ordinary_drain_reports_failed_consumer_without_timeout_multithread() {
+async fn drain_reports_failed_consumer_without_timeout_multithread() {
     assert!(tokio::time::timeout(DEADLINE, scenario(true, false, 4))
         .await
         .expect("bounded failure")

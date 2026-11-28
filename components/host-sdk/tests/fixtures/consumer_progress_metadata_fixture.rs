@@ -3,7 +3,7 @@
 
 //! Intentionally malformed optional table; metadata scans must not enter it.
 
-mod native_consumer_progress;
+mod consumer_progress_fixture;
 
 use drasi_plugin_sdk::{self as sdk, abi};
 use std::sync::{
@@ -20,7 +20,7 @@ fn export() -> &'static sdk::ExportedPlugin {
             sdk::PluginDefinition::new(
                 "fixture/malformed-consumer-progress",
                 "1",
-                native_consumer_progress::factories(),
+                consumer_progress_fixture::factories(),
                 vec![drasi_contracts::GraphChangeCodec::schema()],
             )
             .expect("valid fixture definition"),

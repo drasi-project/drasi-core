@@ -20,7 +20,7 @@
 //! Rollback at each write before the commit, and recovery after a process
 //! exit, are asserted at the provider and query plugin:
 //! `components/indexes/rocksdb/tests/computation_result_transactions.rs` and
-//! `components/host-sdk/tests/native_query_plugin/{durable,durable_shared}.rs`.
+//! `components/host-sdk/tests/query_plugin/{durable,durable_shared}.rs`.
 
 mod index_observation;
 
@@ -102,7 +102,7 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
     )
     .await?;
     let store = created.checkpoint_store().context("checkpoint store")?;
-    let mut source_progress: Vec<_> = index_observation::native_source_checkpoints(store.as_ref())
+    let mut source_progress: Vec<_> = index_observation::source_checkpoints(store.as_ref())
         .await?
         .into_values()
         .collect();

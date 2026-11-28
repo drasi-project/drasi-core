@@ -289,7 +289,7 @@ actual subsequent graph output.
 ```bash
 cargo test --locked -p drasi-lib application::
 cargo test --locked -p drasi-lib --test application_reaction_lifecycle
-cargo test --locked -p lib-integration-tests --test application_reaction --test native_application --test native_application_host --test native_application_admission
+cargo test --locked -p lib-integration-tests --test application_reaction --test drasi_application --test application_host --test application_admission
 cargo run --locked -p drasi-lib --example computation_runtime
 ```
 

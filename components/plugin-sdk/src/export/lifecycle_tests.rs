@@ -1261,9 +1261,9 @@ async fn borrowed_transact_preserves_lifecycle_fences_busy_revocation_and_cancel
         role: ComponentRole::Transformer,
         ..Options::default()
     })?;
-    let ordinary_component = ordinary.create()?;
+    let plain_component = ordinary.create()?;
     assert_eq!(
-        ordinary_component
+        plain_component
             .begin_with_transaction(TRANSACT, &input, &transaction)
             .err()
             .unwrap()

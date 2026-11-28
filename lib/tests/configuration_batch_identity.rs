@@ -344,7 +344,7 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn native_batch(
+fn graph_batch(
     ids: &mut ComponentIds,
     factory: &Factory,
     label: &str,
@@ -417,8 +417,7 @@ impl ManagementResourceResolver for Resources {
 }
 
 #[tokio::test]
-async fn native_resources_and_connections_are_accepted_with_the_complete_group(
-) -> anyhow::Result<()> {
+async fn resources_and_connections_are_accepted_with_the_complete_group() -> anyhow::Result<()> {
     let factory = Factory::new();
     let resources = Arc::new(Resources(factory.clone(), AtomicUsize::new(0)));
     let mut factories = FactoryRegistry::default();
@@ -436,7 +435,7 @@ async fn native_resources_and_connections_are_accepted_with_the_complete_group(
         .expect("configuration batch identity fixture") = Arc::downgrade(&core);
     let builder = factory.clone();
     core.create_managed_components(0, "complete-group", move |ids| {
-        let mut topology = native_batch(ids, &builder, "root")?;
+        let mut topology = graph_batch(ids, &builder, "root")?;
         for name in ["first", "second"] {
             let id = ResourceId::try_new(name)?;
             topology.resources.push(ResourceSpecification {
@@ -479,7 +478,7 @@ async fn scoped_batches_keep_all_assignments_after_deletion_in_both_stores() -> 
         assert_eq!(core.configuration_is_persistent(), durable);
         let builder = factory.clone();
         let receipt = core
-            .create_managed_components(0, "batch", move |ids| native_batch(ids, &builder, "root"))
+            .create_managed_components(0, "batch", move |ids| graph_batch(ids, &builder, "root"))
             .await?;
         assert_eq!(receipt.durable, durable);
         assert_eq!(
@@ -509,7 +508,7 @@ async fn scoped_batches_keep_all_assignments_after_deletion_in_both_stores() -> 
         settle(&core).await?;
         let builder = factory.clone();
         let retry = core
-            .create_managed_components(0, "batch", move |ids| native_batch(ids, &builder, "root"))
+            .create_managed_components(0, "batch", move |ids| graph_batch(ids, &builder, "root"))
             .await?;
         assert_eq!(retry, receipt);
         assert!(core
@@ -521,9 +520,7 @@ async fn scoped_batches_keep_all_assignments_after_deletion_in_both_stores() -> 
         assert_eq!(factory.created.load(Ordering::SeqCst), 3);
         let builder = factory.clone();
         assert!(core
-            .create_managed_components(0, "batch", move |ids| native_batch(
-                ids, &builder, "changed"
-            ))
+            .create_managed_components(0, "batch", move |ids| graph_batch(ids, &builder, "changed"))
             .await
             .is_err());
         assert!(core
@@ -660,7 +657,7 @@ async fn conflicting_batch_bindings_are_rejected_before_construction() -> anyhow
 }
 
 #[tokio::test]
-async fn removing_one_native_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::Result<()> {
+async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::Result<()> {
     let core = DrasiLib::builder()
         .with_query_factory(query_support::query_factory())
         .build()

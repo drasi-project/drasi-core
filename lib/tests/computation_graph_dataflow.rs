@@ -185,7 +185,7 @@ async fn annotation_history_scenario() {
     );
     let left = Received::default();
     let right = Received::default();
-    let transform = NativeTransform::new(
+    let transform = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001aa")
             .expect("fixture UUID"),
         |input| {
@@ -325,7 +325,7 @@ async fn chain_scenario() {
         ),
     ];
     let mut double_sequence = 0;
-    let double = NativeTransform::new(
+    let double = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001aa")
             .expect("fixture UUID"),
         move |input| {
@@ -345,7 +345,7 @@ async fn chain_scenario() {
         },
     );
     let mut add_sequence = 100;
-    let add = NativeTransform::new(
+    let add = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ab")
             .expect("fixture UUID"),
         move |input| {
@@ -481,7 +481,7 @@ async fn cardinality_scenario() {
             })
             .collect();
         let mut sequence = 0;
-        let transform = NativeTransform::new(
+        let transform = PluginTransform::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ac")
                 .expect("fixture UUID"),
             move |input| {
@@ -620,7 +620,7 @@ async fn fanout_scenario() {
         let emitted_branch_id = branch_id.clone();
         let mut sequence = 0;
         builder = builder
-            .fixture_transformer(Box::new(NativeTransform::new(
+            .fixture_transformer(Box::new(PluginTransform::new(
                 branch_id.clone(),
                 move |input| {
                     sequence += 1;
@@ -726,7 +726,7 @@ async fn mixed_multilevel_fanout_scenario() {
         calls.push(count.clone());
         let mut sequence = 0;
         builder = builder
-            .fixture_transformer(Box::new(NativeTransform::new(
+            .fixture_transformer(Box::new(PluginTransform::new(
                 transform_id.clone(),
                 move |input| {
                     count.fetch_add(1, Ordering::SeqCst);
@@ -1087,7 +1087,7 @@ async fn invalid_transform_scenario() {
         Fault::RegressingSequence,
         Fault::DuplicateIdentity,
     ] {
-        let transform = NativeTransform::new(
+        let transform = PluginTransform::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
                 .expect("fixture UUID"),
             move |input| {

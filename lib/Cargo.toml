@@ -55,7 +55,7 @@ name = "computation_instance"
 name = "computation_runtime"
 
 [[example]]
-name = "stockroom_native_persistent"
+name = "stockroom_plugins_persistent"
 
 [dependencies]
 drasi-core-types = { workspace = true }

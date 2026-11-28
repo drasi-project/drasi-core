@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// The ordinary Source/Reaction plugin ABI, which the native documents cite
 /// for contrast. It is versioned independently by `FFI_SDK_VERSION`.
-const ORDINARY_ABI: &str = "0.19";
+const RETIRED_SOURCE_REACTION_ABI: &str = "0.19";
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -84,7 +84,7 @@ fn versions_after<'a>(line: &'a str, marker: &str) -> Vec<&'a str> {
 }
 
 #[test]
-fn documented_native_abi_and_wire_versions_match_the_sdk() {
+fn documented_abi_and_wire_versions_match_the_sdk() {
     let major = ABI_MAJOR.to_string();
     let current_minor = format!("{ABI_MAJOR}.{ABI_MINOR}");
     let mut stale = Vec::new();
@@ -101,8 +101,8 @@ fn documented_native_abi_and_wire_versions_match_the_sdk() {
             for version in abi.into_iter().chain(versions_after(line, "ABI is ")) {
                 let native = version == major || version == current_minor || version == ABI_VERSION;
                 if !native
-                    && version != ORDINARY_ABI
-                    && !version.starts_with(&format!("{ORDINARY_ABI}."))
+                    && version != RETIRED_SOURCE_REACTION_ABI
+                    && !version.starts_with(&format!("{RETIRED_SOURCE_REACTION_ABI}."))
                 {
                     stale.push(place());
                 }

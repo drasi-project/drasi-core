@@ -139,7 +139,7 @@ fn assert_result(envelope: &ChangeEnvelope, name: &str) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_query_delivers_envelopes_without_legacy_reaction_adapter() {
+async fn query_plugin_delivers_envelopes_without_a_reaction_adapter() {
     let (reaction, mut receiver) = ApplicationReaction::channel(
         drasi_lib::ComponentId::try_new("32606929-f479-52cb-a21c-afcd2651a9bd")
             .expect("fixture UUID"),
@@ -177,7 +177,7 @@ async fn native_query_delivers_envelopes_without_legacy_reaction_adapter() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_query_awaits_application_callback_completion() {
+async fn query_awaits_application_callback_completion() {
     let entered = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());
     let results = Arc::new(Mutex::new(Vec::new()));

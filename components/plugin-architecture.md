@@ -671,5 +671,5 @@ debugging the new plugin implementation.
 Test the Rust implementation directly, then separately build the dynamic library
 and exercise its real Host proxy, malformed input, cancellation and cleanup.
 Direct Rust tests alone cannot prove interface compatibility. See
-[native pipeline tests](host-sdk/tests/native_computation_pipeline.rs) and
+[native pipeline tests](host-sdk/tests/plugin_pipeline.rs) and
 [ordinary Host integration tests](host-sdk/tests/integration_test.rs).

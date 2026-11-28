@@ -1468,7 +1468,7 @@ Run tests from **your copied Stockroom project**:
 ```sh
 cargo test --locked
 cargo test --locked joined_view_changes
-cargo test --locked native_outlet_stream
+cargo test --locked outlet_stream
 ```
 
 The tests write to temporary inventory/catalog files and use `watch::wait_for`
@@ -2281,7 +2281,7 @@ Keys are bounded to 256 bytes, payloads to 64 KiB, outstanding requests to 4,096
 and encoded scheduling state to 1 MiB. A committed completion does not make
 external delivery exactly once. The
 [SDK scheduling guide](../../../components/plugin-sdk/README.md)
-and [real delayed-emission fixture](../../../components/host-sdk/tests/fixtures/native_scheduling.rs)
+and [real delayed-emission fixture](../../../components/host-sdk/tests/fixtures/scheduling_fixture.rs)
 show the complete service contract. Query temporal functions already use the
 shared committed wakeup policy; they do not require this optional capability.
 
@@ -7998,7 +7998,7 @@ bridge components. From the `drasi-core` root on Linux or macOS:
 
 ```sh
 cargo build --locked --lib -p drasi-source-counter -p drasi-transformer-arithmetic -p drasi-reaction-capture --features dynamic-plugin
-DRASI_PLUGIN_DIR="$PWD/target/debug" cargo test --locked -p drasi-instance-host --test processes real_bidirectional_native_data_drains_through_native_cuts_before_process_exit -- --exact --test-threads=1
+DRASI_PLUGIN_DIR="$PWD/target/debug" cargo test --locked -p drasi-instance-host --test processes real_bidirectional_data_drains_through_cuts_before_process_exit -- --exact --test-threads=1
 ```
 
 If you set `CARGO_TARGET_DIR`, point `DRASI_PLUGIN_DIR` at its `debug`

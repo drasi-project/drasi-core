@@ -43,8 +43,8 @@ fn binding(
 }
 
 #[test]
-fn direct_static_handles_match_native_replacement_accounting_and_isolate_instances(
-) -> anyhow::Result<()> {
+fn direct_static_handles_match_replacement_accounting_and_isolate_instances() -> anyhow::Result<()>
+{
     let recorder = RecordingMetrics::default();
     let graph_a = graph(&recorder, "one")?;
     let graph_b = graph(&recorder, "two")?;
@@ -116,8 +116,7 @@ fn direct_static_handles_match_native_replacement_accounting_and_isolate_instanc
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_log_metadata_preserves_original_time_target_fields_and_scope() -> anyhow::Result<()>
-{
+async fn log_metadata_preserves_original_time_target_fields_and_scope() -> anyhow::Result<()> {
     let recorder = RecordingMetrics::default();
     let graph = graph(&recorder, "logs")?;
     let logging = ComponentLogRuntime::new(LogPolicy::new("info")?)?;

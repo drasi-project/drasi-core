@@ -1008,7 +1008,7 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
 /// data. The checks are ordered so a rejected send, a failed source or a failed
 /// query is reported as such rather than as a quiet query.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn untimed_native_input_is_processed_after_the_snapshot() {
+async fn untimed_input_is_processed_after_the_snapshot() {
     tokio::time::timeout(Duration::from_secs(60), async {
         let installed = install(primary("data")).await;
         installed

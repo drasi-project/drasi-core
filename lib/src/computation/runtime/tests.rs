@@ -98,7 +98,7 @@ impl ComputationService for PluginService {
     }
 }
 
-struct NativeServiceFactory {
+struct PluginServiceFactory {
     descriptor: FactoryDescriptor,
     starts: Arc<AtomicUsize>,
     stops: Arc<AtomicUsize>,
@@ -107,10 +107,10 @@ struct NativeServiceFactory {
 
 #[derive(Debug, thiserror::Error)]
 #[error("injected native creation failure")]
-struct NativeCreationFailure;
+struct PluginCreationFailure;
 
 #[async_trait]
-impl ComponentFactory for NativeServiceFactory {
+impl ComponentFactory for PluginServiceFactory {
     fn describe(
         &self,
         _context: &crate::computation::v1::ConstructionContext,
@@ -130,7 +130,7 @@ impl ComponentFactory for NativeServiceFactory {
         if context.specification.configuration.get("fail")
             == Some(&ConfigurationValue::Literal(true.into()))
         {
-            return Err(ComponentCreationError::terminal(NativeCreationFailure));
+            return Err(ComponentCreationError::terminal(PluginCreationFailure));
         }
         if !self.index_providers.is_empty() {
             let provided = context
@@ -155,12 +155,12 @@ impl ComponentFactory for NativeServiceFactory {
     }
 }
 
-struct UnboundNativeSource {
+struct UnboundPluginSource {
     descriptor: ComponentDescriptor,
 }
 
 #[async_trait]
-impl ComputationComponent for UnboundNativeSource {
+impl ComputationComponent for UnboundPluginSource {
     fn description(&self) -> crate::computation::v1::ComponentDescription {
         crate::computation::v1::ComponentDescription::undeclared()
     }
@@ -191,7 +191,7 @@ impl ComputationComponent for UnboundNativeSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for UnboundNativeSource {
+impl EnvelopeSource for UnboundPluginSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -699,7 +699,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
 }
 
 #[tokio::test]
-async fn graph_activation_policy_controls_ordinary_startup_and_configuration_reads() {
+async fn graph_activation_policy_controls_default_startup_and_configuration_reads() {
     let (source, source_control) = ControlledSource::fixture(
         drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     );
@@ -1235,7 +1235,7 @@ fn component_id_by_name(core: &DrasiLib, name: &str) -> ComponentId {
         .clone()
 }
 
-async fn apply_native_topology(
+async fn apply_graph_topology(
     core: &DrasiLib,
     edit: impl FnOnce(&mut DesiredTopology),
 ) -> crate::Result<crate::management::ManagementStatus> {
@@ -1250,7 +1250,7 @@ async fn apply_native_topology(
     core.reconcile_desired_state().await
 }
 
-fn remove_native_definition(topology: &mut DesiredTopology, id: &ComponentId) {
+fn remove_definition(topology: &mut DesiredTopology, id: &ComponentId) {
     topology
         .components
         .retain(|node| node.descriptor.id() != id);
@@ -1984,7 +1984,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
             .count(),
         2
     );
-    let factory = Arc::new(NativeServiceFactory {
+    let factory = Arc::new(PluginServiceFactory {
         descriptor: FactoryDescriptor {
             implementation: ImplementationIdentity::try_new("test/index-inventory", "1").unwrap(),
             role: ComponentRole::Service,
@@ -2305,7 +2305,7 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
 }
 
 #[tokio::test]
-async fn instance_root_identity_is_rejected_by_native_admission_with_cleanup_ownership() {
+async fn instance_root_identity_is_rejected_by_admission_with_cleanup_ownership() {
     let id = ComponentId::generate();
     // Explicit object injection isolates the independent instance-identity reservation.
     let core = builder()
@@ -2388,7 +2388,7 @@ async fn auto_start_is_requested_only_for_a_running_instance_and_failures_stay_o
 }
 
 #[tokio::test]
-async fn native_components_share_instance_lifecycle_without_starting_manual_components() {
+async fn components_share_instance_lifecycle_without_starting_manual_components() {
     let core = builder()
         .with_allow_external_component_ids(true)
         .build()
@@ -2432,7 +2432,7 @@ async fn native_components_share_instance_lifecycle_without_starting_manual_comp
 }
 
 #[tokio::test]
-async fn native_startup_starts_an_unconnected_source_and_reports_only_real_failures() {
+async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
     let (source, source_control) = ControlledSource::fixture(
         drasi_core_types::ComponentName::try_new("unstarted").expect("fixture component name"),
     );
@@ -2443,7 +2443,7 @@ async fn native_startup_starts_an_unconnected_source_and_reports_only_real_failu
         .unwrap();
     let runtime = core.computation_runtime.as_ref();
     let starts = Arc::new(AtomicUsize::new(0));
-    let factory = Arc::new(NativeServiceFactory {
+    let factory = Arc::new(PluginServiceFactory {
         descriptor: FactoryDescriptor {
             implementation: ImplementationIdentity::try_new("test/native-service", "1").unwrap(),
             role: ComponentRole::Service,
@@ -2489,7 +2489,7 @@ async fn native_startup_starts_an_unconnected_source_and_reports_only_real_failu
         .add_computation_component(
             ComponentAddition::new(
                 ComponentName::try_new("native-unconnected").unwrap(),
-                ConstructedComponent::source(Box::new(UnboundNativeSource {
+                ConstructedComponent::source(Box::new(UnboundPluginSource {
                     descriptor: ComponentDescriptor::try_new(
                         crate::test_helpers::component_id(780),
                         vec![PortDescriptor::new(
@@ -2525,7 +2525,7 @@ async fn native_startup_starts_an_unconnected_source_and_reports_only_real_failu
     assert_eq!(failures.failures().len(), 1);
     assert!(failures.failures().iter().any(|error| error
         .chain()
-        .any(|cause| { cause.downcast_ref::<NativeCreationFailure>().is_some() })));
+        .any(|cause| { cause.downcast_ref::<PluginCreationFailure>().is_some() })));
     let observed = unconnected.observed().unwrap();
     assert_eq!(observed.realization, RealizationState::Created);
     assert!(
@@ -2538,7 +2538,7 @@ async fn native_startup_starts_an_unconnected_source_and_reports_only_real_failu
 }
 
 #[tokio::test]
-async fn default_builder_is_native_and_preserves_public_result_signatures() {
+async fn default_builder_is_and_preserves_public_result_signatures() {
     let core = DrasiLib::builder()
         .with_query_factory(crate::computation::v1::test_query_factory())
         .with_allow_external_component_ids(true)
@@ -3235,7 +3235,7 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
 }
 
 #[tokio::test]
-async fn native_service_logs_use_the_ordinary_instance_and_component_keys() {
+async fn service_logs_use_the_standard_instance_and_component_keys() {
     let (source, _) = ControlledSource::fixture(
         drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     );

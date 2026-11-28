@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 
-#[path = "../../tests/fixtures/native_bootstrap.rs"]
+#[path = "../../tests/fixtures/bootstrap_fixture.rs"]
 mod bootstrap_fixture;
 #[path = "bootstrap_node_tests.rs"]
 pub(crate) mod bootstrap_node_tests;
@@ -31,9 +31,9 @@ pub(crate) mod bootstrap_node_tests;
 mod bootstrap_tests;
 #[path = "configuration_tests.rs"]
 mod configuration_tests;
-#[path = "../../tests/fixtures/native_consumer.rs"]
+#[path = "../../tests/fixtures/consumer_fixture.rs"]
 mod consumer_fixture;
-#[path = "../../tests/fixtures/native_consumer_progress.rs"]
+#[path = "../../tests/fixtures/consumer_progress_fixture.rs"]
 pub(super) mod consumer_progress_fixture;
 #[path = "consumer_progress_tests.rs"]
 mod consumer_progress_tests;
@@ -47,7 +47,7 @@ mod info_tests;
 mod output_read_tests;
 #[path = "port_format_tests.rs"]
 mod port_format_tests;
-#[path = "../../tests/fixtures/native_processing.rs"]
+#[path = "../../tests/fixtures/processing_fixture.rs"]
 mod processing_fixture;
 #[path = "processing_tests.rs"]
 mod processing_tests;
@@ -492,8 +492,7 @@ async fn statically_linked_components_retain_their_definition_after_registration
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn statically_linked_bootstrap_uses_the_existing_native_factory_contract(
-) -> anyhow::Result<()> {
+async fn statically_linked_bootstrap_uses_the_existing_factory_contract() -> anyhow::Result<()> {
     use tokio_stream::StreamExt;
 
     let plugin = PluginLibrary::from_definition(definition()?)?;
@@ -526,7 +525,7 @@ fn panic_code(error: &anyhow::Error) -> u32 {
 }
 
 #[tokio::test]
-async fn native_start_data_and_configuration_panics_require_a_new_instance() {
+async fn start_data_and_configuration_panics_require_a_new_instance() {
     let plugin = plugin();
     for mode in ["panic_start", "panic_next", "panic_configuration"] {
         let mut source = initialized_component(
@@ -607,7 +606,7 @@ async fn native_start_data_and_configuration_panics_require_a_new_instance() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_control_panic_wakes_pending_data_and_cannot_be_cleared_by_stop() {
+async fn control_panic_wakes_pending_data_and_cannot_be_cleared_by_stop() {
     let plugin = plugin();
     let mut source = initialized_component(
         plugin.factories()[4]
@@ -788,7 +787,7 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
 }
 
 #[tokio::test]
-async fn native_failures_cancellation_and_schema_validation_are_not_success() {
+async fn failures_cancellation_and_schema_validation_are_not_success() {
     let plugin = plugin();
     let source = &plugin.factories()[0];
     for config in [
@@ -907,7 +906,7 @@ async fn native_failures_cancellation_and_schema_validation_are_not_success() {
 }
 
 #[tokio::test]
-async fn deferred_native_operation_owns_input_after_the_begin_call_returns() {
+async fn deferred_operation_owns_input_after_the_begin_call_returns() {
     let plugin = plugin();
     let mut sink = initialized_component(
         plugin.factories()[2]
@@ -979,7 +978,7 @@ impl EnvelopeSink for NotifyingSink {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn host_graph_factories_and_control_progress_while_native_data_is_pending() {
+async fn host_graph_factories_and_control_progress_while_data_is_pending() {
     let plugin = plugin();
     let source = plugin.factories()[4].clone();
     let spec = source
@@ -1164,7 +1163,7 @@ fn transaction_factory_opt_in_and_linear_schema_contract_are_enforced() {
 }
 
 #[test]
-fn rejects_missing_or_incompatible_native_metadata_before_entry() {
+fn rejects_missing_or_incompatible_metadata_before_entry() {
     unsafe extern "C" fn no_metadata() -> *const abi::Metadata {
         std::ptr::null()
     }

@@ -50,7 +50,7 @@ fn provider(config: Value) -> Arc<PluginBootstrapProxy> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_initial_snapshot_does_not_require_a_restart_refresh_signal() -> anyhow::Result<()> {
+async fn initial_snapshot_does_not_require_a_restart_refresh_signal() -> anyhow::Result<()> {
     let provider = provider(json!({"mode": "no-snapshot", "count": 2}));
     provider.prepare().await?;
     assert!(!provider.has_pending_snapshot()?);
@@ -96,8 +96,8 @@ impl BootstrapState for State {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_retirement_holds_reuse_and_terminal_cleanup_cannot_resume(
-) -> anyhow::Result<()> {
+async fn bootstrap_retirement_holds_reuse_and_terminal_cleanup_cannot_resume() -> anyhow::Result<()>
+{
     for resolution in 0..4 {
         let provider = provider(json!({}));
         assert!(provider.freeze_for_retirement().is_err());
@@ -127,8 +127,7 @@ async fn native_bootstrap_retirement_holds_reuse_and_terminal_cleanup_cannot_res
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_c_boundary_preserves_state_stream_and_final_handover(
-) -> anyhow::Result<()> {
+async fn bootstrap_c_boundary_preserves_state_stream_and_final_handover() -> anyhow::Result<()> {
     assert!(
         plugin().bootstrap_factories().is_empty(),
         "old native negotiation must not grant a new service"
@@ -176,7 +175,7 @@ async fn native_bootstrap_c_boundary_preserves_state_stream_and_final_handover(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_failed_or_cancelled_state_cannot_be_ignored() -> anyhow::Result<()> {
+async fn bootstrap_failed_or_cancelled_state_cannot_be_ignored() -> anyhow::Result<()> {
     let provider = provider(json!({"mode":"ignore-error"}));
     let state = State {
         fail_write: true,
@@ -211,8 +210,7 @@ async fn native_bootstrap_failed_or_cancelled_state_cannot_be_ignored() -> anyho
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_drop_and_cancelled_cleanup_retain_the_worker_owner() -> anyhow::Result<()>
-{
+async fn bootstrap_drop_and_cancelled_cleanup_retain_the_worker_owner() -> anyhow::Result<()> {
     let provider = provider(json!({"mode":"pending", "cleanupDelayMs":75}));
     provider.prepare().await?;
     let mut snapshot = provider.snapshot().await?;
@@ -245,8 +243,7 @@ async fn native_bootstrap_drop_and_cancelled_cleanup_retain_the_worker_owner() -
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_stale_stream_cannot_read_or_cancel_its_replacement() -> anyhow::Result<()>
-{
+async fn bootstrap_stale_stream_cannot_read_or_cancel_its_replacement() -> anyhow::Result<()> {
     let provider = provider(json!({}));
     provider.prepare().await?;
     let mut old = provider.snapshot().await?;
@@ -274,7 +271,7 @@ async fn native_bootstrap_stale_stream_cannot_read_or_cancel_its_replacement() -
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_bounds_errors_and_panics_require_cleanup() -> anyhow::Result<()> {
+async fn bootstrap_bounds_errors_and_panics_require_cleanup() -> anyhow::Result<()> {
     for mode in ["oversize", "empty"] {
         let provider = provider(json!({"mode":mode}));
         let state = State::default();
@@ -317,8 +314,7 @@ fn reprepare_factories() -> anyhow::Result<Vec<Arc<PluginBootstrapFactory>>> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_non_ready_reprepares_without_stop_static_and_dynamic(
-) -> anyhow::Result<()> {
+async fn bootstrap_non_ready_reprepares_without_stop_static_and_dynamic() -> anyhow::Result<()> {
     for factory in reprepare_factories()? {
         for (mode, initial) in [
             ("refresh-once", BootstrapPreparation::RefreshVolatile),
@@ -379,8 +375,8 @@ async fn native_bootstrap_non_ready_reprepares_without_stop_static_and_dynamic(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_non_ready_retry_preserves_snapshot_and_cancellation_guards(
-) -> anyhow::Result<()> {
+async fn bootstrap_non_ready_retry_preserves_snapshot_and_cancellation_guards() -> anyhow::Result<()>
+{
     for factory in reprepare_factories()? {
         for (mode, initial) in [
             ("refresh", BootstrapPreparation::RefreshVolatile),
@@ -442,8 +438,7 @@ async fn native_bootstrap_non_ready_retry_preserves_snapshot_and_cancellation_gu
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_non_ready_query_reset_reprepares_static_and_dynamic() -> anyhow::Result<()>
-{
+async fn bootstrap_non_ready_query_reset_reprepares_static_and_dynamic() -> anyhow::Result<()> {
     for factory in reprepare_factories()? {
         for mode in ["refresh-once", "reset-once"] {
             let owner = progress();
@@ -473,8 +468,7 @@ async fn native_bootstrap_non_ready_query_reset_reprepares_static_and_dynamic() 
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_preparation_choices_and_protocol_order_are_explicit() -> anyhow::Result<()>
-{
+async fn bootstrap_preparation_choices_and_protocol_order_are_explicit() -> anyhow::Result<()> {
     for (mode, expected) in [
         ("reset", BootstrapPreparation::ResetRequired),
         ("refresh", BootstrapPreparation::RefreshVolatile),
@@ -495,7 +489,7 @@ async fn native_bootstrap_preparation_choices_and_protocol_order_are_explicit() 
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_progress_requires_actual_owner_and_stable_reader() -> anyhow::Result<()> {
+async fn bootstrap_progress_requires_actual_owner_and_stable_reader() -> anyhow::Result<()> {
     let plugin = bootstrap_plugin();
     let factory = &plugin.bootstrap_factories()[1];
     assert!(factory
@@ -623,7 +617,7 @@ async fn persisted_query(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_real_library_commits_snapshot_and_recovers_without_resnapshot(
+async fn bootstrap_real_library_commits_snapshot_and_recovers_without_resnapshot(
 ) -> anyhow::Result<()> {
     let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     let factory = &plugin.bootstrap_factories()[1];
@@ -670,7 +664,7 @@ async fn native_bootstrap_real_library_commits_snapshot_and_recovers_without_res
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_bootstrap_real_library_preserves_initialization_intent_after_cancelled_start(
+async fn bootstrap_real_library_preserves_initialization_intent_after_cancelled_start(
 ) -> anyhow::Result<()> {
     let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     let directory = tempfile::tempdir()?;
@@ -711,7 +705,7 @@ async fn native_bootstrap_real_library_preserves_initialization_intent_after_can
 }
 
 #[test]
-fn native_bootstrap_malformed_negotiation_rejects_before_entry() {
+fn bootstrap_malformed_negotiation_rejects_before_entry() {
     static ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     unsafe extern "C" fn entry(_: *mut abi::PluginHandle) -> abi::Status {
         ENTERED.store(true, Ordering::Release);

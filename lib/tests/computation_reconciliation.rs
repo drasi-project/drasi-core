@@ -503,7 +503,7 @@ async fn sustained_multihop_fanout_churn() {
         )
         .transformer(
             drasi_lib::ComponentName::try_new("middle").expect("fixture component name"),
-            Box::new(NativeTransform::new(
+            Box::new(PluginTransform::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c0")
                     .expect("fixture UUID"),
                 |input| {

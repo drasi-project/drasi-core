@@ -140,7 +140,7 @@ fn emission(reader: &Reader, sequence: u64, transport: u64) -> anyhow::Result<Ou
 }
 
 #[tokio::test]
-async fn retained_native_reader_uses_updated_capacity_without_replacing_api_or_metrics(
+async fn retained_reader_uses_updated_capacity_without_replacing_api_or_metrics(
 ) -> anyhow::Result<()> {
     let (id, reader) = reader(true)?;
     let api = QueryApi::from_reader(id, reader.clone(), None)?;
@@ -165,7 +165,7 @@ async fn retained_native_reader_uses_updated_capacity_without_replacing_api_or_m
 }
 
 #[tokio::test]
-async fn native_generation_remains_observable_without_reopening_stopped_read_services(
+async fn generation_remains_observable_without_reopening_stopped_read_services(
 ) -> anyhow::Result<()> {
     let (id, reader) = reader(false)?;
     let api = QueryApi::from_reader(id, reader.clone(), None)?;
@@ -188,8 +188,7 @@ async fn native_generation_remains_observable_without_reopening_stopped_read_ser
 }
 
 #[tokio::test]
-async fn native_initial_gauges_use_canonical_metadata_without_fetching_rows() -> anyhow::Result<()>
-{
+async fn initial_gauges_use_canonical_metadata_without_fetching_rows() -> anyhow::Result<()> {
     let (id, reader) = reader(true)?;
     let api = QueryApi::from_reader(id, reader.clone(), None)?;
     api.initialize_progress().await?;
@@ -209,7 +208,7 @@ async fn native_initial_gauges_use_canonical_metadata_without_fetching_rows() ->
 }
 
 #[tokio::test]
-async fn replay_and_noop_do_not_advance_or_regress_native_metrics() -> anyhow::Result<()> {
+async fn replay_and_noop_do_not_advance_or_regress_metrics() -> anyhow::Result<()> {
     let (id, reader) = reader(true)?;
     let api = QueryApi::from_reader(id, reader.clone(), None)?;
     api.initialize_progress().await?;
@@ -245,7 +244,7 @@ async fn replay_and_noop_do_not_advance_or_regress_native_metrics() -> anyhow::R
 }
 
 #[tokio::test]
-async fn malformed_native_observations_cannot_change_metrics() -> anyhow::Result<()> {
+async fn malformed_observations_cannot_change_metrics() -> anyhow::Result<()> {
     let (id, reader) = reader(true)?;
     let api = QueryApi::from_reader(id.clone(), reader.clone(), None)?;
     api.initialize_progress().await?;

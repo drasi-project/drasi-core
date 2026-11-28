@@ -546,7 +546,7 @@ checkout must not depend on stale local libraries.
 ```sh
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
 make build-native-network-plugins
-cargo test --offline -p drasi-host-sdk --test native_network_loopback --test native_network_wire
+cargo test --offline -p drasi-host-sdk --test network_loopback --test network_wire
 cargo clippy --offline -p drasi-network-common -p drasi-reaction-sse --all-targets -- -D warnings
 ```
 

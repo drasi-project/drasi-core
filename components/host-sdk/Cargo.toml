@@ -108,37 +108,37 @@ drasi-secret-store-file = { workspace = true }
 serde_yaml = "0.9"
 
 [[example]]
-name = "native_scheduling"
-path = "tests/fixtures/native_scheduling.rs"
+name = "scheduling_fixture"
+path = "tests/fixtures/scheduling_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 
 [[example]]
-name = "native_worker_failure"
-path = "tests/fixtures/native_worker_failure.rs"
+name = "worker_failure_fixture"
+path = "tests/fixtures/worker_failure_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 
 [[example]]
-name = "native_custom_query"
-path = "tests/fixtures/native_custom_query.rs"
+name = "custom_query_fixture"
+path = "tests/fixtures/custom_query_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 
 [[example]]
-name = "native_activation_credentials"
-path = "tests/fixtures/native_activation_credentials.rs"
+name = "activation_credentials_fixture"
+path = "tests/fixtures/activation_credentials_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 
 [[test]]
-name = "native_execution_context"
-path = "tests/native_execution_context.rs"
+name = "plugin_execution_context"
+path = "tests/plugin_execution_context.rs"
 required-features = ["otel-context"]
 
 [[example]]
-name = "native_recovery"
-path = "tests/fixtures/native_recovery.rs"
+name = "recovery_fixture"
+path = "tests/fixtures/recovery_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 

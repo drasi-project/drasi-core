@@ -7,7 +7,7 @@ parameterized T-SQL batch, for each graph change it receives.
 > **Live qualification is deferred (CW-78).** Everything below is verified by
 > unit tests, construction tests and an in-memory session that models the
 > cursor protocol. No SQL Server was used. The live scenarios in
-> `components/host-sdk/tests/native_mssql_components.rs` compile but are
+> `components/host-sdk/tests/mssql_components.rs` compile but are
 > ignored until an authorized environment exists.
 
 ## Architecture

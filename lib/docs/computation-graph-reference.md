@@ -664,7 +664,7 @@ single runtime:
 ```bash
 make build-test-plugins
 cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher \
-  --test native_network_loopback sink_crash -- --test-threads=1
+  --test network_loopback sink_crash -- --test-threads=1
 
 cargo test --locked -p lib-integration-tests --test computation_middleware_durability
 ```
@@ -905,7 +905,7 @@ inputs and shared journals with eager/paged RocksDB storage on both runtimes.
 Its parent drivers execute the ignored worker in fresh processes and check
 28 SIGKILL scenarios, exact accepted frames, retry identities, query progress,
 projection and output. See
-[`native_input_crash_recovery.rs`](../../lib-integration-tests/tests/native_input_crash_recovery.rs).
+[`input_crash_recovery.rs`](../../lib-integration-tests/tests/input_crash_recovery.rs).
 This is process-restart evidence, not universal provider, power-loss or
 exactly-once external-effect qualification.
 

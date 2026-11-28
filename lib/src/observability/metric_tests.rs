@@ -59,7 +59,7 @@ fn owner(
     owner
 }
 
-fn native_binding(owner: &Arc<ComponentObservations>) -> PluginTelemetry {
+fn plugin_binding(owner: &Arc<ComponentObservations>) -> PluginTelemetry {
     super::plugin_telemetry::bind(
         owner,
         owner.telemetry().scope().unwrap().clone(),
@@ -69,7 +69,7 @@ fn native_binding(owner: &Arc<ComponentObservations>) -> PluginTelemetry {
     .unwrap()
 }
 
-fn native_request(kind: QueryObservationKind) -> QueryObservationRequest {
+fn plugin_request(kind: QueryObservationKind) -> QueryObservationRequest {
     QueryObservationRequest {
         kind,
         phase: QueryObservationPhase::Steady,
@@ -78,7 +78,7 @@ fn native_request(kind: QueryObservationKind) -> QueryObservationRequest {
     }
 }
 
-fn native_finish(observation: &mut dyn QueryObservation) {
+fn plugin_finish(observation: &mut dyn QueryObservation) {
     observation
         .finish(QueryObservationResult {
             outcome: QueryObservationOutcome::Success,
@@ -88,7 +88,7 @@ fn native_finish(observation: &mut dyn QueryObservation) {
 }
 
 #[test]
-fn native_query_exclusions_disable_query_collection_without_disabling_component_metrics() {
+fn query_exclusions_disable_query_collection_without_disabling_component_metrics() {
     let metrics = RecordingMetrics::default();
     let owner = TelemetryOptions::new(
         TelemetrySettings::new(TelemetryProfile::Basic)
@@ -108,17 +108,17 @@ fn native_query_exclusions_disable_query_collection_without_disabling_component_
         1,
     )
     .unwrap();
-    let binding = native_binding(&owner);
+    let binding = plugin_binding(&owner);
     assert!(!binding.supports_query_observations());
     assert!(binding
-        .begin_query_observation(&native_request(QueryObservationKind::Transaction))
+        .begin_query_observation(&plugin_request(QueryObservationKind::Transaction))
         .unwrap()
         .is_none());
     assert!(!metrics.labels("drasi.component.calls").is_empty());
 }
 
 #[tokio::test(start_paused = true)]
-async fn native_query_observes_only_evaluation_and_actual_session_commit() {
+async fn query_observes_only_evaluation_and_actual_session_commit() {
     use drasi_core::{
         computation::{ComputationIndexProvider, ComputationIndexes, ComputationTransaction},
         interface::{IndexError, IndexSet, SessionControl},
@@ -146,9 +146,9 @@ async fn native_query_observes_only_evaluation_and_actual_session_commit() {
         ComponentRole::Transformer,
         ComponentSemanticKind::Query,
     );
-    let binding = native_binding(&owner);
+    let binding = plugin_binding(&owner);
     let mut transaction = binding
-        .begin_query_observation(&native_request(QueryObservationKind::Transaction))
+        .begin_query_observation(&plugin_request(QueryObservationKind::Transaction))
         .unwrap()
         .unwrap();
     let mut observer = None;
@@ -186,14 +186,14 @@ async fn native_query_observes_only_evaluation_and_actual_session_commit() {
                 transaction
                     .in_scope(&mut || {
                         evaluation = binding
-                            .begin_query_observation(&native_request(
+                            .begin_query_observation(&plugin_request(
                                 QueryObservationKind::Evaluate,
                             ))
                             .unwrap();
                     })
                     .unwrap();
                 tokio::time::advance(Duration::from_secs(2)).await;
-                native_finish(evaluation.as_mut().unwrap().as_mut());
+                plugin_finish(evaluation.as_mut().unwrap().as_mut());
                 tokio::time::advance(Duration::from_secs(3)).await;
                 Ok(())
             },
@@ -201,7 +201,7 @@ async fn native_query_observes_only_evaluation_and_actual_session_commit() {
         )
         .await
         .unwrap();
-    native_finish(transaction.as_mut());
+    plugin_finish(transaction.as_mut());
     assert_eq!(
         metrics.histogram("drasi.query.engine.duration", &[]),
         vec![2.0]
@@ -221,7 +221,7 @@ async fn native_query_observes_only_evaluation_and_actual_session_commit() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn native_query_commit_arming_is_consumed_and_polling_roots_does_not_rearm() {
+async fn query_commit_arming_is_consumed_and_polling_roots_does_not_rearm() {
     use drasi_core::computation::QueryOperation;
     let metrics = RecordingMetrics::default();
     let owner = owner(
@@ -230,9 +230,9 @@ async fn native_query_commit_arming_is_consumed_and_polling_roots_does_not_rearm
         ComponentRole::Transformer,
         ComponentSemanticKind::Query,
     );
-    let binding = native_binding(&owner);
+    let binding = plugin_binding(&owner);
     let transaction = binding
-        .begin_query_observation(&native_request(QueryObservationKind::Transaction))
+        .begin_query_observation(&plugin_request(QueryObservationKind::Transaction))
         .unwrap()
         .unwrap();
     let mut observer = None;
@@ -251,7 +251,7 @@ async fn native_query_commit_arming_is_consumed_and_polling_roots_does_not_rearm
     transaction
         .in_scope(&mut || {
             root = binding
-                .begin_query_observation(&native_request(QueryObservationKind::FutureQueue))
+                .begin_query_observation(&plugin_request(QueryObservationKind::FutureQueue))
                 .unwrap();
         })
         .unwrap();
@@ -262,10 +262,10 @@ async fn native_query_commit_arming_is_consumed_and_polling_roots_does_not_rearm
                 root.in_scope(&mut || {}).unwrap();
                 if mark {
                     let mut marker = binding
-                        .begin_query_observation(&native_request(QueryObservationKind::CommitWork))
+                        .begin_query_observation(&plugin_request(QueryObservationKind::CommitWork))
                         .unwrap()
                         .unwrap();
-                    native_finish(marker.as_mut());
+                    plugin_finish(marker.as_mut());
                 }
             })
             .unwrap();
@@ -284,7 +284,7 @@ async fn native_query_commit_arming_is_consumed_and_polling_roots_does_not_rearm
 }
 
 #[tokio::test(start_paused = true)]
-async fn native_query_events_cancellation_and_retirement_reuse_the_existing_owner() {
+async fn query_events_cancellation_and_retirement_reuse_the_existing_owner() {
     use drasi_core::computation::QueryOperation;
     let metrics = RecordingMetrics::default();
     let owner = owner(
@@ -293,9 +293,9 @@ async fn native_query_events_cancellation_and_retirement_reuse_the_existing_owne
         ComponentRole::Transformer,
         ComponentSemanticKind::Query,
     );
-    let binding = native_binding(&owner);
+    let binding = plugin_binding(&owner);
     let transaction = binding
-        .begin_query_observation(&native_request(QueryObservationKind::Transaction))
+        .begin_query_observation(&plugin_request(QueryObservationKind::Transaction))
         .unwrap()
         .unwrap();
     let mut observer = None;
@@ -304,7 +304,7 @@ async fn native_query_events_cancellation_and_retirement_reuse_the_existing_owne
         .in_scope(&mut || {
             observer = QueryTransactionScope::current().unwrap().observer();
             evaluation = binding
-                .begin_query_observation(&native_request(QueryObservationKind::Evaluate))
+                .begin_query_observation(&plugin_request(QueryObservationKind::Evaluate))
                 .unwrap();
         })
         .unwrap();
@@ -370,7 +370,7 @@ async fn native_query_events_cancellation_and_retirement_reuse_the_existing_owne
 }
 
 #[tokio::test(start_paused = true)]
-async fn native_query_bootstrap_root_reuse_does_not_capture_its_first_transaction() {
+async fn query_bootstrap_root_reuse_does_not_capture_its_first_transaction() {
     let metrics = RecordingMetrics::default();
     let owner = owner(
         &metrics,
@@ -378,8 +378,8 @@ async fn native_query_bootstrap_root_reuse_does_not_capture_its_first_transactio
         ComponentRole::Transformer,
         ComponentSemanticKind::Query,
     );
-    let binding = native_binding(&owner);
-    let mut request = native_request(QueryObservationKind::Transaction);
+    let binding = plugin_binding(&owner);
+    let mut request = plugin_request(QueryObservationKind::Transaction);
     request.phase = QueryObservationPhase::Bootstrap;
     let mut root = None;
     for _ in 0..2 {
@@ -399,7 +399,7 @@ async fn native_query_bootstrap_root_reuse_does_not_capture_its_first_transactio
                         request.kind = QueryObservationKind::Evaluate;
                         let mut evaluation =
                             binding.begin_query_observation(&request).unwrap().unwrap();
-                        native_finish(evaluation.as_mut());
+                        plugin_finish(evaluation.as_mut());
                     })
                     .unwrap();
             })
@@ -412,7 +412,7 @@ async fn native_query_bootstrap_root_reuse_does_not_capture_its_first_transactio
         commit.finish(true, None);
         assert!(QueryTransactionScope::current().is_none());
     }
-    native_finish(root.as_mut().unwrap().as_mut());
+    plugin_finish(root.as_mut().unwrap().as_mut());
     assert_eq!(
         metrics.histogram("drasi.query.commit.duration", &[("phase", "bootstrap")]),
         vec![1.0, 1.0]

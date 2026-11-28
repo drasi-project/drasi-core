@@ -11,10 +11,10 @@ import unittest
 SCRIPT = Path(__file__).with_name("build-test-plugins.sh").resolve()
 NATIVE = {"drasi-reaction-capture", "drasi-source-counter"}
 FIXTURES = {
-    "native_recovery", "consumer_progress_metadata_fixture",
+    "recovery_fixture", "consumer_progress_metadata_fixture",
     "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
-    "native_activation_credentials", "native_custom_query", "native_scheduling",
-    "native_worker_failure", "instance_host_fixture",
+    "activation_credentials_fixture", "custom_query_fixture", "scheduling_fixture",
+    "worker_failure_fixture", "instance_host_fixture",
 }
 FAKE_CARGO = r"""#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -26,7 +26,7 @@ assert "--locked" in args
 if args[0] == "metadata":
     print(json.dumps({
         "target_directory": str(root / "custom target"),
-        "packages": [] if os.environ.get("TEST_NO_NATIVE") else [{
+        "packages": [] if os.environ.get("TEST_NO_PLUGINS") else [{
             "name": name,
             "metadata": {"drasi-plugin": {"abi-family": "computation"}},
         } for name in ("drasi-source-counter", "drasi-reaction-capture")] + [{
@@ -56,10 +56,10 @@ if "--lib" in args:
     artifact(package.replace("-", "_"))
 elif package == "drasi-host-sdk":
     assert "--examples" in args
-    for name in ("native_recovery", "consumer_progress_metadata_fixture",
+    for name in ("recovery_fixture", "consumer_progress_metadata_fixture",
                  "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
-                 "native_activation_credentials", "native_custom_query", "native_scheduling",
-                 "native_worker_failure"):
+                 "activation_credentials_fixture", "custom_query_fixture", "scheduling_fixture",
+                 "worker_failure_fixture"):
         artifact(name, True)
 else:
     assert package == "drasi-instance-host"
@@ -84,7 +84,7 @@ class BuildTestPlugins(unittest.TestCase):
         (staged / f"{prefix}drasi_computation_sink_capture.{ext}").write_text("renamed")
         (staged / f"{prefix}drasi_source_counter.{ext}").write_text("stale")
         env = os.environ.copy()
-        for key in ("TEST_FAIL", "TEST_MISSING", "TEST_NO_NATIVE"):
+        for key in ("TEST_FAIL", "TEST_MISSING", "TEST_NO_PLUGINS"):
             env.pop(key, None)
         env.update(
             PATH=f"{binary}{os.pathsep}{env['PATH']}",
@@ -123,9 +123,9 @@ class BuildTestPlugins(unittest.TestCase):
         self.assertEqual(staged.read_text(), "stale")
 
     def test_missing_fixture_fails(self):
-        _, result = self.run_script(TEST_MISSING="native_recovery")
+        _, result = self.run_script(TEST_MISSING="recovery_fixture")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("native_recovery", result.stderr)
+        self.assertIn("recovery_fixture", result.stderr)
 
     def test_cargo_failure_stops_the_build(self):
         root, result = self.run_script(TEST_FAIL="drasi-source-counter")
@@ -133,8 +133,8 @@ class BuildTestPlugins(unittest.TestCase):
         calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()]
         self.assertEqual(len(calls), 3)
 
-    def test_empty_native_inventory_fails(self):
-        _, result = self.run_script(TEST_NO_NATIVE="1")
+    def test_empty_inventory_fails(self):
+        _, result = self.run_script(TEST_NO_PLUGINS="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("No native plugins found", result.stderr)
 

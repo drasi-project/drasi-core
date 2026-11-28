@@ -1008,7 +1008,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_or_corrupt_reorder_state_is_not_reported_as_empty() {
+    fn unversioned_or_corrupt_reorder_state_is_not_reported_as_empty() {
         assert!(decode_reorders(None, Some(ElementValue::Integer(1)))
             .unwrap()
             .is_none());

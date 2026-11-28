@@ -1274,7 +1274,7 @@ async fn construction_rejects_empty_duplicate_unregistered_and_non_atomic_defini
 }
 
 #[tokio::test]
-async fn participating_implementation_remains_usable_as_an_ordinary_transformer() {
+async fn participating_implementation_remains_usable_as_a_plain_transformer() {
     let probe = Arc::new(Probe::default());
     let factory = ArithmeticFactory(probe.clone());
     let mut ordinary = factory

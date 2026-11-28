@@ -14,7 +14,7 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 
 > **Qualification status.** Live SQL Server qualification is explicitly
 > deferred by the user (CW-78; see
-> `components/host-sdk/tests/fixtures/native_mssql/README.md`). Everything
+> `components/host-sdk/tests/fixtures/mssql/README.md`). Everything
 > below is verified with unit tests against an in-memory implementation of
 > the database seam (`CdcSession`) and with database-free Host checks. The
 > SQL text itself, the server's CDC shapes (MS-15) and the commit-time

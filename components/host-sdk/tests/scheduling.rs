@@ -40,7 +40,7 @@ use futures_util::FutureExt;
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
 
-#[path = "fixtures/native_scheduling.rs"]
+#[path = "fixtures/scheduling_fixture.rs"]
 mod fixture;
 #[path = "scheduling/restart.rs"]
 mod restart;
@@ -86,7 +86,7 @@ fn library() -> Result<PathBuf> {
         .map(PathBuf::from)
         .unwrap_or_else(|| debug.join("plugins"));
     let library = directory.join("examples").join(format!(
-        "{}native_scheduling{}",
+        "{}scheduling_fixture{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
     ));

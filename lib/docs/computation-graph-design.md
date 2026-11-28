@@ -234,7 +234,7 @@ queries. The reaction records completed handling, not merely queue acceptance.
 
 Native admission QoS, retained inputs and shared journals have RocksDB-backed
 process-crash coverage with eager/paged storage on both Tokio runtimes. The
-[28-case crash matrix](../../lib-integration-tests/tests/native_input_crash_recovery.rs)
+[28-case crash matrix](../../lib-integration-tests/tests/input_crash_recovery.rs)
 checks pending accepted input, lost admission replies and pre/post-query-commit
 reconstruction against exact identities, progress and output. This does not
 qualify memory-only queries, arbitrary connectors, power loss or exactly-once

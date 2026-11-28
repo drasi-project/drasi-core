@@ -252,12 +252,12 @@ impl FiniteSource {
 type TransformFn =
     Box<dyn FnMut(InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> + Send + Sync>;
 
-pub struct NativeTransform {
+pub struct PluginTransform {
     descriptor: ComponentDescriptor,
     transform: TransformFn,
 }
 
-impl NativeTransform {
+impl PluginTransform {
     pub fn new(
         id: ComponentId,
         transform: impl FnMut(InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>>
@@ -345,7 +345,7 @@ macro_rules! component_impl {
 }
 
 component_impl!(FiniteSource);
-component_impl!(NativeTransform);
+component_impl!(PluginTransform);
 component_impl!(CollectSink);
 
 #[async_trait]
@@ -356,7 +356,7 @@ impl EnvelopeSource for FiniteSource {
 }
 
 #[async_trait]
-impl Transformer for NativeTransform {
+impl Transformer for PluginTransform {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         assert_eq!(input.port, port("in"));
         (self.transform)(input)

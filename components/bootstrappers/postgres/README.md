@@ -224,7 +224,7 @@ filters, inheritance and partition-root remapping reject explicitly.
 ```sh
 cargo build -p drasi-bootstrap-postgres --features dynamic-plugin
 make build-native-postgres-plugins
-cargo test -p drasi-source-postgres --test native_transactions
+cargo test -p drasi-source-postgres --test live_transactions
 ```
 
 The legacy `BootstrapProvider` callback remains available for unconverted

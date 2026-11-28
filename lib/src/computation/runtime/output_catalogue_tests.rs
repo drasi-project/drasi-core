@@ -1238,7 +1238,7 @@ async fn try_connect(
         policy: Default::default(),
         pipe: DesiredPipe::Bounded { capacity: 2 },
     };
-    apply_native_topology(core, |topology| {
+    apply_graph_topology(core, |topology| {
         topology
             .relationships
             .retain(|edge| edge.definition != relationship.definition);
@@ -1396,8 +1396,8 @@ async fn replacement_never_serves_the_replacements_data_through_an_old_handle() 
     let old = catalogue.resolve(&endpoint("native", "out")).unwrap();
     let old_epoch = old.snapshot().await.unwrap().cursor().epoch();
 
-    let report = bounded(apply_native_topology(&fixture.core, |topology| {
-        remove_native_definition(topology, fixture.handle.id());
+    let report = bounded(apply_graph_topology(&fixture.core, |topology| {
+        remove_definition(topology, fixture.handle.id());
     }))
     .await
     .unwrap();
@@ -1447,8 +1447,8 @@ async fn removal_and_shutdown_retire_handles_and_release_providers() {
     let old = catalogue.resolve(&endpoint("native", "out")).unwrap();
     let pending = pending_snapshot(&fixture, &old).await;
 
-    let report = bounded(apply_native_topology(&fixture.core, |topology| {
-        remove_native_definition(topology, fixture.handle.id());
+    let report = bounded(apply_graph_topology(&fixture.core, |topology| {
+        remove_definition(topology, fixture.handle.id());
     }))
     .await
     .unwrap();
@@ -1835,7 +1835,7 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
 }
 
 #[tokio::test]
-async fn ordinary_query_inputs_bootstrap_from_query_outputs_and_follow_live_changes() {
+async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_changes() {
     let core = running_query(8).await;
     core.start_source_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
@@ -1986,7 +1986,7 @@ async fn ordinary_query_inputs_bootstrap_from_query_outputs_and_follow_live_chan
 }
 
 #[tokio::test]
-async fn ordinary_query_inputs_can_be_declared_before_the_upstream_query() {
+async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
     let core = builder()
         .with_allow_external_component_ids(true)
         .build()

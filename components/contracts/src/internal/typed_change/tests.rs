@@ -408,7 +408,7 @@ fn graph_and_query_values_remain_typed_inside_change_sets() {
 }
 
 #[test]
-fn query_updates_preserve_order_before_images_and_legacy_shape() {
+fn query_updates_preserve_order_before_images_and_json_shape() {
     let contexts = vec![
         QueryPartEvaluationContext::Adding {
             after: variables(&[("kind", VariableValue::String("added".to_string()))]),
@@ -667,7 +667,7 @@ fn query_change_set_ids_include_typed_result_content() {
     )
     .unwrap()
     .unwrap();
-    let legacy_equivalent_string = query_evaluation_to_envelope(
+    let json_equivalent_string = query_evaluation_to_envelope(
         &[QueryPartEvaluationContext::Adding {
             after: variables(&[("value", VariableValue::String("2026-09-08".to_string()))]),
             row_signature: 11,
@@ -678,7 +678,7 @@ fn query_change_set_ids_include_typed_result_content() {
     .unwrap();
     assert_ne!(
         typed_date.change_set().id(),
-        legacy_equivalent_string.change_set().id(),
+        json_equivalent_string.change_set().id(),
         "typed values that share a legacy JSON representation must remain distinct"
     );
 }

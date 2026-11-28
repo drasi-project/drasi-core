@@ -132,7 +132,7 @@ async fn commit(
 }
 
 #[tokio::test]
-async fn source_transaction_retains_final_rows_and_leaves_ordinary_batches_unchanged() {
+async fn source_transaction_retains_final_rows_and_leaves_plain_batches_unchanged() {
     let directory = tempfile::tempdir().expect("directory");
     let grouped = fixture(
         directory.path(),

@@ -3,7 +3,7 @@
 
 //! A valid bootstrap library advertising an incomplete coordination extension.
 
-mod native_bootstrap;
+mod bootstrap_fixture;
 
 use drasi_plugin_sdk::{self as sdk, abi};
 use std::sync::{
@@ -21,7 +21,7 @@ fn export() -> &'static sdk::ExportedPlugin {
                 "fixture/malformed-bootstrap-coordination",
                 "1",
                 Vec::new(),
-                vec![Arc::new(native_bootstrap::Factory { progress: false })],
+                vec![Arc::new(bootstrap_fixture::Factory { progress: false })],
                 vec![drasi_contracts::GraphChangeCodec::schema()],
             )
             .expect("valid fixture definition"),

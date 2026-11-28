@@ -218,7 +218,7 @@ async fn test_source_query_diff_cycle_on_multi_thread_runtime() {
     run_source_query_diff_cycle("flavor-e2e-multi-thread").await;
 }
 
-async fn stop_query_helpers_after_native_stop(flavor: &str) -> anyhow::Result<()> {
+async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
     for operation in ["query", "query-instance", "all-queries", "instance"] {
         let (source, source_handle) =
             application_source("source", "00000000-0000-0000-0000-00000000004d");
@@ -399,7 +399,7 @@ async fn stop_query_helpers_after_native_stop(flavor: &str) -> anyhow::Result<()
 async fn test_query_stop_cleans_up_helpers_on_current_thread_runtime() {
     timeout(
         Duration::from_secs(20),
-        stop_query_helpers_after_native_stop("current-thread"),
+        stop_query_helpers_after_stop("current-thread"),
     )
     .await
     .expect("query helper cleanup must complete")
@@ -410,7 +410,7 @@ async fn test_query_stop_cleans_up_helpers_on_current_thread_runtime() {
 async fn test_query_stop_cleans_up_helpers_on_multi_thread_runtime() {
     timeout(
         Duration::from_secs(20),
-        stop_query_helpers_after_native_stop("multi-thread"),
+        stop_query_helpers_after_stop("multi-thread"),
     )
     .await
     .expect("query helper cleanup must complete")

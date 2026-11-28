@@ -267,8 +267,8 @@ There is no transformer conformance kit yet; each crate covers:
 - for durable output: replay after restart without recomputation,
   `delivery_completed` idempotency and `resume_delivery`;
 - the loaded dynamic library through the Host SDK
-  (`host-sdk/tests/native_computation_pipeline.rs`, `native_view.rs`,
-  `native_query_plugin/*`).
+  (`host-sdk/tests/plugin_pipeline.rs`, `plugin_view.rs`,
+  `query_plugin/*`).
 
 ## Documentation
 

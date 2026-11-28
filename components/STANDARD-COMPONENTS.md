@@ -143,7 +143,7 @@ mkdir -p target/native-standard-validation
 export TMPDIR="$PWD/target/native-standard-validation"
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
 make build-native-standard-plugins
-cargo test --offline -p drasi-host-sdk --test native_computation_pipeline
+cargo test --offline -p drasi-host-sdk --test plugin_pipeline
 ```
 
 The pipeline test intentionally does **not** depend on these Rust crates. It loads

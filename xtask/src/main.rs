@@ -1842,12 +1842,12 @@ mod tests {
             ("drasi-index-garnet", "outbox_live_results_tests"),
             ("drasi-index-garnet", "scenario_tests"),
             ("drasi-index-garnet", "computation_resources"),
-            ("drasi-host-sdk", "native_mysql_components"),
-            ("drasi-host-sdk", "native_storedproc_crash"),
-            ("drasi-host-sdk", "native_postgres_http_bootstrap"),
-            ("drasi-host-sdk", "native_paired_crash"),
-            ("drasi-source-postgres", "native_transactions"),
-            ("drasi-source-mysql", "native_live"),
+            ("drasi-host-sdk", "mysql_components"),
+            ("drasi-host-sdk", "storedproc_crash"),
+            ("drasi-host-sdk", "postgres_http_bootstrap"),
+            ("drasi-host-sdk", "paired_crash"),
+            ("drasi-source-postgres", "live_transactions"),
+            ("drasi-source-mysql", "live_replication"),
             ("lib-integration-tests", "computation_garnet_recovery"),
         ] {
             assert!(
@@ -1858,12 +1858,12 @@ mod tests {
             );
         }
 
-        assert!(!keys.contains(&("drasi-host-sdk".into(), "native_mssql_components".into())));
+        assert!(!keys.contains(&("drasi-host-sdk".into(), "mssql_components".into())));
         assert!(!keys.contains(&("drasi-instance-host".into(), "processes".into())));
 
         let mysql = jobs
             .iter()
-            .find(|job| job.package == "drasi-host-sdk" && job.test == "native_mysql_components")
+            .find(|job| job.package == "drasi-host-sdk" && job.test == "mysql_components")
             .expect("native MySQL component test should be discovered");
         assert!(
             mysql.extra.contains("plugins"),
@@ -1982,7 +1982,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_native_declarations_are_errors_not_silently_skipped_packages() {
+    fn invalid_declarations_are_errors_not_silently_skipped_packages() {
         for metadata in [
             serde_json::json!({"abi-family":"unknown", "abi-version":"1.0.0", "kind":"fixture"}),
             serde_json::json!({"abi-family":"computation", "abi-version":"bad", "kind":"fixture"}),

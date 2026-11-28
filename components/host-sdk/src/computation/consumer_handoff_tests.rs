@@ -104,8 +104,8 @@ impl ComputationIndexProvider for FaultProvider {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "required child of native_consumer_completion_recovers_after_process_exit"]
-async fn native_consumer_completion_crash_worker() -> anyhow::Result<()> {
+#[ignore = "required child of consumer_completion_recovers_after_process_exit"]
+async fn consumer_completion_crash_worker() -> anyhow::Result<()> {
     let directory = std::path::PathBuf::from(std::env::var("DRASI_CONSUMER_CRASH_DIRECTORY")?);
     let mode = match std::env::var("DRASI_CONSUMER_CRASH_MODE")?.as_str() {
         "external" => sdk::ConsumerMode::External,
@@ -151,7 +151,7 @@ async fn native_consumer_completion_crash_worker() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_completion_recovers_after_process_exit() -> anyhow::Result<()> {
+async fn consumer_completion_recovers_after_process_exit() -> anyhow::Result<()> {
     let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
         sdk::ConsumerMode::External,
@@ -163,7 +163,7 @@ async fn native_consumer_completion_recovers_after_process_exit() -> anyhow::Res
             child
                 .args([
                     "--exact",
-                    concat!(module_path!(), "::native_consumer_completion_crash_worker")
+                    concat!(module_path!(), "::consumer_completion_crash_worker")
                         .strip_prefix("drasi_host_sdk::")
                         .unwrap(),
                     "--ignored",
@@ -239,7 +239,7 @@ async fn native_consumer_completion_recovers_after_process_exit() -> anyhow::Res
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_real_library_recovers_uncertain_completion_without_losing_operations(
+async fn consumer_real_library_recovers_uncertain_completion_without_losing_operations(
 ) -> anyhow::Result<()> {
     let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
@@ -396,8 +396,7 @@ impl EnvelopeSource for HandedSource {
 /// the same generation: every operation reaches the destination exactly once
 /// and the source never sends the input again.
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_storage_failure_is_retryable_and_resumes_without_loss(
-) -> anyhow::Result<()> {
+async fn consumer_storage_failure_is_retryable_and_resumes_without_loss() -> anyhow::Result<()> {
     use anyhow::Context as _;
     let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [

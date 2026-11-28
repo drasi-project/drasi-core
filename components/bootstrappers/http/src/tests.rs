@@ -55,7 +55,7 @@ fn construction_is_query_scoped_and_does_not_resolve_or_fetch_credentials() -> R
     ExportedPlugin::new(plugin()?)?;
     let mut request = request()?;
     request.configuration["settings"]["endpoints"][0]["auth"] = json!({
-        "type":"bearer","tokenEnv":"DRASI_NATIVE_BOOTSTRAP_NOT_RESOLVED_AT_CONSTRUCTION"
+        "type":"bearer","tokenEnv":"DRASI_BOOTSTRAP_NOT_RESOLVED_AT_CONSTRUCTION"
     });
     let provider = create(&request)?;
     assert_eq!(

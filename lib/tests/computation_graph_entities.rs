@@ -732,7 +732,7 @@ fn entity_keys_are_namespaced_and_encode_complete_identity_tuples() {
 }
 
 #[test]
-fn subscription_pipes_preserve_endpoint_observations_without_native_binding_claims() {
+fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
     let graph = subscription_graph();
     let mut inspection = graph.inspector().snapshot().as_ref().clone();
     let source_query = subscription("public-source", "public-query");
@@ -851,7 +851,7 @@ fn subscription_pipes_preserve_endpoint_observations_without_native_binding_clai
 }
 
 #[tokio::test]
-async fn ordinary_source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
+async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
     let mut graph = subscription_graph();
     let inspector = graph.inspector();
     let run = graph.run().expect("run");
@@ -869,14 +869,17 @@ async fn ordinary_source_query_reaction_subscriptions_are_first_class_pipe_nodes
             .await
             .expect("configured data subscriptions");
         let topology = inspector.topology();
-        let native_id = GraphEntityId::Pipe(edge(
+        let provider_pipe_id = GraphEntityId::Pipe(edge(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
         ));
         assert_eq!(kind_count(&topology, GraphEntityKind::Pipe), 3);
-        assert!(matches!(topology.nodes[&native_id], GraphEntity::Pipe(_)));
+        assert!(matches!(
+            topology.nodes[&provider_pipe_id],
+            GraphEntity::Pipe(_)
+        ));
         assert!(!topology
             .nodes
             .contains_key(&subscription("public-source", "control-only")));
@@ -1020,10 +1023,10 @@ async fn ordinary_source_query_reaction_subscriptions_are_first_class_pipe_nodes
             }
         }
         assert_eq!(
-            elements[&native_id.key()].get_property("representation"),
+            elements[&provider_pipe_id.key()].get_property("representation"),
             &ElementValue::String(Arc::from("graphProvider"))
         );
-        assert!(elements[&native_id.key()]
+        assert!(elements[&provider_pipe_id.key()]
             .get_properties()
             .get("capabilities")
             .is_some());
@@ -1075,7 +1078,7 @@ async fn ordinary_source_query_reaction_subscriptions_are_first_class_pipe_nodes
         apply(&mut elements, &changes);
         assert!(!elements.contains_key(&removed.key()));
         assert!(elements.contains_key(&subscription("public-source", "public-query").key()));
-        assert!(elements.contains_key(&native_id.key()));
+        assert!(elements.contains_key(&provider_pipe_id.key()));
         assert_eq!(label_count(&elements, "ComputationPipe"), 2);
         assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 2);
         assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 2);
@@ -1143,7 +1146,7 @@ fn external_provenance_is_not_a_reconstruction_recipe() {
 }
 
 #[tokio::test]
-async fn ordinary_runtime_kinds_and_descriptor_provenance_are_projected() {
+async fn runtime_kinds_and_descriptor_provenance_are_projected() {
     let identity = plugin("ordinary-plugin", "1.2.3");
     let cases = [
         (
@@ -1604,20 +1607,20 @@ fn observed_component_provider_dependencies_are_explicit_even_without_a_factory(
 }
 
 #[test]
-fn native_semantic_kinds_follow_declared_execution_roles() {
+fn semantic_kinds_follow_declared_execution_roles() {
     let mut builder = ComputationGraph::builder("native-kinds")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
             vec![],
         )))
-        .fixture_transformer(Box::new(NativeTransform::new(
+        .fixture_transformer(Box::new(PluginTransform::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001af")
                 .expect("fixture UUID"),
             |_| Ok(vec![]),
         )))
         .fixture_transformer(Box::new(
-            NativeTransform::new(
+            PluginTransform::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                     .expect("fixture UUID"),
                 |_| Ok(vec![]),
@@ -1759,7 +1762,7 @@ fn output_progress_must_be_valid_for_the_component_role() {
 }
 
 #[tokio::test]
-async fn internal_subscription_adjacency_is_not_a_native_pipe() {
+async fn internal_subscription_adjacency_is_not_a_pipe() {
     let mut graph = pipeline()
         .fixture_service(service(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003fd")
@@ -1817,13 +1820,13 @@ async fn internal_subscription_adjacency_is_not_a_native_pipe() {
             );
         }
         assert_eq!(kind_count(&topology, GraphEntityKind::Pipe), 1);
-        let native_pipe = GraphEntityId::Pipe(edge(
+        let provider_pipe = GraphEntityId::Pipe(edge(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
         ));
-        assert!(topology.nodes.contains_key(&native_pipe));
+        assert!(topology.nodes.contains_key(&provider_pipe));
         let mut source =
             ComputationTopologySource::new(component(733), stream("topology"), inspector.clone());
         source
@@ -1901,7 +1904,7 @@ async fn internal_subscription_adjacency_is_not_a_native_pipe() {
         assert_eq!(label_count(&elements, "CONTROL_CONNECTION"), 0);
         assert_eq!(label_count(&elements, "ComputationPipe"), 1);
         assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
-        assert!(elements.contains_key(&native_pipe.key()));
+        assert!(elements.contains_key(&provider_pipe.key()));
         assert!(!inspector
             .topology()
             .links
@@ -1918,7 +1921,7 @@ async fn internal_subscription_adjacency_is_not_a_native_pipe() {
 }
 
 #[tokio::test]
-async fn native_provider_nodes_keep_real_ownership_realization_and_dependencies() {
+async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
     let identity = plugin("service-plugin", "1");
     let mut spec = specification(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b0")

@@ -524,7 +524,7 @@ async fn awaitable_admission_backpressures_on_multithread_runtime() {
 }
 
 #[tokio::test]
-async fn failed_native_start_is_not_activation_success() {
+async fn failed_start_is_not_activation_success() {
     tokio::time::timeout(DEADLINE, async {
         let fixture = Fixture::new(true).await;
         fixture

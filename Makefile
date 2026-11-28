@@ -72,13 +72,13 @@ clippy-fix:
 # Plugins are copied to target/debug/plugins/ to match xtask build-plugins layout.
 PLUGIN_TARGET_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 PLUGIN_OUT_DIR := $(PLUGIN_TARGET_DIR)/debug/plugins
-NATIVE_MYSQL_PACKAGES := drasi-source-mysql \
+MYSQL_PACKAGES := drasi-source-mysql \
                         drasi-bootstrap-mysql \
                         drasi-reaction-storedproc-mysql
-NATIVE_MSSQL_PACKAGES := drasi-source-mssql \
+MSSQL_PACKAGES := drasi-source-mssql \
                         drasi-bootstrap-mssql \
                         drasi-reaction-storedproc-mssql
-NATIVE_SQLITE_PACKAGES := drasi-bootstrap-sqlite drasi-source-sqlite
+SQLITE_PACKAGES := drasi-bootstrap-sqlite drasi-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
 
 test:
@@ -86,8 +86,8 @@ test:
 	$(MAKE) build-test-plugins
 	cargo test --locked --workspace --exclude drasi-host-sdk --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test native_query_observability -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --features otel-context --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency -- --test-threads=1
 
 build-test-plugins: build-native-telemetry-fixtures
 	bash .github/scripts/build-test-plugins.sh
@@ -96,8 +96,8 @@ build-test-plugins: build-native-telemetry-fixtures
 test-host-sdk: build-test-plugins
 	@echo "=== Running host-sdk integration tests ==="
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test native_query_observability -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --features otel-context --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency -- --test-threads=1
 	@echo "=== host-sdk integration tests passed ==="
 
 .PHONY: build-native-query-plugin
@@ -117,25 +117,25 @@ test-dynamic-plugins:
 	done
 
 check-native-dependencies:
-	python3 -B -m unittest discover -s ci -p test_native_dependencies.py
-	python3 ci/check_native_dependencies.py
+	python3 -B -m unittest discover -s ci -p test_plugin_dependencies.py
+	python3 ci/check_plugin_dependencies.py
 
 build-native-context-fixtures:
 	cargo build -p drasi-plugin-sdk --example execution_context_fixture --example execution_context_base_fixture --features otel-context --locked
 
 test-native-context: build-native-context-fixtures
-	cargo test -p drasi-host-sdk --features otel-context --test native_execution_context --locked -- --test-threads=1
+	cargo test -p drasi-host-sdk --features otel-context --test plugin_execution_context --locked -- --test-threads=1
 
 build-native-telemetry-fixtures: build-native-context-fixtures
 	cargo build -p drasi-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
 
 test-native-telemetry: build-native-telemetry-fixtures test-native-query-observability
-	cargo test -p drasi-host-sdk --features otel-context --test native_telemetry --test native_execution_context --test native_handled_branch_latency --locked -- --test-threads=1
-	cargo test -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency --locked -- --test-threads=1
+	cargo test -p drasi-host-sdk --features otel-context --test plugin_telemetry --test plugin_execution_context --test plugin_handled_branch_latency --locked -- --test-threads=1
+	cargo test -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency --locked -- --test-threads=1
 
 test-native-query-observability: build-native-query-plugin
-	cargo test -p drasi-host-sdk --features otel-context --test native_query_observability --locked -- --test-threads=1
-	cargo test -p drasi-host-sdk --no-default-features --test native_query_observability --locked -- --test-threads=1
+	cargo test -p drasi-host-sdk --features otel-context --test query_observability --locked -- --test-threads=1
+	cargo test -p drasi-host-sdk --no-default-features --test query_observability --locked -- --test-threads=1
 
 .PHONY: test-handled-branch-ownership
 test-handled-branch-ownership:
@@ -167,26 +167,26 @@ observability-demo-suite-smoke:
 	bash lib/examples/observability/demo.sh --suite-smoke
 
 test-native-mssql: build-test-plugins
-	cargo test --locked $(foreach package,$(NATIVE_MSSQL_PACKAGES),-p $(package)) --lib
-	cargo test --locked -p drasi-host-sdk --test native_mssql_components -- --include-ignored --test-threads=1
+	cargo test --locked $(foreach package,$(MSSQL_PACKAGES),-p $(package)) --lib
+	cargo test --locked -p drasi-host-sdk --test mssql_components -- --include-ignored --test-threads=1
 
 test-native-network: build-test-plugins
 	cargo test --locked -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel
-	cargo test --locked -p drasi-host-sdk --test native_network_loopback --test native_network_wire --test native_otel_loopback
+	cargo test --locked -p drasi-host-sdk --test network_loopback --test network_wire --test otel_loopback
 
 test-native-mysql: build-test-plugins
-	cargo test --locked $(foreach package,$(NATIVE_MYSQL_PACKAGES),-p $(package)) --lib
-	cargo test --locked -p drasi-host-sdk --test native_mysql_components -- --include-ignored --test-threads=1
+	cargo test --locked $(foreach package,$(MYSQL_PACKAGES),-p $(package)) --lib
+	cargo test --locked -p drasi-host-sdk --test mysql_components -- --include-ignored --test-threads=1
 
 test-native-storedproc-crash: build-test-plugins
-	cargo test --locked -p drasi-host-sdk --test native_storedproc_crash -- --include-ignored --test-threads=1
+	cargo test --locked -p drasi-host-sdk --test storedproc_crash -- --include-ignored --test-threads=1
 
 test-native-paired-crash: build-test-plugins
-	cargo test --locked -p drasi-host-sdk --test native_paired_crash -- --include-ignored --test-threads=1
+	cargo test --locked -p drasi-host-sdk --test paired_crash -- --include-ignored --test-threads=1
 
 test-native-sqlite: build-test-plugins
-	cargo test --locked $(foreach package,$(NATIVE_SQLITE_PACKAGES),-p $(package)) --lib
-	cargo test --locked -p drasi-host-sdk --test native_sqlite_components -- --test-threads=1
+	cargo test --locked $(foreach package,$(SQLITE_PACKAGES),-p $(package)) --lib
+	cargo test --locked -p drasi-host-sdk --test sqlite_components -- --test-threads=1
 
 # === Plugin Build & Publish (via xtask) ===
 

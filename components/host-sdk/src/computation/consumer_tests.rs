@@ -324,8 +324,8 @@ async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<
 /// that settles a skip while declaring `stall`, or cannot settle under
 /// `skip`, fails the node instead of leaving unfinished progress behind.
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_skip_is_settled_once_and_enforced_against_the_declaration(
-) -> anyhow::Result<()> {
+async fn consumer_skip_is_settled_once_and_enforced_against_the_declaration() -> anyhow::Result<()>
+{
     use drasi_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
     let plugin = plugin()?;
     let factory = factory(plugin.as_ref(), sdk::ConsumerMode::External);
@@ -386,22 +386,21 @@ async fn native_consumer_skip_is_settled_once_and_enforced_against_the_declarati
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_external_retry_and_partial_reconstruction() -> anyhow::Result<()> {
+async fn consumer_external_retry_and_partial_reconstruction() -> anyhow::Result<()> {
     external_reconstruction(plugin()?.as_ref()).await
 }
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_transactional_state_and_completion_commit_together() -> anyhow::Result<()>
-{
+async fn consumer_transactional_state_and_completion_commit_together() -> anyhow::Result<()> {
     transactional_reconstruction(plugin()?.as_ref()).await
 }
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_separate_library_preserves_both_completion_modes() -> anyhow::Result<()> {
+async fn consumer_separate_library_preserves_both_completion_modes() -> anyhow::Result<()> {
     let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     external_reconstruction(&plugin).await?;
     transactional_reconstruction(&plugin).await
 }
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_ignored_state_errors_cannot_commit() -> anyhow::Result<()> {
+async fn consumer_ignored_state_errors_cannot_commit() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = provider(directory.path())?;
     let plugin = plugin()?;
@@ -427,8 +426,7 @@ async fn native_consumer_ignored_state_errors_cannot_commit() -> anyhow::Result<
     Ok(())
 }
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_cancelled_transaction_requires_cleanup_and_replays() -> anyhow::Result<()>
-{
+async fn consumer_cancelled_transaction_requires_cleanup_and_replays() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let signal = directory.path().join("entered");
     let provider = provider(&directory.path().join("progress"))?;
@@ -486,7 +484,7 @@ async fn native_consumer_cancelled_transaction_requires_cleanup_and_replays() ->
     Ok(())
 }
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_cannot_reinterpret_existing_handling_mode() -> anyhow::Result<()> {
+async fn consumer_cannot_reinterpret_existing_handling_mode() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = provider(&directory.path().join("progress"))?;
     let plugin = plugin()?;
@@ -527,7 +525,7 @@ async fn native_consumer_cannot_reinterpret_existing_handling_mode() -> anyhow::
     Ok(())
 }
 #[test]
-fn native_consumer_malformed_negotiation_rejects_before_entry() {
+fn consumer_malformed_negotiation_rejects_before_entry() {
     static ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     unsafe extern "C" fn entry(_: *mut abi::PluginHandle) -> abi::Status {
         ENTERED.store(true, Ordering::Release);
@@ -559,8 +557,7 @@ fn native_consumer_malformed_negotiation_rejects_before_entry() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_graph_factory_requires_and_resolves_delivery_resource(
-) -> anyhow::Result<()> {
+async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::External);
     let mut specification =
@@ -573,12 +570,12 @@ async fn native_consumer_graph_factory_requires_and_resolves_delivery_resource(
     factory.validate(&specification)?;
     // A sink that does not declare Host-owned delivery refuses the binding.
     let ordinary = super::plugin().factories()[2].clone();
-    let mut ordinary_specification = ordinary.specification(id(424), json!({}))?;
-    ordinary_specification
+    let mut plain_specification = ordinary.specification(id(424), json!({}))?;
+    plain_specification
         .dependencies
         .insert("consumer".into(), vec![resource.clone()]);
     let error = ordinary
-        .validate(&ordinary_specification)
+        .validate(&plain_specification)
         .expect_err("an undeclared consumer binding is refused");
     assert!(error.to_string().contains("'consumer'"), "{error:#}");
     let mut graph = ComputationGraph::builder(GRAPH)
@@ -640,7 +637,7 @@ async fn native_consumer_graph_factory_requires_and_resolves_delivery_resource(
 /// in-memory query the exactly-once edge fails on the consumer node while
 /// both nodes stay, and `atLeastOnce` binds.
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
+async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
     for (configuration, compatible) in [
         (json!({}), false),
         (json!({"deliveryGuarantee": "atLeastOnce"}), true),
@@ -761,7 +758,7 @@ async fn native_consumer_edges_follow_described_delivery() -> anyhow::Result<()>
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_panic_requires_reconstruction_after_cleanup() -> anyhow::Result<()> {
+async fn consumer_panic_requires_reconstruction_after_cleanup() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::Transactional);
     let provider = provider(directory.path())?;
@@ -809,7 +806,7 @@ async fn native_consumer_panic_requires_reconstruction_after_cleanup() -> anyhow
 }
 
 #[test]
-fn native_consumer_factory_contract_rejects_acceptance_snapshot_and_independent_control() {
+fn consumer_factory_contract_rejects_acceptance_snapshot_and_independent_control() {
     let mut metadata = sdk::Factory::metadata(&super::consumer_fixture::Factory(
         sdk::ConsumerMode::External,
     ));
@@ -844,8 +841,7 @@ fn native_consumer_factory_contract_rejects_acceptance_snapshot_and_independent_
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_recipe_preserves_progress_and_isolates_instance_owners(
-) -> anyhow::Result<()> {
+async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> anyhow::Result<()> {
     use crate::management::HostManagementResources;
     use drasi_lib::management::ManagementResourceResolver;
     let directory = tempfile::tempdir()?;
@@ -987,8 +983,7 @@ fn observed(path: &Path) -> anyhow::Result<Arc<ObservedProvider>> {
     }))
 }
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_rejected_construction_awaits_acquired_storage_cleanup(
-) -> anyhow::Result<()> {
+async fn consumer_rejected_construction_awaits_acquired_storage_cleanup() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = observed(directory.path())?;
     let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::Transactional);
@@ -1018,8 +1013,7 @@ async fn native_consumer_rejected_construction_awaits_acquired_storage_cleanup(
     Ok(())
 }
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_cancelled_stop_retains_storage_until_cleanup_completes(
-) -> anyhow::Result<()> {
+async fn consumer_cancelled_stop_retains_storage_until_cleanup_completes() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = observed(directory.path())?;
     let plugin = plugin()?;
@@ -1068,8 +1062,7 @@ async fn native_consumer_cancelled_stop_retains_storage_until_cleanup_completes(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_weakened_restart_retains_rejected_storage_for_cleanup(
-) -> anyhow::Result<()> {
+async fn consumer_weakened_restart_retains_rejected_storage_for_cleanup() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = observed(directory.path())?;
     let plugin = plugin()?;
@@ -1167,8 +1160,7 @@ fn volatile_batch(incarnation: &str) -> anyhow::Result<InputEnvelope> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn native_consumer_delivers_volatile_queries_only_at_least_once_by_opt_in(
-) -> anyhow::Result<()> {
+async fn consumer_delivers_volatile_queries_only_at_least_once_by_opt_in() -> anyhow::Result<()> {
     const RUN: &str = "0b7f6f0e-8a33-4b1e-9d0c-6c3f2a1e5d01";
     let directory = tempfile::tempdir()?;
     let plugin = plugin()?;
@@ -1245,7 +1237,7 @@ async fn native_consumer_delivers_volatile_queries_only_at_least_once_by_opt_in(
 }
 
 #[test]
-fn native_consumer_factories_describe_their_keyed_inputs() -> anyhow::Result<()> {
+fn consumer_factories_describe_their_keyed_inputs() -> anyhow::Result<()> {
     use drasi_lib::computation::v1::InputDelivery;
     let plugin = plugin()?;
     let external = factory(plugin.as_ref(), sdk::ConsumerMode::External);
