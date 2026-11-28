@@ -191,7 +191,12 @@ impl IndexProviderFactory for RocksDbIndexFactory {
                     path.is_relative(),
                     "RocksDB index 'path' must be relative to the host's storage directory"
                 );
-                root.join(path)
+                // `root/.` cannot be created while `root` is missing.
+                root.join(
+                    path.components()
+                        .filter(|component| !matches!(component, Component::CurDir))
+                        .collect::<PathBuf>(),
+                )
             }
             None => path,
         };
@@ -278,6 +283,16 @@ mod tests {
             ))
             .await
             .is_ok());
+        // The default path is the host's storage directory itself, which
+        // need not exist yet.
+        let root = directory.path().join("missing").join("indexes");
+        let provider = factory
+            .create(&request(json!({}), Some(root.clone())))
+            .await?;
+        provider
+            .create_indexes("graph", &drasi_core::ComponentId::generate())
+            .await?;
+        assert!(root.is_dir());
         Ok(())
     }
 }
