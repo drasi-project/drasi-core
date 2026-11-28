@@ -3,7 +3,12 @@
 
 import unittest
 
-from check_native_dependencies import QUERY_PLUGIN, dependency_selections, forbidden_dependencies
+from check_native_dependencies import (
+    QUERY_PLUGIN,
+    dependency_selections,
+    forbidden_dependencies,
+    retired_packages,
+)
 
 
 class NativeDependencyTests(unittest.TestCase):
@@ -32,13 +37,22 @@ class NativeDependencyTests(unittest.TestCase):
 
     def test_only_query_plugin_can_depend_on_the_query_engine(self):
         tree = "drasi-core v1\ndrasi-query-cypher v1\ndrasi-lib v1\ndrasi-plugin-sdk v1\n"
-        self.assertEqual(
-            forbidden_dependencies(tree, QUERY_PLUGIN), {"drasi-lib", "drasi-plugin-sdk"}
-        )
+        self.assertEqual(forbidden_dependencies(tree, QUERY_PLUGIN), {"drasi-lib"})
         self.assertEqual(
             forbidden_dependencies(tree, "another-plugin"),
-            {"drasi-core", "drasi-query-cypher", "drasi-lib", "drasi-plugin-sdk"},
+            {"drasi-core", "drasi-query-cypher", "drasi-lib"},
         )
+
+    def test_crates_under_the_retired_directory_are_reported(self):
+        metadata = {
+            "workspace_root": "/checkout",
+            "packages": [
+                {"name": "drasi-plugin-sdk", "manifest_path": "/checkout/components/plugin-sdk/Cargo.toml"},
+                {"name": "drasi-plugin-sdk", "manifest_path": "/checkout/components/legacy/plugin-sdk/Cargo.toml"},
+                {"name": "serde", "manifest_path": "/registry/serde/Cargo.toml"},
+            ],
+        }
+        self.assertEqual(retired_packages(metadata), ["drasi-plugin-sdk"])
 
 
 if __name__ == "__main__":

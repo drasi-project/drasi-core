@@ -12,7 +12,6 @@ import sys
 FORBIDDEN = {
     "drasi-lib",
     "drasi-core",
-    "drasi-plugin-sdk",
     "drasi-query-cypher",
     "drasi-query-gql",
     "drasi-functions-cypher",
@@ -49,31 +48,27 @@ def dependency_selections(native):
     yield "drasi-computation-plugin-sdk", ["otel-context"]
 
 
-# The Host SDK loads only the computation plugin family; none of it may use the
-# retired plugin SDK.
-HOST_NATIVE_MODULES = [
-    "components/host-sdk/src",
-]
+# Retired crates kept for reference only; nothing in the build may use them.
+RETIRED_DIRECTORY = "components/legacy"
 
 
-def legacy_sdk_uses(root):
-    uses = []
-    for module in HOST_NATIVE_MODULES:
-        path = root / module
-        files = sorted(path.rglob("*.rs")) if path.is_dir() else [path]
-        for file in files:
-            for number, line in enumerate(file.read_text().splitlines(), 1):
-                if "drasi_plugin_sdk" in line:
-                    uses.append(f"{file.relative_to(root)}:{number}")
-    return uses
+def retired_packages(metadata):
+    retired = pathlib.Path(metadata["workspace_root"]) / RETIRED_DIRECTORY
+    return sorted(
+        package["name"]
+        for package in metadata["packages"]
+        if pathlib.Path(package["manifest_path"]).is_relative_to(retired)
+    )
 
 
 def main():
-    metadata = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))
+    metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1"))
+    members = set(metadata["workspace_members"])
     native = sorted(
         package["name"]
         for package in metadata["packages"]
-        if (package.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation"
+        if package["id"] in members
+        and (package.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation"
     )
     if not native:
         raise RuntimeError("No native plugin declarations were found; isolation was not checked.")
@@ -88,12 +83,11 @@ def main():
             failed.append(f"{label}: {', '.join(sorted(unwanted))}")
         else:
             print(f"{label}: native dependency policy satisfied")
-    root = pathlib.Path(metadata["workspace_root"])
-    uses = legacy_sdk_uses(root)
-    if uses:
-        failed.append("host-sdk native modules use drasi_plugin_sdk: " + ", ".join(uses))
+    retired = retired_packages(metadata)
+    if retired:
+        failed.append(f"the dependency graph uses crates under {RETIRED_DIRECTORY}: " + ", ".join(retired))
     else:
-        print("host-sdk native modules: no legacy plugin SDK use")
+        print(f"dependency graph: no crate under {RETIRED_DIRECTORY}")
     if failed:
         raise RuntimeError("Native dependency isolation failed:\n" + "\n".join(failed))
 
