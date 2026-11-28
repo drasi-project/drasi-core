@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Shared serde/OpenAPI DTOs for MySQL plugin descriptors.
-//!
-//! Serde types are shared with native plugins; only the `api` feature pulls in
-//! the legacy descriptor's OpenAPI machinery.
+//! Shared serde DTOs for MySQL plugin configuration.
 
 use std::str::FromStr;
 
@@ -28,8 +25,6 @@ use crate::config::SslMode;
 /// Single source of truth for the `ssl_mode` config field shared by the MySQL
 /// source and bootstrap plugin descriptors.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "api", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "api", schema(as = mysql::SslMode))]
 #[serde(rename_all = "snake_case")]
 pub enum SslModeDto {
     Disabled,

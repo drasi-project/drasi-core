@@ -3,14 +3,14 @@
 `drasi-computation-source-mysql` streams MySQL row-based binary logs into a
 ComputationGraph. It is a native plugin (ABI 0.1) with seven factories, each at
 implementation and configuration version `1`. The replication engine lives in
-`drasi-mysql-common` (`native` feature): the owned MySQL protocol and
+`drasi-mysql-common`: the owned MySQL protocol and
 authentication (`mysql_native_password`, `caching_sha2_password`), TLS
 (`native-tls`, including client certificates), the catalog reader, the binlog
 decoder, key and value mapping, bounded transaction assembly, the cursor
 binding, the DDL policy and the worker. The native MySQL bootstrap providers
 and the in-process wrapper in `drasi-source-mysql` use the same engine. None
-depends on `drasi-lib`, and the native build does not compile `mysql_async`
-or rustls.
+depends on `drasi-lib`, and only the stored-procedure sink (`storedproc`
+feature) compiles `mysql_async` and rustls.
 
 Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md).
 

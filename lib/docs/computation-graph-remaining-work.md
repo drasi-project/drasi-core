@@ -2755,7 +2755,7 @@ The MySQL source can take its login from activation credentials, but the bootstr
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small to medium.
 
-The factories are table-driven, the native build has one TLS stack (`mysql_async`/rustls only with the `client` feature) and failures are typed `SourceFailure`s. Some engine functions are still long and hard to review.
+The factories are table-driven, the native build has one TLS stack (`mysql_async`/rustls only with the `storedproc` feature) and failures are typed `SourceFailure`s. Some engine functions are still long and hard to review.
 
 **What remains:** split `Binlog::decode_inner` (about 215 lines) and `prepare_connection` (about 215 lines); replace `RwLock<Option<JoinHandle>>` worker fields with plain owned fields.
 

@@ -14,12 +14,13 @@ standalone file bootstrap and coordinated source snapshots.
 `read_table` streams through a callback and respects early termination; it does
 not collect rows or create a worker. Connection ownership, read transactions,
 limits, cancellation, source replay and query handover belong to its callers.
-The default feature set depends on shared core values and SQLite/data utilities,
-not the query runtime, evaluator or either plugin SDK.
+The crate depends on shared core values, the plugin contracts and SQLite/data
+utilities, not the query runtime, evaluator or the plugin SDK. The optional
+`rest` feature adds the axum REST routes.
 
 ## Shared native engine
 
-The optional `native-runtime` feature supplies the existing bounded native SQL
+The crate supplies the existing bounded native SQL
 handle, isolated transaction command lanes, capture worker, source transaction
 journal and per-consumer progress handling. `native::runtime::SqliteRuntime`
 owns the database worker and retains caller-supplied ownership leases through

@@ -26,7 +26,7 @@ kind = "source-mysql"
 drasi-computation-contracts.workspace = true
 drasi-computation-plugin-sdk.workspace = true
 drasi-core-types.workspace = true
-drasi-mysql-common = { workspace = true, features = ["native"] }
+drasi-mysql-common = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 bytes = "1"
@@ -45,7 +45,7 @@ drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true }
 drasi-lib.workspace = true
-drasi-mysql-common = { workspace = true, features = ["native", "storedproc"] }
+drasi-mysql-common = { workspace = true, features = ["storedproc"] }
 futures-util = "0.3"
 mysql_common = { version = "0.37", features = ["binlog"] }
 shared-tests = { path = "../../../../shared-tests" }

@@ -12,7 +12,6 @@ use std::{
     sync::Arc,
 };
 
-#[cfg(feature = "native-runtime")]
 pub mod native;
 #[cfg(feature = "rest")]
 pub mod rest_api;

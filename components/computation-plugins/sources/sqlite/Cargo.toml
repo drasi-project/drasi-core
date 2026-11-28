@@ -26,7 +26,7 @@ kind = "source-sqlite"
 drasi-computation-contracts.workspace = true
 drasi-computation-plugin-sdk.workspace = true
 drasi-core-types.workspace = true
-drasi-sqlite-common = { workspace = true, features = ["native-runtime", "rest"] }
+drasi-sqlite-common = { workspace = true, features = ["rest"] }
 drasi-computation-network-common = { workspace = true, features = ["listener"] }
 anyhow = "1"
 async-trait = "0.1"

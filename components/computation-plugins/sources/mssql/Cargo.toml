@@ -28,7 +28,7 @@ kind = "source-mssql"
 drasi-computation-contracts.workspace = true
 drasi-computation-plugin-sdk.workspace = true
 drasi-core-types.workspace = true
-drasi-mssql-common = { workspace = true, features = ["native"] }
+drasi-mssql-common = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 bytes = "1"
@@ -40,7 +40,7 @@ log = "0.4"
 
 [dev-dependencies]
 drasi-computation-plugin-sdk = { workspace = true, features = ["test-support"] }
-drasi-mssql-common = { workspace = true, features = ["native", "test-support"] }
+drasi-mssql-common = { workspace = true, features = ["test-support"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "test-util"] }
 
 [lints]

@@ -44,5 +44,5 @@ current for a future authorized run; see
 
 ```sh
 cargo test -p drasi-computation-source-mssql
-cargo test -p drasi-mssql-common --features native,sql
+cargo test -p drasi-mssql-common --features sql
 ```

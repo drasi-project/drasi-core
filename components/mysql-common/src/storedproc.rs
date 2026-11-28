@@ -42,15 +42,10 @@ use handlebars::{
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
-#[cfg(feature = "native")]
 pub mod config;
-#[cfg(feature = "native")]
 pub mod delivery;
-#[cfg(feature = "native")]
 pub mod render;
-#[cfg(feature = "native")]
 pub mod runtime;
-#[cfg(feature = "native")]
 pub mod session;
 
 /// The outcome of rendering a command template.

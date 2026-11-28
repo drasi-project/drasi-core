@@ -28,7 +28,7 @@ kind = "bootstrap-mssql"
 drasi-computation-contracts.workspace = true
 drasi-computation-plugin-sdk.workspace = true
 drasi-core-types.workspace = true
-drasi-mssql-common = { workspace = true, features = ["native"] }
+drasi-mssql-common = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }

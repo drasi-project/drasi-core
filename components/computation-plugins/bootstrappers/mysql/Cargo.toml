@@ -26,7 +26,7 @@ kind = "bootstrap-mysql"
 drasi-computation-contracts.workspace = true
 drasi-computation-plugin-sdk.workspace = true
 drasi-core-types.workspace = true
-drasi-mysql-common = { workspace = true, features = ["native"] }
+drasi-mysql-common = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 bytes = "1"

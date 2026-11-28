@@ -30,13 +30,11 @@ pub mod keys;
 pub mod lsn;
 pub mod types;
 
-#[cfg(any(feature = "native", feature = "sql"))]
 pub mod client;
 
 #[cfg(feature = "sql")]
 pub mod sql;
 
-#[cfg(feature = "native")]
 pub mod native;
 
 // Re-export main types

@@ -57,7 +57,6 @@ pub trait SqliteRestClient: Send + Sync {
     }
 }
 
-#[cfg(feature = "native-runtime")]
 #[async_trait::async_trait]
 impl SqliteRestClient for crate::native::SqliteHandle {
     async fn query(
@@ -325,16 +324,12 @@ async fn reject_after_shutdown(
 
 /// Maps a worker failure: paused or stopping become 503, anything else 500.
 fn failure(state: &RestApiState, error: &anyhow::Error) -> Response {
-    #[cfg(feature = "native-runtime")]
-    {
-        if crate::native::error::is_paused(error) {
-            return retry_later(state.retry_after_secs, "SQLite source is paused");
-        }
-        if crate::native::error::is_stopping(error) {
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
+    if crate::native::error::is_paused(error) {
+        return retry_later(state.retry_after_secs, "SQLite source is paused");
     }
-    let _ = state;
+    if crate::native::error::is_stopping(error) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     log::debug!("SQLite REST request failed: {error:#}");
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
 }

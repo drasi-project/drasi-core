@@ -8,7 +8,7 @@ SQLite's pre-update hook inside the same transaction. A committed transaction
 becomes one output envelope; a rolled-back one produces nothing.
 
 The engine (worker, capture, journal, snapshots, REST routes) lives in
-`drasi-sqlite-common` (feature `native-runtime`, `rest`). This crate adds the
+`drasi-sqlite-common` (feature `rest`). This crate adds the
 four factories, the flat configuration, lifecycle, management, the hardened
 REST listener and the source/bootstrap coordinator.
 
