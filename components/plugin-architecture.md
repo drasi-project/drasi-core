@@ -2,6 +2,13 @@
 
 **Current development architecture.**
 
+> **Status:** the ordinary Source/Reaction plugin family (`drasi-plugin-sdk`,
+> `drasi-ffi-primitives`, ABI 0.19) has been removed. The host loads only the
+> native computation family; any other library fails as an unsupported plugin
+> ABI. The legacy crates are kept for reference in `components/legacy/` and are
+> not built. Sections below that describe the ordinary family, its vtables,
+> callbacks and loader are historical and will be rewritten.
+
 This guide explains which interfaces a component implements, what the host owns,
 and how separately built libraries are loaded. Use matching Core and Server
 sources when developing this branch; an arbitrary released plugin is not

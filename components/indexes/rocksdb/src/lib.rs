@@ -75,8 +75,6 @@ pub(crate) fn bound_write_buffer_history(opts: &mut rocksdb::Options) {
 mod budget_monitor;
 mod cf_options;
 pub mod checkpoint;
-#[cfg(feature = "plugin-descriptor")]
-mod descriptor;
 pub mod element_index;
 pub mod future_queue;
 pub mod live_results;
@@ -105,9 +103,6 @@ pub use options::RocksIndexOptions;
 pub use outbox::RocksDbOutboxWriter;
 pub use plugin::open_unified_db;
 pub use plugin::RocksDbIndexProvider;
-
-#[cfg(feature = "plugin-descriptor")]
-pub use descriptor::{RocksDbIndexConfigDto, RocksDbIndexDescriptor};
 
 // Re-export session types
 pub use session_state::RocksDbSessionControl;

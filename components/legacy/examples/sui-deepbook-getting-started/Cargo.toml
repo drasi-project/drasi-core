@@ -11,8 +11,8 @@ description = "DrasiLib getting-started example for Sui DeepBook source"
 drasi-host-sdk = { path = "../../../../components/host-sdk" }
 drasi-computation-transformer-query = { path = "../../../../components/computation-plugins/transformers/query" }
 drasi-lib = { path = "../../../../lib" }
-drasi-source-sui-deepbook = { path = "../../../../components/sources/sui-deepbook" }
-drasi-reaction-sse = { path = "../../../../components/reactions/sse" }
+drasi-source-sui-deepbook = { path = "../../sources/sui-deepbook" }
+drasi-reaction-sse = { path = "../../reactions/sse" }
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"
 env_logger = "0.11"

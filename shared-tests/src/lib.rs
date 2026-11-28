@@ -17,8 +17,6 @@ use drasi_core::query::QueryBuilder;
 
 pub mod fixture_attribution;
 pub mod index;
-pub mod mock_source;
-pub mod recovery_test_helpers;
 pub mod redis_helpers;
 pub mod sequence_counter;
 pub mod temporal_retrieval;

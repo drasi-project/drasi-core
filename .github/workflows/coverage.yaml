@@ -113,13 +113,9 @@ jobs:
           export DRASI_INSTANCE_HOST_FIXTURE="$DRASI_NATIVE_PLUGIN_DIR/examples/libinstance_host_fixture.so"
           test -s "$DRASI_INSTANCE_HOST_FIXTURE"
           cargo llvm-cov clean --profraw-only
-          # Retired-family plugin crates still build but are no longer tested.
-          read -r -a retired_plugin_excludes <<< "$(python3 ci/retired_plugin_crates.py --exclude-args)"
           cargo llvm-cov --locked --workspace \
             --exclude drasi-host-sdk \
-            "${retired_plugin_excludes[@]}" \
             --exclude drasi-index-rocksdb --exclude drasi-index-garnet \
-            --exclude drasi-ffi-primitives --exclude drasi-plugin-sdk \
             --exclude drasi-mssql-common \
             --exclude xtask --exclude query-perf --exclude query-example \
             --features drasi-lib/computation-rocksdb-tests,lib-integration-tests/garnet-tests \
@@ -229,7 +225,6 @@ jobs:
           done <<< "$native_packages"
           cargo llvm-cov clean --profraw-only
           cargo llvm-cov --locked \
-            -p drasi-plugin-sdk \
             "${native_package_args[@]}" \
             --no-report
           cargo llvm-cov --locked --no-report -p drasi-host-sdk \

@@ -1,7 +1,7 @@
 # Native mock source: design
 
 `drasi.standard/mock` generates synthetic graph changes for tests, demos and
-examples. It reproduces the data of `drasi-source-mock` (`components/sources/mock`)
+examples. It reproduces the data of `drasi-source-mock` (`components/legacy/sources/mock`)
 on the native ComputationGraph SDK, so graphs and system tests that used the
 mock can move to native plugins. The same library exports the paired
 `drasi.standard/mock-bootstrap` provider.

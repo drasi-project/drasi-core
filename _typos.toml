@@ -10,7 +10,8 @@ extend-exclude = [
     "test-data/",
     "dump.rdb",
     "components/host-sdk/src/registry/cosign.rs",
-    "components/reactions/dashboard/static/",
+    # Reference material outside the build and CI.
+    "components/legacy/",
 ]
 
 [default.extend-words]

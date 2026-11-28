@@ -50,8 +50,6 @@ ordered-float = "3.7.0"
 tracing = "0.1.37"
 prost = "0.12.3"
 chrono = "0.4"
-drasi-plugin-sdk = { workspace = true, optional = true }
-utoipa = { workspace = true, optional = true }
 anyhow = { version = "1.0", optional = true }
 drasi-computation-plugin-sdk = { workspace = true, features = ["indexes"], optional = true }
 drasi-computation-contracts = { workspace = true, optional = true }
@@ -63,11 +61,6 @@ computation = [
   "dep:drasi-computation-contracts",
   "dep:anyhow",
 ]
-
-# Enables the plugin descriptor + configuration DTO (env-var/secret resolution,
-# OpenAPI schema) so this backend can be driven by the Drasi plugin pipeline.
-# Off by default to keep core-only embedders lean.
-plugin-descriptor = ["dep:drasi-plugin-sdk", "dep:utoipa", "dep:anyhow"]
 
 [dev-dependencies]
 drasi-query-cypher.workspace = true

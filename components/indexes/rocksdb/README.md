@@ -42,8 +42,8 @@ survives losing the storage itself.
 
 ```sh
 c++ --version
-cargo test -p drasi-index-rocksdb --features plugin-descriptor
-cargo clippy -p drasi-index-rocksdb --all-targets --features plugin-descriptor -- -D warnings
+cargo test -p drasi-index-rocksdb --features computation
+cargo clippy -p drasi-index-rocksdb --all-targets --features computation -- -D warnings
 ```
 
 The existing workspace test job includes the RocksDB index tests. The downstream

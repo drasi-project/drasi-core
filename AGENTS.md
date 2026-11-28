@@ -8,7 +8,7 @@ Crates publish to crates.io and are consumed by downstream repos (e.g. drasi-pla
 - core-types/ - shared graph/result values and provider descriptions, without an evaluator or query parser
 - components/computation-contracts/ - shared messages, encodings and service data for native (ComputationGraph) plugins; lib/ owns the graph and its storage
 - lib/ - drasi-lib, the embedded runtime (sources -> continuous queries -> reactions, in-process)
-- components/ - plugins (sources, bootstrappers, reactions, indexes, and native ComputationGraph plugins under computation-plugins/), SDKs, shared *-common libraries, and the FFI backbone
+- components/ - plugins (native ComputationGraph plugins under computation-plugins/, indexes), the plugin ABI, contracts and SDK, host-sdk, and shared *-common libraries; components/legacy/ keeps the retired legacy plugin crates for reference only (not workspace members, not built or tested, never depended on)
 - shared-tests/ - cross-crate conformance suite; middleware/ - change-stream transforms; examples/ - runnable demos
 - .github/ - CI plus gh-aw agentic workflows; xtask/ - build/publish tooling that CI drives
 - Deeper AGENTS.md files (core/, lib/, components/, shared-tests/, examples/) own their subtree's rules - read them before working there
@@ -22,7 +22,7 @@ Crates publish to crates.io and are consumed by downstream repos (e.g. drasi-pla
 - Container tests are ignored by default and discovered by `.github/workflows/test-integration.yml`. Local runs need a Docker-compatible daemon; this workspace uses Podman. SQL Server and prepared cross-OS peers require their documented explicit configuration.
 - Keep the root `Cargo.lock` tracked and use `--locked` for reproducible builds and tests.
 - Commits are signed off: `git commit -s` (DCO)
-- CI additionally gates PRs on: a typos check, cargo-audit, cargo-deny, FFI layout tests, and coverage
+- CI additionally gates PRs on: a typos check, cargo-audit, cargo-deny, cross-platform Host SDK plugin tests, and coverage
 
 ## Rules automation depends on
 - PRs are squash-merged and the PR title is parsed as a conventional commit by release-plz/git-cliff for version bumps and changelogs - pre-1.0, `fix:`/`feat:` bump the patch version and `feat!:` the minor

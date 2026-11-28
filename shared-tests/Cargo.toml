@@ -35,11 +35,7 @@ uuid = { version = "1.0", features = ["v4"] }
 redis = { version = "0.27", features = ["tokio-comp"] }
 testcontainers = { version = "0.27", features = ["watchdog"] }
 testcontainers-modules = { version = "0.15", features = ["redis"] }
-# For test utilities that need to create test sources/queries
-drasi-lib.workspace = true
 drasi-core-types.workspace = true
-drasi-host-sdk.workspace = true
-drasi-computation-transformer-query = { path = "../components/computation-plugins/transformers/query" }
 
 [dev-dependencies]
 serial_test = "3.0"

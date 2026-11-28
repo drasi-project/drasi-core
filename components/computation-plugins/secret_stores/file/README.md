@@ -22,4 +22,4 @@ environment (`env:NAME`, `env-json:NAME`), for example
 for a host instance.
 
 This ports the legacy `drasi-secret-store-file` plugin
-(`components/secret_stores/file`).
+(`components/legacy/secret_stores/file`).

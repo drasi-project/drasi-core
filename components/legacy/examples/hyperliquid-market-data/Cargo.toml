@@ -11,8 +11,8 @@ description = "DrasiLib example streaming Hyperliquid market data"
 drasi-host-sdk = { path = "../../../../components/host-sdk" }
 drasi-computation-transformer-query = { path = "../../../../components/computation-plugins/transformers/query" }
 drasi-lib = { path = "../../../../lib" }
-drasi-source-hyperliquid = { path = "../../../../components/sources/hyperliquid" }
-drasi-reaction-log = { path = "../../../../components/reactions/log" }
+drasi-source-hyperliquid = { path = "../../sources/hyperliquid" }
+drasi-reaction-log = { path = "../../reactions/log" }
 
 anyhow = "1.0"
 tokio = { version = "1.6", features = ["full"] }

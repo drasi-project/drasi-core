@@ -16,7 +16,7 @@
 //!
 //! Defines the [`WalProvider`] trait for durable event logging used by
 //! transient sources (HTTP, gRPC, etc.) for crash recovery. External crates
-//! (e.g., `drasi-wal-redb`) provide concrete implementations.
+//! provide concrete implementations.
 
 mod config;
 mod error;

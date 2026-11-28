@@ -12,9 +12,9 @@ description = "HERE Traffic real-time dashboard example"
 drasi-host-sdk = { path = "../../../../components/host-sdk" }
 drasi-computation-transformer-query = { path = "../../../../components/computation-plugins/transformers/query" }
 drasi-lib = { path = "../../../../lib" }
-drasi-source-here-traffic = { path = "../../../../components/sources/here-traffic" }
-drasi-bootstrap-here-traffic = { path = "../../../../components/bootstrappers/here-traffic" }
-drasi-reaction-application = { path = "../../../../components/reactions/application" }
+drasi-source-here-traffic = { path = "../../sources/here-traffic" }
+drasi-bootstrap-here-traffic = { path = "../../bootstrappers/here-traffic" }
+drasi-reaction-application = { path = "../../reactions/application" }
 
 tokio = { version = "1", features = ["full"] }
 anyhow = "1"

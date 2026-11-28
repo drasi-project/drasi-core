@@ -118,8 +118,6 @@ serial_test = "3.0"
 pretty_assertions = "1.4"
 test-case = "3.3"
 drasi-index-rocksdb = { path = "../components/indexes/rocksdb", features = ["computation"] }
-drasi-wal-redb = { path = "../components/wals/redb" }
-drasi-state-store-redb = { path = "../components/state_stores/redb" }
 drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json", "promote", "relabel", "unwind"] }
 # Integration tests run queries through the query plugin, loaded statically.
 drasi-host-sdk = { workspace = true }

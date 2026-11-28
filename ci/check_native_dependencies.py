@@ -49,14 +49,10 @@ def dependency_selections(native):
     yield "drasi-computation-plugin-sdk", ["otel-context"]
 
 
-# Host SDK modules serving native plugins; the legacy descriptor loader is the
-# only remaining user of the legacy plugin SDK.
+# The Host SDK loads only the computation plugin family; none of it may use the
+# retired plugin SDK.
 HOST_NATIVE_MODULES = [
-    "components/host-sdk/src/computation",
-    "components/host-sdk/src/management",
-    "components/host-sdk/src/registry",
-    "components/host-sdk/src/management.rs",
-    "components/host-sdk/src/abi_families.rs",
+    "components/host-sdk/src",
 ]
 
 

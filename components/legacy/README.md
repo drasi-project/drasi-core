@@ -1,15 +1,39 @@
 # Legacy reference material
 
-Code kept for reference only. Nothing here is a workspace member, nothing is
-built or tested by CI, and nothing here is maintained.
+Code kept for reference only. Nothing here is a workspace member (the
+workspace excludes `components/legacy`), nothing is built or tested by CI, and
+nothing here is maintained. No code outside this folder may depend on it. The
+crates keep their manifests as they were, with `workspace = true` and relative
+path dependencies, so they do not build here. Git history has every file.
+
+The legacy plugin model these crates implement (the descriptor plugin ABI 0.19,
+`drasi-plugin-sdk` and `drasi-ffi-primitives`) has been removed from the code
+base. Its replacement is the computation plugin model
+(`components/computation-plugin-abi`, `components/computation-plugin-sdk`) and
+the plugins under `components/computation-plugins`. When a family here is ported
+to the plugin model, write the plugin there and delete the copy here.
+
+| Folder | Contents |
+|---|---|
+| `sources/` | Legacy source plugins, the normative source developer guide (`README.md`) and source documentation standards |
+| `reactions/` | Legacy reaction plugins, the reaction developer guide and their shared test support |
+| `bootstrappers/` | Legacy bootstrap provider plugins and their guide |
+| `identity/` | Legacy identity provider plugins (AWS, Azure, test fixture) |
+| `secret_stores/` | Legacy secret store plugins (Azure Key Vault, file, keyring) |
+| `state_stores/` | The redb state store |
+| `wals/` | The redb write-ahead log |
+| `plugin-sdk/` | The legacy plugin SDK (`drasi-plugin-sdk`) |
+| `ffi-primitives/` | The legacy FFI primitives (`drasi-ffi-primitives`) |
+| `common/` | `oracle-common`, `neo4j-common` and `kubernetes-common`, used only by legacy plugins |
+| `examples/` | Legacy-only DrasiLib examples, see below |
 
 ## examples
 
 Standalone DrasiLib examples whose purpose is a legacy-only component family
 with no plugin port yet. They used the legacy `with_source`/`with_reaction`
 APIs and legacy source, reaction and bootstrap crates. They were moved from
-`examples/lib/` and their path dependencies were adjusted to this location;
-they do not build against the current DrasiLib API.
+`examples/lib/` and their path dependencies point at the legacy crates in this
+folder; they do not build against the current DrasiLib API.
 
 | Example | Legacy component it demonstrates |
 |---|---|

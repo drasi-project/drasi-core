@@ -16,4 +16,4 @@ or dynamically (build with `--features dynamic-plugin`). It is not published.
 The exported `drasi_test_identity_get_credentials_calls` and
 `drasi_test_identity_reset` functions count requests across all providers of
 the library. This ports the legacy `drasi-identity-test` fixture
-(`components/identity/test-fixture`).
+(`components/legacy/identity/test-fixture`).

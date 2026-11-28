@@ -48,16 +48,14 @@
 //! # }
 //! ```
 //!
-//! ## With an external plugin
+//! ## With an external provider
 //! ```no_run
-//! use drasi_state_store_redb::RedbStateStoreProvider;
-//! use drasi_lib::DrasiLib;
+//! use drasi_lib::{DrasiLib, StateStoreProvider};
 //! use std::sync::Arc;
 //!
-//! # async fn example() -> anyhow::Result<()> {
-//! let state_store = RedbStateStoreProvider::new("/data/state.redb")?;
+//! # async fn example(state_store: Arc<dyn StateStoreProvider>) -> anyhow::Result<()> {
 //! let drasi = DrasiLib::builder()
-//!     .with_state_store_provider(Arc::new(state_store))
+//!     .with_state_store_provider(state_store)
 //!     .build().await?;
 //! # drasi.shutdown().await?;
 //! # Ok(())

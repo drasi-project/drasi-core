@@ -2,7 +2,7 @@
 
 This module defines the `IdentityProvider` trait and includes a built-in `PasswordIdentityProvider` for static username/password authentication.
 
-For cloud-native identity providers (Azure Entra ID, AWS IAM), see [`components/identity/`](../../../components/identity/).
+For cloud-native identity providers (Azure Entra ID, AWS IAM), see [`components/legacy/identity/`](../../../components/legacy/identity/) (legacy, reference only).
 
 ## IdentityProvider Trait
 
@@ -68,4 +68,4 @@ let reaction = PostgresStoredProcReaction::builder("my-reaction")
 
 ## Security Note
 
-`PasswordIdentityProvider` returns the same credentials on every call. Use it for development and testing. For production, use a cloud identity provider from [`components/identity/`](../../../components/identity/) instead.
+`PasswordIdentityProvider` returns the same credentials on every call. Use it for development and testing. For production, use a cloud identity provider from [`components/legacy/identity/`](../../../components/legacy/identity/) (legacy, reference only) instead.

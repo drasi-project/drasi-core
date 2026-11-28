@@ -25,9 +25,9 @@ description = "DrasiLib example for Cloudflare Radar source"
 drasi-host-sdk = { path = "../../../../components/host-sdk" }
 drasi-computation-transformer-query = { path = "../../../../components/computation-plugins/transformers/query" }
 drasi-lib = { path = "../../../../lib" }
-drasi-source-cloudflare-radar = { path = "../../../../components/sources/cloudflare-radar" }
-drasi-bootstrap-cloudflare-radar = { path = "../../../../components/bootstrappers/cloudflare-radar" }
-drasi-reaction-log = { path = "../../../../components/reactions/log" }
+drasi-source-cloudflare-radar = { path = "../../sources/cloudflare-radar" }
+drasi-bootstrap-cloudflare-radar = { path = "../../bootstrappers/cloudflare-radar" }
+drasi-reaction-log = { path = "../../reactions/log" }
 
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"

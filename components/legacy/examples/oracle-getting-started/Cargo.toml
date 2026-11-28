@@ -12,7 +12,7 @@ drasi-computation-transformer-query = { path = "../../../../components/computati
 anyhow = "1.0"
 chrono = { version = "0.4", features = ["serde"] }
 drasi-lib = { path = "../../../../lib" }
-drasi-bootstrap-oracle = { path = "../../../../components/bootstrappers/oracle" }
-drasi-source-oracle = { path = "../../../../components/sources/oracle" }
-drasi-reaction-log = { path = "../../../../components/reactions/log" }
+drasi-bootstrap-oracle = { path = "../../bootstrappers/oracle" }
+drasi-source-oracle = { path = "../../sources/oracle" }
+drasi-reaction-log = { path = "../../reactions/log" }
 tokio = { version = "1.0", features = ["full"] }

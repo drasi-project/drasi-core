@@ -474,33 +474,8 @@ fn main() {
     }
 }
 
-/// Plugin crate directories (under `components/`) of the retired plugin
-/// family, as in `ci/retired_plugin_crates.py`: the crates still build, but
-/// their tests no longer run.
-const RETIRED_PLUGIN_DIRECTORIES: &[&str] = &[
-    "sources",
-    "reactions",
-    "bootstrappers",
-    "identity",
-    "secret_stores",
-    "state_stores",
-    "wals",
-    "kubernetes-common",
-    "neo4j-common",
-    "oracle-common",
-];
-
-/// Workspace packages whose integration tests run, with their directories.
 fn integration_test_packages(metadata: CargoMetadata) -> impl Iterator<Item = (String, PathBuf)> {
-    let components = metadata.workspace_root.join("components");
-    metadata.packages.into_iter().filter_map(move |package| {
-        if RETIRED_PLUGIN_DIRECTORIES.iter().any(|directory| {
-            package
-                .manifest_path
-                .starts_with(components.join(directory))
-        }) {
-            return None;
-        }
+    metadata.packages.into_iter().filter_map(|package| {
         let dir = package.manifest_path.parent()?.to_path_buf();
         Some((package.name, dir))
     })
@@ -1885,15 +1860,6 @@ mod tests {
 
         assert!(!keys.contains(&("drasi-host-sdk".into(), "native_mssql_components".into())));
         assert!(!keys.contains(&("drasi-instance-host".into(), "processes".into())));
-        assert!(!keys
-            .iter()
-            .any(|(package, test)| package.contains("storedproc") && test == "recovery_e2e"));
-        // Retired-family plugin crates keep container tests that no longer run.
-        assert!(!keys.iter().any(|(package, _)| {
-            ["drasi-source-", "drasi-reaction-", "drasi-bootstrap-"]
-                .iter()
-                .any(|prefix| package.starts_with(prefix))
-        }));
 
         let mysql = jobs
             .iter()

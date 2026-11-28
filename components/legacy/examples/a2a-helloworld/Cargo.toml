@@ -26,10 +26,10 @@ description = "DrasiLib example that activates the A2A Hello World agent from qu
 drasi-host-sdk = { path = "../../../../components/host-sdk" }
 drasi-computation-transformer-query = { path = "../../../../components/computation-plugins/transformers/query" }
 drasi-lib = { path = "../../../../lib" }
-drasi-source-http = { path = "../../../../components/sources/http" }
-drasi-reaction-log = { path = "../../../../components/reactions/log" }
-drasi-reaction-a2a = { path = "../../../../components/reactions/a2a" }
-drasi-state-store-redb = { path = "../../../../components/state_stores/redb" }
+drasi-source-http = { path = "../../sources/http" }
+drasi-reaction-log = { path = "../../reactions/log" }
+drasi-reaction-a2a = { path = "../../reactions/a2a" }
+drasi-state-store-redb = { path = "../../state_stores/redb" }
 
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"

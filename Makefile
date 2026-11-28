@@ -79,14 +79,11 @@ NATIVE_MSSQL_PACKAGES := drasi-computation-source-mssql \
                         drasi-computation-sink-storedproc-mssql
 NATIVE_SQLITE_PACKAGES := drasi-computation-bootstrap-sqlite drasi-computation-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
-# Plugin crates of the retired plugin family: they still build while other
-# crates link them, but their own tests no longer run (ci/retired_plugin_crates.py).
-RETIRED_PLUGIN_EXCLUDES = $(shell python3 ci/retired_plugin_crates.py --exclude-args)
 
 test:
 	cargo test --locked -p drasi-core-types -p drasi-computation-contracts -p drasi-computation-plugin-abi -p drasi-computation-plugin-sdk --lib
 	$(MAKE) build-test-plugins
-	cargo test --locked --workspace --exclude drasi-host-sdk $(RETIRED_PLUGIN_EXCLUDES) --no-fail-fast -- --test-threads=1
+	cargo test --locked --workspace --exclude drasi-host-sdk --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test native_query_observability -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency -- --test-threads=1
