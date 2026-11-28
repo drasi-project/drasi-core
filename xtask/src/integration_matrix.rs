@@ -241,9 +241,7 @@ fn uses_containers(src: &str) -> bool {
 }
 
 fn needs_cdylib_plugins(src: &str) -> bool {
-    src.contains("load_plugin_from_path")
-        || src.contains("ffi_plugin_exists")
-        || src.contains("computation::load(")
+    src.contains("load_plugin_from_path") || src.contains("computation::load(")
 }
 
 #[cfg(test)]
@@ -362,10 +360,9 @@ async fn oracle() {}
             "tests/integration_test.rs",
             r#"
 use testcontainers::runners::AsyncRunner;
-fn ffi_plugin_exists(crate_name: &str) -> bool { false }
 #[tokio::test]
 #[ignore]
-async fn ffi() {
+async fn plugins() {
     let _ = load_plugin_from_path;
 }
 "#,

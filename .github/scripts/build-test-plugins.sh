@@ -32,20 +32,7 @@ build_dir="$target_dir/debug"
 plugin_dir="$build_dir/plugins"
 mkdir -p "$plugin_dir/examples"
 
-# Earlier-ABI plugin libraries that host-sdk's loader tests still load
-# (integration_test, bootstrap_ffi_test, initialization_failure,
-# secret_store_integration_test, ffi_layout_mismatch_test). They go with that
-# loader; no other plugin of their family is built.
-plugins=(
-    drasi-source-mock
-    drasi-source-http
-    drasi-reaction-log
-    drasi-reaction-sse
-    drasi-reaction-snapshot-test
-    drasi-identity-test
-    drasi-bootstrap-scriptfile
-    drasi-secret-store-file
-)
+plugins=()
 while IFS= read -r plugin; do
     plugins+=("$plugin")
 done <<< "$native_plugins"
@@ -63,11 +50,7 @@ stage() {
 # Stage each library immediately: later Cargo invocations can rebuild the same
 # output filename without its dynamic-plugin feature.
 for plugin in "${plugins[@]}"; do
-    if [[ "$plugin" == "drasi-reaction-snapshot-test" ]]; then
-        cargo build --locked --lib -p "$plugin"
-    else
-        cargo build --locked --lib -p "$plugin" --features "$plugin/dynamic-plugin"
-    fi
+    cargo build --locked --lib -p "$plugin" --features "$plugin/dynamic-plugin"
     artifact="${prefix}${plugin//-/_}.${ext}"
     stage "$build_dir/$artifact" "$plugin_dir/$artifact"
 done

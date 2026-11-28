@@ -13651,7 +13651,6 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "drasi-computation-plugin-abi",
- "drasi-ffi-primitives",
  "oci-client",
  "oci-spec 0.8.4",
  "proc-macro2",

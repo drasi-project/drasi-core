@@ -327,11 +327,6 @@ jobs:
           # We don't use them, so remove before updating.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/azure-cli.list /etc/apt/sources.list.d/azure-cli.sources 2>/dev/null || true
           sudo apt-get update
-          # The Kafka plugins bundle a minimal static librdkafka. On every Linux
-          # target the build now forces WITH_CURL/SSL=0 (cross targets via their
-          # Docker toolchain fragments and the manylinux -gnu build use
-          # CMAKE_TOOLCHAIN_FILE=ci/cmake/librdkafka-features.cmake, so no host
-          # curl/openssl is needed.
           sudo apt-get install -y jq libjq-dev protobuf-compiler cmake
 
       - name: Install system dependencies (macOS)

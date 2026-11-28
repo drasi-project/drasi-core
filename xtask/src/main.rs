@@ -62,8 +62,9 @@ struct DiscoveryResult {
     build_batches: Vec<Vec<String>>,
     target_directory: PathBuf,
     workspace_root: PathBuf,
-    sdk_version: String,
-    computation_sdk_version: Option<String>,
+    /// `drasi-computation-plugin-sdk` package version; `None` when no plugin
+    /// is discovered.
+    sdk_version: Option<String>,
     core_version: String,
     lib_version: String,
 }
@@ -72,8 +73,8 @@ struct PluginInfo {
     package: Package,
     plugin_type: String,
     kind: String,
-    abi_family: Option<String>,
-    abi_version: Option<String>,
+    /// Declared ABI version; the built binary must agree with it.
+    abi_version: String,
 }
 
 /// Metadata JSON written alongside each built plugin binary for OCI publishing.
@@ -86,7 +87,7 @@ struct PluginArtifactMetadata {
     version: String,
     /// SDK Cargo package version (never an ABI).
     sdk_version: String,
-    /// Declared ABI family (`ordinary` or `computation`); required.
+    /// Declared ABI family (`computation`); required.
     abi_family: String,
     /// ABI version read from the binary's family marker; required.
     abi_version: String,
@@ -141,8 +142,7 @@ fn dynamic_plugin_info(package: Package) -> Result<Option<PluginInfo>, String> {
             package,
             plugin_type: "computation".into(),
             kind: declaration.kind,
-            abi_family: Some(declaration.abi_family),
-            abi_version: Some(declaration.abi_version),
+            abi_version: declaration.abi_version,
         }));
     }
     // Packages without a plugin declaration are not built or published as
@@ -211,12 +211,6 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
     let sdk_version = metadata
         .packages
         .iter()
-        .find(|p| p.name == "drasi-plugin-sdk")
-        .map(|p| p.version.clone())
-        .unwrap_or_else(|| "unknown".to_string());
-    let computation_sdk_version = metadata
-        .packages
-        .iter()
         .find(|p| p.name == "drasi-computation-plugin-sdk")
         .map(|p| p.version.clone());
     let core_version = metadata
@@ -244,8 +238,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
             }
         })
         .collect();
-    if computation_sdk_version.is_none() && plugins.iter().any(|plugin| plugin.abi_family.is_some())
-    {
+    if sdk_version.is_none() && !plugins.is_empty() {
         eprintln!("Computation plugins require drasi-computation-plugin-sdk in the Cargo dependency graph");
         std::process::exit(1);
     }
@@ -261,7 +254,6 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
         target_directory: metadata.target_directory,
         workspace_root: metadata.workspace_root,
         sdk_version,
-        computation_sdk_version,
         core_version,
         lib_version,
     }
@@ -529,7 +521,9 @@ fn list_plugins() {
     println!("Dynamic plugins ({}):", result.plugins.len());
     println!(
         "  SDK: {}, Core: {}, Lib: {}",
-        result.sdk_version, result.core_version, result.lib_version
+        result.sdk_version.as_deref().unwrap_or("unknown"),
+        result.core_version,
+        result.lib_version
     );
     println!();
     for p in &result.plugins {
@@ -609,49 +603,14 @@ struct PluginBuildOptions<'a> {
     jobs: usize,
 }
 
-fn has_required_rustls_crypto_provider(
-    plugin: &Path,
-    abi_family: Option<&str>,
-) -> std::io::Result<bool> {
-    let binary = fs::read(plugin)?;
-    // The marker belongs to the legacy SDK, not the independent native ABI.
-    Ok(abi_family == Some("computation")
-        || binary
-            .windows(drasi_ffi_primitives::RUSTLS_RING_PROVIDER_MARKER.len())
-            .any(|window| window == drasi_ffi_primitives::RUSTLS_RING_PROVIDER_MARKER))
-}
-
-const ORDINARY_ABI_FAMILY: &str = "ordinary";
 const COMPUTATION_ABI_FAMILY: &str = "computation";
 
-fn abi_marker_prefix(family: &str) -> Option<&'static [u8]> {
-    match family {
-        ORDINARY_ABI_FAMILY => Some(drasi_ffi_primitives::PLUGIN_ABI_VERSION_MARKER_PREFIX),
-        COMPUTATION_ABI_FAMILY => Some(drasi_computation_plugin_abi::ABI_VERSION_MARKER_PREFIX),
-        _ => None,
-    }
-}
-
-/// Read the ABI that `binary` itself declares for `family`, without loading it.
-/// The binary must carry exactly one marker of that family, no marker of the
-/// other family, and a valid semantic version.
-fn plugin_binary_abi_version<'a>(family: &str, binary: &'a [u8]) -> Result<&'a str, String> {
-    let prefix =
-        abi_marker_prefix(family).ok_or_else(|| format!("unsupported ABI family {family:?}"))?;
-    let version = drasi_ffi_primitives::read_abi_version_marker(binary, prefix)
-        .map_err(|error| format!("{family} binary: {error}"))?;
-    for other in [ORDINARY_ABI_FAMILY, COMPUTATION_ABI_FAMILY] {
-        let other_prefix = abi_marker_prefix(other).expect("known family");
-        if other != family
-            && binary
-                .windows(other_prefix.len())
-                .any(|window| window == other_prefix)
-        {
-            return Err(format!(
-                "{family} binary also declares the {other} ABI family"
-            ));
-        }
-    }
+/// Read the ABI that `binary` itself declares, without loading it. The binary
+/// must carry exactly one plugin ABI marker with a valid semantic version; any
+/// other binary is an unsupported plugin ABI.
+fn plugin_binary_abi_version(binary: &[u8]) -> Result<&str, String> {
+    let version = drasi_computation_plugin_abi::read_abi_version_marker(binary)
+        .map_err(|error| format!("unsupported plugin ABI: {error}"))?;
     semver::Version::parse(version)
         .map_err(|error| format!("invalid plugin ABI version {version:?}: {error}"))?;
     Ok(version)
@@ -659,18 +618,14 @@ fn plugin_binary_abi_version<'a>(family: &str, binary: &'a [u8]) -> Result<&'a s
 
 /// The ABI to publish for a freshly built plugin: the binary's own marker, which
 /// must equal the package's Cargo `abi-version` declaration when it has one.
-fn built_plugin_abi_version(
-    family: &str,
-    declared: Option<&str>,
-    binary: &[u8],
-) -> Result<String, String> {
-    let binary_abi = plugin_binary_abi_version(family, binary)?;
-    match declared {
-        Some(declared) if declared != binary_abi => Err(format!(
+fn built_plugin_abi_version(declared: &str, binary: &[u8]) -> Result<String, String> {
+    let binary_abi = plugin_binary_abi_version(binary)?;
+    if declared != binary_abi {
+        return Err(format!(
             "declared abi-version {declared} disagrees with binary ABI {binary_abi}"
-        )),
-        _ => Ok(binary_abi.to_string()),
+        ));
     }
+    Ok(binary_abi.to_string())
 }
 
 /// Publication preflight: the metadata must state exactly what the binary declares.
@@ -678,14 +633,20 @@ fn validate_plugin_artifact(
     metadata: &PluginArtifactMetadata,
     binary: &[u8],
 ) -> Result<(), String> {
-    let binary_abi = plugin_binary_abi_version(&metadata.abi_family, binary)?;
+    if metadata.abi_family != COMPUTATION_ABI_FAMILY {
+        return Err(format!(
+            "unsupported plugin ABI family {}",
+            metadata.abi_family
+        ));
+    }
+    let binary_abi = plugin_binary_abi_version(binary)?;
     if metadata.abi_version != binary_abi {
         return Err(format!(
             "ABI metadata disagrees with binary: metadata={}, binary={binary_abi}",
             metadata.abi_version
         ));
     }
-    if (metadata.abi_family == COMPUTATION_ABI_FAMILY) != (metadata.plugin_type == "computation") {
+    if metadata.plugin_type != "computation" {
         return Err(format!(
             "plugin type {} does not belong to the {} ABI family",
             metadata.plugin_type, metadata.abi_family
@@ -842,7 +803,6 @@ fn build_plugins(args: &[String]) {
 
     let lib_ext = plugin_lib_ext(target.as_deref());
     let mut missing_binaries = Vec::new();
-    let mut plugins_without_rustls_provider = Vec::new();
     let mut plugins_with_invalid_abi = Vec::new();
 
     for info in &result.plugins {
@@ -860,21 +820,6 @@ fn build_plugins(args: &[String]) {
             if let Err(e) = fs::remove_file(&src) {
                 eprintln!("Failed to remove {lib_name} after copying to plugins/: {e}");
             }
-            match has_required_rustls_crypto_provider(&dst, info.abi_family.as_deref()) {
-                Ok(true) => {}
-                Ok(false) => {
-                    eprintln!(
-                        "ERROR: {lib_name} does not declare the required Rustls crypto provider"
-                    );
-                    plugins_without_rustls_provider.push(name.clone());
-                }
-                Err(e) => {
-                    eprintln!(
-                        "ERROR: failed to inspect {lib_name} for the Rustls crypto provider: {e}"
-                    );
-                    plugins_without_rustls_provider.push(name.clone());
-                }
-            }
         } else {
             eprintln!(
                 "ERROR: expected cdylib not found after build: {}",
@@ -884,25 +829,19 @@ fn build_plugins(args: &[String]) {
             continue;
         }
 
-        // The published ABI is what the binary declares; a native plugin's
-        // Cargo declaration must agree with the ABI it was actually built against.
-        let abi_family = info
-            .abi_family
-            .clone()
-            .unwrap_or_else(|| ORDINARY_ABI_FAMILY.to_string());
-        let abi_version =
-            match fs::read(&dst)
-                .map_err(|error| error.to_string())
-                .and_then(|binary| {
-                    built_plugin_abi_version(&abi_family, info.abi_version.as_deref(), &binary)
-                }) {
-                Ok(version) => version,
-                Err(error) => {
-                    eprintln!("ERROR: invalid ABI in {lib_name}: {error}");
-                    plugins_with_invalid_abi.push(name.clone());
-                    continue;
-                }
-            };
+        // The published ABI is what the binary declares; the plugin's Cargo
+        // declaration must agree with the ABI it was actually built against.
+        let abi_version = match fs::read(&dst)
+            .map_err(|error| error.to_string())
+            .and_then(|binary| built_plugin_abi_version(&info.abi_version, &binary))
+        {
+            Ok(version) => version,
+            Err(error) => {
+                eprintln!("ERROR: invalid ABI in {lib_name}: {error}");
+                plugins_with_invalid_abi.push(name.clone());
+                continue;
+            }
+        };
 
         // Generate metadata.json alongside the plugin binary
         let metadata = PluginArtifactMetadata {
@@ -910,20 +849,13 @@ fn build_plugins(args: &[String]) {
             kind: info.kind.clone(),
             plugin_type: info.plugin_type.clone(),
             version: info.package.version.clone(),
-            sdk_version: if info.abi_family.is_some() {
-                result
-                    .computation_sdk_version
-                    .clone()
-                    .expect("native SDK checked during discovery")
-            } else {
-                result.sdk_version.clone()
-            },
-            abi_family,
+            sdk_version: result
+                .sdk_version
+                .clone()
+                .expect("plugin SDK checked during discovery"),
+            abi_family: COMPUTATION_ABI_FAMILY.to_string(),
             abi_version,
-            filename: info
-                .abi_family
-                .as_ref()
-                .map(|_| format!("{lib_name}.{lib_ext}")),
+            filename: Some(format!("{lib_name}.{lib_ext}")),
             core_version: result.core_version.clone(),
             lib_version: result.lib_version.clone(),
             target_triple: target_triple.clone(),
@@ -941,10 +873,7 @@ fn build_plugins(args: &[String]) {
         clean_build_artifacts(&build_dir, &lib_name);
     }
 
-    if !missing_binaries.is_empty()
-        || !plugins_without_rustls_provider.is_empty()
-        || !plugins_with_invalid_abi.is_empty()
-    {
+    if !missing_binaries.is_empty() || !plugins_with_invalid_abi.is_empty() {
         if !missing_binaries.is_empty() {
             eprintln!(
                 "\n=== {} of {} plugin binaries missing after build ===",
@@ -953,15 +882,6 @@ fn build_plugins(args: &[String]) {
             );
         }
         for name in &missing_binaries {
-            eprintln!("  - {name}");
-        }
-        if !plugins_without_rustls_provider.is_empty() {
-            eprintln!(
-                "\n=== {} plugin binaries missing the required Rustls crypto provider ===",
-                plugins_without_rustls_provider.len()
-            );
-        }
-        for name in &plugins_without_rustls_provider {
             eprintln!("  - {name}");
         }
         if !plugins_with_invalid_abi.is_empty() {
@@ -2076,7 +1996,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_computation_plugin_metadata_is_independent_of_legacy_categories() {
+    fn explicit_computation_plugin_metadata_is_independent_of_crate_names() {
         let mut native = package("drasi-custom-native-fixture", false, vec![]);
         native.features.insert("dynamic-plugin".into(), vec![]);
         native.metadata = serde_json::json!({
@@ -2085,8 +2005,7 @@ mod tests {
         let info = dynamic_plugin_info(native).unwrap().expect("native plugin");
         assert_eq!(info.plugin_type, "computation");
         assert_eq!(info.kind, "fixture");
-        assert_eq!(info.abi_family.as_deref(), Some("computation"));
-        assert_eq!(info.abi_version.as_deref(), Some("1.0.0"));
+        assert_eq!(info.abi_version, "1.0.0");
     }
 
     #[test]
@@ -2696,14 +2615,14 @@ exit 2
 
     fn artifact_metadata() -> PluginArtifactMetadata {
         PluginArtifactMetadata {
-            name: "drasi-source-mock".to_string(),
-            kind: "mock".to_string(),
-            plugin_type: "source".to_string(),
+            name: "drasi-computation-source-counter".to_string(),
+            kind: "counter".to_string(),
+            plugin_type: "computation".to_string(),
             version: "0.1.0".to_string(),
             sdk_version: "0.11.3".to_string(),
-            abi_family: ORDINARY_ABI_FAMILY.to_string(),
-            abi_version: "0.19.0".to_string(),
-            filename: None,
+            abi_family: COMPUTATION_ABI_FAMILY.to_string(),
+            abi_version: "0.1.0".to_string(),
+            filename: Some("libdrasi_computation_source_counter.dylib".to_string()),
             core_version: "0.5.10".to_string(),
             lib_version: "0.9.3".to_string(),
             target_triple: "aarch64-apple-darwin".to_string(),
@@ -2712,109 +2631,75 @@ exit 2
         }
     }
 
-    fn native_metadata() -> PluginArtifactMetadata {
-        PluginArtifactMetadata {
-            name: "drasi-computation-source-counter".to_string(),
-            kind: "counter".to_string(),
-            plugin_type: "computation".to_string(),
-            sdk_version: "0.11.3".to_string(),
-            abi_family: COMPUTATION_ABI_FAMILY.to_string(),
-            abi_version: "0.1.0".to_string(),
-            filename: Some("libdrasi_computation_source_counter.dylib".to_string()),
-            ..artifact_metadata()
-        }
-    }
-
-    const ORDINARY_BINARY: &[u8] = b"binary\0drasi-plugin-ffi-abi=0.19.0\0";
-    const NATIVE_BINARY: &[u8] = b"binary\0drasi-computation-plugin-abi=0.1.0\0";
+    const PLUGIN_BINARY: &[u8] = b"binary\0drasi-computation-plugin-abi=0.1.0\0";
 
     #[test]
     fn publication_preserves_sdk_package_annotation_and_adds_distinct_abi() {
         let metadata = artifact_metadata();
         let annotations = plugin_annotations(&metadata);
         assert_eq!(annotations["io.drasi.plugin.sdk-version"], "0.11.3");
-        assert_eq!(annotations["io.drasi.plugin.abi-family"], "ordinary");
-        assert_eq!(annotations["io.drasi.plugin.abi-version"], "0.19.0");
-        assert_eq!(annotations["io.drasi.plugin.core-version"], "0.5.10");
-        assert_eq!(annotations["io.drasi.plugin.lib-version"], "0.9.3");
-        assert!(!annotations.contains_key("io.drasi.plugin.filename"));
-        let json = serde_json::to_value(&metadata).expect("artifact metadata JSON");
-        assert_eq!(json["sdk_version"], "0.11.3");
-        assert_eq!(json["abi_family"], "ordinary");
-        assert_eq!(json["abi_version"], "0.19.0");
-
-        let annotations = plugin_annotations(&native_metadata());
         assert_eq!(annotations["io.drasi.plugin.abi-family"], "computation");
         assert_eq!(annotations["io.drasi.plugin.abi-version"], "0.1.0");
+        assert_eq!(annotations["io.drasi.plugin.core-version"], "0.5.10");
+        assert_eq!(annotations["io.drasi.plugin.lib-version"], "0.9.3");
         assert_eq!(
             annotations["io.drasi.plugin.filename"],
             "libdrasi_computation_source_counter.dylib"
         );
+        let json = serde_json::to_value(&metadata).expect("artifact metadata JSON");
+        assert_eq!(json["sdk_version"], "0.11.3");
+        assert_eq!(json["abi_family"], "computation");
+        assert_eq!(json["abi_version"], "0.1.0");
     }
 
     #[test]
     fn publication_requires_exact_agreement_between_metadata_and_binary_abi() {
         let mut metadata = artifact_metadata();
-        validate_plugin_artifact(&metadata, ORDINARY_BINARY).expect("matching ABI");
-        for abi in ["0.18.0", "0.19.1", "invalid", ""] {
+        validate_plugin_artifact(&metadata, PLUGIN_BINARY).expect("matching ABI");
+        for abi in ["0.0.9", "0.1.1", "invalid", ""] {
             metadata.abi_version = abi.to_string();
-            let error = validate_plugin_artifact(&metadata, ORDINARY_BINARY)
-                .expect_err("incorrect metadata");
+            let error =
+                validate_plugin_artifact(&metadata, PLUGIN_BINARY).expect_err("incorrect metadata");
             assert!(error.contains("disagrees with binary"), "{error}");
         }
-        metadata.abi_version = "0.19.0".to_string();
-        assert!(validate_plugin_artifact(&metadata, b"legacy binary").is_err());
-        assert!(
-            plugin_binary_abi_version(ORDINARY_ABI_FAMILY, b"drasi-plugin-ffi-abi=invalid\0")
-                .is_err()
-        );
-
-        let native = native_metadata();
-        validate_plugin_artifact(&native, NATIVE_BINARY).expect("matching native ABI");
-        // The family is declared: a native binary never satisfies ordinary
-        // metadata, and a binary with both markers has no single ABI.
-        assert!(validate_plugin_artifact(&native, ORDINARY_BINARY).is_err());
-        assert!(validate_plugin_artifact(&artifact_metadata(), NATIVE_BINARY).is_err());
-        let both = [ORDINARY_BINARY, NATIVE_BINARY].concat();
-        let error = validate_plugin_artifact(&native, &both).expect_err("ambiguous family");
-        assert!(error.contains("also declares"), "{error}");
-        let mut wrong_type = native_metadata();
+        metadata.abi_version = "0.1.0".to_string();
+        let error = validate_plugin_artifact(&metadata, b"binary without a marker")
+            .expect_err("no plugin ABI");
+        assert!(error.starts_with("unsupported plugin ABI"), "{error}");
+        assert!(plugin_binary_abi_version(b"drasi-computation-plugin-abi=invalid\0").is_err());
+        let twice = [PLUGIN_BINARY, PLUGIN_BINARY].concat();
+        assert!(validate_plugin_artifact(&metadata, &twice).is_err());
+        let mut wrong_type = artifact_metadata();
         wrong_type.plugin_type = "source".into();
-        assert!(validate_plugin_artifact(&wrong_type, NATIVE_BINARY).is_err());
-        let mut unknown = native_metadata();
-        unknown.abi_family = "unknown".into();
-        assert!(validate_plugin_artifact(&unknown, NATIVE_BINARY).is_err());
+        assert!(validate_plugin_artifact(&wrong_type, PLUGIN_BINARY).is_err());
+        let mut other = artifact_metadata();
+        other.abi_family = "other".into();
+        let error = validate_plugin_artifact(&other, PLUGIN_BINARY).expect_err("other family");
+        assert!(
+            error.contains("unsupported plugin ABI family other"),
+            "{error}"
+        );
     }
 
     #[test]
-    fn native_cargo_abi_declaration_must_match_the_built_binary() {
+    fn cargo_abi_declaration_must_match_the_built_binary() {
         assert_eq!(
-            built_plugin_abi_version(COMPUTATION_ABI_FAMILY, Some("0.1.0"), NATIVE_BINARY),
+            built_plugin_abi_version("0.1.0", PLUGIN_BINARY),
             Ok("0.1.0".to_string())
         );
-        let error = built_plugin_abi_version(COMPUTATION_ABI_FAMILY, Some("4.0.0"), NATIVE_BINARY)
-            .expect_err("stale Cargo declaration");
+        let error =
+            built_plugin_abi_version("4.0.0", PLUGIN_BINARY).expect_err("stale Cargo declaration");
         assert!(error.contains("declared abi-version 4.0.0"), "{error}");
-        assert!(
-            built_plugin_abi_version(COMPUTATION_ABI_FAMILY, Some("0.1.0"), ORDINARY_BINARY)
-                .is_err()
-        );
+        assert!(built_plugin_abi_version("0.1.0", b"binary without a marker").is_err());
+        // The marker emitted by the plugin SDK is what this tool reads.
         assert_eq!(
-            built_plugin_abi_version(ORDINARY_ABI_FAMILY, None, ORDINARY_BINARY),
-            Ok("0.19.0".to_string())
-        );
-        // The marker emitted by the native SDK is what this tool reads.
-        assert_eq!(
-            plugin_binary_abi_version(
-                COMPUTATION_ABI_FAMILY,
-                &drasi_computation_plugin_abi::ABI_VERSION_MARKER
-            ),
+            plugin_binary_abi_version(&drasi_computation_plugin_abi::ABI_VERSION_MARKER),
             Ok(drasi_computation_plugin_abi::ABI_VERSION)
         );
     }
 
     #[test]
-    fn legacy_publication_metadata_must_not_infer_abi_from_package_version() {
+    fn publication_metadata_must_not_infer_abi_from_package_version() {
         for field in ["abi_version", "abi_family"] {
             let mut json = serde_json::to_value(artifact_metadata()).expect("artifact JSON");
             json.as_object_mut().expect("metadata object").remove(field);
@@ -2829,64 +2714,58 @@ exit 2
     fn publication_preflight_rejects_invalid_artifacts_before_credentials_or_upload() {
         for scenario in [
             "valid",
-            "valid-native",
-            "legacy",
-            "mixed-legacy",
+            "undeclared",
+            "mixed-undeclared",
             "mismatch",
             "patch-mismatch",
             "missing-marker",
             "invalid-version",
-            "wrong-family",
+            "other-family",
         ] {
             let dir = test_temp_dir(scenario);
-            let native = scenario == "valid-native" || scenario == "wrong-family";
-            let mut metadata = if native {
-                native_metadata()
-            } else {
-                artifact_metadata()
-            };
+            let mut metadata = artifact_metadata();
             let binary: &[u8] = match scenario {
-                "missing-marker" => b"legacy binary",
+                "missing-marker" => b"binary without a marker",
                 "invalid-version" => {
                     metadata.abi_version = "invalid".to_string();
-                    b"binary\0drasi-plugin-ffi-abi=invalid\0"
+                    b"binary\0drasi-computation-plugin-abi=invalid\0"
                 }
-                "valid-native" => NATIVE_BINARY,
-                _ => ORDINARY_BINARY,
+                _ => PLUGIN_BINARY,
             };
             if scenario == "mismatch" {
-                metadata.abi_version = "0.18.0".to_string();
+                metadata.abi_version = "0.0.9".to_string();
             } else if scenario == "patch-mismatch" {
-                metadata.abi_version = "0.19.1".to_string();
+                metadata.abi_version = "0.1.1".to_string();
+            } else if scenario == "other-family" {
+                metadata.abi_family = "other".to_string();
             }
             let mut json = serde_json::to_value(&metadata).expect("metadata JSON");
-            if scenario == "legacy" {
+            if scenario == "undeclared" {
                 json.as_object_mut()
                     .expect("metadata object")
                     .remove("abi_version");
             }
-            let stem = if native {
-                "libdrasi_computation_source_counter"
-            } else {
-                "libdrasi_source_mock"
-            };
+            let stem = "libdrasi_computation_source_counter";
             fs::write(
                 dir.join(format!("{stem}.metadata.json")),
                 serde_json::to_vec(&json).expect("metadata bytes"),
             )
             .expect("write metadata");
             fs::write(dir.join(format!("{stem}.dylib")), binary).expect("write binary fixture");
-            if scenario == "mixed-legacy" {
+            if scenario == "mixed-undeclared" {
                 json.as_object_mut()
                     .expect("metadata object")
                     .remove("abi_version");
                 fs::write(
-                    dir.join("libdrasi_source_legacy.metadata.json"),
-                    serde_json::to_vec(&json).expect("legacy metadata bytes"),
+                    dir.join("libdrasi_computation_source_undeclared.metadata.json"),
+                    serde_json::to_vec(&json).expect("undeclared metadata bytes"),
                 )
-                .expect("write legacy metadata");
-                fs::write(dir.join("libdrasi_source_legacy.dylib"), binary)
-                    .expect("write legacy binary");
+                .expect("write undeclared metadata");
+                fs::write(
+                    dir.join("libdrasi_computation_source_undeclared.dylib"),
+                    binary,
+                )
+                .expect("write undeclared binary");
             }
             let valid = scenario.starts_with("valid");
             for dry_run in [false, true] {
@@ -2910,13 +2789,13 @@ exit 2
                     "{scenario}, dry_run={dry_run}: {stderr}"
                 );
                 let expected_error = match scenario {
-                    "valid" | "valid-native" if dry_run => "",
-                    "valid" | "valid-native" => "env var required for authentication",
-                    "legacy" | "mixed-legacy" => "missing field `abi_version`",
+                    "valid" if dry_run => "",
+                    "valid" => "env var required for authentication",
+                    "undeclared" | "mixed-undeclared" => "missing field `abi_version`",
                     "mismatch" | "patch-mismatch" => "disagrees with binary",
-                    "missing-marker" => "missing plugin ABI version marker",
+                    "missing-marker" => "unsupported plugin ABI: missing plugin ABI version marker",
                     "invalid-version" => "invalid plugin ABI version",
-                    "wrong-family" => "computation binary: missing plugin ABI version marker",
+                    "other-family" => "unsupported plugin ABI family other",
                     _ => unreachable!("unknown preflight fixture"),
                 };
                 assert!(
@@ -3009,8 +2888,8 @@ exit 2
                     "every successful upload must retain its immutable digest"
                 );
                 assert_eq!(artifact["reference"], format!("test/{ptype}/http:test"));
-                assert_eq!(artifact["abi_family"], "ordinary");
-                assert_eq!(artifact["abi_version"], "0.19.0");
+                assert_eq!(artifact["abi_family"], "computation");
+                assert_eq!(artifact["abi_version"], "0.1.0");
                 let signing_failed = scenario == "sign" && ptype == "source";
                 let verification_failed = scenario == "verify" && ptype == "source";
                 assert_eq!(
@@ -3071,8 +2950,8 @@ exit 2
                     plugin_type: (*ptype).into(),
                     version: "1.0.0".into(),
                     sdk_version: "1.0.0".into(),
-                    abi_family: ORDINARY_ABI_FAMILY.into(),
-                    abi_version: "0.19.0".into(),
+                    abi_family: COMPUTATION_ABI_FAMILY.into(),
+                    abi_version: "0.1.0".into(),
                     filename: None,
                     core_version: "1.0.0".into(),
                     lib_version: "1.0.0".into(),
@@ -3331,77 +3210,5 @@ exit 2
             plugin_lib_name("drasi-source-kubernetes", Some(target)),
             "libdrasi_source_kubernetes"
         );
-    }
-
-    #[test]
-    fn rejects_plugin_without_rustls_provider_marker() {
-        let dir = test_temp_dir("missing-rustls-provider");
-        let plugin = dir.join("libdrasi_source_kubernetes.so");
-        fs::write(&plugin, b"plugin without a provider marker")
-            .expect("plugin fixture should exist");
-
-        assert!(!has_required_rustls_crypto_provider(&plugin, None)
-            .expect("plugin fixture should be readable"));
-
-        fs::remove_dir_all(dir).expect("test temp dir should be removed");
-    }
-
-    #[test]
-    fn accepts_plugin_with_rustls_provider_marker() {
-        let dir = test_temp_dir("rustls-provider");
-        let plugin = dir.join("libdrasi_source_kubernetes.so");
-        fs::write(
-            &plugin,
-            [
-                b"plugin with a provider marker".as_slice(),
-                drasi_ffi_primitives::RUSTLS_RING_PROVIDER_MARKER.as_slice(),
-            ]
-            .concat(),
-        )
-        .expect("plugin fixture should exist");
-
-        assert!(has_required_rustls_crypto_provider(&plugin, None)
-            .expect("plugin fixture should be readable"));
-
-        fs::remove_dir_all(dir).expect("test temp dir should be removed");
-    }
-
-    #[test]
-    fn rejects_plugin_with_truncated_rustls_provider_marker() {
-        let dir = test_temp_dir("truncated-rustls-provider");
-        let plugin = dir.join("libdrasi_source_kubernetes.so");
-        fs::write(
-            &plugin,
-            &drasi_ffi_primitives::RUSTLS_RING_PROVIDER_MARKER
-                [..drasi_ffi_primitives::RUSTLS_RING_PROVIDER_MARKER.len() - 1],
-        )
-        .expect("plugin fixture should exist");
-
-        assert!(!has_required_rustls_crypto_provider(&plugin, None)
-            .expect("plugin fixture should be readable"));
-
-        fs::remove_dir_all(dir).expect("test temp dir should be removed");
-    }
-
-    #[test]
-    fn returns_error_for_missing_plugin_marker_input() {
-        let plugin =
-            test_temp_dir("missing-rustls-provider-input").join("libdrasi_source_kubernetes.so");
-
-        assert!(has_required_rustls_crypto_provider(&plugin, None).is_err());
-        assert!(has_required_rustls_crypto_provider(&plugin, Some("computation")).is_err());
-        fs::remove_dir(plugin.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn native_plugins_do_not_require_the_legacy_sdks_rustls_marker() {
-        let directory = test_temp_dir("native-without-legacy-rustls");
-        let plugin = directory.join("libdrasi_computation_fixture.so");
-        fs::write(&plugin, b"independent native ABI").unwrap();
-        assert!(has_required_rustls_crypto_provider(&plugin, Some("computation")).unwrap());
-        assert!(!has_required_rustls_crypto_provider(&plugin, None).unwrap());
-        assert!(!has_required_rustls_crypto_provider(&plugin, Some("unknown")).unwrap());
-        fs::remove_file(plugin).unwrap();
-        fs::remove_dir(directory).unwrap();
     }
 }

@@ -88,7 +88,7 @@ test:
 	$(MAKE) build-test-plugins
 	cargo test --locked --workspace --exclude drasi-host-sdk $(RETIRED_PLUGIN_EXCLUDES) --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test logging_policy --test native_query_observability -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test native_query_observability -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency -- --test-threads=1
 
 build-test-plugins: build-native-telemetry-fixtures
@@ -98,7 +98,7 @@ build-test-plugins: build-native-telemetry-fixtures
 test-host-sdk: build-test-plugins
 	@echo "=== Running host-sdk integration tests ==="
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test logging_policy --test native_query_observability -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --features otel-context --test native_execution_context --test native_telemetry --test native_handled_branch_latency --test native_query_observability -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency -- --test-threads=1
 	@echo "=== host-sdk integration tests passed ==="
 
@@ -121,7 +121,7 @@ build-native-telemetry-fixtures: build-native-context-fixtures
 	cargo build -p drasi-computation-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
 
 test-native-telemetry: build-native-telemetry-fixtures test-native-query-observability
-	cargo test -p drasi-host-sdk --features otel-context --test native_telemetry --test native_execution_context --test native_handled_branch_latency --test logging_policy --locked -- --test-threads=1
+	cargo test -p drasi-host-sdk --features otel-context --test native_telemetry --test native_execution_context --test native_handled_branch_latency --locked -- --test-threads=1
 	cargo test -p drasi-host-sdk --no-default-features --test native_metrics_telemetry --test native_handled_branch_latency --locked -- --test-threads=1
 
 test-native-query-observability: build-native-query-plugin
@@ -178,33 +178,6 @@ test-native-paired-crash: build-test-plugins
 test-native-sqlite: build-test-plugins
 	cargo test --locked $(foreach package,$(NATIVE_SQLITE_PACKAGES),-p $(package)) --lib
 	cargo test --locked -p drasi-host-sdk --test native_sqlite_components -- --test-threads=1
-
-# Deterministic cross-cdylib layout-mismatch regression for issue #602.
-#
-# Builds the mock-source cdylib with one layout seed and runs the host-sdk
-# layout-mismatch test with a DIFFERENT seed under glibc heap hardening. Before
-# the #602 fix this aborts (free(): invalid pointer / SIGSEGV); after the fix the
-# serialized event transfer is layout-independent and the test passes.
-#
-# Requires a nightly toolchain (for -Zrandomize-layout / -Zlayout-seed).
-PLUGIN_LAYOUT_SEED  ?= 1
-HOST_LAYOUT_SEED    ?= 2
-test-ffi-layout-mismatch:
-	@echo "=== [#602] Building mock plugin with layout seed $(PLUGIN_LAYOUT_SEED) (nightly) ==="
-	RUSTFLAGS="-Zrandomize-layout -Zlayout-seed=$(PLUGIN_LAYOUT_SEED)" \
-		cargo +nightly build --lib -p drasi-source-mock --features drasi-source-mock/dynamic-plugin
-	@mkdir -p $(PLUGIN_OUT_DIR)
-	@for ext in dylib so dll; do \
-		for f in target/debug/libdrasi_source_mock.$$ext target/debug/drasi_source_mock.$$ext; do \
-			[ -f "$$f" ] && cp "$$f" $(PLUGIN_OUT_DIR)/ || true; \
-		done; \
-	done
-	@echo "=== [#602] Running layout-mismatch test with host seed $(HOST_LAYOUT_SEED) + MALLOC_CHECK_=3 ==="
-	MALLOC_CHECK_=3 MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.check=3 \
-		RUSTFLAGS="-Zrandomize-layout -Zlayout-seed=$(HOST_LAYOUT_SEED)" \
-		cargo +nightly test -p drasi-host-sdk --test ffi_layout_mismatch_test -- \
-			--ignored --nocapture --test-threads=1
-	@echo "=== [#602] layout-mismatch regression passed (no heap corruption) ==="
 
 # === Plugin Build & Publish (via xtask) ===
 

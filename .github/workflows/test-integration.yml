@@ -179,25 +179,9 @@ jobs:
             ${{ runner.os }}-cargo-integration-${{ matrix.package }}-
             ${{ runner.os }}-cargo-build-
 
-      - name: Build FFI test plugins
+      - name: Build test plugins
         if: contains(matrix.extra, 'plugins')
-        run: |
-          set -euo pipefail
-          make build-test-plugins
-          pkg="${{ matrix.package }}"
-          packages="$(cargo metadata --locked --no-deps --format-version 1 |
-            jq -r --arg package "$pkg" '
-              .packages[] |
-              select(.name == $package or
-                ($package | startswith("drasi-source-")) and
-                .name == ($package | sub("^drasi-source-"; "drasi-bootstrap-"))) |
-              select(.features | has("dynamic-plugin")) | .name')"
-          for build_pkg in $packages; do
-            cargo build --locked --lib -p "$build_pkg" --features "$build_pkg/dynamic-plugin"
-            artifact="lib${build_pkg//-/_}.so"
-            test -s "target/debug/$artifact"
-            cp "target/debug/$artifact" "target/debug/plugins/$artifact"
-          done
+        run: make build-test-plugins
 
       - name: Run ignored integration tests
         run: |
