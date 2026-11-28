@@ -7,9 +7,6 @@ license.workspace = true
 description = "Normal native DrasiLib hosting and owned local instance supervision"
 publish = false
 
-[features]
-dynamic-plugin = []
-
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
@@ -38,7 +35,6 @@ name = "instance_host_fixture"
 path = "tests/fixtures/native.rs"
 crate-type = ["cdylib"]
 test = false
-required-features = ["dynamic-plugin"]
 
 [lints]
 workspace = true

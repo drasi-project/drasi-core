@@ -62,8 +62,7 @@ for fixture in native_recovery native_consumer_progress_metadata \
     artifact="${prefix}${fixture}.${ext}"
     stage "$build_dir/examples/$artifact" "$plugin_dir/examples/$artifact"
 done
-cargo build --locked -p drasi-instance-host --example instance_host_fixture \
-    --features drasi-instance-host/dynamic-plugin
+cargo build --locked -p drasi-instance-host --example instance_host_fixture
 artifact="${prefix}instance_host_fixture.${ext}"
 stage "$build_dir/examples/$artifact" "$plugin_dir/examples/$artifact"
 

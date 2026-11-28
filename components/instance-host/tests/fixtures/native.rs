@@ -232,5 +232,4 @@ fn plugin() -> Result<sdk::PluginDefinition> {
     )
 }
 
-#[cfg(feature = "dynamic-plugin")]
 sdk::export_computation_plugin!(plugin());

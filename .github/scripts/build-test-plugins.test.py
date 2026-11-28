@@ -63,7 +63,7 @@ elif package == "drasi-host-sdk":
         artifact(name, True)
 else:
     assert package == "drasi-instance-host"
-    assert args[args.index("--features") + 1] == package + "/dynamic-plugin"
+    assert "--features" not in args
     artifact("instance_host_fixture", True)
 """
 
