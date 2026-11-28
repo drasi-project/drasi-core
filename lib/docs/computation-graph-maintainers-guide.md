@@ -2922,7 +2922,7 @@ skipped by serde and cannot be set through the base wire request. A bound
 construction may omit literal credentials, but it cannot substitute dummy values
 or read credentials.
 
-`retiredIdentity` recipes use the loaded provider catalogue and the normal
+`nativeIdentity` recipes use the loaded provider catalogue and the normal
 `PluginConfiguration` and descriptor validation. Injected providers take
 precedence over configured ones, and an error never falls through to a
 lower-priority provider or to literals. Without the binding, literal-only
@@ -3191,7 +3191,7 @@ The [observability foundation tests](../tests/observability_foundations.rs),
 [graph observability tests](../tests/graph_observability.rs),
 [execution context tests](../tests/execution_context.rs) and
 [plugin telemetry tests](../tests/plugin_telemetry.rs) cover these rules;
-`make test-native-telemetry` runs the native telemetry, context and logging checks
+`make test-plugin-telemetry` runs the native telemetry, context and logging checks
 against rebuilt libraries.
 
 ## Inspection and diagnosing a running system

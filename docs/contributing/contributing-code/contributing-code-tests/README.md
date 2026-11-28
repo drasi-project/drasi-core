@@ -87,7 +87,7 @@ Running `cargo test` in the `index-rocksdb` folder will run them against a real 
 
 SQL Server tests require an explicitly configured isolated fixture; see the
 [fixture instructions](../../../../components/host-sdk/tests/fixtures/mssql/README.md).
-With those approved inputs supplied, `make test-native-mssql` selects the
+With those approved inputs supplied, `make test-mssql-plugins` selects the
 ignored database tests. The
 [cross-OS instance-host test](../../../../components/instance-host/README.md#qualified-unix-platforms-and-prepared-network-peer)
 also needs a prepared peer. Neither is automatically provisioned by ordinary

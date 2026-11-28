@@ -223,7 +223,7 @@ filters, inheritance and partition-root remapping reject explicitly.
 
 ```sh
 cargo build -p drasi-bootstrap-postgres --features dynamic-plugin
-make build-native-postgres-plugins
+make build-test-plugins
 cargo test -p drasi-source-postgres --test live_transactions
 ```
 

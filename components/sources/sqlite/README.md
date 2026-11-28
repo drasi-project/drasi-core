@@ -68,7 +68,7 @@ schema through the source's schema reader while it runs.
 ## Qualification
 
 ```sh
-make test-native-sqlite
+make test-sqlite-plugins
 # or, without rebuilding every test plugin:
 cargo build --locked --lib -p drasi-source-sqlite --features drasi-source-sqlite/dynamic-plugin
 cargo build --locked --lib -p drasi-bootstrap-sqlite --features drasi-bootstrap-sqlite/dynamic-plugin

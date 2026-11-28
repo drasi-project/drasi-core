@@ -44,7 +44,7 @@ same flat settings. MariaDB is not supported.
 
 ## Qualification
 
-`make test-native-mysql` builds the three MySQL libraries and runs the Host
+`make test-mysql-plugins` builds the three MySQL libraries and runs the Host
 suite (`mysql_components`) with Podman, static and dynamic, on both Tokio
 flavours. The crate's own live suite (`tests/live_replication.rs`, Podman, ignored by
 default) drives the shared engine directly through test-only adapters (erase,

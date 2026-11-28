@@ -7610,7 +7610,7 @@ The plugin and live-webhook lessons use
 directory given on the command line and selects one factory by implementation
 name and version:
 
-<!-- excerpt: stockroom/src/network.rs#load-native-factory -->
+<!-- excerpt: stockroom/src/network.rs#load-plugin-factory -->
 ```rust
 fn load_factory(
     directory: &Path,
@@ -7619,7 +7619,7 @@ fn load_factory(
 ) -> anyhow::Result<Arc<drasi_host_sdk::computation::PluginComponentFactory>> {
     let path = library(directory, package);
     let plugin = drasi_host_sdk::computation::load(&path)
-        .with_context(|| format!("load trusted native library {}", path.display()))?;
+        .with_context(|| format!("load trusted library {}", path.display()))?;
     plugin
         .factories()
         .iter()
@@ -7628,7 +7628,7 @@ fn load_factory(
                 && factory.metadata().implementation.version.as_ref() == "1"
         })
         .cloned()
-        .with_context(|| format!("native library does not export {implementation} version 1"))
+        .with_context(|| format!("library does not export {implementation} version 1"))
 }
 ```
 

@@ -11,7 +11,7 @@ fn library(directory: &Path, name: &str) -> PathBuf {
     ))
 }
 
-// ANCHOR: load-native-factory
+// ANCHOR: load-plugin-factory
 fn load_factory(
     directory: &Path,
     package: &str,
@@ -31,7 +31,7 @@ fn load_factory(
         .with_context(|| format!("library does not export {implementation} version 1"))
 }
 
-// ANCHOR_END: load-native-factory
+// ANCHOR_END: load-plugin-factory
 
 pub(super) fn connect(
     mut batch: ComponentBatchBuilder,

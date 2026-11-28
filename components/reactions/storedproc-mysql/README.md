@@ -48,6 +48,6 @@ Minimal configuration:
   secrecy and update boundaries, examples, template reference, grants and the
   pre-created table, update matrix, Erase runbook and the legacy mapping.
 
-Live tests (Podman): `make test-native-mysql` and
+Live tests (Podman): `make test-mysql-plugins` and
 `cargo test -p drasi-reaction-storedproc-mysql --test live -- --ignored --test-threads=1`
 (the shared protocol table, a lost COMMIT reply and an InnoDB deadlock).

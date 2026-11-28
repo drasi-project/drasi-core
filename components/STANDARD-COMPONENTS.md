@@ -142,7 +142,7 @@ From the `drasi-core` workspace:
 mkdir -p target/native-standard-validation
 export TMPDIR="$PWD/target/native-standard-validation"
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
-make build-native-standard-plugins
+make build-test-plugins
 cargo test --offline -p drasi-host-sdk --test plugin_pipeline
 ```
 

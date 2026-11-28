@@ -89,7 +89,7 @@ No second executor or legacy compatibility layer is introduced. Build the host
 and native libraries from matching sources; the ABI layout version alone does
 not establish compatibility with the current data definitions.
 
-Use `make check-native-dependencies` to ensure an independently selected native
+Use `make check-plugin-dependencies` to ensure an independently selected native
 plugin build cannot regain an engine/runtime dependency through a helper crate.
 
 ### Telemetry registration foundations
@@ -296,9 +296,9 @@ framing space at the native message ceiling. Invalid frames fail explicitly.
 Old/base-only plugins continue to work without requested propagation; supplied
 context or required native propagation must not silently disappear.
 
-Rebuild actual cdylibs after SDK changes. `make test-native-telemetry` builds the
+Rebuild actual cdylibs after SDK changes. `make test-plugin-telemetry` builds the
 SDK-only full-telemetry, frozen-V1 and base-only fixtures and tests the actual
-boundary, including a no-OTel metric/log run. `make test-native-context` builds two
+boundary, including a no-OTel metric/log run. `make test-plugin-context` builds two
 SDK-only libraries (context-capable and base-only) and tests real parentage,
 unsampled propagation, operation/input separation, cancellation and compatibility.
 It does not build the network/database plugin families.

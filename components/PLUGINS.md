@@ -12,7 +12,7 @@ The dynamic plugins use the lightweight `drasi-contracts` and
 on the query engine and parsers. The SDK exposes
 only supported plugin operations and borrowed host services. Native sinks accept the standard graph-change schema from any source,
 transformer or query ([sink input contract](reactions/REACTION-INPUT.md)); a query-result
-message does not require query execution. `make check-native-dependencies`
+message does not require query execution. `make check-plugin-dependencies`
 checks every native library independently, including its build dependencies.
 
 | Role | Crate | Component kind / family modes | Hosting |
@@ -98,13 +98,9 @@ The two bridge endpoint crates retain their existing static
 hosting contract: register the chosen crate's `factory()` in a normal
 `FactoryRegistry`. They do not export a dynamic ABI.
 
-For contributors, `make build-native-plugins` builds the separate native libraries;
-`make build-native-standard-plugins` and `make build-native-network-plugins` build
-the corresponding test selections. The network selection includes HTTP bootstrap.
-`make build-native-postgres-plugins`, `make build-native-mysql-plugins` and
-`make build-native-mssql-plugins` build each family's source, bootstrap and
-stored-procedure libraries. `make build-native-sqlite-plugins` builds the SQLite
-source and bootstrap libraries.
+For contributors, `make build-test-plugins` builds every separate plugin library
+(each family's source, bootstrap and stored-procedure libraries, including HTTP
+bootstrap) and the test fixtures.
 These are build conveniences, not bundles.
 Bootstrap-only libraries expose factories through the bootstrap extension, not
 a dummy entry in the processing-component list.

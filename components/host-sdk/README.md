@@ -22,7 +22,7 @@ then shut down the provider. Cancelling a public wait does not discard the
 owned worker. Recorders and sampling callbacks must perform no network I/O or
 recursive telemetry updates.
 
-Rebuild actual libraries after SDK changes. `make test-native-telemetry` runs
+Rebuild actual libraries after SDK changes. `make test-plugin-telemetry` runs
 real native telemetry/context/logging checks and a no-OTel metrics/log profile.
 
 ## Component lifecycle and managed updates
@@ -236,7 +236,7 @@ continue through their frozen negotiated interface, without pretending to
 transport V3 ownership or changing their completion/durability semantics.
 
 Build the actual SDK fixture before qualification:
-`make build-native-telemetry-fixtures`; the
+`make build-telemetry-fixtures`; the
 `plugin_handled_branch_latency` test then exercises a native transformer retaining
 input across a continuation and the final source-to-sink histogram without OTel.
 An optional immutable native cursor comparator is captured separately and attached

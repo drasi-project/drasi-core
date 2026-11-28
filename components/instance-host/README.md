@@ -322,7 +322,7 @@ mkdir -p target/instance-host-build
 export TMPDIR="$PWD/target/instance-host-build"
 export CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
 cargo build --locked --offline -p drasi-instance-host --example instance_host_fixture
-make build-native-standard-plugins
+make build-test-plugins
 cargo test --locked --offline -p drasi-instance-host --lib --test processes -- --test-threads=1
 ```
 

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:013544e646fe01ac",
+  "source_fingerprint": "fnv1a64:9d64bc4c37a2815d",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -262,10 +262,10 @@
     "lib/src/computation/mod.rs",
     "lib/src/computation/runtime/configuration.rs",
     "lib/src/computation/runtime/events.rs",
+    "lib/src/computation/runtime/graph_query.rs",
     "lib/src/computation/runtime/inspection.rs",
     "lib/src/computation/runtime/managed.rs",
     "lib/src/computation/runtime/mod.rs",
-    "lib/src/computation/runtime/native_query.rs",
     "lib/src/computation/runtime/query_assembly.rs",
     "lib/src/computation/runtime/snapshot.rs",
     "lib/src/computation/v1/binary_codec.rs",
@@ -402,10 +402,10 @@
     "lib/src/observability/log_runtime.rs",
     "lib/src/observability/logging.rs",
     "lib/src/observability/mod.rs",
-    "lib/src/observability/native_query.rs",
-    "lib/src/observability/plugin_spans.rs",
     "lib/src/observability/operations.rs",
+    "lib/src/observability/plugin_spans.rs",
     "lib/src/observability/plugin_telemetry.rs",
+    "lib/src/observability/query_transaction.rs",
     "lib/src/observability/queues.rs",
     "lib/src/observability/telemetry.rs",
     "lib/src/observability/tracing_layer.rs",
@@ -5093,6 +5093,29 @@
       "fields": []
     },
     {
+      "name": "drasi_contracts::graph_codec::OrderedFuture",
+      "kind": "struct",
+      "file": "components/contracts/src/graph_codec.rs",
+      "line": 106,
+      "condition": "",
+      "fields": [
+        {
+          "name": "ordinal",
+          "declaration": "u64",
+          "variant": "",
+          "line": 109,
+          "condition": ""
+        },
+        {
+          "name": "future_ref",
+          "declaration": "FutureElementRef",
+          "variant": "",
+          "line": 110,
+          "condition": ""
+        }
+      ]
+    },
+    {
       "name": "drasi_contracts::graph_codec::SourceChangeMetadata",
       "kind": "struct",
       "file": "components/contracts/src/graph_codec.rs",
@@ -5146,29 +5169,6 @@
           "declaration": "Option < SourceSchema >",
           "variant": "",
           "line": 128,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_contracts::graph_codec::OrderedFuture",
-      "kind": "struct",
-      "file": "components/contracts/src/graph_codec.rs",
-      "line": 106,
-      "condition": "",
-      "fields": [
-        {
-          "name": "ordinal",
-          "declaration": "u64",
-          "variant": "",
-          "line": 109,
-          "condition": ""
-        },
-        {
-          "name": "future_ref",
-          "declaration": "FutureElementRef",
-          "variant": "",
-          "line": 110,
           "condition": ""
         }
       ]
@@ -10181,70 +10181,70 @@
       "name": "drasi_contracts::telemetry::ResolvedTelemetry",
       "kind": "struct",
       "file": "components/contracts/src/telemetry/mod.rs",
-      "line": 327,
+      "line": 326,
       "condition": "",
       "fields": [
         {
           "name": "profile",
           "declaration": "TelemetryProfile",
           "variant": "",
-          "line": 329,
+          "line": 328,
           "condition": ""
         },
         {
           "name": "traces",
           "declaration": "bool",
           "variant": "",
-          "line": 330,
+          "line": 329,
           "condition": ""
         },
         {
           "name": "metrics",
           "declaration": "bool",
           "variant": "",
-          "line": 331,
+          "line": 330,
           "condition": ""
         },
         {
           "name": "exclusions",
           "declaration": "Arc < [String] >",
           "variant": "",
-          "line": 332,
+          "line": 331,
           "condition": ""
         },
         {
           "name": "sampling",
           "declaration": "RootSampling",
           "variant": "",
-          "line": 333,
+          "line": 332,
           "condition": ""
         },
         {
           "name": "distributed_tracing",
           "declaration": "bool",
           "variant": "",
-          "line": 334,
+          "line": 333,
           "condition": ""
         },
         {
           "name": "plugin_metrics",
           "declaration": "bool",
           "variant": "",
-          "line": 335,
+          "line": 334,
           "condition": ""
         },
         {
           "name": "plugin_query_observations",
           "declaration": "bool",
           "variant": "",
-          "line": 336,
+          "line": 335,
           "condition": ""
         },
         {
           "name": "handled_branch",
           "declaration": "Option < HandledBranchLimits >",
           "variant": "",
-          "line": 337,
+          "line": 336,
           "condition": ""
         }
       ]
@@ -10338,28 +10338,28 @@
       "name": "drasi_contracts::telemetry::TelemetryScope",
       "kind": "struct",
       "file": "components/contracts/src/telemetry/mod.rs",
-      "line": 418,
+      "line": 417,
       "condition": "",
       "fields": [
         {
           "name": "instance_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 421,
+          "line": 420,
           "condition": ""
         },
         {
           "name": "graph_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 422,
+          "line": 421,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "Option < (ComponentId , ComponentRole , ComponentSemanticKind) >",
           "variant": "",
-          "line": 423,
+          "line": 422,
           "condition": ""
         }
       ]
@@ -10368,28 +10368,28 @@
       "name": "drasi_contracts::telemetry::TelemetryScopeRecord",
       "kind": "struct",
       "file": "components/contracts/src/telemetry/mod.rs",
-      "line": 426,
+      "line": 425,
       "condition": "",
       "fields": [
         {
           "name": "instance_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 429,
+          "line": 428,
           "condition": ""
         },
         {
           "name": "graph_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 430,
+          "line": 429,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "Option < (ComponentId , ComponentRole , ComponentSemanticKind) >",
           "variant": "",
-          "line": 431,
+          "line": 430,
           "condition": ""
         }
       ]
@@ -11730,35 +11730,35 @@
       "name": "drasi_contracts::telemetry::plugin::CollectedSpan",
       "kind": "struct",
       "file": "components/contracts/src/telemetry/plugin.rs",
-      "line": 133,
+      "line": 129,
       "condition": "",
       "fields": [
         {
           "name": "scope",
           "declaration": "super :: TelemetryScope",
           "variant": "",
-          "line": 135,
+          "line": 131,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "u64",
           "variant": "",
-          "line": 136,
+          "line": 132,
           "condition": ""
         },
         {
           "name": "plugin_kind",
           "declaration": "String",
           "variant": "",
-          "line": 137,
+          "line": 133,
           "condition": ""
         },
         {
           "name": "span",
           "declaration": "CompletedSpan",
           "variant": "",
-          "line": 138,
+          "line": 134,
           "condition": ""
         }
       ]
@@ -11767,7 +11767,7 @@
       "name": "drasi_contracts::telemetry::plugin::CompletedSpanProcessor",
       "kind": "trait",
       "file": "components/contracts/src/telemetry/plugin.rs",
-      "line": 141,
+      "line": 137,
       "condition": "",
       "fields": []
     },
@@ -11775,14 +11775,14 @@
       "name": "drasi_contracts::telemetry::plugin::PluginTelemetry",
       "kind": "struct",
       "file": "components/contracts/src/telemetry/plugin.rs",
-      "line": 60,
+      "line": 56,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < dyn PluginTelemetryBackend >",
           "variant": "",
-          "line": 61,
+          "line": 57,
           "condition": ""
         }
       ]
@@ -21259,7 +21259,7 @@
       "condition": "",
       "fields": [
         {
-          "name": "native",
+          "name": "graph_batches",
           "declaration": "Vec < Arc < super :: instance :: PendingComponents > >",
           "variant": "",
           "line": 43,
@@ -21421,55 +21421,9 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::runtime::managed::ManagedQueryContext",
+      "name": "drasi_lib::computation::runtime::graph_query::GraphQuery",
       "kind": "struct",
-      "file": "lib/src/computation/runtime/managed.rs",
-      "line": 7,
-      "condition": "",
-      "fields": [
-        {
-          "name": "record",
-          "declaration": "& 'a QueryRecord",
-          "variant": "",
-          "line": 8,
-          "condition": ""
-        },
-        {
-          "name": "components",
-          "declaration": "& 'a BTreeMap < ComponentId , QueryInputDeclaration >",
-          "variant": "",
-          "line": 9,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::computation::runtime::managed::QueryInputDeclaration",
-      "kind": "struct",
-      "file": "lib/src/computation/runtime/managed.rs",
-      "line": 12,
-      "condition": "",
-      "fields": [
-        {
-          "name": "descriptor",
-          "declaration": "ComponentDescriptor",
-          "variant": "",
-          "line": 13,
-          "condition": ""
-        },
-        {
-          "name": "primary_ports",
-          "declaration": "PortPrimaries",
-          "variant": "",
-          "line": 14,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::computation::runtime::native_query::GraphQuery",
-      "kind": "struct",
-      "file": "lib/src/computation/runtime/native_query.rs",
+      "file": "lib/src/computation/runtime/graph_query.rs",
       "line": 849,
       "condition": "",
       "fields": [
@@ -21504,39 +21458,9 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
+      "name": "drasi_lib::computation::runtime::graph_query::GraphQueryReceiver",
       "kind": "struct",
-      "file": "lib/src/computation/runtime/native_query.rs",
-      "line": 359,
-      "condition": "",
-      "fields": [
-        {
-          "name": "members",
-          "declaration": "BTreeMap < ComponentId , ComponentGeneration >",
-          "variant": "",
-          "line": 360,
-          "condition": ""
-        },
-        {
-          "name": "changes",
-          "declaration": "Vec < DesiredMutation >",
-          "variant": "",
-          "line": 361,
-          "condition": ""
-        },
-        {
-          "name": "bindings",
-          "declaration": "TopologyBindings",
-          "variant": "",
-          "line": 362,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
-      "kind": "struct",
-      "file": "lib/src/computation/runtime/native_query.rs",
+      "file": "lib/src/computation/runtime/graph_query.rs",
       "line": 1009,
       "condition": "",
       "fields": [
@@ -21564,9 +21488,39 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::runtime::native_query::QueryResultReader",
+      "name": "drasi_lib::computation::runtime::graph_query::GraphQueryUpdate",
       "kind": "struct",
-      "file": "lib/src/computation/runtime/native_query.rs",
+      "file": "lib/src/computation/runtime/graph_query.rs",
+      "line": 359,
+      "condition": "",
+      "fields": [
+        {
+          "name": "members",
+          "declaration": "BTreeMap < ComponentId , ComponentGeneration >",
+          "variant": "",
+          "line": 360,
+          "condition": ""
+        },
+        {
+          "name": "changes",
+          "declaration": "Vec < DesiredMutation >",
+          "variant": "",
+          "line": 361,
+          "condition": ""
+        },
+        {
+          "name": "bindings",
+          "declaration": "TopologyBindings",
+          "variant": "",
+          "line": 362,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::computation::runtime::graph_query::QueryResultReader",
+      "kind": "struct",
+      "file": "lib/src/computation/runtime/graph_query.rs",
       "line": 1032,
       "condition": "",
       "fields": [
@@ -21610,6 +21564,52 @@
           "declaration": "std :: vec :: IntoIter < Arc < QueryResult > >",
           "variant": "",
           "line": 1038,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::computation::runtime::managed::ManagedQueryContext",
+      "kind": "struct",
+      "file": "lib/src/computation/runtime/managed.rs",
+      "line": 7,
+      "condition": "",
+      "fields": [
+        {
+          "name": "record",
+          "declaration": "& 'a QueryRecord",
+          "variant": "",
+          "line": 8,
+          "condition": ""
+        },
+        {
+          "name": "components",
+          "declaration": "& 'a BTreeMap < ComponentId , QueryInputDeclaration >",
+          "variant": "",
+          "line": 9,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::computation::runtime::managed::QueryInputDeclaration",
+      "kind": "struct",
+      "file": "lib/src/computation/runtime/managed.rs",
+      "line": 12,
+      "condition": "",
+      "fields": [
+        {
+          "name": "descriptor",
+          "declaration": "ComponentDescriptor",
+          "variant": "",
+          "line": 13,
+          "condition": ""
+        },
+        {
+          "name": "primary_ports",
+          "declaration": "PortPrimaries",
+          "variant": "",
+          "line": 14,
           "condition": ""
         }
       ]
@@ -38570,14 +38570,14 @@
         {
           "name": "reader",
           "declaration": "Arc < dyn QueryViewProvider >",
-          "variant": "Native",
+          "variant": "Graph",
           "line": 29,
           "condition": ""
         },
         {
           "name": "progress",
           "declaration": "Option < Arc < super :: QuerySourceProgress > >",
-          "variant": "Native",
+          "variant": "Graph",
           "line": 30,
           "condition": ""
         }
@@ -38955,28 +38955,28 @@
       "name": "drasi_lib::computation::v1::query_catalog::QueryResultsOutlet",
       "kind": "struct",
       "file": "lib/src/computation/v1/query_catalog.rs",
-      "line": 595,
+      "line": 597,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "ComponentDescriptor",
           "variant": "",
-          "line": 596,
+          "line": 598,
           "condition": ""
         },
         {
           "name": "catalog",
           "declaration": "QueryResultsCatalog",
           "variant": "",
-          "line": 597,
+          "line": 599,
           "condition": ""
         },
         {
           "name": "observers",
           "declaration": "Arc < ObserverGate >",
           "variant": "",
-          "line": 598,
+          "line": 600,
           "condition": ""
         }
       ]
@@ -38985,14 +38985,14 @@
       "name": "drasi_lib::computation::v1::query_catalog::QueryResultsOutletFactory",
       "kind": "struct",
       "file": "lib/src/computation/v1/query_catalog.rs",
-      "line": 655,
+      "line": 657,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "FactoryDescriptor",
           "variant": "",
-          "line": 656,
+          "line": 658,
           "condition": ""
         }
       ]
@@ -45044,7 +45044,7 @@
         {
           "name": "0",
           "declaration": "ComponentDefinition",
-          "variant": "Native",
+          "variant": "Component",
           "line": 18,
           "condition": ""
         },
@@ -45231,7 +45231,7 @@
         {
           "name": "0",
           "declaration": "Box < dyn FnOnce (& mut ComponentIds) -> GraphResult < DesiredTopology > + Send >",
-          "variant": "Native",
+          "variant": "Topology",
           "line": 31,
           "condition": ""
         },
@@ -45278,7 +45278,7 @@
           "condition": ""
         },
         {
-          "name": "native",
+          "name": "graph_batches",
           "declaration": "Vec < Arc < crate :: computation :: instance :: PendingComponents > >",
           "variant": "Initial",
           "line": 41,
@@ -46360,7 +46360,7 @@
         {
           "name": "0",
           "declaration": "ComponentSpecification",
-          "variant": "Native",
+          "variant": "Component",
           "line": 22,
           "condition": ""
         },
@@ -47564,554 +47564,6 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_query::CausalContext",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 32,
-      "condition": "",
-      "fields": [
-        {
-          "name": "context",
-          "declaration": "ExecutionContext",
-          "variant": "",
-          "line": 33,
-          "condition": ""
-        },
-        {
-          "name": "root",
-          "declaration": "Option < Arc < QueryRoot > >",
-          "variant": "",
-          "line": 34,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::CurrentGuard",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 106,
-      "condition": "",
-      "fields": [
-        {
-          "name": "0",
-          "declaration": "Option < QueryTransactionScope >",
-          "variant": "",
-          "line": 106,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::CurrentRootGuard",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 98,
-      "condition": "",
-      "fields": [
-        {
-          "name": "0",
-          "declaration": "Option < Arc < QueryRoot > >",
-          "variant": "",
-          "line": 98,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::QueryTransactionObserver",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 180,
-      "condition": "",
-      "fields": [
-        {
-          "name": "scope",
-          "declaration": "QueryTransactionScope",
-          "variant": "",
-          "line": 181,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::QueryTransactionScope",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 17,
-      "condition": "",
-      "fields": [
-        {
-          "name": "0",
-          "declaration": "Arc < TransactionScope >",
-          "variant": "",
-          "line": 20,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::QueryRoot",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 37,
-      "condition": "",
-      "fields": [
-        {
-          "name": "owner",
-          "declaration": "Weak < ComponentObservations >",
-          "variant": "",
-          "line": 38,
-          "condition": ""
-        },
-        {
-          "name": "span",
-          "declaration": "tracing :: Span",
-          "variant": "",
-          "line": 39,
-          "condition": ""
-        },
-        {
-          "name": "bootstrap",
-          "declaration": "bool",
-          "variant": "",
-          "line": 40,
-          "condition": ""
-        },
-        {
-          "name": "inputs",
-          "declaration": "AtomicU64",
-          "variant": "",
-          "line": 41,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 256,
-      "condition": "",
-      "fields": [
-        {
-          "name": "owner",
-          "declaration": "Arc < ComponentObservations >",
-          "variant": "",
-          "line": 257,
-          "condition": ""
-        },
-        {
-          "name": "lifetime",
-          "declaration": "TelemetryLifetime",
-          "variant": "",
-          "line": 258,
-          "condition": ""
-        },
-        {
-          "name": "transaction",
-          "declaration": "Option < QueryTransactionScope >",
-          "variant": "",
-          "line": 259,
-          "condition": ""
-        },
-        {
-          "name": "observation",
-          "declaration": "Option < OperationObservation >",
-          "variant": "",
-          "line": 260,
-          "condition": ""
-        },
-        {
-          "name": "scope",
-          "declaration": "ExecutionScope",
-          "variant": "",
-          "line": 261,
-          "condition": ""
-        },
-        {
-          "name": "phase_detail",
-          "declaration": "bool",
-          "variant": "",
-          "line": 262,
-          "condition": ""
-        },
-        {
-          "name": "root",
-          "declaration": "Option < Arc < QueryRoot > >",
-          "variant": "",
-          "line": 263,
-          "condition": ""
-        },
-        {
-          "name": "finished",
-          "declaration": "bool",
-          "variant": "",
-          "line": 264,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::TransactionScope",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 22,
-      "condition": "",
-      "fields": [
-        {
-          "name": "owner",
-          "declaration": "Arc < ComponentObservations >",
-          "variant": "",
-          "line": 23,
-          "condition": ""
-        },
-        {
-          "name": "lifetime",
-          "declaration": "TelemetryLifetime",
-          "variant": "",
-          "line": 24,
-          "condition": ""
-        },
-        {
-          "name": "scope",
-          "declaration": "ExecutionScope",
-          "variant": "",
-          "line": 25,
-          "condition": ""
-        },
-        {
-          "name": "phase",
-          "declaration": "QueryPhase",
-          "variant": "",
-          "line": 26,
-          "condition": ""
-        },
-        {
-          "name": "detail",
-          "declaration": "bool",
-          "variant": "",
-          "line": 27,
-          "condition": ""
-        },
-        {
-          "name": "causal_context",
-          "declaration": "Mutex < CausalContext >",
-          "variant": "",
-          "line": 28,
-          "condition": ""
-        },
-        {
-          "name": "armed",
-          "declaration": "AtomicBool",
-          "variant": "",
-          "line": 29,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::native_query::UnarmedObservation",
-      "kind": "struct",
-      "file": "lib/src/observability/native_query.rs",
-      "line": 184,
-      "condition": "",
-      "fields": [
-        {
-          "name": "0",
-          "declaration": "TelemetryLifetime",
-          "variant": "",
-          "line": 184,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::<local@343>::Exit",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 343,
-      "condition": "",
-      "fields": [
-        {
-          "name": "state",
-          "declaration": "Arc < State >",
-          "variant": "",
-          "line": 344,
-          "condition": ""
-        },
-        {
-          "name": "complete",
-          "declaration": "bool",
-          "variant": "",
-          "line": 345,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::<local@381>::Processing",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 381,
-      "condition": "",
-      "fields": [
-        {
-          "name": "diagnostics",
-          "declaration": "& 'a TelemetryDiagnostics",
-          "variant": "",
-          "line": 382,
-          "condition": ""
-        },
-        {
-          "name": "complete",
-          "declaration": "bool",
-          "variant": "",
-          "line": 383,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 123,
-      "condition": "",
-      "fields": [
-        {
-          "name": "0",
-          "declaration": "Arc < Owner >",
-          "variant": "",
-          "line": 126,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
-      "kind": "enum",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 19,
-      "condition": "",
-      "fields": [
-        {
-          "name": "0",
-          "declaration": "TelemetryError",
-          "variant": "Configuration",
-          "line": 22,
-          "condition": ""
-        },
-        {
-          "name": "0",
-          "declaration": "Arc < std :: io :: Error >",
-          "variant": "Startup",
-          "line": 24,
-          "condition": ""
-        },
-        {
-          "name": "0",
-          "declaration": "Duration",
-          "variant": "TimedOut",
-          "line": 30,
-          "condition": ""
-        },
-        {
-          "name": "0",
-          "declaration": "Arc < WorkerCleanupError >",
-          "variant": "Cleanup",
-          "line": 34,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::Owner",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 105,
-      "condition": "",
-      "fields": [
-        {
-          "name": "state",
-          "declaration": "Arc < State >",
-          "variant": "",
-          "line": 106,
-          "condition": ""
-        },
-        {
-          "name": "processor",
-          "declaration": "Arc < dyn CompletedSpanProcessor >",
-          "variant": "",
-          "line": 107,
-          "condition": ""
-        },
-        {
-          "name": "thread",
-          "declaration": "Mutex < Option < std :: thread :: JoinHandle < Result < () > > > >",
-          "variant": "",
-          "line": 108,
-          "condition": ""
-        },
-        {
-          "name": "join",
-          "declaration": "RwLock < Option < tokio :: task :: JoinHandle < Result < () > > > >",
-          "variant": "",
-          "line": 109,
-          "condition": ""
-        },
-        {
-          "name": "cleanup",
-          "declaration": "tokio :: sync :: Mutex < () >",
-          "variant": "",
-          "line": 110,
-          "condition": ""
-        },
-        {
-          "name": "terminal",
-          "declaration": "Mutex < Option < Result < () > > >",
-          "variant": "",
-          "line": 111,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::Pending",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 75,
-      "condition": "",
-      "fields": [
-        {
-          "name": "span",
-          "declaration": "CollectedSpan",
-          "variant": "",
-          "line": 76,
-          "condition": ""
-        },
-        {
-          "name": "_reservation",
-          "declaration": "Reservation",
-          "variant": "",
-          "line": 77,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::Queue",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 39,
-      "condition": "",
-      "fields": [
-        {
-          "name": "open",
-          "declaration": "bool",
-          "variant": "",
-          "line": 40,
-          "condition": ""
-        },
-        {
-          "name": "records",
-          "declaration": "usize",
-          "variant": "",
-          "line": 41,
-          "condition": ""
-        },
-        {
-          "name": "bytes",
-          "declaration": "usize",
-          "variant": "",
-          "line": 42,
-          "condition": ""
-        },
-        {
-          "name": "pending",
-          "declaration": "VecDeque < Pending >",
-          "variant": "",
-          "line": 43,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::Reservation",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 54,
-      "condition": "",
-      "fields": [
-        {
-          "name": "state",
-          "declaration": "Arc < State >",
-          "variant": "",
-          "line": 55,
-          "condition": ""
-        },
-        {
-          "name": "bytes",
-          "declaration": "usize",
-          "variant": "",
-          "line": 56,
-          "condition": ""
-        }
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::Result",
-      "kind": "type alias",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 37,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans::State",
-      "kind": "struct",
-      "file": "lib/src/observability/plugin_spans.rs",
-      "line": 46,
-      "condition": "",
-      "fields": [
-        {
-          "name": "queue",
-          "declaration": "Mutex < Queue >",
-          "variant": "",
-          "line": 47,
-          "condition": ""
-        },
-        {
-          "name": "changed",
-          "declaration": "Condvar",
-          "variant": "",
-          "line": 48,
-          "condition": ""
-        },
-        {
-          "name": "drained",
-          "declaration": "Notify",
-          "variant": "",
-          "line": 49,
-          "condition": ""
-        },
-        {
-          "name": "limits",
-          "declaration": "TelemetryLimits",
-          "variant": "",
-          "line": 50,
-          "condition": ""
-        },
-        {
-          "name": "diagnostics",
-          "declaration": "TelemetryDiagnostics",
-          "variant": "",
-          "line": 51,
-          "condition": ""
-        }
-      ]
-    },
-    {
       "name": "drasi_lib::observability::operations::BindingState",
       "kind": "struct",
       "file": "lib/src/observability/operations.rs",
@@ -48490,6 +47942,291 @@
       "fields": []
     },
     {
+      "name": "drasi_lib::observability::plugin_spans::<local@341>::Exit",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 341,
+      "condition": "",
+      "fields": [
+        {
+          "name": "state",
+          "declaration": "Arc < State >",
+          "variant": "",
+          "line": 342,
+          "condition": ""
+        },
+        {
+          "name": "complete",
+          "declaration": "bool",
+          "variant": "",
+          "line": 343,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::<local@379>::Processing",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 379,
+      "condition": "",
+      "fields": [
+        {
+          "name": "diagnostics",
+          "declaration": "& 'a TelemetryDiagnostics",
+          "variant": "",
+          "line": 380,
+          "condition": ""
+        },
+        {
+          "name": "complete",
+          "declaration": "bool",
+          "variant": "",
+          "line": 381,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::Owner",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 105,
+      "condition": "",
+      "fields": [
+        {
+          "name": "state",
+          "declaration": "Arc < State >",
+          "variant": "",
+          "line": 106,
+          "condition": ""
+        },
+        {
+          "name": "processor",
+          "declaration": "Arc < dyn CompletedSpanProcessor >",
+          "variant": "",
+          "line": 107,
+          "condition": ""
+        },
+        {
+          "name": "thread",
+          "declaration": "Mutex < Option < std :: thread :: JoinHandle < Result < () > > > >",
+          "variant": "",
+          "line": 108,
+          "condition": ""
+        },
+        {
+          "name": "join",
+          "declaration": "RwLock < Option < tokio :: task :: JoinHandle < Result < () > > > >",
+          "variant": "",
+          "line": 109,
+          "condition": ""
+        },
+        {
+          "name": "cleanup",
+          "declaration": "tokio :: sync :: Mutex < () >",
+          "variant": "",
+          "line": 110,
+          "condition": ""
+        },
+        {
+          "name": "terminal",
+          "declaration": "Mutex < Option < Result < () > > >",
+          "variant": "",
+          "line": 111,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::Pending",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 75,
+      "condition": "",
+      "fields": [
+        {
+          "name": "span",
+          "declaration": "CollectedSpan",
+          "variant": "",
+          "line": 76,
+          "condition": ""
+        },
+        {
+          "name": "_reservation",
+          "declaration": "Reservation",
+          "variant": "",
+          "line": 77,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 123,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "Arc < Owner >",
+          "variant": "",
+          "line": 126,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
+      "kind": "enum",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 19,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "TelemetryError",
+          "variant": "Configuration",
+          "line": 22,
+          "condition": ""
+        },
+        {
+          "name": "0",
+          "declaration": "Arc < std :: io :: Error >",
+          "variant": "Startup",
+          "line": 24,
+          "condition": ""
+        },
+        {
+          "name": "0",
+          "declaration": "Duration",
+          "variant": "TimedOut",
+          "line": 30,
+          "condition": ""
+        },
+        {
+          "name": "0",
+          "declaration": "Arc < WorkerCleanupError >",
+          "variant": "Cleanup",
+          "line": 34,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::Queue",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 39,
+      "condition": "",
+      "fields": [
+        {
+          "name": "open",
+          "declaration": "bool",
+          "variant": "",
+          "line": 40,
+          "condition": ""
+        },
+        {
+          "name": "records",
+          "declaration": "usize",
+          "variant": "",
+          "line": 41,
+          "condition": ""
+        },
+        {
+          "name": "bytes",
+          "declaration": "usize",
+          "variant": "",
+          "line": 42,
+          "condition": ""
+        },
+        {
+          "name": "pending",
+          "declaration": "VecDeque < Pending >",
+          "variant": "",
+          "line": 43,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::Reservation",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 54,
+      "condition": "",
+      "fields": [
+        {
+          "name": "state",
+          "declaration": "Arc < State >",
+          "variant": "",
+          "line": 55,
+          "condition": ""
+        },
+        {
+          "name": "bytes",
+          "declaration": "usize",
+          "variant": "",
+          "line": 56,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::Result",
+      "kind": "type alias",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 37,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_lib::observability::plugin_spans::State",
+      "kind": "struct",
+      "file": "lib/src/observability/plugin_spans.rs",
+      "line": 46,
+      "condition": "",
+      "fields": [
+        {
+          "name": "queue",
+          "declaration": "Mutex < Queue >",
+          "variant": "",
+          "line": 47,
+          "condition": ""
+        },
+        {
+          "name": "changed",
+          "declaration": "Condvar",
+          "variant": "",
+          "line": 48,
+          "condition": ""
+        },
+        {
+          "name": "drained",
+          "declaration": "Notify",
+          "variant": "",
+          "line": 49,
+          "condition": ""
+        },
+        {
+          "name": "limits",
+          "declaration": "TelemetryLimits",
+          "variant": "",
+          "line": 50,
+          "condition": ""
+        },
+        {
+          "name": "diagnostics",
+          "declaration": "TelemetryDiagnostics",
+          "variant": "",
+          "line": 51,
+          "condition": ""
+        }
+      ]
+    },
+    {
       "name": "drasi_lib::observability::plugin_telemetry::RuntimePluginTelemetry",
       "kind": "struct",
       "file": "lib/src/observability/plugin_telemetry.rs",
@@ -48543,6 +48280,269 @@
           "declaration": "Option < PluginSpanCollector >",
           "variant": "",
           "line": 87,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::CausalContext",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 32,
+      "condition": "",
+      "fields": [
+        {
+          "name": "context",
+          "declaration": "ExecutionContext",
+          "variant": "",
+          "line": 33,
+          "condition": ""
+        },
+        {
+          "name": "root",
+          "declaration": "Option < Arc < QueryRoot > >",
+          "variant": "",
+          "line": 34,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::CurrentGuard",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 106,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "Option < QueryTransactionScope >",
+          "variant": "",
+          "line": 106,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::CurrentRootGuard",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 98,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "Option < Arc < QueryRoot > >",
+          "variant": "",
+          "line": 98,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::QueryRoot",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 37,
+      "condition": "",
+      "fields": [
+        {
+          "name": "owner",
+          "declaration": "Weak < ComponentObservations >",
+          "variant": "",
+          "line": 38,
+          "condition": ""
+        },
+        {
+          "name": "span",
+          "declaration": "tracing :: Span",
+          "variant": "",
+          "line": 39,
+          "condition": ""
+        },
+        {
+          "name": "bootstrap",
+          "declaration": "bool",
+          "variant": "",
+          "line": 40,
+          "condition": ""
+        },
+        {
+          "name": "inputs",
+          "declaration": "AtomicU64",
+          "variant": "",
+          "line": 41,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::QueryTransactionObserver",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 180,
+      "condition": "",
+      "fields": [
+        {
+          "name": "scope",
+          "declaration": "QueryTransactionScope",
+          "variant": "",
+          "line": 181,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::QueryTransactionScope",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 17,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "Arc < TransactionScope >",
+          "variant": "",
+          "line": 20,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::RuntimeQueryObservation",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 256,
+      "condition": "",
+      "fields": [
+        {
+          "name": "owner",
+          "declaration": "Arc < ComponentObservations >",
+          "variant": "",
+          "line": 257,
+          "condition": ""
+        },
+        {
+          "name": "lifetime",
+          "declaration": "TelemetryLifetime",
+          "variant": "",
+          "line": 258,
+          "condition": ""
+        },
+        {
+          "name": "transaction",
+          "declaration": "Option < QueryTransactionScope >",
+          "variant": "",
+          "line": 259,
+          "condition": ""
+        },
+        {
+          "name": "observation",
+          "declaration": "Option < OperationObservation >",
+          "variant": "",
+          "line": 260,
+          "condition": ""
+        },
+        {
+          "name": "scope",
+          "declaration": "ExecutionScope",
+          "variant": "",
+          "line": 261,
+          "condition": ""
+        },
+        {
+          "name": "phase_detail",
+          "declaration": "bool",
+          "variant": "",
+          "line": 262,
+          "condition": ""
+        },
+        {
+          "name": "root",
+          "declaration": "Option < Arc < QueryRoot > >",
+          "variant": "",
+          "line": 263,
+          "condition": ""
+        },
+        {
+          "name": "finished",
+          "declaration": "bool",
+          "variant": "",
+          "line": 264,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::TransactionScope",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 22,
+      "condition": "",
+      "fields": [
+        {
+          "name": "owner",
+          "declaration": "Arc < ComponentObservations >",
+          "variant": "",
+          "line": 23,
+          "condition": ""
+        },
+        {
+          "name": "lifetime",
+          "declaration": "TelemetryLifetime",
+          "variant": "",
+          "line": 24,
+          "condition": ""
+        },
+        {
+          "name": "scope",
+          "declaration": "ExecutionScope",
+          "variant": "",
+          "line": 25,
+          "condition": ""
+        },
+        {
+          "name": "phase",
+          "declaration": "QueryPhase",
+          "variant": "",
+          "line": 26,
+          "condition": ""
+        },
+        {
+          "name": "detail",
+          "declaration": "bool",
+          "variant": "",
+          "line": 27,
+          "condition": ""
+        },
+        {
+          "name": "causal_context",
+          "declaration": "Mutex < CausalContext >",
+          "variant": "",
+          "line": 28,
+          "condition": ""
+        },
+        {
+          "name": "armed",
+          "declaration": "AtomicBool",
+          "variant": "",
+          "line": 29,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction::UnarmedObservation",
+      "kind": "struct",
+      "file": "lib/src/observability/query_transaction.rs",
+      "line": 184,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "TelemetryLifetime",
+          "variant": "",
+          "line": 184,
           "condition": ""
         }
       ]
@@ -53576,6 +53576,16 @@
       "condition": ""
     },
     {
+      "from": "drasi_contracts::graph_codec::OrderedFuture",
+      "to": "drasi_core_types::interface::future_reference::FutureElementRef",
+      "field": "future_ref",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 110,
+      "condition": ""
+    },
+    {
       "from": "drasi_contracts::graph_codec::SourceChangeMetadata",
       "to": "chrono::DateTime",
       "field": "timestamp",
@@ -53613,16 +53623,6 @@
       "cardinality": "0..1",
       "relationship": "Option",
       "line": 128,
-      "condition": ""
-    },
-    {
-      "from": "drasi_contracts::graph_codec::OrderedFuture",
-      "to": "drasi_core_types::interface::future_reference::FutureElementRef",
-      "field": "future_ref",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 110,
       "condition": ""
     },
     {
@@ -57082,7 +57082,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 333,
+      "line": 332,
       "condition": ""
     },
     {
@@ -57092,7 +57092,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 329,
+      "line": 328,
       "condition": ""
     },
     {
@@ -57102,7 +57102,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 337,
+      "line": 336,
       "condition": ""
     },
     {
@@ -57112,7 +57112,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "shared strong",
-      "line": 332,
+      "line": 331,
       "condition": ""
     },
     {
@@ -57152,7 +57152,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 423,
+      "line": 422,
       "condition": ""
     },
     {
@@ -57162,7 +57162,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 423,
+      "line": 422,
       "condition": ""
     },
     {
@@ -57172,7 +57172,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 423,
+      "line": 422,
       "condition": ""
     },
     {
@@ -57182,7 +57182,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 431,
+      "line": 430,
       "condition": ""
     },
     {
@@ -57192,7 +57192,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 431,
+      "line": 430,
       "condition": ""
     },
     {
@@ -57202,7 +57202,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 431,
+      "line": 430,
       "condition": ""
     },
     {
@@ -57742,7 +57742,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 135,
+      "line": 131,
       "condition": ""
     },
     {
@@ -57752,7 +57752,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 138,
+      "line": 134,
       "condition": ""
     },
     {
@@ -57762,7 +57762,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 137,
+      "line": 133,
       "condition": ""
     },
     {
@@ -57772,7 +57772,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 61,
+      "line": 57,
       "condition": ""
     },
     {
@@ -64418,7 +64418,7 @@
     {
       "from": "drasi_lib::computation::runtime::InitialDeclarations",
       "to": "drasi_lib::computation::instance::PendingComponents",
-      "field": "native",
+      "field": "graph_batches",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries / shared strong",
@@ -64606,6 +64606,156 @@
       "condition": ""
     },
     {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQuery",
+      "to": "drasi_lib::computation::runtime::Runtime",
+      "field": "owner",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "weak live target",
+      "line": 853,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQuery",
+      "to": "drasi_lib::computation::v1::graph::GraphControl",
+      "field": "control",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 852,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQuery",
+      "to": "drasi_lib::computation::v1::graph::addition::ComponentHandle",
+      "field": "handle",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 851,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQuery",
+      "to": "drasi_lib::config::schema::AssignedQueryConfig",
+      "field": "config",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 850,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQueryReceiver",
+      "to": "drasi_lib::computation::v1::graph::GraphControl",
+      "field": "control",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 1012,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQueryReceiver",
+      "to": "drasi_lib::computation::v1::graph::addition::ComponentHandle",
+      "field": "handle",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 1011,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQueryReceiver",
+      "to": "drasi_lib::computation::v1::query_catalog::CatalogSubscription",
+      "field": "receiver",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 1010,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQueryUpdate",
+      "to": "drasi_core_types::component_identity::ComponentId",
+      "field": "members",
+      "variant": "",
+      "cardinality": "0..*",
+      "relationship": "BTreeMap entries",
+      "line": 360,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQueryUpdate",
+      "to": "drasi_lib::computation::v1::graph::controller::reconcile::DesiredMutation",
+      "field": "changes",
+      "variant": "",
+      "cardinality": "0..*",
+      "relationship": "Vec entries",
+      "line": 361,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQueryUpdate",
+      "to": "drasi_lib::computation::v1::graph::topology::TopologyBindings",
+      "field": "bindings",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 362,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::GraphQueryUpdate",
+      "to": "drasi_lib::computation::v1::lifecycle::ComponentGeneration",
+      "field": "members",
+      "variant": "",
+      "cardinality": "0..*",
+      "relationship": "BTreeMap entries",
+      "line": 360,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::QueryResultReader",
+      "to": "drasi_lib::computation::runtime::graph_query::GraphQuery",
+      "field": "query",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 1033,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::QueryResultReader",
+      "to": "drasi_lib::computation::runtime::graph_query::GraphQueryReceiver",
+      "field": "receiver",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 1034,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::QueryResultReader",
+      "to": "drasi_lib::computation::v1::query_catalog::QuerySubscriptionHead",
+      "field": "head",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 1036,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::runtime::graph_query::QueryResultReader",
+      "to": "std::vec::IntoIter",
+      "field": "replay",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 1038,
+      "condition": ""
+    },
+    {
       "from": "drasi_lib::computation::runtime::managed::ManagedQueryContext",
       "to": "drasi_core_types::component_identity::ComponentId",
       "field": "components",
@@ -64653,156 +64803,6 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 14,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
-      "to": "drasi_lib::computation::runtime::Runtime",
-      "field": "owner",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "weak live target",
-      "line": 853,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
-      "to": "drasi_lib::computation::v1::graph::GraphControl",
-      "field": "control",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 852,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
-      "to": "drasi_lib::computation::v1::graph::addition::ComponentHandle",
-      "field": "handle",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 851,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
-      "to": "drasi_lib::config::schema::AssignedQueryConfig",
-      "field": "config",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 850,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
-      "to": "drasi_core_types::component_identity::ComponentId",
-      "field": "members",
-      "variant": "",
-      "cardinality": "0..*",
-      "relationship": "BTreeMap entries",
-      "line": 360,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
-      "to": "drasi_lib::computation::v1::graph::controller::reconcile::DesiredMutation",
-      "field": "changes",
-      "variant": "",
-      "cardinality": "0..*",
-      "relationship": "Vec entries",
-      "line": 361,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
-      "to": "drasi_lib::computation::v1::graph::topology::TopologyBindings",
-      "field": "bindings",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 362,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
-      "to": "drasi_lib::computation::v1::lifecycle::ComponentGeneration",
-      "field": "members",
-      "variant": "",
-      "cardinality": "0..*",
-      "relationship": "BTreeMap entries",
-      "line": 360,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
-      "to": "drasi_lib::computation::v1::graph::GraphControl",
-      "field": "control",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 1012,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
-      "to": "drasi_lib::computation::v1::graph::addition::ComponentHandle",
-      "field": "handle",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 1011,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
-      "to": "drasi_lib::computation::v1::query_catalog::CatalogSubscription",
-      "field": "receiver",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 1010,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::QueryResultReader",
-      "to": "drasi_lib::computation::runtime::native_query::GraphQuery",
-      "field": "query",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 1033,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::QueryResultReader",
-      "to": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
-      "field": "receiver",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 1034,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::QueryResultReader",
-      "to": "drasi_lib::computation::v1::query_catalog::QuerySubscriptionHead",
-      "field": "head",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 1036,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::computation::runtime::native_query::QueryResultReader",
-      "to": "std::vec::IntoIter",
-      "field": "replay",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 1038,
       "condition": ""
     },
     {
@@ -80909,7 +80909,7 @@
       "from": "drasi_lib::computation::v1::query_api::QueryApiOutput",
       "to": "drasi_contracts::query_read::QueryViewProvider",
       "field": "reader",
-      "variant": "Native",
+      "variant": "Graph",
       "cardinality": "0..1",
       "relationship": "shared strong / trait object; concrete implementation erased",
       "line": 29,
@@ -80929,7 +80929,7 @@
       "from": "drasi_lib::computation::v1::query_api::QueryApiOutput",
       "to": "drasi_lib::computation::v1::source_progress::QuerySourceProgress",
       "field": "progress",
-      "variant": "Native",
+      "variant": "Graph",
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
       "line": 30,
@@ -81232,7 +81232,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 596,
+      "line": 598,
       "condition": ""
     },
     {
@@ -81242,7 +81242,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 598,
+      "line": 600,
       "condition": ""
     },
     {
@@ -81252,7 +81252,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 597,
+      "line": 599,
       "condition": ""
     },
     {
@@ -81262,7 +81262,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 656,
+      "line": 658,
       "condition": ""
     },
     {
@@ -86269,7 +86269,7 @@
       "from": "drasi_lib::management::authoring::NewComponentDefinition",
       "to": "drasi_lib::management::ComponentDefinition",
       "field": "0",
-      "variant": "Native",
+      "variant": "Component",
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 18,
@@ -86468,7 +86468,7 @@
     {
       "from": "drasi_lib::management::runtime::AuthoringOperation",
       "to": "drasi_lib::computation::instance::PendingComponents",
-      "field": "native",
+      "field": "graph_batches",
       "variant": "Initial",
       "cardinality": "0..*",
       "relationship": "Vec entries / shared strong",
@@ -86549,20 +86549,20 @@
       "from": "drasi_lib::management::runtime::AuthoringOperation",
       "to": "std::ops::FnOnce",
       "field": "0",
-      "variant": "Native",
+      "variant": "Scoped",
       "cardinality": "0..1",
       "relationship": "owned box / trait object; concrete implementation erased / task/future/callback handle; captures and output not inferred",
-      "line": 31,
+      "line": 32,
       "condition": ""
     },
     {
       "from": "drasi_lib::management::runtime::AuthoringOperation",
       "to": "std::ops::FnOnce",
       "field": "0",
-      "variant": "Scoped",
+      "variant": "Topology",
       "cardinality": "0..1",
       "relationship": "owned box / trait object; concrete implementation erased / task/future/callback handle; captures and output not inferred",
-      "line": 32,
+      "line": 31,
       "condition": ""
     },
     {
@@ -87519,7 +87519,7 @@
       "from": "drasi_lib::management::updates::ComponentUpdateDefinition",
       "to": "drasi_lib::computation::v1::graph::specification::ComponentSpecification",
       "field": "0",
-      "variant": "Native",
+      "variant": "Component",
       "cardinality": "0..1",
       "relationship": "stored value",
       "line": 22,
@@ -88466,436 +88466,6 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_query::CausalContext",
-      "to": "drasi_contracts::telemetry::execution::ExecutionContext",
-      "field": "context",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 33,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::CausalContext",
-      "to": "drasi_lib::observability::native_query::QueryRoot",
-      "field": "root",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Option / shared strong",
-      "line": 34,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::CurrentGuard",
-      "to": "drasi_lib::observability::native_query::QueryTransactionScope",
-      "field": "0",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Option",
-      "line": 106,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::CurrentRootGuard",
-      "to": "drasi_lib::observability::native_query::QueryRoot",
-      "field": "0",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Option / shared strong",
-      "line": 98,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::QueryTransactionObserver",
-      "to": "drasi_lib::observability::native_query::QueryTransactionScope",
-      "field": "scope",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 181,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::QueryTransactionScope",
-      "to": "drasi_lib::observability::native_query::TransactionScope",
-      "field": "0",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 20,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::QueryRoot",
-      "to": "drasi_lib::observability::operations::ComponentObservations",
-      "field": "owner",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "weak live target",
-      "line": 38,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::QueryRoot",
-      "to": "std::sync::atomic::AtomicU64",
-      "field": "inputs",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 41,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::QueryRoot",
-      "to": "tracing::Span",
-      "field": "span",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 39,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "to": "drasi_contracts::telemetry::execution_scope::ExecutionScope",
-      "field": "scope",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 261,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "to": "drasi_contracts::telemetry::lifetime::TelemetryLifetime",
-      "field": "lifetime",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 258,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "to": "drasi_lib::observability::native_query::QueryTransactionScope",
-      "field": "transaction",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Option",
-      "line": 259,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "to": "drasi_lib::observability::native_query::QueryRoot",
-      "field": "root",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Option / shared strong",
-      "line": 263,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "to": "drasi_lib::observability::operations::ComponentObservations",
-      "field": "owner",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 257,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "to": "drasi_lib::observability::operations::OperationObservation",
-      "field": "observation",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Option",
-      "line": 260,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::TransactionScope",
-      "to": "drasi_contracts::telemetry::execution_scope::ExecutionScope",
-      "field": "scope",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 25,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::TransactionScope",
-      "to": "drasi_contracts::telemetry::lifetime::TelemetryLifetime",
-      "field": "lifetime",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 24,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::TransactionScope",
-      "to": "drasi_lib::observability::detail_metrics::QueryPhase",
-      "field": "phase",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 26,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::TransactionScope",
-      "to": "drasi_lib::observability::native_query::CausalContext",
-      "field": "causal_context",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "Mutex",
-      "line": 28,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::TransactionScope",
-      "to": "drasi_lib::observability::operations::ComponentObservations",
-      "field": "owner",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 23,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::TransactionScope",
-      "to": "std::sync::atomic::AtomicBool",
-      "field": "armed",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 29,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::native_query::UnarmedObservation",
-      "to": "drasi_contracts::telemetry::lifetime::TelemetryLifetime",
-      "field": "0",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 184,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::<local@343>::Exit",
-      "to": "drasi_lib::observability::plugin_spans::State",
-      "field": "state",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 344,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::<local@381>::Processing",
-      "to": "drasi_contracts::telemetry::lifetime::TelemetryDiagnostics",
-      "field": "diagnostics",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "borrow",
-      "line": 382,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
-      "to": "drasi_lib::observability::plugin_spans::Owner",
-      "field": "0",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 126,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
-      "to": "drasi_contracts::telemetry::TelemetryError",
-      "field": "0",
-      "variant": "Configuration",
-      "cardinality": "0..1",
-      "relationship": "stored value",
-      "line": 22,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
-      "to": "drasi_contracts::workers::WorkerCleanupError",
-      "field": "0",
-      "variant": "Cleanup",
-      "cardinality": "0..1",
-      "relationship": "shared strong",
-      "line": 34,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
-      "to": "std::io::Error",
-      "field": "0",
-      "variant": "Startup",
-      "cardinality": "0..1",
-      "relationship": "shared strong",
-      "line": 24,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
-      "to": "std::time::Duration",
-      "field": "0",
-      "variant": "TimedOut",
-      "cardinality": "0..1",
-      "relationship": "stored value",
-      "line": 30,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Owner",
-      "to": "drasi_contracts::telemetry::plugin::CompletedSpanProcessor",
-      "field": "processor",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 107,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Owner",
-      "to": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
-      "field": "terminal",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Mutex / Option / alias drasi_lib::observability::plugin_spans::Result / Result alternative",
-      "line": 111,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Owner",
-      "to": "drasi_lib::observability::plugin_spans::State",
-      "field": "state",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 106,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Owner",
-      "to": "std::thread::JoinHandle",
-      "field": "thread",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Mutex / Option / task/future/callback handle; captures and output not inferred",
-      "line": 108,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Owner",
-      "to": "tokio::task::JoinHandle",
-      "field": "join",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "RwLock / Option / task/future/callback handle; captures and output not inferred",
-      "line": 109,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Pending",
-      "to": "drasi_contracts::telemetry::plugin::CollectedSpan",
-      "field": "span",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 76,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Pending",
-      "to": "drasi_lib::observability::plugin_spans::Reservation",
-      "field": "_reservation",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 77,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Queue",
-      "to": "drasi_lib::observability::plugin_spans::Pending",
-      "field": "pending",
-      "variant": "",
-      "cardinality": "0..*",
-      "relationship": "VecDeque entries",
-      "line": 43,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::Reservation",
-      "to": "drasi_lib::observability::plugin_spans::State",
-      "field": "state",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "shared strong",
-      "line": 55,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::State",
-      "to": "drasi_contracts::telemetry::lifetime::TelemetryDiagnostics",
-      "field": "diagnostics",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 51,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::State",
-      "to": "drasi_contracts::telemetry::records::TelemetryLimits",
-      "field": "limits",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 50,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::State",
-      "to": "drasi_lib::observability::plugin_spans::Queue",
-      "field": "queue",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "Mutex",
-      "line": 47,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::State",
-      "to": "std::sync::Condvar",
-      "field": "changed",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 48,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::plugin_spans::State",
-      "to": "tokio::sync::Notify",
-      "field": "drained",
-      "variant": "",
-      "cardinality": "1",
-      "relationship": "stored value",
-      "line": 49,
-      "condition": ""
-    },
-    {
       "from": "drasi_lib::observability::operations::BindingState",
       "to": "metrics::Gauge",
       "field": "up",
@@ -89186,6 +88756,216 @@
       "condition": ""
     },
     {
+      "from": "drasi_lib::observability::plugin_spans::<local@341>::Exit",
+      "to": "drasi_lib::observability::plugin_spans::State",
+      "field": "state",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 342,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::<local@379>::Processing",
+      "to": "drasi_contracts::telemetry::lifetime::TelemetryDiagnostics",
+      "field": "diagnostics",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "borrow",
+      "line": 380,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Owner",
+      "to": "drasi_contracts::telemetry::plugin::CompletedSpanProcessor",
+      "field": "processor",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong / trait object; concrete implementation erased",
+      "line": 107,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Owner",
+      "to": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
+      "field": "terminal",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Mutex / Option / alias drasi_lib::observability::plugin_spans::Result / Result alternative",
+      "line": 111,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Owner",
+      "to": "drasi_lib::observability::plugin_spans::State",
+      "field": "state",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 106,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Owner",
+      "to": "std::thread::JoinHandle",
+      "field": "thread",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Mutex / Option / task/future/callback handle; captures and output not inferred",
+      "line": 108,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Owner",
+      "to": "tokio::task::JoinHandle",
+      "field": "join",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "RwLock / Option / task/future/callback handle; captures and output not inferred",
+      "line": 109,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Pending",
+      "to": "drasi_contracts::telemetry::plugin::CollectedSpan",
+      "field": "span",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 76,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Pending",
+      "to": "drasi_lib::observability::plugin_spans::Reservation",
+      "field": "_reservation",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 77,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
+      "to": "drasi_lib::observability::plugin_spans::Owner",
+      "field": "0",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 126,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
+      "to": "drasi_contracts::telemetry::TelemetryError",
+      "field": "0",
+      "variant": "Configuration",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 22,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
+      "to": "drasi_contracts::workers::WorkerCleanupError",
+      "field": "0",
+      "variant": "Cleanup",
+      "cardinality": "0..1",
+      "relationship": "shared strong",
+      "line": 34,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
+      "to": "std::io::Error",
+      "field": "0",
+      "variant": "Startup",
+      "cardinality": "0..1",
+      "relationship": "shared strong",
+      "line": 24,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
+      "to": "std::time::Duration",
+      "field": "0",
+      "variant": "TimedOut",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 30,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Queue",
+      "to": "drasi_lib::observability::plugin_spans::Pending",
+      "field": "pending",
+      "variant": "",
+      "cardinality": "0..*",
+      "relationship": "VecDeque entries",
+      "line": 43,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::Reservation",
+      "to": "drasi_lib::observability::plugin_spans::State",
+      "field": "state",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 55,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::State",
+      "to": "drasi_contracts::telemetry::lifetime::TelemetryDiagnostics",
+      "field": "diagnostics",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 51,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::State",
+      "to": "drasi_contracts::telemetry::records::TelemetryLimits",
+      "field": "limits",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 50,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::State",
+      "to": "drasi_lib::observability::plugin_spans::Queue",
+      "field": "queue",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "Mutex",
+      "line": 47,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::State",
+      "to": "std::sync::Condvar",
+      "field": "changed",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 48,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_spans::State",
+      "to": "tokio::sync::Notify",
+      "field": "drained",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 49,
+      "condition": ""
+    },
+    {
       "from": "drasi_lib::observability::plugin_telemetry::RuntimePluginTelemetry",
       "to": "drasi_contracts::telemetry::lifetime::TelemetryDiagnostics",
       "field": "diagnostics",
@@ -89237,6 +89017,16 @@
     },
     {
       "from": "drasi_lib::observability::plugin_telemetry::RuntimePluginTelemetry",
+      "to": "drasi_lib::observability::operations::ComponentObservations",
+      "field": "owner",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "weak live target",
+      "line": 81,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::plugin_telemetry::RuntimePluginTelemetry",
       "to": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
       "field": "spans",
       "variant": "",
@@ -89246,13 +89036,223 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::plugin_telemetry::RuntimePluginTelemetry",
+      "from": "drasi_lib::observability::query_transaction::CausalContext",
+      "to": "drasi_contracts::telemetry::execution::ExecutionContext",
+      "field": "context",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 33,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::CausalContext",
+      "to": "drasi_lib::observability::query_transaction::QueryRoot",
+      "field": "root",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Option / shared strong",
+      "line": 34,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::CurrentGuard",
+      "to": "drasi_lib::observability::query_transaction::QueryTransactionScope",
+      "field": "0",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Option",
+      "line": 106,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::CurrentRootGuard",
+      "to": "drasi_lib::observability::query_transaction::QueryRoot",
+      "field": "0",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Option / shared strong",
+      "line": 98,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::QueryRoot",
       "to": "drasi_lib::observability::operations::ComponentObservations",
       "field": "owner",
       "variant": "",
       "cardinality": "0..1",
       "relationship": "weak live target",
-      "line": 81,
+      "line": 38,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::QueryRoot",
+      "to": "std::sync::atomic::AtomicU64",
+      "field": "inputs",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 41,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::QueryRoot",
+      "to": "tracing::Span",
+      "field": "span",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 39,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::QueryTransactionObserver",
+      "to": "drasi_lib::observability::query_transaction::QueryTransactionScope",
+      "field": "scope",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 181,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::QueryTransactionScope",
+      "to": "drasi_lib::observability::query_transaction::TransactionScope",
+      "field": "0",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 20,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::RuntimeQueryObservation",
+      "to": "drasi_contracts::telemetry::execution_scope::ExecutionScope",
+      "field": "scope",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 261,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::RuntimeQueryObservation",
+      "to": "drasi_contracts::telemetry::lifetime::TelemetryLifetime",
+      "field": "lifetime",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 258,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::RuntimeQueryObservation",
+      "to": "drasi_lib::observability::operations::ComponentObservations",
+      "field": "owner",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 257,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::RuntimeQueryObservation",
+      "to": "drasi_lib::observability::operations::OperationObservation",
+      "field": "observation",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Option",
+      "line": 260,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::RuntimeQueryObservation",
+      "to": "drasi_lib::observability::query_transaction::QueryRoot",
+      "field": "root",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Option / shared strong",
+      "line": 263,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::RuntimeQueryObservation",
+      "to": "drasi_lib::observability::query_transaction::QueryTransactionScope",
+      "field": "transaction",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Option",
+      "line": 259,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::TransactionScope",
+      "to": "drasi_contracts::telemetry::execution_scope::ExecutionScope",
+      "field": "scope",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 25,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::TransactionScope",
+      "to": "drasi_contracts::telemetry::lifetime::TelemetryLifetime",
+      "field": "lifetime",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 24,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::TransactionScope",
+      "to": "drasi_lib::observability::detail_metrics::QueryPhase",
+      "field": "phase",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 26,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::TransactionScope",
+      "to": "drasi_lib::observability::operations::ComponentObservations",
+      "field": "owner",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "shared strong",
+      "line": 23,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::TransactionScope",
+      "to": "drasi_lib::observability::query_transaction::CausalContext",
+      "field": "causal_context",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "Mutex",
+      "line": 28,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::TransactionScope",
+      "to": "std::sync::atomic::AtomicBool",
+      "field": "armed",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 29,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::query_transaction::UnarmedObservation",
+      "to": "drasi_contracts::telemetry::lifetime::TelemetryLifetime",
+      "field": "0",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 184,
       "condition": ""
     },
     {
@@ -89507,22 +89507,22 @@
     },
     {
       "from": "drasi_lib::observability::telemetry::GraphTelemetry",
-      "to": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
-      "field": "plugin_spans",
-      "variant": "",
-      "cardinality": "0..1",
-      "relationship": "Option",
-      "line": 163,
-      "condition": ""
-    },
-    {
-      "from": "drasi_lib::observability::telemetry::GraphTelemetry",
       "to": "drasi_lib::observability::operations::ComponentObservations",
       "field": "owners",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "shared strong / Mutex / BTreeMap entries / shared strong",
       "line": 166,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::observability::telemetry::GraphTelemetry",
+      "to": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
+      "field": "plugin_spans",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Option",
+      "line": 163,
       "condition": ""
     },
     {
@@ -90915,7 +90915,7 @@
     },
     {
       "name": "drasi_contracts::telemetry",
-      "code_lines": 441,
+      "code_lines": 440,
       "types": 11,
       "files": [
         "components/contracts/src/telemetry/mod.rs"
@@ -90987,7 +90987,7 @@
     },
     {
       "name": "drasi_contracts::telemetry::plugin",
-      "code_lines": 149,
+      "code_lines": 145,
       "types": 4,
       "files": [
         "components/contracts/src/telemetry/plugin.rs"
@@ -92475,7 +92475,7 @@
     },
     {
       "name": "drasi_lib::computation::instance_ops",
-      "code_lines": 422,
+      "code_lines": 424,
       "types": 1,
       "files": [
         "lib/src/computation/instance_ops.rs"
@@ -92491,7 +92491,7 @@
     },
     {
       "name": "drasi_lib::computation::runtime",
-      "code_lines": 1008,
+      "code_lines": 1004,
       "types": 2,
       "files": [
         "lib/src/computation/runtime/mod.rs"
@@ -92514,8 +92514,16 @@
       ]
     },
     {
+      "name": "drasi_lib::computation::runtime::graph_query",
+      "code_lines": 1243,
+      "types": 4,
+      "files": [
+        "lib/src/computation/runtime/graph_query.rs"
+      ]
+    },
+    {
       "name": "drasi_lib::computation::runtime::inspection",
-      "code_lines": 873,
+      "code_lines": 872,
       "types": 0,
       "files": [
         "lib/src/computation/runtime/inspection.rs"
@@ -92530,16 +92538,8 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::runtime::native_query",
-      "code_lines": 1241,
-      "types": 4,
-      "files": [
-        "lib/src/computation/runtime/native_query.rs"
-      ]
-    },
-    {
       "name": "drasi_lib::computation::runtime::query_assembly",
-      "code_lines": 888,
+      "code_lines": 886,
       "types": 0,
       "files": [
         "lib/src/computation/runtime/query_assembly.rs"
@@ -93019,7 +93019,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::pipeline",
-      "code_lines": 860,
+      "code_lines": 856,
       "types": 3,
       "files": [
         "lib/src/computation/v1/pipeline.rs"
@@ -93115,7 +93115,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::query_api",
-      "code_lines": 728,
+      "code_lines": 724,
       "types": 3,
       "files": [
         "lib/src/computation/v1/query_api.rs"
@@ -93131,7 +93131,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::query_catalog",
-      "code_lines": 722,
+      "code_lines": 724,
       "types": 16,
       "files": [
         "lib/src/computation/v1/query_catalog.rs"
@@ -93491,7 +93491,7 @@
     },
     {
       "name": "drasi_lib::management::runtime::prepare",
-      "code_lines": 741,
+      "code_lines": 744,
       "types": 0,
       "files": [
         "lib/src/management/prepare.rs"
@@ -93618,22 +93618,6 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_query",
-      "code_lines": 409,
-      "types": 9,
-      "files": [
-        "lib/src/observability/native_query.rs"
-      ]
-    },
-    {
-      "name": "drasi_lib::observability::plugin_spans",
-      "code_lines": 381,
-      "types": 10,
-      "files": [
-        "lib/src/observability/plugin_spans.rs"
-      ]
-    },
-    {
       "name": "drasi_lib::observability::operations",
       "code_lines": 1194,
       "types": 8,
@@ -93642,11 +93626,27 @@
       ]
     },
     {
+      "name": "drasi_lib::observability::plugin_spans",
+      "code_lines": 379,
+      "types": 10,
+      "files": [
+        "lib/src/observability/plugin_spans.rs"
+      ]
+    },
+    {
       "name": "drasi_lib::observability::plugin_telemetry",
-      "code_lines": 291,
+      "code_lines": 292,
       "types": 1,
       "files": [
         "lib/src/observability/plugin_telemetry.rs"
+      ]
+    },
+    {
+      "name": "drasi_lib::observability::query_transaction",
+      "code_lines": 409,
+      "types": 9,
+      "files": [
+        "lib/src/observability/query_transaction.rs"
       ]
     },
     {

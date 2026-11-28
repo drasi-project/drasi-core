@@ -133,7 +133,7 @@ Paths below are relative to the Core repository unless noted otherwise.
 
 Native plugin data/interfaces must not pull in `drasi-lib`, the evaluator,
 parsers or the ordinary plugin SDK. Use
-[`make check-native-dependencies`](../Makefile) to protect that separation.
+[`make check-plugin-dependencies`](../Makefile) to protect that separation.
 The query plugin is the explicit evaluator-dependent exception; it does not
 weaken dependency checks for the SDK or non-query components.
 
@@ -575,13 +575,12 @@ Run the following commands from **Core**:
 
 ```sh
 cargo run -p xtask -- list-plugins
-make check-native-dependencies
-make build-native-standard-plugins
-make build-native-network-plugins
+make check-plugin-dependencies
+make build-test-plugins
 ```
 
-`make build-native-plugins` combines the dependency check and those native build
-targets. For generic discovery/build/staging, use `cargo run -p xtask --
+`make build-test-plugins` builds every plugin library separately, with the test
+fixtures. For generic discovery/build/staging, use `cargo run -p xtask --
 build-plugins` (also available as `make build-plugins`). The generic builder stages
 artifacts under the selected target/profile's `plugins` directory; the focused
 native Cargo targets leave libraries in the target/profile directory.
@@ -626,7 +625,7 @@ Use the smallest checks covering the changed component, then real-library tests:
 cargo test -p drasi-reaction-sse
 
 # Core: build the required libraries and exercise native network boundaries
-make test-native-network
+make test-network-plugins
 
 # Core: ordinary/native Host SDK and actual-library integration
 make test-host-sdk

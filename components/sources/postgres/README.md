@@ -36,7 +36,7 @@ take the same settings.
 ## Qualification
 
 ```sh
-make build-native-postgres-plugins
+make build-test-plugins
 cargo test -p drasi-source-postgres --test live_transactions -- --ignored --test-threads=1
 ```
 
