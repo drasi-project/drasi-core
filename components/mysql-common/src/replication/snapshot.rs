@@ -160,7 +160,7 @@ impl Drop for Shared {
     }
 }
 
-/// Query-scoped initial loading paired with a native MySQL source. Locking is
+/// Query-scoped initial loading paired with a MySQL source. Locking is
 /// explicitly enabled by `MySqlStartPosition::Snapshot`, never by ordinary start.
 pub struct MySqlSnapshot {
     source: ComponentId,

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Bridge to computation-owned A2 primitives; no legacy pipeline dependency.
+//! Bridge to computation-owned A2 primitives.
 
 use super::{ProcessingContext, StableIdBuilder};
 

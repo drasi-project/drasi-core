@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Explicit, versioned computation envelope storage. This is not a serializer
-//! for legacy SourceChange/QueryResult or any plugin ABI.
+//! for `SourceChange`/`QueryResult` or the plugin ABI.
 
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 

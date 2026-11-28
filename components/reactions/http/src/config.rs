@@ -80,7 +80,7 @@ impl UnroutedChanges {
     }
 }
 
-/// Settings of the native HTTP graph-change sink. Each bound output may be a
+/// Settings of the HTTP graph-change sink. Each bound output may be a
 /// source, a transformer or a query port. Secret values never print through
 /// `Debug`; serialization returns them because `configuration()` is the
 /// persistence hook.

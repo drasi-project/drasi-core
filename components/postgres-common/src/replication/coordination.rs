@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Source/bootstrap coordination protocols shared by the native PostgreSQL
+//! Source/bootstrap coordination protocols shared by the PostgreSQL
 //! source (which declares and implements them) and the bootstrap library
 //! (whose paired factories require them). The graph refuses a paired
 //! provider on a source that does not declare the same protocol.

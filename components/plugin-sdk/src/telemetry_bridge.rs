@@ -433,7 +433,7 @@ pub fn initialize_plugin_logging() -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)
 }
 
-/// The library's lowest global level: native telemetry, once initialized,
+/// The library's lowest global level: telemetry, once initialized,
 /// filters scoped records itself and needs every record to reach its logger.
 pub(crate) fn telemetry_level_floor() -> log::LevelFilter {
     match LOGGING_INITIALIZED.get() {

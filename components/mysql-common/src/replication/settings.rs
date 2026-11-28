@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The flat native MySQL configuration shared by the native source factories
-//! and the native MySQL bootstrap providers.
+//! The flat MySQL configuration shared by the source factories
+//! and the MySQL bootstrap providers.
 //!
 //! The configuration is one object of camelCase fields. `password` and
 //! `tlsClientKeyPem` are top-level fields so the host can resolve them from
@@ -79,7 +79,7 @@ pub struct MySqlTableKey {
     pub key_columns: Vec<String>,
 }
 
-/// The shared, flat native MySQL configuration.
+/// The shared, flat MySQL configuration.
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MySqlSourceSettings {

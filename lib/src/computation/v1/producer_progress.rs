@@ -55,7 +55,7 @@ impl QueryInputOwner {
 }
 
 /// The existing graph input identity and replay rules, shared by linked and
-/// native processing adapters. This value does not publish or commit progress.
+/// processing adapters. This value does not publish or commit progress.
 pub struct GraphInputProgress {
     stream: StreamId,
     transport_sequence: Option<u64>,

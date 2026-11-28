@@ -28,7 +28,7 @@ fn header_read_timeout_ms() -> u64 {
     10_000
 }
 
-/// Settings for one native gRPC source.
+/// Settings for one gRPC source.
 ///
 /// Secret fields (`authToken`, `authTokenSecondary`, `tlsPrivateKeyPem`) are
 /// supplied as host secret references and are never printed by `Debug`.

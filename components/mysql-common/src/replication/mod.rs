@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native MySQL replication with directly owned network I/O.
+//! MySQL replication with directly owned network I/O.
 
 use anyhow::{Context, Result};
 use drasi_contracts::SourceTransactionLimits;
@@ -364,7 +364,7 @@ pub fn table_selected(labels: Option<&drasi_contracts::BootstrapLabels>, table: 
     labels.is_none_or(|labels| labels.requests_node(table))
 }
 
-/// Source/bootstrap coordination protocols shared by the native MySQL source
+/// Source/bootstrap coordination protocols shared by the MySQL source
 /// (which declares and implements them) and the bootstrap library (whose
 /// paired factories require them).
 pub mod coordination {

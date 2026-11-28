@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The one middleware implementation behind the native `drasi.standard/middleware`
+//! The one middleware implementation behind the `drasi.standard/middleware`
 //! and `drasi.standard/view` transformers: the declared kinds, the shared
 //! `stream`/`middleware`/`pipeline` configuration, and the pipeline that runs
 //! the declared steps.

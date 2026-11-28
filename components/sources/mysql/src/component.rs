@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native MySQL source component: lifecycle and management around the
+//! The MySQL source component: lifecycle and management around the
 //! shared replication engine in `drasi-mysql-common`.
 
 use crate::config::SourceConfig;

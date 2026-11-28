@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Native finite computations: no Continuous Query or legacy source/reaction adapter.
+//! Finite computations built directly from graph components, without a continuous query.
 //!
 //! Run: `cargo run -p drasi-lib --example computation_graph`
 //!

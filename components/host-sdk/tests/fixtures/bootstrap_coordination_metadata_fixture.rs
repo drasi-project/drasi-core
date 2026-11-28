@@ -36,7 +36,7 @@ pub extern "C" fn drasi_computation_plugin_metadata() -> *const abi::Metadata {
 }
 
 /// # Safety
-/// `out` must be writable and unowned; release the returned native handle.
+/// `out` must be writable and unowned; release the returned handle.
 #[no_mangle]
 pub unsafe extern "C" fn drasi_computation_plugin_entry(
     out: *mut abi::PluginHandle,

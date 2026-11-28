@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native bootstrap factories as graph bootstrap provider nodes.
+//! Bootstrap factories as graph bootstrap provider nodes.
 //!
-//! Every native bootstrap factory a plugin publishes is registered as a
+//! Every bootstrap factory a plugin publishes is registered as a
 //! [`ComponentRole::BootstrapProvider`] component factory. The node has one
 //! bootstrap output, [`BOOTSTRAP_PROVIDER_OUTPUT_PORT`], connected to a
 //! source's bootstrap input (the source relays its consumers' sessions) or
@@ -15,7 +15,7 @@
 //! against it when the edge binds. The Host reads none of the provider's
 //! configuration.
 //!
-//! Each session creates its own native provider for the requesting
+//! Each session creates its own provider for the requesting
 //! component, `BootstrapRequest::origin`, with that request's declared labels.
 //! A provider serving a source's namespace serves the source that relays its
 //! sessions (`BootstrapRequest::consumer`), or, connected to a query, the
@@ -42,7 +42,7 @@ use std::{any::TypeId, collections::BTreeMap, sync::Arc};
 
 pub const SOURCE_PROGRESS: &str = "source_progress";
 
-/// A graph component factory for one native bootstrap factory.
+/// A graph component factory for one bootstrap factory.
 pub struct PluginBootstrapNodeFactory {
     factory: Arc<PluginBootstrapFactory>,
     descriptor: FactoryDescriptor,

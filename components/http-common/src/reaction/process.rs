@@ -286,7 +286,7 @@ pub fn render_request(
 /// `default_body` supplies the body when the route has no body template or it
 /// fails to render. `identity` names the context's producer or query for URL
 /// fallback and diagnostics, and `result_type` names its operation. Used by
-/// the producer-neutral native sink, whose context is not a query result.
+/// the producer-neutral sink, whose context is not a query result.
 #[allow(clippy::too_many_arguments)]
 pub fn render_request_with_context(
     handlebars: &Handlebars<'static>,

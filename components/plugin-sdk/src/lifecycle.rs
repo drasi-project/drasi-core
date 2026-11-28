@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native lifecycle contexts and authoring helpers.
+//! Lifecycle contexts and authoring helpers.
 //!
 //! Every [`crate::PluginComponent`] implements six required hooks: Initialize,
 //! Start, Pause, Resume, Stop and Dispose. Each receives a typed context with

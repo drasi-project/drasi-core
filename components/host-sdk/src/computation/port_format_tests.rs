@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Per-port format overrides across the exported native boundary: discovery,
+//! Per-port format overrides across the exported boundary: discovery,
 //! specification, validation and construction all follow the same resolution,
 //! and an unsupported selection fails before a component is constructed.
 

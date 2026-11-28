@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 
 /// Receives the bounded message of a panic in an owned worker.
 ///
-/// The owner of the work that registers a worker (for a native plugin, the SDK
+/// The owner of the work that registers a worker (for a plugin, the SDK
 /// instance whose operation is being polled) installs it with
 /// [`observe_worker_panics`]. It runs on the panicking worker's thread after
 /// the unwind was caught and must not block.

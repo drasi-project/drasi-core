@@ -165,7 +165,7 @@ impl Database {
 fn size(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("positive limit")
 }
-/// The flat native configuration: `stream`, the settings fields and any
+/// The flat configuration: `stream`, the settings fields and any
 /// mode fields in `extra`.
 fn flat(config: &PostgresTransactionConfig, extra: serde_json::Value) -> serde_json::Value {
     let mut value = serde_json::to_value(config).expect("serializable settings");

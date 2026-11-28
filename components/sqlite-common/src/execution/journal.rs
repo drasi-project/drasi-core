@@ -772,7 +772,7 @@ impl Journal {
     }
 }
 
-/// The four journal tables a persistent native SQLite source owns.
+/// The four journal tables a persistent SQLite source owns.
 pub const OWNED_TABLES: [&str; 4] = [
     "__drasi_journal_outbox_v1",
     "__drasi_journal_consumers_v1",

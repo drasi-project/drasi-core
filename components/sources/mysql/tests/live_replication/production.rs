@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Production behaviour of the native MySQL source against a real server:
+//! Production behaviour of the MySQL source against a real server:
 //! erase, pause across server timeouts, reconnection after the server kills
 //! the replication session, the DDL policy, schema discovery, large
 //! transactions, database-wide selection and extended types.

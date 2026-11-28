@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native ComputationGraph SDK. See the crate README for the ownership, scheduling
-//! and capability contracts. No legacy Source/Reaction interfaces are involved.
+//! The Drasi plugin SDK. See the crate README for the ownership, scheduling
+//! and capability contracts.
 
 pub use drasi_contracts::{
     BootstrapCoordination, ComponentDescription, ComponentUpdateData, ComponentUpdateMode,
@@ -15,7 +15,7 @@ pub use drasi_plugin_abi as abi;
 /// The facade plugins write diagnostics and operator output through; see
 /// [`diagnostics`].
 pub use log;
-/// Shared scoped telemetry APIs for static and native components.
+/// Shared scoped telemetry APIs for static and components.
 pub mod telemetry {
     pub use drasi_contracts::telemetry::facade::*;
     pub use drasi_contracts::telemetry::*;
@@ -127,7 +127,7 @@ pub use wire::{
 #[macro_export]
 macro_rules! export_computation_plugin {
     ($definition:expr) => {
-        /// Binary-inspectable native ABI declaration (read without loading).
+        /// Binary-inspectable plugin ABI declaration (read without loading).
         #[used]
         static __DRASI_COMPUTATION_ABI_VERSION_MARKER: [u8; $crate::abi::ABI_VERSION_MARKER.len()] =
             $crate::abi::ABI_VERSION_MARKER;

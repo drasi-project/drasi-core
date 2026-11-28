@@ -3,9 +3,9 @@
 
 //! SQL Server command rendering, routing and parameter binding.
 //!
-//! [`render_command`] and [`validate_template`] serve the legacy reaction and
-//! accept any compilable template. The native stored-procedure sink compiles
-//! a [`CommandTemplate`] once with the shared native template engine and its
+//! [`render_command`] and [`validate_template`] accept any compilable template;
+//! they served the retired legacy reaction. The stored-procedure sink compiles
+//! a [`CommandTemplate`] once with the shared template engine and its
 //! parameter-only rule (`drasi-template-common`).
 
 mod command;

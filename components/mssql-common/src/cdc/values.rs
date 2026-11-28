@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native SQL Server value mapping, shared by the CDC source and the
+//! SQL Server value mapping, shared by the CDC source and the
 //! snapshot providers.
 //!
 //! Each captured column gets a [`ColumnKind`] from its catalog type. The

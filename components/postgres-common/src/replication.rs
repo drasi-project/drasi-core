@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Shared connection, binding and cursor contracts for native PostgreSQL CDC
+//! Shared connection, binding and cursor contracts for PostgreSQL CDC
 //! and its independently hosted coordinated snapshot provider.
 
 use anyhow::{Context, Result};

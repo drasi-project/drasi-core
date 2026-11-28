@@ -69,7 +69,7 @@ impl Endpoint {
 /// Connection failures worth another attempt: transport errors and timeouts,
 /// server overload (1040 too many connections, 1203 user connection limit),
 /// server shutdown (1053). Authentication and authorization fail at once.
-/// Shared with the native source in [`crate::replication::errors`].
+/// Shared with the source in [`crate::replication::errors`].
 pub use crate::replication::errors::connect_retryable;
 
 /// A failed connection attempt, classified by [`connect_retryable`].

@@ -71,7 +71,7 @@ use crate::component_events::ComponentType;
 use crate::computation::v1::{ComponentRole, ComponentSemanticKind};
 use crate::ComponentId;
 
-/// Component categories in logs, including native processing roles.
+/// Component categories in logs, including processing roles.
 ///
 /// Lifecycle events keep their separate [`ComponentType`] contract. The first
 /// five variants retain the existing log categories' serialized identities.
@@ -177,7 +177,7 @@ pub const DEFAULT_MAX_LOGS_PER_COMPONENT: usize = 100;
 pub struct ComponentLogKey {
     /// The DrasiLib instance scope, empty for an explicitly unscoped log.
     pub instance_id: String,
-    /// The component's log category, including its native processing role.
+    /// The component's log category, including its processing role.
     pub component_type: ComponentLogType,
     /// The component's ID within its DrasiLib instance
     pub component_id: ComponentId,
@@ -269,7 +269,7 @@ pub struct LogMessage {
     pub instance_id: String,
     /// ID of the component that emitted the log
     pub component_id: ComponentId,
-    /// The component's log category, including its native processing role.
+    /// The component's log category, including its processing role.
     pub component_type: ComponentLogType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<LogMetadata>,

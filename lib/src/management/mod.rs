@@ -380,7 +380,7 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Build and accept a complete native recipe batch with scoped UUID allocation.
+    /// Build and accept a complete recipe batch with scoped UUID allocation.
     /// This callback prepares definitions only: component/resource constructors run
     /// after acceptance. Retries replay the stored allocator transcript.
     pub async fn create_managed_components(

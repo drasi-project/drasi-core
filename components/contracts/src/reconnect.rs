@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Reconnect and retry pacing shared by native plugins and their `*-common`
+//! Reconnect and retry pacing shared by plugins and their `*-common`
 //! crates: exponential backoff with full jitter, bounded by a total time
 //! budget and an optional attempt count.
 //!

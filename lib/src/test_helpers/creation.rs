@@ -16,7 +16,7 @@ pub(crate) trait ComponentFixture: Send + 'static {
     fn addition(self) -> crate::computation::v1::ComponentAddition;
 }
 
-/// Graph-native application input that a query can read through its graph output port.
+/// Graph-application input that a query can read through its graph output port.
 pub(crate) fn application_source(
     name: &str,
 ) -> (

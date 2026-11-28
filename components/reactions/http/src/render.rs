@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Template compilation and rendering. Every template is compiled once, at
-//! construction, by the shared native template engine; rendering a change
+//! construction, by the shared template engine; rendering a change
 //! never falls back to another body, URL or header (D-5).
 
 use anyhow::{Context, Result};
@@ -10,7 +10,7 @@ use drasi_http_common::reaction::config::HttpOutputTemplates;
 use drasi_template_common::Templates;
 use serde_json::Value;
 
-/// Every configured template, compiled by the shared native template engine
+/// Every configured template, compiled by the shared template engine
 /// (`drasi-template-common`): strict, unescaped, with the shared
 /// helper set checked statically.
 pub(crate) struct Renderer {

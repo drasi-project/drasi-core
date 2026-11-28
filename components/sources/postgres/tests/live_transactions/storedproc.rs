@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Live tests of the native PostgreSQL stored-procedure sink's per-consumer
+//! Live tests of the PostgreSQL stored-procedure sink's per-consumer
 //! cursor, recovery and least-privilege behaviour. Build the three PostgreSQL
 //! packages with dynamic-plugin before running (see `libraries.rs`).
 

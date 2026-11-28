@@ -1,10 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Independent native ComputationGraph plugin hosting. The legacy PluginLoader
-//! and ordinary ABI 0.19 are unchanged. Try this family first during explicit discovery:
-//! no native symbols returns None; any malformed native declaration is an error
-//! and must not fall through to legacy registration.
+//! Plugin hosting. A library without the plugin entry points is not a plugin
+//! (`try_load` returns `None`); any malformed declaration is an error.
 //!
 //! Loaded native code is trusted and process-pinned. There is no hot unloading,
 //! graph execution manager, or task-local transfer between runtimes. The graph
@@ -44,7 +42,7 @@ pub use bootstrap_consumer::PluginBootstrapResource;
 pub use bootstrap_coordination::{PluginSourceBootstrapProgress, PluginSourceBootstrapResource};
 pub use bootstrap_node::PluginBootstrapNodeFactory;
 pub use consumer::{PluginConsumerProxy, PluginConsumerResource};
-/// Native computation ABI version this host loads.
+/// Computation ABI version this host loads.
 pub use drasi_plugin_abi::ABI_VERSION;
 pub use drasi_plugin_sdk::bootstrap::BootstrapFactoryMetadata;
 pub use drasi_plugin_sdk::configuration::{

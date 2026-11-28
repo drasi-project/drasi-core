@@ -36,7 +36,7 @@ pub enum BinaryEnvelopeCodecError {
 
 type Result<T> = std::result::Result<T, BinaryEnvelopeCodecError>;
 
-/// Full-fidelity native transport. This does not read or write persisted JSON.
+/// Full-fidelity transport. This does not read or write persisted JSON.
 pub struct BinaryEnvelopeCodec {
     registry: EnvelopeCodec,
     max_bytes: NonZeroUsize,

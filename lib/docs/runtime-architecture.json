@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:9d64bc4c37a2815d",
+  "source_fingerprint": "fnv1a64:d948ce733d318af5",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -13204,21 +13204,21 @@
       "name": "drasi_core::computation::ComputationFutureResult",
       "kind": "struct",
       "file": "core/src/computation/mod.rs",
-      "line": 63,
+      "line": 62,
       "condition": "",
       "fields": [
         {
           "name": "results",
           "declaration": "Vec < crate :: evaluation :: context :: QueryPartEvaluationContext >",
           "variant": "",
-          "line": 64,
+          "line": 63,
           "condition": ""
         },
         {
           "name": "future",
           "declaration": "FutureElementRef",
           "variant": "",
-          "line": 65,
+          "line": 64,
           "condition": ""
         }
       ]
@@ -13227,42 +13227,42 @@
       "name": "drasi_core::computation::ComputationQueryError",
       "kind": "enum",
       "file": "core/src/computation/mod.rs",
-      "line": 68,
+      "line": 67,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "QueryBuilderError",
           "variant": "Build",
-          "line": 71,
+          "line": 70,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "EvaluationError",
           "variant": "Evaluation",
-          "line": 73,
+          "line": 72,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "IndexError",
           "variant": "Index",
-          "line": 75,
+          "line": 74,
           "condition": ""
         },
         {
           "name": "failure",
           "declaration": "Box < ComputationQueryError >",
           "variant": "Rollback",
-          "line": 86,
+          "line": 85,
           "condition": ""
         },
         {
           "name": "rollback",
           "declaration": "IndexError",
           "variant": "Rollback",
-          "line": 88,
+          "line": 87,
           "condition": ""
         }
       ]
@@ -13271,7 +13271,7 @@
       "name": "drasi_core::computation::Result",
       "kind": "type alias",
       "file": "core/src/computation/mod.rs",
-      "line": 92,
+      "line": 91,
       "condition": "",
       "fields": []
     },
@@ -58822,7 +58822,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 65,
+      "line": 64,
       "condition": ""
     },
     {
@@ -58832,7 +58832,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 64,
+      "line": 63,
       "condition": ""
     },
     {
@@ -58842,7 +58842,7 @@
       "variant": "Rollback",
       "cardinality": "0..1",
       "relationship": "owned box",
-      "line": 86,
+      "line": 85,
       "condition": ""
     },
     {
@@ -58852,7 +58852,7 @@
       "variant": "Build",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 71,
+      "line": 70,
       "condition": ""
     },
     {
@@ -58862,7 +58862,7 @@
       "variant": "Evaluation",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 73,
+      "line": 72,
       "condition": ""
     },
     {
@@ -58872,7 +58872,7 @@
       "variant": "Index",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 75,
+      "line": 74,
       "condition": ""
     },
     {
@@ -58882,7 +58882,7 @@
       "variant": "Rollback",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 88,
+      "line": 87,
       "condition": ""
     },
     {

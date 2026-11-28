@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Build the three PostgreSQL packages with dynamic-plugin before running.
-//! Dynamic cases call their actual native entry points, not Rust replacements.
+//! Dynamic cases call their actual entry points, not Rust replacements.
 
 use super::*;
 use drasi_core::interface::FailureMode;

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The flat native PostgreSQL configuration shared by the native source and
+//! The flat PostgreSQL configuration shared by the source and
 //! its bootstrap providers, and the identity of the replication slots they
 //! own.
 //!
@@ -108,7 +108,7 @@ struct RuntimeSlot {
     active: Option<String>,
 }
 
-/// Native PostgreSQL CDC configuration, shared by the source and its
+/// PostgreSQL CDC configuration, shared by the source and its
 /// bootstrap providers so both compute the same binding.
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

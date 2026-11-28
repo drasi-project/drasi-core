@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Ordinary queries over a native source with two graph outputs. The first
+//! Ordinary queries over a source with two graph outputs. The first
 //! declared output ("audit") carries `Audit` nodes and the second ("data")
 //! carries `Item` nodes, each with its own snapshot, live emissions and
 //! producer identity. A query that bound the first port by accident would read
@@ -346,7 +346,7 @@ fn graph_port(id: &str, direction: PortDirection) -> PortDescriptor {
     )
 }
 
-/// A native source factory with two graph outputs, `audit` before `data`.
+/// A source factory with two graph outputs, `audit` before `data`.
 struct SourceFactory {
     descriptor: FactoryDescriptor,
     primaries: PortPrimaries,
@@ -1003,7 +1003,7 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
     .expect("invalid ports stalled");
 }
 
-/// `SystemMetadata.timestamp` is optional, so a native source may emit live
+/// `SystemMetadata.timestamp` is optional, so a source may emit live
 /// data without a source time. An ordinary query must process it like timed
 /// data. The checks are ordered so a rejected send, a failed source or a failed
 /// query is reported as such rather than as a quiet query.

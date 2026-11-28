@@ -3,7 +3,7 @@
 
 //! Opt-in, backend-neutral facade adapter shared by the library and static SDK.
 //! The host supplies the recorder and shares one context per recorder. This
-//! module installs no globals and is not a native-plugin callback transport.
+//! module installs no globals and is not a plugin callback transport.
 
 use super::{
     MetricKind, MetricRegistration, MetricRegistrationGuard, MetricRegistrationState, MetricUnit,
@@ -72,7 +72,7 @@ struct Context {
 /// Raw registration retains recorder semantics. Component code uses
 /// `ScopedMetricEmitter` for generation-local accounting and revocation.
 /// An optional host guard applies at the same shared acceptance boundary for
-/// framework metrics and scoped plugin registrations, including native handles.
+/// framework metrics and scoped plugin registrations, including handles.
 #[derive(Clone)]
 pub struct MetricRegistrationContext(Arc<Context>);
 

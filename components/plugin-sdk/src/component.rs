@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Plugin-side operations supported by the native ABI. Host-only query APIs,
+//! Plugin-side operations supported by the plugin ABI. Host-only query APIs,
 //! storage owners, graph control handlers and construction contexts are absent.
 
 use async_trait::async_trait;

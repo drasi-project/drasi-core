@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native mock source (`drasi.standard/mock`) and its bootstrap provider
+//! Mock source (`drasi.standard/mock`) and its bootstrap provider
 //! (`drasi.standard/mock-bootstrap`).
 //!
 //! The source generates synthetic graph changes on a timer until it is

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native SQL Server CDC engine shared by the native source and its
+//! The SQL Server CDC engine shared by the source and its
 //! bootstrap providers: flat settings, catalog and binding, value mapping,
 //! bounded paging over a [`CdcSession`], snapshots and owned barrier
 //! markers.
@@ -35,7 +35,7 @@ pub use snapshot::{start_snapshot, table_selected, SnapshotRows, SnapshotRun};
 pub use sql_session::{TiberiusConnector, TiberiusSession};
 pub use work::Work;
 
-/// Source/bootstrap coordination protocol shared by the native SQL Server
+/// Source/bootstrap coordination protocol shared by the SQL Server
 /// source (which declares and implements it when it owns a barrier table)
 /// and the bootstrap library (whose paired factory requires it).
 pub mod coordination {

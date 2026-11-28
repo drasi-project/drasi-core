@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A host for ordinary DrasiLib instances. Process supervision is a portless
-//! native service; data belongs exclusively to separately configured components.
+//! A host for DrasiLib instances. Process supervision is a portless
+//! service; data belongs exclusively to separately configured components.
 
 pub mod config;
 #[cfg(unix)]

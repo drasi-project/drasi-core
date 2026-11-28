@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Generic output snapshots, end to end: a real native SSE sink reads source,
+//! Generic output snapshots, end to end: a real SSE sink reads source,
 //! transformer and query-shaped outputs through the host's output-snapshot
 //! capability, ABI and the graph's output catalogue. Every output is backed by
 //! an independently written `SnapshotProvider` fixture; nothing pretends that a

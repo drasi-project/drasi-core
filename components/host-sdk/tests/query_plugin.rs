@@ -923,7 +923,7 @@ async fn graph_query(
     Ok(())
 }
 
-/// The native query plugin's camelCase `sourceTransactions` object.
+/// The query plugin's camelCase `sourceTransactions` object.
 fn transaction_settings(limits: drasi_contracts::SourceTransactionLimits) -> serde_json::Value {
     json!({
         "maxChanges": limits.max_changes,

@@ -14,7 +14,7 @@ use std::{
     },
 };
 
-/// Transient attribution for one native query transaction. Capturing this scope
+/// Transient attribution for one query transaction. Capturing this scope
 /// never retains a storage owner or starts a processing span.
 #[derive(Clone)]
 pub struct QueryTransactionScope(Arc<TransactionScope>);

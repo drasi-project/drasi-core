@@ -60,7 +60,7 @@ fn apply_error(failure: Failure) -> ApplyError {
     }
 }
 
-/// Unwrap a host-side step whose failure leaves the native object unchanged.
+/// Unwrap a host-side step whose failure leaves the object unchanged.
 macro_rules! unchanged {
     ($value:expr) => {
         $value.map_err(ApplyError::Failed)?
@@ -141,7 +141,7 @@ impl PluginComponentProxy {
         })
     }
 
-    /// Ask the live native object to assess a change. Unsupported, busy and
+    /// Ask the live object to assess a change. Unsupported, busy and
     /// unresolved-reference changes defer to the factory planner.
     pub(super) fn assess_managed_update(
         &self,

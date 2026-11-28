@@ -54,7 +54,7 @@ fn yes() -> bool {
     true
 }
 
-/// Settings for one native SSE sink.
+/// Settings for one SSE sink.
 ///
 /// Secret fields (`authToken`, `authTokenSecondary`, `tlsPrivateKeyPem`) are
 /// never printed by `Debug`; `configuration()` still returns them because it is

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native SQLite source.
+//! SQLite source.
 //!
 //! The source owns its database connection: writes arrive through its REST
 //! API (or, for a Rust host that links this crate, through

@@ -91,7 +91,7 @@ impl PluginRegistry {
             .collect()
     }
 
-    /// Registered native plugins, including their negotiated configuration details.
+    /// Registered plugins, including their negotiated configuration details.
     pub fn computation_plugins(
         &self,
     ) -> impl Iterator<Item = &Arc<crate::computation::PluginLibrary>> {
@@ -294,7 +294,7 @@ fn computation_kind_entries(
         .collect()
 }
 
-/// Native registration identity includes the ABI family and package version.
+/// Registration identity includes the ABI family and package version.
 /// Graph specifications keep the plugin's original implementation identity.
 pub fn computation_plugin_id(metadata: &crate::computation::PluginMetadata) -> String {
     format!(

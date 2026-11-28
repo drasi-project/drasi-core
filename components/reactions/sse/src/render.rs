@@ -4,7 +4,7 @@
 //! Route selection and frame rendering.
 //!
 //! Body and path templates are compiled once, when the renderer is built
-//! (construction or an in-place update), by the shared native template engine
+//! (construction or an in-place update), by the shared template engine
 //! (`drasi-template-common`): strict, unescaped and checked
 //! statically against the shared helper set in every branch. A render failure
 //! is a permanent delivery failure of the input, so the declared

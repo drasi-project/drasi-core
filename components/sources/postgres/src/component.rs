@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native PostgreSQL source component: construction, lifecycle and
+//! The PostgreSQL source component: construction, lifecycle and
 //! management. Replication itself runs in [`crate::worker`].
 
 use crate::config::{Mode, SourceConfig};

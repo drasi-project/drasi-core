@@ -80,7 +80,7 @@ pub enum Compression {
     Gzip,
 }
 
-/// Settings for one native gRPC graph-change sink. Each bound output may be a
+/// Settings for one gRPC graph-change sink. Each bound output may be a
 /// source, a transformer or a query port.
 ///
 /// Secret fields (`secretMetadata`, `tlsClientPrivateKeyPem`) are supplied as

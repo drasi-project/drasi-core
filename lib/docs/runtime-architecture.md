@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1609 named types**. Source fingerprint: `fnv1a64:9d64bc4c37a2815d`.
+Generated from **419 source files**; **1609 named types**. Source fingerprint: `fnv1a64:d948ce733d318af5`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -796,9 +796,9 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::workers::WorkerCompletion` — enum; [source](../../components/contracts/src/workers.rs#L264).
 - `drasi_contracts::workers::WorkerPanicObserver` — type alias; [source](../../components/contracts/src/workers.rs#L18).
 - `drasi_contracts::workers::WorkerPanicScope` — struct; [source](../../components/contracts/src/workers.rs#L30).
-- `drasi_core::computation::ComputationFutureResult` — struct; [source](../../core/src/computation/mod.rs#L63).
-- `drasi_core::computation::ComputationQueryError` — enum; [source](../../core/src/computation/mod.rs#L68).
-- `drasi_core::computation::Result` — type alias; [source](../../core/src/computation/mod.rs#L92).
+- `drasi_core::computation::ComputationFutureResult` — struct; [source](../../core/src/computation/mod.rs#L62).
+- `drasi_core::computation::ComputationQueryError` — enum; [source](../../core/src/computation/mod.rs#L67).
+- `drasi_core::computation::Result` — type alias; [source](../../core/src/computation/mod.rs#L91).
 - `drasi_core::computation::group_outbox::GroupOutbox` — struct; [source](../../core/src/computation/group_outbox.rs#L10).
 - `drasi_core::computation::indexes::ComputationIndexProvider` — trait; [source](../../core/src/computation/indexes.rs#L207).
 - `drasi_core::computation::indexes::ComputationIndexes` — struct; [source](../../core/src/computation/indexes.rs#L58).

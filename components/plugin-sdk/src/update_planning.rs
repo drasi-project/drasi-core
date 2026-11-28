@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Field-by-field update planning for native components.
+//! Field-by-field update planning for components.
 //!
 //! A component classifies every configuration field by the weakest boundary
 //! at which a change can be applied safely; the planner takes the strongest

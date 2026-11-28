@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Authored, not yet qualified (CW-78): the native SQL Server sink is an
+//! Authored, not yet qualified (CW-78): the SQL Server sink is an
 //! external consumer whose operations each commit with a destination cursor
 //! row in `<schema>.drasi_delivery_progress`. The fixture must pre-create that
 //! table and grant the application login SELECT, INSERT, UPDATE and DELETE on

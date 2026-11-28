@@ -364,14 +364,14 @@ impl ComponentDescriptor {
         states.next().is_none().then_some(state)
     }
 
-    /// Explicit semantic category, or none to use the native execution role.
+    /// Explicit semantic category, or none to use the execution role.
     /// This metadata does not change ports, execution or lifecycle behavior.
     pub const fn semantic_kind(&self) -> Option<ComponentSemanticKind> {
         self.semantic_kind
     }
 
     /// Declare a host wrapper's meaning independently of its implementation or
-    /// configuration. Unannotated descriptors retain their native role's kind.
+    /// configuration. Unannotated descriptors retain their role's kind.
     pub fn with_semantic_kind(mut self, kind: ComponentSemanticKind) -> Self {
         self.semantic_kind = Some(kind);
         self

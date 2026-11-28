@@ -4,7 +4,7 @@
 //! Configuration for `drasi.network/otel-source`.
 //!
 //! The configuration has two parts: listener settings (address, protocols,
-//! limits, access control and TLS), shared with the other native network
+//! limits, access control and TLS), shared with the other network
 //! sources, and projection settings that decide which OTLP records become
 //! graph elements. [`OtelSourceConfig::projection`] extracts the latter as
 //! the [`Projection`] read per request.
@@ -142,7 +142,7 @@ fn reject_derived() -> bool {
     true
 }
 
-/// Settings for one native OpenTelemetry source.
+/// Settings for one OpenTelemetry source.
 ///
 /// Secret fields (`authToken`, `authTokenSecondary`, `tlsPrivateKeyPem`) are
 /// supplied as host secret references and are never printed by `Debug`.

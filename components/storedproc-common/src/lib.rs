@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The destination-cursor delivery protocol of the native stored-procedure
+//! The destination-cursor delivery protocol of the stored-procedure
 //! sinks (PostgreSQL, MySQL, SQL Server), implemented once.
 //!
 //! * [`cursor`]: the format-4 cursor row, its owner digest, the progress and

@@ -5,7 +5,7 @@
 //!
 //! [`PluginOutputSnapshotsResource`] is an immutable policy: the output
 //! endpoints a component may read and the reader limits. It holds no catalogue
-//! and no graph authority. The native factory combines it with the graph's
+//! and no graph authority. The factory combines it with the graph's
 //! actual [`OutputCatalogue`] when it creates the binding, so a snapshot is
 //! always read from the same graph that constructs the component.
 

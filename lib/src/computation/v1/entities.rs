@@ -25,7 +25,7 @@ use super::{
     ResourceId, ResourceRole, ResourceSpecification,
 };
 
-/// An entity identity scoped to one computation graph. Native pipes use full
+/// An entity identity scoped to one computation graph. Pipes use full
 /// port endpoints; host subscriptions use component pairs in a separate namespace.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum GraphEntityId {
@@ -237,7 +237,7 @@ impl PipeEntity {
 
 /// An actual configured data subscription executed by an ordinary component host.
 /// This is a pipe entity for topology, not a native `PipeProvider` instance.
-/// No native ports, capacity, capabilities or binding state are inferred.
+/// No ports, capacity, capabilities or binding state are inferred.
 #[derive(Debug, Clone)]
 pub struct SubscriptionPipeEntity {
     pub from: ComponentId,
@@ -321,9 +321,9 @@ pub enum GraphEntityLinkKind {
     PipeOutput {
         port: PortId,
     },
-    /// Producer component -> host subscription pipe. No native port is declared.
+    /// Producer component -> host subscription pipe. No port is declared.
     SubscriptionInput,
-    /// Host subscription pipe -> consumer component. No native port is declared.
+    /// Host subscription pipe -> consumer component. No port is declared.
     SubscriptionOutput,
 }
 

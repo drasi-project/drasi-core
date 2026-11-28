@@ -633,7 +633,7 @@ async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> any
     Ok(())
 }
 
-/// A native consumer's describer declares its keyed inputs; behind an
+/// A consumer's describer declares its keyed inputs; behind an
 /// in-memory query the exactly-once edge fails on the consumer node while
 /// both nodes stay, and `atLeastOnce` binds.
 #[tokio::test(flavor = "current_thread")]

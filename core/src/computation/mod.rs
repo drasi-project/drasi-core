@@ -13,7 +13,6 @@
 // limitations under the License.
 
 //! Optional resources and query execution for the parallel computation graph.
-//! Neither legacy query methods nor legacy plugin traits acquire these contracts.
 //!
 //! [`ComputationQuery`] constructs its own evaluator from [`ComputationIndexes`].
 //! Atomic output requires every writer to participate in the actual index session.

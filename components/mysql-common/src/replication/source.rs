@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native MySQL replication engine shared by the native source plugin
+//! The MySQL replication engine shared by the source plugin
 //! and the in-process wrapper.
 //!
 //! One activation owns one replication connection and one worker task. The

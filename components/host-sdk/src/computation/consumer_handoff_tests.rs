@@ -388,7 +388,7 @@ impl EnvelopeSource for HandedSource {
     }
 }
 
-/// RCA-7: the consumer-progress storage of a loaded native consumer starts
+/// RCA-7: the consumer-progress storage of a loaded consumer starts
 /// failing at a completion commit during live processing (the failed commit
 /// applied or not) and stays down. The node reports a retryable `Processing`
 /// failure without acknowledging its input upstream. Once storage recovers,

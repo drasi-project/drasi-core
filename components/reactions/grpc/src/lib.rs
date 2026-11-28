@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native ComputationGraph gRPC sink (`drasi.network/grpc-sink`).
+//! gRPC sink plugin (`drasi.network/grpc-sink`).
 //!
 //! Calls `drasi.v1.ChangeService/ProcessChanges` with ordered, typed graph
 //! changes. A request completes (`Handled`) only when the receiver answers

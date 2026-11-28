@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native PostgreSQL logical-replication source.
+//! PostgreSQL logical-replication source.
 //!
 //! Four factories stream a pgoutput publication: whole commits
 //! (`drasi/postgres-transactions`), one envelope per row change

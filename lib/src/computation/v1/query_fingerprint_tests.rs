@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Semantic fingerprint checks for the single native query configuration record.
+//! Semantic fingerprint checks for the single query configuration record.
 use super::*;
 
 #[cfg(test)]

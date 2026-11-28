@@ -59,11 +59,11 @@ fn shutdown_timeout_ms() -> u64 {
     DEFAULT_SHUTDOWN_TIMEOUT_MS
 }
 
-/// TDS encryption, shared with the native SQL Server source
+/// TDS encryption, shared with the SQL Server source
 /// (`drasi_mssql_common::client`). `required` is the default.
 pub use drasi_mssql_common::client::Encryption;
 
-/// Settings of the native SQL Server stored-procedure sink.
+/// Settings of the SQL Server stored-procedure sink.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MsSqlStoredProcConfig {

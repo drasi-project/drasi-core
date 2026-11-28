@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Operator-visible output from loaded plugin libraries reaches the host's
-//! logger through the native logging extension: the log sink's default
+//! logger through the logging extension: the log sink's default
 //! `output: log` and the profiler's reports (LGA-1, PFA-1).
 //!
 //! This target installs its own process-wide logger, so it is a separate

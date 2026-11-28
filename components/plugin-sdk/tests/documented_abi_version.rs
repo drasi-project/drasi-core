@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native ABI and wire versions quoted in the plugin documentation must be
+//! The plugin ABI and wire versions quoted in the plugin documentation must be
 //! the versions this SDK builds. A vendor following stale text would build a
 //! library the Host rejects.
 

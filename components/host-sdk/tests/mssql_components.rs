@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Real SQL Server tests never skip ARM/emulation failures. Build the three
-//! matching native libraries, then run with Podman available.
+//! matching plugin libraries, then run with Podman available.
 //!
 //! Live qualification is deferred (CW-78). The stored-procedure sink is an
 //! external consumer with a destination cursor; its live scenarios need the
@@ -86,7 +86,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     .collect()
 }
 
-/// Flat native sink settings for the fixture's application login, merged
+/// Flat sink settings for the fixture's application login, merged
 /// with `extra` (outputs, templates, timeouts).
 fn sink_settings(db: &Database, extra: Value) -> Value {
     let connection = db.settings();

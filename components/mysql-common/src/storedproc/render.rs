@@ -3,7 +3,7 @@
 
 //! Command templates compiled once at construction.
 //!
-//! Templates are compiled by the shared native template engine
+//! Templates are compiled by the shared template engine
 //! (`drasi-template-common`) under its parameter-only rule, so
 //! every value is a `{{param …}}` that renders as a `?` placeholder and is
 //! bound positionally. Rendering is strict: a referenced field that the

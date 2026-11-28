@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The published HTTP camelCase configuration, resolved to runtime mapping
-//! types without importing the legacy plugin SDK or its secret resolver.
+//! types without importing a plugin SDK or a secret resolver.
 
 use super::config::*;
 use drasi_mapping_common::SourceMappingDto;

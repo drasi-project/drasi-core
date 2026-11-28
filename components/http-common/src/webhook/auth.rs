@@ -127,7 +127,7 @@ impl ResolvedAuth {
 
 /// Resolves the configuration's secrets and verifies one request, reading the
 /// environment on every call. Used by the ordinary (legacy) HTTP source; the
-/// native source resolves once per configuration with [`ResolvedAuth`].
+/// source resolves once per configuration with [`ResolvedAuth`].
 pub fn verify_auth(
     auth_config: Option<&AuthConfig>,
     headers: &axum::http::HeaderMap,

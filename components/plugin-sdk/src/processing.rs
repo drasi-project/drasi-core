@@ -689,7 +689,7 @@ impl HostProcessingContext {
 }
 
 /// Preserve index error categories without transferring a Rust error object
-/// across the native boundary.
+/// across the boundary.
 pub fn index_error_to_failure(error: &IndexError) -> Failure {
     let (code, message) = match error {
         IndexError::IOError => (index_error::IO, error.to_string()),

@@ -1,10 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The separately built native OpenTelemetry source library, loaded through
+//! The separately built OpenTelemetry source library, loaded through
 //! the public Host SDK and driven over real OTLP/gRPC and OTLP/HTTP.
 //!
-//! Requires the native plugin libraries:
+//! Requires the plugin libraries:
 //! make build-test-plugins
 //! cargo test --locked -p drasi-host-sdk --test otel_loopback
 

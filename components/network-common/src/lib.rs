@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Shared helpers for the native network components: ingress configuration,
+//! Shared helpers for the network components: ingress configuration,
 //! listener security (authentication, rate limiting, TLS) and the shared
 //! HTTP listener, the source ingress runtime with pause/stop control, durable
 //! admission, sink retry policy, client TLS, delivery identities and wire

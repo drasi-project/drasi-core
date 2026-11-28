@@ -4,7 +4,7 @@
 //! Template compilation, route resolution and change formatting.
 //!
 //! Every template is compiled once, when the renderer is built (construction
-//! or an in-place update), by the shared native template engine
+//! or an in-place update), by the shared template engine
 //! (`drasi-template-common`): strict, unescaped, and checked
 //! statically against the shared helper set in every branch.
 

@@ -316,7 +316,7 @@ impl Database {
             DELIMITER ;\n")).await?;
         Ok(())
     }
-    /// The flat native MySQL source configuration (without `stream` and
+    /// The flat MySQL source configuration (without `stream` and
     /// `persistent`). `retention` is kept for the tracked factories and the
     /// coordinated bootstrap providers; untracked users remove it.
     pub(crate) fn source_settings(&self) -> Value {

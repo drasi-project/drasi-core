@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native input crash qualification, not a source-WAL or external exactly-once test.
+//! Input crash qualification, not a source-WAL or external exactly-once test.
 //! The parent SIGKILLs a worker with accepted input beyond a held query transaction;
 //! a different process opens the same real RocksDB stores and finishes the graph.
 //! Profiles cover lossless admission QoS, standalone retained input, and a shared

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Recovery-disabled native arithmetic through the actual graph and cdylib ABI.
+//! Recovery-disabled arithmetic through the actual graph and cdylib ABI.
 //! Set DRASI_ARITHMETIC_PLUGIN to the separately built release arithmetic plugin.
 //! Arguments: <events> <in-flight window>. Allocation counters cover the host,
 //! not the cdylib's separate System allocator; process CPU/RSS include both.

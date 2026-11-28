@@ -68,7 +68,7 @@ pub struct TableSchema {
     pub rowid_alias: Option<&'static str>,
 }
 
-/// The element-identity scheme of native SQLite sources and snapshots.
+/// The element-identity scheme of SQLite sources and snapshots.
 pub const ELEMENT_IDENTITY_SCHEME: &str = "drasi.sqlite/elements-v1";
 
 /// The canonical description of the element identities `tables` and

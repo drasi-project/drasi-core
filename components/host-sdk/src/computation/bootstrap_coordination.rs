@@ -136,9 +136,9 @@ struct Lifecycle {
     bindings: Option<Bindings>,
 }
 
-/// The host handle of a native source library's bootstrap coordinator.
+/// The host handle of a source library's bootstrap coordinator.
 ///
-/// A coordination-capable native source creates it from its own progress owners
+/// A coordination-capable source creates it from its own progress owners
 /// and keeps it for its lifetime: the source coordinates every bootstrap its
 /// consumers request through its bootstrap ports. Only the source library owns
 /// the engine. The host retains real progress owners and fences construction and
@@ -553,7 +553,7 @@ impl DirectoryEntry {
     }
 }
 
-/// Coordinators of live native sources in this process, keyed by instance,
+/// Coordinators of live sources in this process, keyed by instance,
 /// graph and source component, and told apart by their running graph. This is
 /// the source library's engine handle, not a graph resource: bootstrap
 /// requests and replies still travel over the source's bootstrap edges and
@@ -613,7 +613,7 @@ impl PluginSourceBootstrapResource {
         Ok(SourceCoordinatorRegistration { key, coordinator })
     }
 
-    /// The coordinator of the live native source `source` in `graph`, the
+    /// The coordinator of the live source `source` in `graph`, the
     /// running graph whose output catalogue a component was constructed with.
     pub fn registered(
         instance: &str,

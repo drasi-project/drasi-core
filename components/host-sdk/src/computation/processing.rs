@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Host-owned index sessions for opted-in native transformers.
+//! Host-owned index sessions for opted-in transformers.
 
 use anyhow::Context;
 use drasi_core_types::{CheckpointKey, ComponentId, OutputPartition};
@@ -69,7 +69,7 @@ impl Drop for CleanupAttempt {
 }
 
 /// A provider owned by the graph, never a provider or storage pointer supplied
-/// by the native library.
+/// by the plugin library.
 pub struct PluginProcessingResource {
     provider: Arc<dyn ComputationIndexProvider>,
     publication: drasi_lib::computation::v1::QueryPublicationMode,

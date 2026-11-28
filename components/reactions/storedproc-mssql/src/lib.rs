@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native SQL Server stored-procedure sink (`drasi.mssql/storedproc`).
+//! SQL Server stored-procedure sink (`drasi.mssql/storedproc`).
 //!
 //! An external consumer of the host `DeliveryRunner`: each operation runs in
 //! its own SQL Server transaction that executes the rendered procedure call

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Lifecycle, delivery and management of the native MySQL consumer.
+//! Lifecycle, delivery and management of the MySQL consumer.
 
 use crate::{config::MySqlStoredProcConfig, management};
 use anyhow::Result;
@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
     ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest,
 };
 
-/// The native MySQL stored-procedure consumer (`ConsumerMode::External`).
+/// The MySQL stored-procedure consumer (`ConsumerMode::External`).
 pub struct MySqlStoredProcSink {
     runtime: Runtime,
     credentials_bound: bool,

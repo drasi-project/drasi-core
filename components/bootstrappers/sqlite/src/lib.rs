@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native SQLite initial-data providers.
+//! SQLite initial-data providers.
 //!
 //! - `drasi.sqlite/file-bootstrap` reads a database file read-only and emits
 //!   every selected row with the source's element identities. It does not

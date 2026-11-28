@@ -124,7 +124,7 @@ pub struct OutputSnapshotSelector {
 }
 
 /// An immutable allow-list and limits policy for output-snapshot reads. It
-/// declares no catalogue dependency: the native factory combines the resolved
+/// declares no catalogue dependency: the factory combines the resolved
 /// policy with the constructing graph's actual output catalogue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

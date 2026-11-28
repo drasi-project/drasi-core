@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A native mixed-integer/linear optimization transformer. A declarative
+//! A mixed-integer/linear optimization transformer. A declarative
 //! model over the current input dataset is re-solved in the background when
 //! inputs change; solution, status and scenario rows are emitted
 //! incrementally. See the crate README for the model and its semantics.
@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use crate::config::OptimizationConfig;
 
-/// Native library identity.
+/// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Configuration-only factory for the optimization transformer.
 pub const OPTIMIZATION: &str = "drasi.standard/optimization";

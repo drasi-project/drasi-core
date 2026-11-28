@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native ComputationGraph log sink (`drasi.standard/log`).
+//! Log sink plugin (`drasi.standard/log`).
 //!
 //! Renders each standard graph change with a per-output Handlebars template
 //! (or as JSON / the legacy compact form) and emits it to the host's logger

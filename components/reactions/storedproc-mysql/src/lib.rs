@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.mysql/storedproc`: native MySQL stored-procedure delivery.
+//! `drasi.mysql/storedproc`: MySQL stored-procedure delivery.
 //!
 //! An external consumer of the host `DeliveryRunner`. Each operation of an
 //! input runs one rendered `CALL` with positional `?` parameters inside its

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The standalone snapshot's configuration: one flat camelCase object, the
-//! same shared [`MySqlSourceSettings`] as the native MySQL source plus
+//! same shared [`MySqlSourceSettings`] as the MySQL source plus
 //! `labels`. The served source (whose element identities and server id the
 //! snapshot uses) and its stream come from the graph relation, not from this
 //! configuration. The coordinated providers take no configuration: the

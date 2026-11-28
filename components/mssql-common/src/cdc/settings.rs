@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The flat native SQL Server configuration shared by the native CDC source
+//! The flat SQL Server configuration shared by the native CDC source
 //! and its bootstrap providers, so both select the same tables, keys and
 //! value mapping and compute the same binding.
 //!
@@ -92,7 +92,7 @@ pub struct TableKey {
     pub key_columns: Vec<String>,
 }
 
-/// Native SQL Server CDC settings.
+/// SQL Server CDC settings.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CdcSettings {

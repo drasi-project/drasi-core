@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Backend-neutral observation definitions, collection policy and registration.
-//! No subscriber, recorder, exporter, graph owner or native transport is installed.
+//! No subscriber, recorder, exporter, graph owner or transport is installed.
 
 mod catalogue;
 mod execution;
@@ -278,7 +278,7 @@ impl TelemetrySettings {
         self
     }
 
-    /// Require the optional native query observation transport before construction.
+    /// Require the optional query observation transport before construction.
     pub fn require_plugin_query_observations(mut self) -> Self {
         self.plugin_query_observations = true;
         self

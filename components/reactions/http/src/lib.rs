@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native ComputationGraph HTTP sinks.
+//! HTTP sink plugins.
 //!
 //! * `drasi.network/http-sink` sends each graph change (or, with adaptive
 //!   batching, each run of changes) as an HTTP request rendered from

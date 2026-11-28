@@ -181,7 +181,7 @@ impl PluginComponentFactory {
 
     /// Use this plugin for `QueryConfig` declarations and their actual graph
     /// resources. Middleware implementations belong to the selected plugin;
-    /// host-process Rust factories are not transferred through the native ABI.
+    /// host-process Rust factories are not transferred through the plugin ABI.
     pub fn query_authoring_factory(self: &Arc<Self>) -> anyhow::Result<Arc<dyn ComponentFactory>> {
         anyhow::ensure!(
             self.supports_query_authoring(),

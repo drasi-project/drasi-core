@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Native application components in the DrasiLib-owned ComputationGraph.
+//! Application components in the DrasiLib-owned ComputationGraph.
 //! Run: cargo run -p drasi-lib --example computation_runtime
 
 use drasi_core::computation::InMemoryComputationProvider;

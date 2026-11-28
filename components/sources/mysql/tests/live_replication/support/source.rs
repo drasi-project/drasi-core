@@ -262,7 +262,7 @@ impl ComputationComponent for MySqlSource {
     ) -> Result<()> {
         Ok(())
     }
-    /// The native source pauses at a transaction boundary while the
+    /// The source pauses at a transaction boundary while the
     /// replication connection stays open.
     async fn pause(&mut self, context: &drasi_lib::computation::v1::PauseContext) -> Result<()> {
         let scope = context.scope();

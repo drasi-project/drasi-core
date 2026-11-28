@@ -16,7 +16,7 @@
 
 use drasi_core_types::{evaluation::variable_value::VariableValue, models::ElementValue};
 
-/// Native identity shared by initial loading and live changes; legacy IDs are unchanged.
+/// Identity shared by initial loading and live changes; legacy IDs are unchanged.
 pub fn transaction_element_id(
     database: &str,
     table: &str,

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Live recovery qualification of the native PostgreSQL source: quiet
+//! Live recovery qualification of the PostgreSQL source: quiet
 //! publications, runtime TRUNCATE, oversized row transactions and erasure
 //! with activation credentials only.
 

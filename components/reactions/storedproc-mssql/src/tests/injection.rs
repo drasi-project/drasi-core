@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SMS-01: native templates are parameter-only. Every way of writing row
+//! SMS-01: templates are parameter-only. Every way of writing row
 //! data into the SQL text is rejected at construction, in routes and in the
 //! default template.
 

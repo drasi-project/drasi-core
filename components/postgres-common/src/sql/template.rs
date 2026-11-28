@@ -222,7 +222,7 @@ impl CompiledTemplate {
     ///
     /// Returns an error if the template fails to render (for example, a
     /// referenced field is missing under strict mode). Callers must not execute
-    /// partial SQL; native delivery propagates the error and retains the work.
+    /// partial SQL; delivery propagates the error and retains the work.
     pub fn render(&self, context: &Value) -> Result<(String, Vec<Value>)> {
         PARAM_BUFFER.with(|buf| buf.borrow_mut().clear());
         let rendered = self

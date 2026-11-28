@@ -120,7 +120,7 @@ impl Drop for Owner {
     }
 }
 
-/// Application-owned collection shared across native bindings. Shutdown does
+/// Application-owned collection shared across bindings. Shutdown does
 /// not shut down the supplied processor/exporter or stop component producers.
 #[derive(Clone)]
 pub struct PluginSpanCollector(Arc<Owner>);

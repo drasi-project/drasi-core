@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native MySQL stored-procedure delivery runtime.
+//! The MySQL stored-procedure delivery runtime.
 //!
 //! The sink is a host `DeliveryRunner` consumer (`ConsumerMode::External`).
 //! Each operation of an input runs in its own MySQL transaction that commits
@@ -43,7 +43,7 @@ const MAX_MESSAGE_BYTES: usize = 64 << 20;
 #[error("MySQL command template failed to render: {0:#}")]
 pub struct RenderError(pub anyhow::Error);
 
-/// Native MySQL stored-procedure consumer runtime.
+/// MySQL stored-procedure consumer runtime.
 pub struct MySqlStoredProcSink {
     descriptor: ComponentDescriptor,
     config: Arc<MySqlStoredProcConfig>,

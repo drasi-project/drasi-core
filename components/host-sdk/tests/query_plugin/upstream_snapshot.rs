@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A downstream native query bootstraps from an upstream native query's
+//! A downstream query bootstraps from an upstream query's
 //! committed snapshot over the data connection, then continues from its live output
 //! without counting the snapshot's results twice.
 

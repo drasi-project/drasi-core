@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Live proofs of the native MySQL stored-procedure consumer: destination
+//! Live proofs of the MySQL stored-procedure consumer: destination
 //! cursor, large inputs, replay without duplicate effects, reconnect, Erase
 //! and the per-owner stream capacity. Requires Podman.
 

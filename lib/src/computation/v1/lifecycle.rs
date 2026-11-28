@@ -178,7 +178,7 @@ pub enum FailureDisposition {
 
 /// Marks an unwinding extension failure as damage to its construction generation.
 ///
-/// Adapters which catch a panic outside Rust (including a native plugin ABI)
+/// Adapters which catch a panic outside Rust (including a plugin ABI)
 /// should return this cause. Successful cleanup does not authorize reuse of the
 /// object; replacement requires a new, independently constructed generation.
 #[derive(Debug, thiserror::Error)]
@@ -250,7 +250,7 @@ pub(crate) fn bounded_panic_message(payload: Box<dyn std::any::Any + Send>) -> S
     message
 }
 
-/// A classified native operation failure. Retryability never proves rollback or cleanup.
+/// A classified operation failure. Retryability never proves rollback or cleanup.
 #[derive(Debug, thiserror::Error)]
 #[error("{source}")]
 pub struct ComponentOperationError {

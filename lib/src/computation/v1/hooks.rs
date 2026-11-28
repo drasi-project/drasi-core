@@ -19,8 +19,8 @@
 //! Every [`super::ComputationComponent`] implements six required hooks:
 //! Initialize, Start, Pause, Resume, Stop and Dispose. Each receives a typed
 //! context carrying the operation identity, deadline and cancellation token.
-//! These contexts are DrasiLib's own; the native host proxy translates them
-//! into native plugin operations.
+//! These contexts are DrasiLib's own; the host proxy translates them
+//! into plugin operations.
 
 pub use drasi_contracts::lifecycle::{
     lifecycle_error_kind, nothing_to_do, unsupported, ApplyError, Assessment, CancellationToken,

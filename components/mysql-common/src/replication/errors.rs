@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Failure classification shared by the native MySQL source, its bootstrap
+//! Failure classification shared by the MySQL source, its bootstrap
 //! providers and the stored-procedure sink.
 //!
 //! Classification is by type and MySQL error number, never by message text.

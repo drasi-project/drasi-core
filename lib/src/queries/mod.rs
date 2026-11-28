@@ -15,7 +15,7 @@
 //! Query APIs and the result-reading types used by existing consumers.
 //!
 //! Use [`crate::Query`] to configure a query and [`crate::DrasiLib`] to operate it.
-//! The manager delegates to the instance graph's native query component.
+//! The manager delegates to the instance graph's query component.
 //! [`crate::queries::SnapshotResponse`], [`crate::queries::OutboxResponse`] and
 //! [`crate::queries::FetchError`] remain active
 //! read contracts. Query execution and recovery state belong to the instance

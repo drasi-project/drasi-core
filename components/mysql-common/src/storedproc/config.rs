@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Flat configuration of the native MySQL stored-procedure sink.
+//! Flat configuration of the MySQL stored-procedure sink.
 //!
 //! Every check that does not need the graph's incoming edges lives here.
 //! Serialization returns secrets because `configuration()` is the
@@ -61,7 +61,7 @@ fn max_streams() -> u32 {
     storedproc::delivery::DEFAULT_MAX_STREAMS
 }
 
-/// Settings of the native MySQL stored-procedure sink.
+/// Settings of the MySQL stored-procedure sink.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MySqlStoredProcConfig {

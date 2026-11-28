@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native ComputationGraph gRPC source (`drasi.network/grpc-source`).
+//! gRPC source plugin (`drasi.network/grpc-source`).
 //!
 //! Serves the published `drasi.v1.SourceService` (`SubmitEvent`, bidirectional
 //! `StreamEvents`, `HealthCheck`) and the durable producer-session protocol

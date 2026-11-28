@@ -173,9 +173,9 @@ pub struct ComputationInspectionResource(pub ComputationInspector);
 /// `ComputationPipe` nodes and `INPUT_TO_PIPE`/`OUTPUT_FROM_PIPE` links describe
 /// each data path. `representation` distinguishes `graphProvider` from
 /// `hostSubscription`. Host subscriptions have observed endpoint generations,
-/// startup/lifecycle state and readiness policies, not native ports, capabilities
+/// startup/lifecycle state and readiness policies, not ports, capabilities
 /// or binding guarantees. Current peer-readiness flags are not in these snapshots.
-/// Existing `FLOWS_TO` relations summarize native pipes, not additional delivery
+/// Existing `FLOWS_TO` relations summarize pipes, not additional delivery
 /// paths. Unbound pipes retain their endpoints even when a component is absent;
 /// endpoint links are emitted only for present components. Legacy unbound
 /// `ComputationRelationship` nodes remain available as compatibility summaries.

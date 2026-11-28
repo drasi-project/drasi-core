@@ -161,7 +161,7 @@ pub mod query_results;
 mod lib_core_ops;
 /// Per-kind source and reaction operations on the instance graph.
 pub mod managers;
-/// Public initialization helper retained for existing callers, not a native service.
+/// Public initialization helper retained for existing callers, not a service.
 #[cfg_attr(not(test), doc(hidden))]
 pub mod state_guard;
 

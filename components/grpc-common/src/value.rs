@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 /// Convert JSON value to protobuf Struct
 ///
-/// Shared by ordinary and native gRPC components when constructing messages.
+/// Shared by the gRPC components when constructing messages.
 ///
 /// # Arguments
 /// * `value` - JSON value to convert

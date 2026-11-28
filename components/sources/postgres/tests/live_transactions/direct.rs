@@ -3,7 +3,7 @@
 
 //! Test-only direct bindings of the plugin's whole-commit source and its
 //! coordinated snapshot to the drasi-lib component traits. They let the suite
-//! drive the native implementation on the actual local query progress owner
+//! drive the implementation on the actual local query progress owner
 //! without a factory; graph tests that prove factory wiring use the shipped
 //! plugin factory instead. The description is the plugin's own declaration
 //! for `drasi/postgres-transactions`.
@@ -128,7 +128,7 @@ impl ComputationComponent for PostgresTransactionSource {
         let plugin = plugin_lifecycle::InitializeContext::new(context.scope().clone());
         Ok(self.inner.initialize(&plugin).await?)
     }
-    /// The native source pauses at a transaction boundary while feedback
+    /// The source pauses at a transaction boundary while feedback
     /// keeps the replication connection alive.
     async fn pause(&mut self, context: &PauseContext) -> Result<()> {
         let plugin = plugin_lifecycle::PauseContext::new(context.scope().clone());

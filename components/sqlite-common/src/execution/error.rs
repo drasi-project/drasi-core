@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Typed admission outcomes of the native SQLite worker.
+//! Typed admission outcomes of the SQLite worker.
 
 use std::fmt;
 

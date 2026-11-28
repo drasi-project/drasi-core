@@ -93,7 +93,7 @@ struct Registrations {
     handles: BTreeMap<PluginMetricHandle, Instrument>,
 }
 
-/// Host/static implementation. Native callbacks delegate to this same accounting.
+/// Host/static implementation. Callbacks delegate to this same accounting.
 #[derive(Debug)]
 pub struct LocalMetricBinding {
     context: Option<MetricRegistrationContext>,

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Live MySQL tests (containers, `#[ignore]`) for the shared native engine and
+//! Live MySQL tests (containers, `#[ignore]`) for the shared engine and
 //! the plugin's declared factories. Engine behaviour is driven through the
 //! test-only in-process adapters in `support`; graph tests build their sources
 //! from the shipped plugin factories.

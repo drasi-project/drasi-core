@@ -131,7 +131,7 @@ impl QueryOutputState {
         Ok(())
     }
 
-    /// The native adapter retains the actual host-validated producer epoch.
+    /// The adapter retains the actual host-validated producer epoch.
     /// Its transport emission counter is not the query's result sequence.
     pub fn apply_producer(&mut self, envelope: ChangeEnvelope) -> anyhow::Result<()> {
         self.validate_identity(&envelope)?;

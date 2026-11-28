@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! These tests call the exported C entry/vtables, not a Rust factory shortcut.
-//! Separately built cdylib conformance is exercised by the native plugin fixture.
+//! Separately built cdylib conformance is exercised by the plugin fixture.
 
 use super::*;
 use async_trait::async_trait;

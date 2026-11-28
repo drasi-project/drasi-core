@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Port-scoped snapshot consumption through the exported native tables.
+//! Port-scoped snapshot consumption through the exported tables.
 
 use super::*;
 use async_trait::async_trait;

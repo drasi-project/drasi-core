@@ -95,7 +95,7 @@ impl HttpSnapshotReader {
         Self::build(config, None)
     }
 
-    /// Native snapshots fail closed on mapping errors, pagination cycles and
+    /// Snapshots fail closed on mapping errors, pagination cycles and
     /// page-limit exhaustion rather than reporting a partial snapshot as complete.
     pub fn bounded(config: HttpBootstrapConfig, max_response_bytes: usize) -> Result<Self> {
         anyhow::ensure!(max_response_bytes > 0, "response limit must be positive");

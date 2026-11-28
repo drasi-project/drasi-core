@@ -1,12 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native MySQL binlog sources hosted in the caller's ComputationGraph.
+//! MySQL binlog sources hosted in the caller's ComputationGraph.
 //!
 //! Seven factories stream MySQL row-based binary logs: untracked row changes
 //! and transactions, whole transactions with query-owned or shared consumer
 //! progress, shared row changes, and positional (`@N`) rows. Every factory
-//! takes one flat camelCase configuration (shared with the native MySQL
+//! takes one flat camelCase configuration (shared with the MySQL
 //! bootstrap providers), pauses at transaction boundaries, reconnects after
 //! transport failures, supports managed updates, and declares an idempotent
 //! no-op erase because it owns no server-side state.

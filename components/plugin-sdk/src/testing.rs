@@ -1,10 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Conformance helpers for native component tests (feature `test-support`).
+//! Conformance helpers for component tests (feature `test-support`).
 //!
 //! [`SourceConformance`] drives a source factory through the lifecycle
-//! scenarios every production native source must pass: start/stop/restart,
+//! scenarios every production source must pass: start/stop/restart,
 //! real Pause gating (or an explicit `unsupported`), Drain and Abort stops,
 //! cancelled starts, idempotent erasing disposal, configuration round-trips
 //! and the factory's update-planning matrix. A plugin supplies only a
@@ -113,7 +113,7 @@ pub trait ConformanceTarget: Send + Sync {
         None
     }
     /// Whether a repeated, already completed transition is acknowledged
-    /// rather than refused. The native ABI acknowledges a retried transition
+    /// rather than refused. The plugin ABI acknowledges a retried transition
     /// without rerunning the hook, so a host retry after a lost reply is
     /// safe; a linked component refuses it. Either way the component must
     /// keep working afterwards.

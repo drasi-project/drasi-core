@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! RCA-5: a process dies between the destination effect and the graph's
-//! acknowledgement of a loaded native stored-procedure consumer.
+//! acknowledgement of a loaded stored-procedure consumer.
 //!
 //! A child process loads the real `storedproc-{mysql,postgres}` library and
 //! exits at a deterministic boundary while it delivers one three-operation

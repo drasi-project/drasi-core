@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The host side of the native logging extension: records a loaded library
+//! The host side of the logging extension: records a loaded library
 //! writes through its `log` facade reach this process's logger, and
 //! [`set_max_log_level`] changes every loaded library's level after load.
 
@@ -55,7 +55,7 @@ pub(super) fn install(entry: abi::logging::InstallFn) -> anyhow::Result<()> {
 }
 
 /// Sets this process's maximum log level (`log::set_max_level`) and changes
-/// every dynamically loaded native library that installed the host logger to
+/// every dynamically loaded plugin library that installed the host logger to
 /// the same level, so their records are filtered inside the library before
 /// formatting. Libraries loaded later receive the level at load. Statically
 /// linked plugins share this process's `log` facade and follow

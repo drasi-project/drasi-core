@@ -3,7 +3,7 @@
 
 #![deny(unused)]
 
-//! Native component messages and contracts shared by the runtime and plugins.
+//! Component messages and contracts shared by the runtime and plugins.
 //! This crate contains no graph executor, query evaluator, parser or storage backend.
 
 mod admission_messages;

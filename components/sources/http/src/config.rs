@@ -26,7 +26,7 @@ fn header_read_timeout_ms() -> u64 {
     10_000
 }
 
-/// Settings for one native HTTP source.
+/// Settings for one HTTP source.
 ///
 /// Secret fields (`authToken`, `authTokenSecondary`, `tlsPrivateKeyPem`) are
 /// supplied as host secret references and are never printed by `Debug`.

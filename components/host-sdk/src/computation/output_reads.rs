@@ -37,7 +37,7 @@ use {
 };
 
 /// Ends reads that straddle a stop/restart (`advance`) or the proxy's release
-/// (`retire`), whatever the native library does.
+/// (`retire`), whatever the plugin library does.
 pub(super) struct Fence {
     generation: AtomicU64,
     retired: AtomicBool,

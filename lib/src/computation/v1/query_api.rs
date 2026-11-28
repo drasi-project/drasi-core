@@ -122,7 +122,7 @@ impl QueryApi {
         Ok(())
     }
 
-    /// The host calls this only after the native operation has completed.
+    /// The host calls this only after the operation has completed.
     pub fn observe_progress(
         &self,
         outputs: &[super::OutputEnvelope],
@@ -275,8 +275,8 @@ impl QueryApi {
         }))
     }
 
-    /// Bind the native read capability to an existing graph-owned result outlet.
-    /// Channel/broadcast delivery stays in that outlet, not in the native read ABI.
+    /// Bind the read capability to an existing graph-owned result outlet.
+    /// Channel/broadcast delivery stays in that outlet, not in the read ABI.
     pub fn with_graph_result_catalog(
         &self,
         catalog: QueryResultsCatalog,

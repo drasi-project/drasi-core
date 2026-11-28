@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native PostgreSQL bootstrap providers.
+//! PostgreSQL bootstrap providers.
 //!
 //! - `drasi.postgres/snapshot` is a standalone, read-only snapshot. It serves
 //!   the source whose bootstrap input it is connected to (that source's
 //!   namespace and stream, from the graph relation) and declares a quiescent
 //!   completion.
-//! - The coordinated and shared providers pair with the native PostgreSQL
+//! - The coordinated and shared providers pair with the PostgreSQL
 //!   source through its declared coordination protocol. The source's
 //!   coordinator creates their providers from the source's own identity,
 //!   stream and settings (see `drasi_source_postgres::bootstrap`),

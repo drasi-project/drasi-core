@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native SQLite source component: construction, lifecycle and
+//! The SQLite source component: construction, lifecycle and
 //! management. The database worker and REST listener run in
 //! [`drasi_sqlite_common::execution::runtime`].
 
@@ -53,7 +53,7 @@ pub(crate) enum Progress {
     },
 }
 
-/// A native SQLite source that owns its database connection.
+/// A SQLite source that owns its database connection.
 ///
 /// The four factories construct it from a flat configuration. A Rust host
 /// that links this crate can also construct it directly and use

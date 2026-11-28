@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Lifecycle and management vocabulary shared by DrasiLib's internal component
-//! trait and the native plugin SDK. Each side defines its own hook contexts
+//! trait and the plugin SDK. Each side defines its own hook contexts
 //! around the common [`OperationScope`].
 
 use std::{collections::BTreeSet, fmt, sync::Arc};

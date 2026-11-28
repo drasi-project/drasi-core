@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Wire records for native output reads. Values reuse the shared graph/record
+//! Wire records for output reads. Values reuse the shared graph/record
 //! codecs: records carry their schema-encoded payload unchanged and replayed
 //! envelopes are the binary computation envelope frames. Provider results,
 //! including typed provider errors, are an [`Outcome`] in a successful reply;

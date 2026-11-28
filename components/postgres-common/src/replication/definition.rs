@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The published options of [`PostgresTransactionConfig`]: one description,
-//! default and bound per flat setting, shared by the native source factories
+//! default and bound per flat setting, shared by the source factories
 //! and the standalone snapshot so their schemas cannot drift.
 
 use super::settings::*;

@@ -115,7 +115,7 @@ impl Drop for Shared {
     }
 }
 
-/// Paired initial loading for a native SQLite source. The query owns this
+/// Paired initial loading for a SQLite source. The query owns this
 /// provider's worker and awaits cleanup even when its startup is cancelled.
 pub struct SqliteSnapshot {
     source: ComponentId,

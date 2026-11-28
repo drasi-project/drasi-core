@@ -109,7 +109,7 @@ fn lifecycle(error: anyhow::Error) -> LifecycleError {
     }
 }
 
-/// The native PostgreSQL stored-procedure consumer.
+/// The PostgreSQL stored-procedure consumer.
 pub struct PostgresStoredProcSink {
     descriptor: ComponentDescriptor,
     config: PostgresStoredProcConfig,

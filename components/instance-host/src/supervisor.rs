@@ -1011,7 +1011,7 @@ pub struct SupervisorFactory {
 }
 
 /// An explicitly granted, process-local hosting capability, never serialized
-/// into a child or passed over the native plugin ABI.
+/// into a child or passed over the plugin ABI.
 pub struct ChildSupervisorResource(pub ChildSupervisor);
 
 impl ChildSupervisorResource {

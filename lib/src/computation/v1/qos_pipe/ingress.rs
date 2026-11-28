@@ -75,7 +75,7 @@ pub struct SourceAdmission {
     failed: Notify,
     /// The graph's runtime. Producer metadata served while no activation is
     /// bound runs here, so channel storage never runs under a caller's
-    /// (for example a native plugin's) runtime.
+    /// (for example a plugin's) runtime.
     runtime: tokio::runtime::Handle,
 }
 

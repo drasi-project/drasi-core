@@ -65,7 +65,7 @@ struct IdentityRecord {
 }
 
 impl QueryRecoveryIdentity {
-    /// Use the actual producer's lifetime for native query recovery identity.
+    /// Use the actual producer's lifetime for query recovery identity.
     pub fn for_producer(
         producer: &super::GraphProducerIdentity,
         configuration_hash: u64,

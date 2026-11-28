@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native SQL Server bootstrap providers.
+//! SQL Server bootstrap providers.
 //!
 //! - `drasi.mssql/bootstrap` pairs with a `drasi.mssql/changes` source that
 //!   owns a `barrierTable`, through its declared coordination protocol. The
@@ -42,7 +42,7 @@ pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
 
 /// The read-only snapshot's configuration: optional `labels` (an upper bound
 /// on the tables read, each query's labels narrowing it) and `stopTimeoutMs`
-/// beside the same flat settings the native source accepts. The served
+/// beside the same flat settings the source accepts. The served
 /// source and stream come from the graph relation. Only `password` is secret.
 #[derive(Clone, Debug)]
 pub struct Configuration {

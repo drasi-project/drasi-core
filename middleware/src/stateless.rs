@@ -15,7 +15,7 @@
 //! Middleware whose output depends only on the change it is given.
 //!
 //! A [`StatelessMiddleware`] has no element-index parameter, so a host without
-//! an index (a native transformer, for example) can run it. Implementing the
+//! an index (a transformer, for example) can run it. Implementing the
 //! trait is the declaration that a kind never reads stored elements; `unwind`,
 //! which looks up the previous image of an element, does not implement it.
 

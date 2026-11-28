@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A native Rego policy transformer. Every input element is evaluated against
+//! A Rego policy transformer. Every input element is evaluated against
 //! configured Rego modules and data, and its decision is maintained as an
 //! output element. See the crate README for configuration and semantics.
 
@@ -27,7 +27,7 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-/// Native library identity.
+/// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Configuration-only factory for the Rego policy transformer.
 pub const POLICY: &str = "drasi.standard/policy";

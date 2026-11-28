@@ -27,7 +27,7 @@ pub struct PluginLibrary {
 }
 impl PluginLibrary {
     /// Link an in-process SDK plugin through the same validated catalogue and
-    /// operation tables used for a separately loaded native library. Index
+    /// operation tables used for a separately loaded plugin library. Index
     /// providers, which are static-only, are linked directly.
     pub fn from_definition(
         mut definition: drasi_plugin_sdk::PluginDefinition,
@@ -163,7 +163,7 @@ impl PluginLibrary {
             .collect()
     }
 
-    /// Register native factories and their supported query-authoring recipe identities.
+    /// Register factories and their supported query-authoring recipe identities.
     /// This does not select an instance's default query factory. Registration is
     /// atomic: failures leave the registry unchanged.
     pub fn register_factories(&self, registry: &mut FactoryRegistry) -> anyhow::Result<()> {
@@ -190,7 +190,7 @@ impl PluginLibrary {
             .collect()
     }
 
-    /// Host an explicitly supplied native ABI implementation (also useful to test
+    /// Host an explicitly supplied plugin ABI implementation (also useful to test
     /// foreign producers). Production discovery should use load/try_load.
     ///
     /// # Safety
@@ -203,7 +203,7 @@ impl PluginLibrary {
         unsafe { Self::from_entry_points_with(metadata, entry, EntryPoints::default()) }
     }
 
-    /// Host a native ABI implementation together with the optional extension
+    /// Host a plugin ABI implementation together with the optional extension
     /// entry points it exports.
     ///
     /// # Safety
@@ -391,7 +391,7 @@ impl PluginLibrary {
     }
 }
 
-/// Optional extension entry points of an explicitly hosted native library.
+/// Optional extension entry points of an explicitly hosted plugin library.
 #[derive(Default, Clone, Copy)]
 pub struct EntryPoints {
     pub recovery: Option<abi::recovery::RecoveryFn>,
@@ -465,14 +465,14 @@ struct Extensions {
     providers: Option<*const abi::providers::PluginProvidersV1>,
 }
 
-/// Load a native library. Accepted and rejected native candidates are pinned once
+/// Load a plugin library. Accepted and rejected native candidates are pinned once
 /// identified; user code/OS loader initializers are trusted in-process code.
 pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Arc<PluginLibrary>> {
     try_load(path)?
         .ok_or_else(|| anyhow::anyhow!("library does not export the computation plugin family"))
 }
 
-/// None means neither native symbol exists. A partial/malformed native family
+/// None means neither native symbol exists. A partial/malformed family
 /// returns Err and must never be interpreted as a legacy plugin registration.
 pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
     let library = Arc::new(

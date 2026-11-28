@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native bootstrap factories wired as graph provider nodes.
+//! Bootstrap factories wired as graph provider nodes.
 
 use super::*;
 use drasi_core::interface::StorageDurability;

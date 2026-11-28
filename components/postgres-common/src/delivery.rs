@@ -4,7 +4,7 @@
 //! Transactional PostgreSQL destinations.
 //!
 //! [`PostgresDeliveryHandler`] is the format-1 destination used by the legacy
-//! reaction (`public.drasi_delivery_stream_v1`). The native sink uses the
+//! reaction (`public.drasi_delivery_stream_v1`). The sink uses the
 //! per-consumer format-3 cursor in [`progress`].
 
 pub mod progress;

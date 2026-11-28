@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native ComputationGraph OpenTelemetry source (`drasi.network/otel-source`).
+//! OpenTelemetry source plugin (`drasi.network/otel-source`).
 //!
 //! Receives OpenTelemetry Protocol (OTLP) exports over gRPC and/or HTTP
 //! (binary protobuf) and projects an allowlisted subset into a live service

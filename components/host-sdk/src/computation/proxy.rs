@@ -188,7 +188,7 @@ fn lifecycle_failure(error: Failure) -> anyhow::Error {
     }
 }
 
-/// The host-side cause of a native failure. A sink's delivery classification
+/// The host-side cause of a failure. A sink's delivery classification
 /// is restored as the typed [`DeliveryFailure`] the graph acts on.
 pub(super) fn plugin_operation_cause(error: Failure) -> anyhow::Error {
     if error.code == abi::status::PANICKED {
@@ -645,7 +645,7 @@ impl Drop for RemoteComponent {
     }
 }
 
-/// A real native graph component. Role-specific calls are checked at both ends;
+/// A real graph component. Role-specific calls are checked at both ends;
 /// unsupported interfaces return errors rather than falling back to legacy roles.
 pub struct PluginComponentProxy {
     pub(super) inner: Arc<RemoteComponent>,
@@ -1472,7 +1472,7 @@ impl PluginComponentProxy {
     }
 
     /// Acquire actual index resources before an asserted graph captures this
-    /// component's recovery contract. Native processing remains inactive until start.
+    /// component's recovery contract. Processing remains inactive until start.
     pub async fn prepare_processing(&mut self) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.activated,
@@ -1615,11 +1615,11 @@ impl PluginComponentProxy {
         })
     }
 }
-/// A native source's control handler: bootstrap requests are relayed from
+/// A source's control handler: bootstrap requests are relayed from
 /// the provider on the source's bootstrap input; other messages reach the
 /// plugin's own handler, if it has one.
 /// Routes bootstrap requests to the component's relay or snapshot server and
-/// every other control message to the native component.
+/// every other control message to the component.
 struct BootstrapControl {
     bootstrap: Arc<dyn ControlHandler>,
     handler: Option<Arc<dyn ControlHandler>>,
@@ -2644,7 +2644,7 @@ impl EnvelopeSink for PluginComponentProxy {
     }
 }
 
-/// A native delivery that failed because the activation is closed or broke
+/// A delivery that failed because the activation is closed or broke
 /// the protocol cannot succeed by delivering the same input again, so it is
 /// marked terminal for the activation; the graph fails the node instead of
 /// retrying it.

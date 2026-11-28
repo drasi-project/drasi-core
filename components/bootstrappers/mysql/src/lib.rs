@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Query-owned native MySQL initialization.
+//! Query-owned MySQL initialization.
 //!
-//! - The coordinated providers pair with a native MySQL source configured
+//! - The coordinated providers pair with a MySQL source configured
 //!   with `startFrom: snapshot` through its declared coordination protocol.
 //!   The source's coordinator opens their providers from the source's own
 //!   identity, stream, server id, tables, keys and retention, so they take

@@ -120,7 +120,7 @@ impl TelemetryRecord for QueryObservationEvent {
     }
 }
 
-/// Local Rust integration only. Native SDK wrappers use opaque C handles and
+/// Local Rust integration only. Plugin SDK wrappers use opaque C handles and
 /// synchronous callbacks; no trait object crosses the shared-library boundary.
 pub trait QueryObservation: Send + Sync {
     fn context(&self) -> ExecutionContext;

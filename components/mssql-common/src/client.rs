@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! One SQL Server client implementation for the native plugins: transport
+//! One SQL Server client implementation for the plugins: transport
 //! settings, authentication, connecting (with one Azure SQL redirect) and
 //! failure classification by error number or type.
 //!
@@ -83,7 +83,7 @@ impl Authentication {
     }
 }
 
-/// The transport part of a native SQL Server configuration.
+/// The transport part of a SQL Server configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionSettings<'a> {
     pub host: &'a str,
@@ -102,7 +102,7 @@ pub struct ConnectionSettings<'a> {
 }
 
 impl ConnectionSettings<'_> {
-    /// Field checks shared by every native configuration.
+    /// Field checks shared by every configuration.
     pub fn validate(&self) -> anyhow::Result<()> {
         use anyhow::ensure;
         ensure!(

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! CDC operation decoder shared by legacy and native SQL Server sources.
+//! CDC operation decoder of the SQL Server source.
 
 use anyhow::{anyhow, Result};
 

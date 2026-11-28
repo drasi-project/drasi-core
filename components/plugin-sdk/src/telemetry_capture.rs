@@ -798,7 +798,7 @@ pub(crate) struct PluginLogger;
 pub(crate) static LOGGER: PluginLogger = PluginLogger;
 
 /// Installs the library's single `log` logger. Both the host logging extension
-/// and native telemetry initialization use it, in either order.
+/// and telemetry initialization use it, in either order.
 pub(crate) fn install_logger() -> std::result::Result<(), String> {
     static INSTALLED: std::sync::OnceLock<std::result::Result<(), String>> =
         std::sync::OnceLock::new();

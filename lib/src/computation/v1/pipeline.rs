@@ -247,7 +247,7 @@ impl ComputationPipelineBuilder {
     pub(crate) fn index_resource_id(query: &ComponentId) -> GraphResult<ResourceId> {
         resource("query-indexes", query)
     }
-    /// Connect a native graph-change output using bounded, ranked query input.
+    /// Connect a graph-change output using bounded, ranked query input.
     ///
     /// The source remains owned by the surrounding graph, not by this query.
     /// The binding uses this output's state capability when initialization is
@@ -290,7 +290,7 @@ impl ComputationPipelineBuilder {
         ))
     }
 
-    /// Supply an application-owned snapshot for a query with native inputs.
+    /// Supply an application-owned snapshot for a query with inputs.
     pub fn query_bootstrap(
         mut self,
         query: &ComponentId,

@@ -4,7 +4,7 @@
 //! Factory configuration: one flat camelCase object per component.
 //!
 //! The connection, selection, start and operational fields are the shared
-//! [`MySqlSourceSettings`], which the native MySQL bootstrap providers parse
+//! [`MySqlSourceSettings`], which the MySQL bootstrap providers parse
 //! too. Each factory adds its mode fields (`stream`, and where it applies
 //! `retention` and `persistent`) at the same level.
 

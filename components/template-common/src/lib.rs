@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The one template engine of the native sinks.
+//! The one template engine of the sinks.
 //!
 //! Every templating sink (HTTP, gRPC, SSE, log and the stored-procedure
 //! sinks) renders through this crate, so one template means the same thing

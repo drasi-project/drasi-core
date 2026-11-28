@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The REST listener: the shared SQLite routes served by the native network
+//! The REST listener: the shared SQLite routes served by the network
 //! listener (connection limit, header-read deadline, TLS, graceful drain)
 //! with bearer authentication from the shared authenticator.
 

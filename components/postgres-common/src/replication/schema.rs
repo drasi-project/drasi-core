@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Source-data schema discovery for native PostgreSQL CDC.
+//! Source-data schema discovery for PostgreSQL CDC.
 //!
 //! Describes the node labels and properties the source emits: one label per
 //! selected publication table, named as [`super::row_element`] names it, with

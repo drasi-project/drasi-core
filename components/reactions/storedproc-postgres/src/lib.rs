@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native PostgreSQL stored-procedure sink (`drasi.postgres/storedproc`).
+//! PostgreSQL stored-procedure sink (`drasi.postgres/storedproc`).
 //!
 //! An external consumer for the host `DeliveryRunner`: every operation's
 //! procedure call commits in one PostgreSQL transaction together with a

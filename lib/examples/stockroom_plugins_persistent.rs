@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Retained native input, query output and transactional consumer completion.
+//! Retained input, query output and transactional consumer completion.
 //! Run `-- <new-directory> stage`, then `-- <directory> resume`.
 //! Stage deliberately stops before handling an already retained query output.
 //! The developer book's file-driven application lives in docs/developer-guide/stockroom.

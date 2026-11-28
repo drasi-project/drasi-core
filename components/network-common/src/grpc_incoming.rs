@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The connection-limited incoming stream for tonic servers, shared by the
-//! native gRPC and OpenTelemetry sources.
+//! gRPC and OpenTelemetry sources.
 //!
 //! Each accepted connection holds a permit until it closes; connections beyond
 //! `maxConnections` are closed immediately. A connection must finish its TLS

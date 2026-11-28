@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.network/sse-sink`: a native ComputationGraph sink that serves
+//! `drasi.network/sse-sink`: a ComputationGraph sink that serves
 //! volatile graph-change notifications to browsers over Server-Sent Events,
 //! with optional output-snapshot reads. See DESIGN.md and CONFIGURATION.md.
 

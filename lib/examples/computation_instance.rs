@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Independent native query pipelines sharing one source in a DrasiLib instance.
+//! Independent query pipelines sharing one source in a DrasiLib instance.
 //! Run: cargo run -p drasi-lib --example computation_instance
 
 use anyhow::{Context, Result};

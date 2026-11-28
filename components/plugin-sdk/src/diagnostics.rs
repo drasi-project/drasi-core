@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Operator-visible output from native plugins.
+//! Operator-visible output from plugins.
 //!
 //! Plugins write diagnostics and operator output with the [`log`] facade
 //! (re-exported as `drasi_plugin_sdk::log`). Statically linked,
@@ -12,7 +12,7 @@
 //! way. A host that does not install a logger leaves the library's facade
 //! disabled, exactly as an application without a logger would.
 //!
-//! The library has a single `log` logger, shared with native telemetry: a
+//! The library has a single `log` logger, shared with telemetry: a
 //! record written inside a component's telemetry scope is captured for that
 //! component, and every other record is forwarded to the host's logger.
 //!
@@ -166,7 +166,7 @@ unsafe extern "C" fn set_max_level_boundary(code: u32) -> abi::Status {
     crate::transport::status_boundary(|| set_host_max_level(code))
 }
 
-/// Sets the library's global level to the host's, unless native telemetry has
+/// Sets the library's global level to the host's, unless telemetry has
 /// raised it to capture every scoped record, and only while the library's
 /// logger is the SDK's.
 fn apply_max_level() {

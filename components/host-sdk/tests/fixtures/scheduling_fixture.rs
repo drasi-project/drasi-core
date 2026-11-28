@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A real non-query native transformer: retain an input, then emit it when due.
+//! A real non-query transformer: retain an input, then emit it when due.
 //! Request state, business state, completion and retained output use one owner.
 
 use std::{num::NonZeroUsize, sync::Arc};

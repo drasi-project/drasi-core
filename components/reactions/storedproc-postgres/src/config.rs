@@ -97,7 +97,7 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// The native PostgreSQL stored-procedure sink configuration.
+/// The PostgreSQL stored-procedure sink configuration.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostgresStoredProcConfig {

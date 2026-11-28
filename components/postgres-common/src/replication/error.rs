@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Typed failures for native PostgreSQL CDC. Each is permanent: retrying the
+//! Typed failures for PostgreSQL CDC. Each is permanent: retrying the
 //! same activation cannot succeed, so reconnection never retries them. The
 //! type is the shared [`drasi_contracts::SourceFailure`].
 

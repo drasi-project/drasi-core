@@ -21,7 +21,7 @@ pub struct HandledBranchToken {
     pub lease: u64,
 }
 
-/// Library-local ownership of a transient token. Native implementations must
+/// Library-local ownership of a transient token. Implementations must
 /// acquire/release through negotiated host callbacks, not pass this trait object.
 pub trait HandledBranchLease: fmt::Debug + Send + Sync {
     fn token(&self) -> HandledBranchToken;
@@ -292,7 +292,7 @@ impl HandledBranchTracker {
         Ok(self.owned(self.retain_token(token)?))
     }
 
-    /// Transfer API for a negotiated native owner. Every successful acquisition
+    /// Transfer API for a negotiated owner. Every successful acquisition
     /// must eventually be paired with `release_token`, including failed decoding.
     /// The callback context's lifetime is a separate ownership obligation.
     pub fn retain_token(&self, token: HandledBranchToken) -> Result<HandledBranchToken> {

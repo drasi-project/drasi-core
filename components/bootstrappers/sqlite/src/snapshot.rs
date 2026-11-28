@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Read-only file snapshots using the native SQLite source's identities.
+//! Read-only file snapshots using the SQLite source's identities.
 //! The caller must order initialization before live writes; this provider does
 //! not establish a source replay boundary. Use the source's paired snapshot for
 //! coordinated persistent initialization.

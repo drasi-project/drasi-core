@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A native planar geometry transformer: reads geometries from graph-change
+//! A planar geometry transformer: reads geometries from graph-change
 //! records, groups them into configured sets and incrementally emits a record
 //! for every pair of members satisfying a configured spatial relation. It is
 //! one implementation of the shared stateful-transformer runtime: its inputs,
@@ -32,7 +32,7 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-/// Native library identity.
+/// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Configuration-only factory for the planar geometry transformer.
 pub const GEOMETRY: &str = "drasi.standard/geometry";

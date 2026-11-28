@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SSE template selection and wire rendering of the legacy SSE reaction. The
-//! native SSE sink renders through `drasi-template-common`.
+//! SSE template configuration types used by the SSE sink, which renders through
+//! `drasi-template-common`.
 
 use anyhow::{Context, Result};
 use drasi_contracts::exchange::{QueryResult, ResultDiff};

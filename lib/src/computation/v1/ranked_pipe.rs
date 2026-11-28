@@ -27,7 +27,7 @@ pub struct RankedInputPipeConfig {
     pub queue: ResourceId,
     pub capacity: usize,
     pub source_rank: usize,
-    /// Some identifies a SourceEvent stream; None explicitly uses native producer sequence.
+    /// Some identifies a SourceEvent stream; None explicitly uses producer sequence.
     pub source_id: Option<super::ComponentId>,
     pub drop_when_full: bool,
 }

@@ -14,7 +14,7 @@
 
 //! Version 1 of the computation contracts and DAG runtime.
 //!
-//! [`ComputationGraph`] runs owned native sources, transformers and sinks without
+//! [`ComputationGraph`] runs owned sources, transformers and sinks without
 //! a Continuous Query. [`BoundedPipe`] supplies volatile FIFO/backpressure.
 //! It also powers every [`crate::DrasiLib`] source, query and reaction API.
 //!
@@ -69,7 +69,7 @@
 //!
 //! `Ready -> Starting -> Running -> Stopping -> Completed` is the clean path.
 //! Only `Completed` can restart with retained component ownership, retained
-//! sequence high-watermarks and fresh pipes. A native component's start hook may
+//! sequence high-watermarks and fresh pipes. A component's start hook may
 //! reset its finite input cursor, but must not regress its output stream sequence.
 //! Startup reports retain per-component successes and failures. Failed activation
 //! does not erase desired nodes, stop independent components, or close bound pipes.

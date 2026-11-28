@@ -969,7 +969,7 @@ impl QueryChangeCodec {
     }
 
     /// Project public result metadata without storing duplicate fields in native
-    /// envelopes. Shared by ordinary APIs and native network serializers.
+    /// envelopes. Shared by the query result APIs and network serializers.
     pub fn result_metadata(
         envelope: &ChangeEnvelope,
     ) -> Result<QueryOutputMetadata, QueryCodecError> {
@@ -991,7 +991,7 @@ impl QueryChangeCodec {
         Ok(metadata)
     }
 
-    /// Project native results into the ordinary query-result boundary. This is a
+    /// Project results into the ordinary query-result boundary. This is a
     /// query-facing JSON capability, not a default wire representation.
     pub fn to_query_result(envelope: &ChangeEnvelope) -> Result<QueryResult, QueryCodecError> {
         let metadata = Self::result_metadata(envelope)?;

@@ -3,7 +3,7 @@
 
 //! The published options of [`CdcSettings`](super::CdcSettings): the
 //! one description, default and bound of every flat setting, used by the
-//! native source and by the bootstrap providers so their schemas cannot
+//! source and by the bootstrap providers so their schemas cannot
 //! drift from each other or from the settings type.
 
 use super::settings::*;

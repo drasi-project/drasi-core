@@ -34,7 +34,7 @@ pub fn quoted(table: &ProgressTable) -> String {
     })
 }
 
-/// How a session authenticates; shared with the native SQL Server source.
+/// How a session authenticates; shared with the SQL Server source.
 pub use drasi_mssql_common::client::Authentication;
 
 /// Builds the Tiberius configuration for the sink's settings.

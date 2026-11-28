@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Producer-neutral `ChangeService` items for the native gRPC sink.
+//! Producer-neutral `ChangeService` items for the gRPC sink.
 //!
 //! A change states its real operation, its canonical element identity and only
 //! the images the record carries. Nothing here names a query or invents an

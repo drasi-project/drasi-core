@@ -3,7 +3,7 @@
 
 #![deny(unused)]
 
-//! Existing query-component behavior shared by linked and native hosting adapters.
+//! Query-component behavior shared by the query plugin and DrasiLib's query APIs.
 
 mod configuration;
 mod definition;

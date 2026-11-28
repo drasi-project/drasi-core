@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Reaction configuration and rendering shared by legacy and native components.
+//! Reaction configuration and rendering shared by the reaction plugins.
 
 pub mod config;
 pub mod templates;

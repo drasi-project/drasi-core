@@ -252,7 +252,7 @@ struct CatalogInner {
     events: tokio::sync::broadcast::Sender<ChangeEnvelope>,
 }
 
-/// A graph-owned catalogue of actual native query readers. It never delegates
+/// A graph-owned catalogue of actual query readers. It never delegates
 /// execution or subscriptions to another query host.
 #[derive(Clone)]
 pub struct QueryResultsCatalog(Arc<CatalogInner>);

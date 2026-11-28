@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Query-scoped native bootstrap. Factories construct providers without I/O;
+//! Query-scoped bootstrap. Factories construct providers without I/O;
 //! the query owns preparation, snapshot polling, final commit and cleanup.
 //!
 //! A bootstrap factory is a declared graph component like a source or sink:
@@ -321,7 +321,7 @@ impl PluginBootstrapProvider {
     }
 }
 
-/// A native bootstrap factory: a declared graph component.
+/// A bootstrap factory: a declared graph component.
 pub trait BootstrapFactory: Send + Sync + 'static {
     fn metadata(&self) -> BootstrapFactoryMetadata;
     /// Pure: the provider's declared bootstrap output for one configuration.

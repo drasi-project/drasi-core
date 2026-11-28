@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::sync::Arc;
 
-/// Ordering facts for both timestamped source events and native envelopes.
+/// Ordering facts for both timestamped source events and envelopes.
 pub(crate) trait QueueOrder {
     fn priority_time(&self) -> Option<chrono::DateTime<chrono::Utc>>;
     fn priority_rank(&self) -> Option<(usize, u64)> {

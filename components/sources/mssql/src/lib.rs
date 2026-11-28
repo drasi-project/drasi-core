@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Native SQL Server CDC source (`drasi.mssql/changes`).
+//! SQL Server CDC source (`drasi.mssql/changes`).
 //!
 //! One worker per activation polls the selected tables' CDC change tables
 //! over one reused connection, in bounded pages, and emits one envelope per

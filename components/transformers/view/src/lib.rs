@@ -28,7 +28,7 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-/// Native library identity.
+/// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The stateful view's implementation name.
 pub const VIEW: &str = "drasi.standard/view";

@@ -18,7 +18,7 @@ use crate::{ComponentId, ComponentName, DrasiError, DrasiLib, Result};
 
 /// Descriptive user configuration, excluding generated ordinary-query infrastructure.
 /// The existing source/query/reaction representation is retained under `instance`.
-/// Captured object properties do not imply reconstructibility. Native factory
+/// Captured object properties do not imply reconstructibility. Factory
 /// definitions and resource recipes can be checked and exported separately with
 /// [`super::v1::GraphConfigurationSnapshot::reconstructible_topology`].
 /// Configurations may contain secrets and must be stored as privileged data.
@@ -70,7 +70,7 @@ impl DrasiLib {
         self.rename_component_by_id(&id, name).await
     }
 
-    /// Accept one native factory definition, then construct it with its assigned UUID.
+    /// Accept one factory definition, then construct it with its assigned UUID.
     pub async fn create_computation_component(
         &self,
         definition: crate::management::ComponentDefinition,
@@ -282,7 +282,7 @@ impl DrasiLib {
             .map_err(DrasiError::from)
     }
 
-    /// Inspect a query's internal native graph, including its concrete index,
+    /// Inspect a query's internal graph, including its concrete index,
     /// bootstrap and pipe resources. An unrealized query exposes its parent
     /// declaration so its construction failure remains inspectable.
     pub async fn inspect_query_computation_by_id(
@@ -435,7 +435,7 @@ impl DrasiLib {
     /// Pass a native [`super::v1::ComponentRole`] or an explicit
     /// [`crate::observability::ComponentLogType`]. Older `ComponentType` arguments
     /// remain accepted, including Query for transformers/services and Reaction
-    /// for sinks, but returned messages report the actual native role.
+    /// for sinks, but returned messages report the actual role.
     /// A category unrelated to the component is rejected.
     pub async fn subscribe_computation_logs_by_id(
         &self,

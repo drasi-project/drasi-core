@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Requires the five separately built native network libraries:
+//! Requires the five separately built network libraries:
 //! make build-test-plugins
 //! cargo test --offline -p drasi-host-sdk --test network_loopback
 

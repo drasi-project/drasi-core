@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Typed permanent failures of the native SQL Server CDC engine. Each wraps
+//! Typed permanent failures of the SQL Server CDC engine. Each wraps
 //! a [`SourceFailure`], so retry loops stop on it and hosts classify it by
 //! variant; transport failures are classified separately by
 //! [`crate::client::classify`].

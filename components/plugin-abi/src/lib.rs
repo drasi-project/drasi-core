@@ -6,7 +6,7 @@
 // under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
 // CONDITIONS OF ANY KIND, either express or implied.
 
-//! Native ComputationGraph ABI, deliberately unrelated to Source/Reaction ABI 0.19.0.
+//! The Drasi plugin ABI.
 //!
 //! Every pointer is either borrowed for the duration of a call or an opaque,
 //! producer-owned handle. Only the producer may dereference or release a handle.
@@ -35,8 +35,8 @@ pub const ENTRY_SYMBOL: &[u8] = b"drasi_computation_plugin_entry\0";
 pub const MAX_METADATA_BYTES: usize = 1024 * 1024;
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
-/// Prefix of the NUL-terminated native ABI version that
-/// `export_computation_plugin!` embeds in every native library, so build,
+/// Prefix of the NUL-terminated plugin ABI version that
+/// `export_computation_plugin!` embeds in every plugin library, so build,
 /// publication and registry tools identify the binary's ABI without loading it.
 pub const ABI_VERSION_MARKER_PREFIX: &[u8] = b"drasi-computation-plugin-abi=";
 

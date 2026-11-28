@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The native SQL Server source component: construction, lifecycle and
+//! The SQL Server source component: construction, lifecycle and
 //! management. Polling runs in [`crate::worker`].
 
 use crate::{
@@ -93,7 +93,7 @@ impl ReaderState {
     }
 }
 
-/// The native SQL Server CDC source (`drasi.mssql/changes`).
+/// The SQL Server CDC source (`drasi.mssql/changes`).
 pub struct MsSqlSource {
     descriptor: ComponentDescriptor,
     stream: StreamId,
