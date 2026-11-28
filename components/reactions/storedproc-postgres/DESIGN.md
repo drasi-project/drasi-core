@@ -288,7 +288,7 @@ to run concurrently.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `NativeManagement` classify every field
+The factory's `UpdatePlanner::assess` and `PluginManagement` classify every field
 (`src/management.rs`):
 
 | Boundary | Fields | Why |
@@ -353,7 +353,7 @@ plus its destination cursor rows. Metrics (X-11) are not implemented.
   producers) are accepted only with `deliveryGuarantee: atLeastOnce`, at least
   once and without resume across a restart; without opt-in the graph fails
   the edge when it binds it.
-- The SDK conformance kit (`SinkConformance`) targets plain `NativeSink`s; this
+- The SDK conformance kit (`SinkConformance`) targets plain `PluginSink`s; this
   consumer's lifecycle is covered by its unit and live tests instead.
 
 ## Differences from the legacy reaction

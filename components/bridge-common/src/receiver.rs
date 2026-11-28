@@ -11,7 +11,7 @@ use drasi_contracts::{
     GraphProducerIdentity, GraphProducerProgress, OutputEnvelope, PortId, ProducerSession,
     ProducerStatus, SystemMetadata,
 };
-use drasi_plugin_sdk::{AdmissionErrorKind, NativeAdmission};
+use drasi_plugin_sdk::{AdmissionErrorKind, HostAdmission};
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch, Mutex};
@@ -94,7 +94,7 @@ pub struct Receiver {
     pub codec: PortableEnvelopeCodec,
     pub cancel: CancellationToken,
     pub observations: Arc<Observations>,
-    admission: Option<NativeAdmission>,
+    admission: Option<HostAdmission>,
     queue: Option<mpsc::Sender<OutputEnvelope>>,
     producer_identity: Option<GraphProducerIdentity>,
     volatile: Mutex<VolatileState>,
@@ -113,7 +113,7 @@ impl Receiver {
     pub fn new(
         contract: LinkContract,
         graph_id: &str,
-        admission: Option<NativeAdmission>,
+        admission: Option<HostAdmission>,
         queue: Option<mpsc::Sender<OutputEnvelope>>,
         observations: Arc<Observations>,
     ) -> anyhow::Result<Arc<Self>> {

@@ -33,7 +33,7 @@ pub enum SourceBootstrapLiveProgress {
 }
 
 #[async_trait]
-pub trait NativeSourceBootstrapCoordinator: Send + Sync {
+pub trait PluginSourceBootstrapCoordinator: Send + Sync {
     /// The coordination protocol this coordinator implements. It must equal
     /// the protocol the source declares in its description
     /// (`ComponentDescription::coordination`); paired providers require it.
@@ -86,15 +86,15 @@ pub struct CoordinatorDescription {
 
 /// A query-scoped pairing supplied only to its independently loaded bootstrapper.
 /// It can acquire a bootstrap provider, but cannot run SQL or mutate progress.
-pub struct NativeSourceBootstrap {
+pub struct SourceBootstrapPairing {
     raw: SourceBootstrapV1,
     metadata: SourceBootstrapMetadata,
 }
 
-unsafe impl Send for NativeSourceBootstrap {}
-unsafe impl Sync for NativeSourceBootstrap {}
+unsafe impl Send for SourceBootstrapPairing {}
+unsafe impl Sync for SourceBootstrapPairing {}
 
-impl NativeSourceBootstrap {
+impl SourceBootstrapPairing {
     /// # Safety
     /// The table must obey the versioned producer-owned callback contract.
     pub(crate) unsafe fn from_borrowed(raw: *const SourceBootstrapV1) -> anyhow::Result<Self> {
@@ -131,7 +131,7 @@ impl NativeSourceBootstrap {
     }
 }
 
-impl Drop for NativeSourceBootstrap {
+impl Drop for SourceBootstrapPairing {
     fn drop(&mut self) {
         unsafe { self.raw.release.expect("validated")(self.raw.context) };
     }

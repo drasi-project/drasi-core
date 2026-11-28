@@ -35,7 +35,7 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeSink, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSink, UpdateRequest,
 };
 use drasi_template_common::change_context;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
@@ -463,14 +463,14 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for HttpSink {
+impl PluginComponent for HttpSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     /// Templates, headers, TLS material and routes were validated at
@@ -526,7 +526,7 @@ impl NativeComponent for HttpSink {
 }
 
 #[async_trait]
-impl NativeManagement for HttpSink {
+impl PluginManagement for HttpSink {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -590,7 +590,7 @@ impl NativeManagement for HttpSink {
 }
 
 #[async_trait]
-impl NativeSink for HttpSink {
+impl PluginSink for HttpSink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

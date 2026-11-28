@@ -17,7 +17,7 @@ use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::{
     transformer::{self, HostState, Observations, Phase, TransformerLogic},
     update_planning::{ensure_same_component, inputs_changed},
-    ApplyUpdateRequest, CreateRequest, NativeProcessingContext, UpdateRequest,
+    ApplyUpdateRequest, CreateRequest, HostProcessingContext, UpdateRequest,
 };
 
 use crate::{
@@ -106,11 +106,11 @@ impl TransformerLogic for GeometryLogic {
     type Prepared = Vec<SourceChange>;
     type Evaluation = Vec<SourceChange>;
 
-    fn bind(&self, context: &Arc<NativeProcessingContext>) -> Result<Box<dyn Send>> {
+    fn bind(&self, context: &Arc<HostProcessingContext>) -> Result<Box<dyn Send>> {
         self.store.bind(context)
     }
 
-    async fn open(&self, _context: &Arc<NativeProcessingContext>) -> Result<Arc<Mutex<State>>> {
+    async fn open(&self, _context: &Arc<HostProcessingContext>) -> Result<Arc<Mutex<State>>> {
         let engine = self.engine()?;
         Ok(Arc::new(Mutex::new(
             State::open(&self.store, &engine).await?,

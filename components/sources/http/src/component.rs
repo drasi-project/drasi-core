@@ -32,7 +32,7 @@ use drasi_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, NativeAdmission, NativeComponent, NativeManagement, NativeSource, Scope,
+    ApplyUpdateRequest, HostAdmission, PluginComponent, PluginManagement, PluginSource, Scope,
     UpdateRequest,
 };
 use serde::{Deserialize, Serialize};
@@ -74,7 +74,7 @@ impl HttpSource {
         descriptor: ComponentDescriptor,
         config: HttpSourceConfig,
         scope: Option<&Scope>,
-        admission: Option<NativeAdmission>,
+        admission: Option<HostAdmission>,
     ) -> Result<Self> {
         config.validate_exposure(admission.is_some())?;
         Ok(Self {
@@ -180,14 +180,14 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for HttpSource {
+impl PluginComponent for HttpSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.runtime.descriptor
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     /// Webhook secrets were resolved when the configuration was accepted;
@@ -255,7 +255,7 @@ impl NativeComponent for HttpSource {
 }
 
 #[async_trait]
-impl NativeManagement for HttpSource {
+impl PluginManagement for HttpSource {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         let assessment = assess(request)?;
         let proposed = HttpSourceConfig::from_value(request.proposed.configuration.clone())?;
@@ -318,7 +318,7 @@ impl NativeManagement for HttpSource {
 }
 
 #[async_trait]
-impl NativeSource for HttpSource {
+impl PluginSource for HttpSource {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(Arc::new(schema::WebhookSchemaReader(self.schema.clone())))
     }

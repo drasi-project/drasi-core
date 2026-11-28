@@ -225,7 +225,7 @@ absent, never dropped).
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `NativeManagement` classify every
+The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
 field (see [CONFIGURATION.md](CONFIGURATION.md#updates)). In-place updates
 require a completed pause; restart updates require a stopped sink; Replace is
 never an instance update. `host`, `port`, `database` and `progressTable` are

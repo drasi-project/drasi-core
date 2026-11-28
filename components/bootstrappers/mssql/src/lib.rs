@@ -27,8 +27,8 @@ use drasi_mssql_common::native::{
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
-    CreateRequest, ElementNamespace, NativeBootstrapProvider, NativeSourceProgress,
-    PairedBootstrapFactory, PluginDefinition, QuiescentBootstrapProvider, Scope,
+    CreateRequest, ElementNamespace, HostSourceProgress, PairedBootstrapFactory,
+    PluginBootstrapProvider, PluginDefinition, QuiescentBootstrapProvider, Scope,
 };
 use std::sync::Arc;
 
@@ -150,8 +150,8 @@ impl BootstrapFactory for MsSqlReadOnlySnapshotFactory {
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
-        progress: Option<NativeSourceProgress>,
-    ) -> Result<NativeBootstrapProvider> {
+        progress: Option<HostSourceProgress>,
+    ) -> Result<PluginBootstrapProvider> {
         ensure!(
             progress.is_none(),
             "standalone SQL Server snapshots do not own CDC progress"
@@ -169,7 +169,7 @@ impl BootstrapFactory for MsSqlReadOnlySnapshotFactory {
         )?
         .with_labels(session.labels.clone())
         .with_stop_timeout_ms(config.stop_timeout_ms);
-        Ok(NativeBootstrapProvider::Quiescent(Arc::new(
+        Ok(PluginBootstrapProvider::Quiescent(Arc::new(
             MsSqlReadOnlySnapshot {
                 inner,
                 scope: (

@@ -6,7 +6,7 @@ use crate::{management::FIELD_BOUNDARIES, MsSqlStoredProcFactory};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, StopMode, UpdateBoundary},
     testing::{contexts, update_request},
-    ApplyUpdateRequest, Factory, NativeComponent,
+    ApplyUpdateRequest, Factory, PluginComponent,
 };
 
 fn changed(field: &str, value: Value) -> Value {

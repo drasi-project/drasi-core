@@ -122,7 +122,7 @@ impl sdk::Factory for Factory {
 /// Peer readiness messages need no reaction from this sink.
 struct IgnorePeers;
 #[async_trait]
-impl sdk::NativeControlHandler for IgnorePeers {
+impl sdk::PluginControlHandler for IgnorePeers {
     async fn on_message(
         &self,
         _: sdk::ControlMessage,
@@ -143,7 +143,7 @@ struct WorkerSink {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for WorkerSink {
+impl sdk::PluginComponent for WorkerSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -188,7 +188,7 @@ impl sdk::NativeComponent for WorkerSink {
 }
 
 #[async_trait]
-impl sdk::NativeSink for WorkerSink {
+impl sdk::PluginSink for WorkerSink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

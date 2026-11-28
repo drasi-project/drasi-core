@@ -9,7 +9,7 @@ use crate::{
     },
     Encryption, MsSqlStoredProcConfig, MsSqlStoredProcFactory, ProgressTable,
 };
-use drasi_plugin_sdk::{Factory, NativeComponent};
+use drasi_plugin_sdk::{Factory, PluginComponent};
 
 #[test]
 fn defaults_are_published_and_applied() -> Result<()> {

@@ -277,7 +277,7 @@ instead. Typed failures (`SchemaChanged`, `PositionUnavailable`,
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `NativeManagement` classify every
+The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
 field (table in [CONFIGURATION.md](CONFIGURATION.md#settings)); assessment is
 pure.
 

@@ -97,7 +97,7 @@ impl sdk::Factory for Factory {
         Ok(sdk::CreatedComponent {
             component: sdk::Component::Transformer(Box::new(component)),
             control_handler: self.control.then(|| {
-                Arc::new(Control(self.state.clone())) as Arc<dyn sdk::NativeControlHandler>
+                Arc::new(Control(self.state.clone())) as Arc<dyn sdk::PluginControlHandler>
             }),
         })
     }
@@ -111,7 +111,7 @@ struct StatefulTransformer {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for StatefulTransformer {
+impl sdk::PluginComponent for StatefulTransformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -201,7 +201,7 @@ impl StatefulTransformer {
 }
 
 #[async_trait]
-impl sdk::NativeTransformer for StatefulTransformer {
+impl sdk::PluginTransformer for StatefulTransformer {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }
@@ -219,7 +219,7 @@ impl SnapshotProvider for PendingSnapshot {
 struct Control(Arc<State>);
 
 #[async_trait]
-impl sdk::NativeControlHandler for Control {
+impl sdk::PluginControlHandler for Control {
     async fn on_message(
         &self,
         _: sdk::ControlMessage,

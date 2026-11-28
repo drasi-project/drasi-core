@@ -12,7 +12,7 @@ use drasi_plugin_sdk::{
         StartContext, StateIntent, StopContext, UpdateBoundary,
     },
     testing::{create_source, Offer, SourceConformance, SourceProbe},
-    ExportedPlugin, NativeComponent, NativeSource,
+    ExportedPlugin, PluginComponent, PluginSource,
 };
 use serde_json::{json, Value};
 use std::{
@@ -82,7 +82,7 @@ fn rest_config(path: &Path, port: u16) -> Value {
     })
 }
 
-fn create(mode: Mode, configuration: Value) -> Box<dyn NativeSource> {
+fn create(mode: Mode, configuration: Value) -> Box<dyn PluginSource> {
     create_source(
         &factory(mode),
         &ComponentId::try_new(SOURCE_ID).expect("id"),
@@ -638,7 +638,7 @@ async fn init_sql_prepares_an_in_memory_source() {
     .expect("stop after failed start");
 }
 
-fn source_without_rest(init_sql: &str) -> Box<dyn NativeSource> {
+fn source_without_rest(init_sql: &str) -> Box<dyn PluginSource> {
     create(
         Mode::Changes,
         json!({"stream": "sqlite/out", "initSql": init_sql}),

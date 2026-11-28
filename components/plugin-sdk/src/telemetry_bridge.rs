@@ -52,7 +52,7 @@ struct ClientState {
 }
 impl std::fmt::Debug for BindingSlot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("NativeTelemetryBindingSlot")
+        formatter.write_str("PluginTelemetryBindingSlot")
     }
 }
 
@@ -86,7 +86,7 @@ impl Client {
         )?;
         let config = frame.config;
         anyhow::ensure!(
-            !config.native_query_observations_required || query.is_some(),
+            !config.plugin_query_observations_required || query.is_some(),
             "required native query observation callbacks are unavailable"
         );
         let context = frame.context.map(ExecutionContext::new).unwrap_or_default();
@@ -109,7 +109,7 @@ impl Client {
         })?;
         BINDINGS
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
-                (value < MAX_NATIVE_BINDINGS).then_some(value + 1)
+                (value < MAX_PLUGIN_BINDINGS).then_some(value + 1)
             })
             .map_err(|_| anyhow::anyhow!("native telemetry binding capacity exhausted"))?;
         let slot = BindingSlot;
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn with_scope(
             .with_component(binding.config().scope.clone(), binding.config().generation)
             .with_plugin_telemetry(Some(binding))
             .with_adapter(Some(Arc::new(
-                crate::telemetry_capture::NativeContextAdapter,
+                crate::telemetry_capture::PluginContextAdapter,
             )));
         scope.in_scope(|| unsafe { transport::take_status(call(state)) })
     })
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn with_query_scope(
             .with_component(binding.config().scope.clone(), binding.config().generation)
             .with_plugin_telemetry(Some(binding))
             .with_adapter(Some(Arc::new(
-                crate::telemetry_capture::NativeContextAdapter,
+                crate::telemetry_capture::PluginContextAdapter,
             )));
         scope.in_scope(|| unsafe { transport::take_status(call(state)) })
     })
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn with_query_scope(
 
 static LOGGING_INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
 
-pub fn initialize_native_logging() -> anyhow::Result<()> {
+pub fn initialize_plugin_logging() -> anyhow::Result<()> {
     LOGGING_INITIALIZED
         .get_or_init(|| {
             crate::telemetry_capture::install_logger()?;
@@ -444,7 +444,7 @@ pub(crate) fn telemetry_level_floor() -> log::LevelFilter {
     }
 }
 
-pub fn native_telemetry_losses() -> TelemetryLossSnapshot {
+pub fn plugin_telemetry_losses() -> TelemetryLossSnapshot {
     crate::telemetry_capture::loss_snapshot()
 }
 

@@ -19,7 +19,7 @@ use drasi_plugin_sdk::lifecycle::{
     StopMode, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, NativeComponent, NativeManagement, UpdateRequest,
+    ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest,
 };
 use drasi_postgres_common::delivery::progress::PgSession;
 use drasi_reaction_common::OperationType;
@@ -192,7 +192,7 @@ fn credential_login(credentials: ActivationCredentials) -> Result<Login> {
 }
 
 #[async_trait]
-impl NativeComponent for PostgresStoredProcSink {
+impl PluginComponent for PostgresStoredProcSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -203,7 +203,7 @@ impl NativeComponent for PostgresStoredProcSink {
         Ok(serde_json::to_value(&self.config)?)
     }
 
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
 
@@ -322,7 +322,7 @@ fn refused(reason: impl fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeManagement for PostgresStoredProcSink {
+impl PluginManagement for PostgresStoredProcSink {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         management::assess(request)
     }

@@ -98,8 +98,8 @@ impl BootstrapFactory for MySqlStandaloneBootstrapFactory {
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
-        progress: Option<NativeSourceProgress>,
-    ) -> Result<NativeBootstrapProvider> {
+        progress: Option<HostSourceProgress>,
+    ) -> Result<PluginBootstrapProvider> {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
@@ -116,7 +116,7 @@ impl BootstrapFactory for MySqlStandaloneBootstrapFactory {
             .context("MySQL standalone snapshot requires query scope")?;
         drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
         drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
-        Ok(NativeBootstrapProvider::Durable(Arc::new(Provider {
+        Ok(PluginBootstrapProvider::Durable(Arc::new(Provider {
             instance: scope.instance_id.clone(),
             graph: scope.graph_id.clone(),
             query: request.id.clone(),

@@ -12253,14 +12253,14 @@
           "condition": ""
         },
         {
-          "name": "native_metrics_required",
+          "name": "plugin_metrics_required",
           "declaration": "bool",
           "variant": "",
           "line": 211,
           "condition": ""
         },
         {
-          "name": "native_query_observations_required",
+          "name": "plugin_query_observations_required",
           "declaration": "bool",
           "variant": "",
           "line": 212,

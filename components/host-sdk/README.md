@@ -637,7 +637,7 @@ A host uses this crate to:
 
 ### Native ComputationGraph plugins
 
-Plugin-side `NativeComponent` interfaces and shared messages no longer depend on
+Plugin-side `PluginComponent` interfaces and shared messages no longer depend on
 the runtime. This host package is where those operations become graph-owned
 components, runtime configuration schemas and actual storage/progress bindings.
 The native ABI is **0.1.0**, with wire version **1**. Rebuild native

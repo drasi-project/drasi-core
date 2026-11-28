@@ -29,7 +29,7 @@ async fn reset_baselines_require_one_actual_bootstrap_reset_and_cannot_acknowled
             true,
             Arc::new(sdk::wire::codec(&[GraphChangeCodec::schema()])?),
         )?;
-        let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+        let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
         binding.open().await?;
         assert!(service
             .run(|context| async move {
@@ -135,7 +135,7 @@ async fn reset_baselines_require_one_actual_bootstrap_reset_and_cannot_acknowled
 }
 
 async fn marker(
-    context: &sdk::NativeProcessingContext,
+    context: &sdk::HostProcessingContext,
     state: QueryPublicationCheckpoint,
 ) -> anyhow::Result<()> {
     let checkpoint = state.checkpoint();
@@ -151,7 +151,7 @@ async fn marker(
 
 async fn initialized(
     path: &std::path::Path,
-) -> anyhow::Result<(ProcessingBinding, sdk::NativeProcessing, SourceProgressView)> {
+) -> anyhow::Result<(ProcessingBinding, sdk::HostProcessing, SourceProgressView)> {
     let mut binding = ProcessingBinding::new(
         super::super::consumer_tests::provider(path)?,
         "native-consumer".into(),
@@ -163,7 +163,7 @@ async fn initialized(
         true,
         Arc::new(sdk::wire::codec(&[GraphChangeCodec::schema()])?),
     )?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     service
         .run(|context| async move {
@@ -183,7 +183,7 @@ async fn initialized(
     Ok((binding, service, view))
 }
 
-async fn evaluate(service: &sdk::NativeProcessing) -> anyhow::Result<()> {
+async fn evaluate(service: &sdk::HostProcessing) -> anyhow::Result<()> {
     service
         .run(
             |context| async move { marker(&context, QueryPublicationCheckpoint::Evaluating).await },
@@ -329,7 +329,7 @@ async fn non_atomic_deferred_work_requires_explicit_negotiation() -> anyhow::Res
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
     binding.open().await?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     let result: anyhow::Result<()> = service
         .run_deferred_progress(|_| async {
             panic!("unnegotiated deferred work must not execute");

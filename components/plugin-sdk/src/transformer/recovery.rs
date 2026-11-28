@@ -25,7 +25,7 @@ use super::{
     output::{Verify, VerifyOwner},
     Rows,
 };
-use crate::NativeProcessingContext;
+use crate::HostProcessingContext;
 
 const RESET_BASELINE: &str = "\0transformer:reset-baseline:v1";
 
@@ -193,7 +193,7 @@ pub(super) fn pending_outputs<'a>(
     Ok(pending)
 }
 
-pub(super) async fn baseline(context: &NativeProcessingContext) -> Result<Option<ResetMarker>> {
+pub(super) async fn baseline(context: &HostProcessingContext) -> Result<Option<ResetMarker>> {
     let Some(saved) = context.read_checkpoint(RESET_BASELINE).await? else {
         return Ok(None);
     };
@@ -211,7 +211,7 @@ pub(super) async fn baseline(context: &NativeProcessingContext) -> Result<Option
     Ok(Some(marker))
 }
 
-pub(super) async fn stage_baseline(context: &NativeProcessingContext, sequence: u64) -> Result<()> {
+pub(super) async fn stage_baseline(context: &HostProcessingContext, sequence: u64) -> Result<()> {
     let generation = context
         .reset_generation()
         .await?
@@ -254,7 +254,7 @@ pub(super) fn producer(
 }
 
 pub(super) async fn reset_if_required(
-    context: &NativeProcessingContext,
+    context: &HostProcessingContext,
     configuration: &[u8],
     candidate: &GraphProducerIdentity,
     intent: ResetIntent<'_>,
@@ -272,7 +272,7 @@ pub(super) async fn reset_if_required(
 }
 
 pub(super) async fn reset_required(
-    context: &NativeProcessingContext,
+    context: &HostProcessingContext,
     configuration: &[u8],
     candidate: &GraphProducerIdentity,
     intent: ResetIntent<'_>,
@@ -391,7 +391,7 @@ pub(super) async fn reset_required(
 
 /// A reset may discard only history this output produced.
 async fn validate_reset_ownership(
-    context: &NativeProcessingContext,
+    context: &HostProcessingContext,
     candidate: &GraphProducerIdentity,
     owner: VerifyOwner<'_>,
 ) -> Result<u64> {

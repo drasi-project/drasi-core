@@ -109,7 +109,7 @@ mod tests {
     use std::mem::size_of;
 
     #[test]
-    fn bootstrap_extension_preserves_frozen_native_tables() {
+    fn bootstrap_extension_preserves_frozen_tables() {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginBootstrapV1>(), 24 + 3 * pointer);
         assert_eq!(size_of::<BootstrapHandle>(), 2 * pointer);

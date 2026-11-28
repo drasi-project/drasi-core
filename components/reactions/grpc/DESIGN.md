@@ -83,7 +83,7 @@ acknowledge before its effect is durable if the deployment relies on
 
 ## Batching
 
-Batching is host-owned (`NativeSink::batching`): the sink never queues an
+Batching is host-owned (`PluginSink::batching`): the sink never queues an
 input privately or acknowledges it early.
 
 - Fixed mode (`batchSize` > 1, `batchFlushTimeoutMs`) and adaptive mode

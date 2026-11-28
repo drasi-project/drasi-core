@@ -2,8 +2,8 @@
 
 [`drasi-source-bridge`](../sources/bridge) and
 [`drasi-reaction-bridge`](../reactions/bridge) connect two **complete
-DrasiLib instances**. They are plugin-SDK plugins: a `NativeSource` and a
-`NativeSink`, each exported by its own library (`export_computation_plugin!`
+DrasiLib instances**. They are plugin-SDK plugins: a `PluginSource` and a
+`PluginSink`, each exported by its own library (`export_computation_plugin!`
 behind the `dynamic-plugin` feature) and linkable in process. They are not
 remote component-method execution, a transformer facade, or process
 supervision. A host links them statically through the host SDK:

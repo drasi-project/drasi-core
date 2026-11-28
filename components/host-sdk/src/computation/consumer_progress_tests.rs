@@ -521,7 +521,7 @@ fn consumer_progress_input_policy_cannot_be_exported_without_its_required_bindin
         policy: Arc<InputPositionPolicy>,
     }
     #[async_trait]
-    impl sdk::NativeComponent for Source {
+    impl sdk::PluginComponent for Source {
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.descriptor
         }
@@ -534,7 +534,7 @@ fn consumer_progress_input_policy_cannot_be_exported_without_its_required_bindin
         drasi_plugin_sdk::passive_lifecycle!();
     }
     #[async_trait]
-    impl sdk::NativeSource for Source {
+    impl sdk::PluginSource for Source {
         async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
             Ok(None)
         }

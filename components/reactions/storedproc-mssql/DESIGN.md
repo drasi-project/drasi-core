@@ -16,7 +16,7 @@ parameterized T-SQL batch, for each graph change it receives.
 |---|---|---|
 | Configuration | `src/config.rs` | Flat camelCase settings, published defaults, validation, template rule |
 | Factory | `src/lib.rs` | Metadata, `ConsumerMode::External`, `assess`, activation credentials |
-| Component | `src/component.rs` | Lifecycle hooks, `DeliveryHandler`, `NativeManagement`, rendering |
+| Component | `src/component.rs` | Lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering |
 | Protocol | `src/delivery.rs` | Cursor decisions, transaction per operation, retry and classification |
 | Session | `src/session.rs` | The protocol's statements over one Tiberius connection |
 | Planning | `src/management.rs` | Update boundaries for every field |

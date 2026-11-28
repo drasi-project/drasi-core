@@ -61,7 +61,7 @@ async fn native_volatile_processing_preserves_actual_indexes_without_claiming_at
     )
     .with_volatile_processing(true)
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     let rejected: anyhow::Result<()> = service
         .run(|context| async move {
@@ -143,7 +143,7 @@ async fn native_indexed_processing_progress_requires_prepared_input_to_be_staged
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
     binding.open().await?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     service
         .run(|context| async move {
             context.stage_bootstrap_complete(true).await?;
@@ -210,7 +210,7 @@ async fn native_indexed_processing_bootstrap_reset_is_atomic_and_preserves_inten
     state
         .write(b"owned-provider-intent".to_vec().into())
         .await?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     service
         .run(|context| async move {
             context.stage_bootstrap_complete(false).await?;
@@ -351,7 +351,7 @@ async fn native_indexed_processing_bootstrap_state_uses_its_actual_atomic_owner(
         .write(vec![0; drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES + 1].into())
         .await
         .is_err());
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     service
         .run(|context| async move {
             let stored = context
@@ -437,7 +437,7 @@ async fn publication_case() -> anyhow::Result<()> {
             .expect("same capability")
     ));
     assert!(!view.snapshot()?.recovered);
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     service
         .run(|context| async move {
@@ -613,7 +613,7 @@ async fn native_indexed_processing_progress_rejects_reserved_writes_and_oversize
         )
         .with_committed_input_progress(Some(PortId::try_new("in")?))?;
         binding.open().await?;
-        let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+        let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
         service
             .run(|context| async move {
                 context.recover_input_progress().await?;

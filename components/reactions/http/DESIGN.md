@@ -6,7 +6,7 @@ lists every setting and how to operate them.
 
 | Factory | Role | Completion profile |
 |---|---|---|
-| `drasi.network/http-sink` | `Component::Sink` (plain `NativeSink`) | `Handled` |
+| `drasi.network/http-sink` | `Component::Sink` (plain `PluginSink`) | `Handled` |
 | `drasi.network/http-delivery` | `Component::Consumer` (`ConsumerMode::External`) | `Consumer/External` through the host `DeliveryRunner` |
 
 Both have implementation version `1`, configuration version `1` and native
@@ -248,7 +248,7 @@ disposal has nothing to remove and is idempotent.
 ## Management
 
 Both factories plan updates (`Factory::update_planner`, `UpdatePlanner::assess`) and
-both live objects export `NativeManagement` with the same pure classification.
+both live objects export `PluginManagement` with the same pure classification.
 The strongest boundary among the changed fields wins.
 
 HTTP sink:

@@ -198,7 +198,7 @@ impl NativeTelemetryBinding {
             && backend.config().scope.semantic_kind()
                 == Some(drasi_lib::computation::v1::ComponentSemanticKind::Query);
         if is_query && (query.is_none() || extension.is_none()) {
-            if backend.config().native_query_observations_required {
+            if backend.config().plugin_query_observations_required {
                 return Err(
                     TelemetryError::Unsupported("required native query observations").into(),
                 );
@@ -210,7 +210,7 @@ impl NativeTelemetryBinding {
         }
         let query = query.filter(|_| is_query && backend.supports_query_observations());
         let Some(extension) = extension else {
-            if backend.config().native_metrics_required {
+            if backend.config().plugin_metrics_required {
                 return Err(TelemetryError::Unsupported("required native metric callbacks").into());
             }
             if backend.config().tracing
@@ -221,11 +221,11 @@ impl NativeTelemetryBinding {
             }
             return Ok(None);
         };
-        if backend.config().native_metrics_required && extension.capabilities & METRICS == 0 {
+        if backend.config().plugin_metrics_required && extension.capabilities & METRICS == 0 {
             return Err(TelemetryError::Unsupported("required native metric callbacks").into());
         }
         let mut config = backend.config().clone();
-        config.native_query_observations_required &= query.is_some();
+        config.plugin_query_observations_required &= query.is_some();
         let capabilities = extension.capabilities
             & (CONTEXT
                 | LOGS
@@ -457,7 +457,7 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                     .map_err(|_| TelemetryError::Capacity("native query observations"))?;
                 OPEN_QUERY_OBSERVATIONS
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
-                        (value < MAX_NATIVE_OPEN_SPANS).then_some(value + 1)
+                        (value < MAX_PLUGIN_OPEN_SPANS).then_some(value + 1)
                     })
                     .map_err(|_| {
                         state.query_count.fetch_sub(1, Ordering::AcqRel);

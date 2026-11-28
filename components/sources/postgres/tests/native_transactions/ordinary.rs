@@ -7,7 +7,7 @@ use super::*;
 use drasi_core::computation::InMemoryComputationProvider;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::DrasiLib;
-use drasi_plugin_sdk::{NativeComponent as PluginComponent, NativeSource as PluginSource};
+use drasi_plugin_sdk::{PluginComponent, PluginSource};
 use drasi_postgres_common::replication::rows::RowPosition;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::{json, Value};

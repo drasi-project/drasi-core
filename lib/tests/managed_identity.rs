@@ -266,10 +266,10 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
     Ok(())
 }
 
-struct NativeService(ComponentDescriptor);
+struct PluginService(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for NativeService {
+impl ComputationComponent for PluginService {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
         drasi_lib::computation::v1::ComponentDescription::undeclared()
     }
@@ -286,7 +286,7 @@ impl ComputationComponent for NativeService {
 }
 
 #[async_trait]
-impl ComputationService for NativeService {
+impl ComputationService for PluginService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -329,7 +329,7 @@ impl ComponentFactory for NativeFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::service(Box::new(NativeService(
+        Ok(ConstructedComponent::service(Box::new(PluginService(
             context.specification.descriptor.clone(),
         ))))
     }

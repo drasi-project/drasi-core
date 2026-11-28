@@ -205,7 +205,7 @@ from consumer progress retires handled records. The journal is bounded by
 
 Coordinated initialization (`coordinatedSnapshot: true`) pairs the source with
 `drasi.sqlite/coordinated-bootstrap` or `drasi.sqlite/shared-bootstrap` through
-the source's `NativeSourceBootstrapCoordinator`: each query's provider reads a
+the source's `PluginSourceBootstrapCoordinator`: each query's provider reads a
 consistent snapshot before the live worker admits writes, and the snapshot
 and live workers share one exclusive lease. The coordinator holds the
 validated configuration of its source; a source whose request differs from
@@ -280,7 +280,7 @@ source wrote into user tables; those are the application's data.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `NativeManagement::assess` are pure:
+The factory's `UpdatePlanner::assess` and `PluginManagement::assess` are pure:
 they parse the current and proposed configuration and classify each changed
 field by the weakest safe boundary; the strongest wins.
 

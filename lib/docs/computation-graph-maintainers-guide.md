@@ -1159,7 +1159,7 @@ it. The graph maps `Retryable` and `Cancelled` to a retryable failure and
 in `lifecycle.rs`). Live configuration updates are separate from these hooks;
 see [Live updates](#live-updates-assess-then-apply-at-a-boundary).
 
-The native SDK's `NativeComponent` has the same six hooks. Its `StartContext`
+The native SDK's `PluginComponent` has the same six hooks. Its `StartContext`
 also carries resolved activation credentials (`credentials()`,
 `take_credentials()`) and, for a source, `fresh_start()`; its `DisposeContext`
 carries credentials for an erasing dispose. The Host's proxy translates the
@@ -1763,7 +1763,7 @@ protect this ownership.
 
 Non-query native transformers can negotiate `scheduled_processing` with indexed
 processing, committed input progress and wakeups. The borrowed
-`NativeProcessingContext` requests, replaces, cancels, claims and completes
+`HostProcessingContext` requests, replaces, cancels, claims and completes
 work, and `processing.scheduling().wakeup_source()` supplies the graph wakeup
 hook. The mailbox, future queue and computation transaction remain the owners.
 Only committed deadlines are observed, stale incarnation tokens are rejected, and
@@ -2523,7 +2523,7 @@ an update. `validate_update_plan` then checks the data contract: anything other
 than `ComponentUpdateData::Preserve` requires a qualified query factory,
 `Recreate` and stable bindings. Native plugins provide the same two levels
 through the factory's `UpdatePlanner::assess` and the instance's
-`NativeManagement`.
+`PluginManagement`.
 
 The configuration owner commits the current and proposed recipes, the plan and a
 stable operation ID as pending intent before any effect
@@ -2756,7 +2756,7 @@ component kind it exports:
 | `bootstrap_coordination()` | When `HostServices::bootstrap_coordination` is declared | Creates the source's bootstrap coordinator |
 | `supports_query_instrumentation()` | No | Opts into evaluator and phase instrumentation |
 
-`NativeComponent::configuration` is required; the Host validates it against the
+`PluginComponent::configuration` is required; the Host validates it against the
 factory schema at construction and uses it for update planning and
 reconstruction.
 
@@ -2802,7 +2802,7 @@ factory requires one `consumer_progress` Checkpoint dependency holding the
 `Arc<ConsumerProgressSet>`; it cannot coexist with single-owner progress or
 admission on that producer.
 
-`NativeConsumerProgress` exposes immutable member IDs and read-only observations,
+`HostConsumerProgress` exposes immutable member IDs and read-only observations,
 not storage writers. Constructors keep it without reading or subscribing before
 start. The bounds are 256 members, 4,096 checkpoint and transport entries, a
 1 MiB encoded progress frame and 16 retained subscriptions. A failed encoding
@@ -2892,7 +2892,7 @@ handovers, not durable consumers.
 
 A separate, read-only **output-snapshot service**
 (`HostServices::output_snapshot_reads`) lets an opted-in sink or transformer read
-an allowed set of outputs through `NativeOutputSnapshots`.
+an allowed set of outputs through `HostOutputSnapshots`.
 `NativeOutputSnapshotsResource` supplies the Host's endpoint allow-list and
 limits, and construction binds it to the output catalogue. The service streams
 validated full records from one captured snapshot, one bounded operation at a

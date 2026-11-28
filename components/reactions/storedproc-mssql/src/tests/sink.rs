@@ -10,7 +10,7 @@ use drasi_plugin_sdk::{
     lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode},
     testing::{contexts, create_request},
     ActivationCredentials, Component, ConsumerMode, ControlSender, ExportedPlugin, Factory,
-    NativeComponent, Scope,
+    PluginComponent, Scope,
 };
 
 fn request(configuration: Value, bound: bool) -> drasi_plugin_sdk::CreateRequest {

@@ -89,16 +89,16 @@ pub struct AdmitRequest<'a> {
     #[serde(borrow, with = "serde_bytes")]
     pub envelope: std::borrow::Cow<'a, [u8]>,
     /// Waits for graph activation, mailbox and journal capacity instead of
-    /// answering `Busy` or `CapacityExhausted` (see [`NativeAdmission::admit_wait`]).
+    /// answering `Busy` or `CapacityExhausted` (see [`HostAdmission::admit_wait`]).
     pub wait: bool,
     /// Component state mutations committed with the input
-    /// (see [`NativeAdmission::admit_with_state`]).
+    /// (see [`HostAdmission::admit_with_state`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub state: Vec<drasi_contracts::component_state::StateMutation>,
 }
 
 /// Admission operations one bound capability may have outstanding at once.
-/// The host refuses further requests with `BUSY`; [`NativeAdmission`] queues
+/// The host refuses further requests with `BUSY`; [`HostAdmission`] queues
 /// its own callers below this bound, so a plugin never observes that refusal.
 pub const MAX_OUTSTANDING_REQUESTS: usize = 16;
 
@@ -114,7 +114,7 @@ impl Drop for RetainedAdmission {
 }
 
 #[derive(Clone)]
-pub struct NativeAdmission {
+pub struct HostAdmission {
     raw: Arc<RetainedAdmission>,
     codec: Arc<BinaryEnvelopeCodec>,
     identity: Arc<GraphProducerIdentity>,
@@ -123,7 +123,7 @@ pub struct NativeAdmission {
     contextual: bool,
 }
 
-impl NativeAdmission {
+impl HostAdmission {
     /// # Safety
     /// The producer must obey the version-1 admission callback contract and
     /// remain callable until the retained capability is released.
@@ -541,10 +541,10 @@ mod tests {
             describe: Some(describe),
         };
         let codec = Arc::new(wire::codec(&[GraphChangeCodec::schema()]).unwrap());
-        assert!(unsafe { NativeAdmission::from_borrowed(&table, codec.clone()) }.is_err());
+        assert!(unsafe { HostAdmission::from_borrowed(&table, codec.clone()) }.is_err());
         assert_eq!(state.retains.load(Ordering::SeqCst), 0);
         table.report_failure = Some(failure);
-        let service = unsafe { NativeAdmission::from_borrowed(&table, codec) }.unwrap();
+        let service = unsafe { HostAdmission::from_borrowed(&table, codec) }.unwrap();
         let copy = service.clone();
         assert_eq!(state.retains.load(Ordering::SeqCst), 1);
         let producer = ComponentId::try_new("01012a9b-4379-42f3-81e6-9add5d35126d").unwrap();

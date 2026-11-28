@@ -31,7 +31,7 @@ use drasi_mysql_common::native::coordination;
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, DurableBootstrapProvider,
-    ElementNamespace, NativeBootstrapProvider, NativeSourceProgress, PairedBootstrapFactory,
+    ElementNamespace, HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider,
     PluginDefinition,
 };
 use std::sync::Arc;

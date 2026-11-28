@@ -8,7 +8,7 @@ use crate::{
     transport::connect,
     BridgeSink, BridgeSource, ErrorCode, TlsResourceRecipe,
 };
-use drasi_plugin_sdk::{NativeComponent, NativeSink, NativeSource};
+use drasi_plugin_sdk::{PluginComponent, PluginSink, PluginSource};
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
     RootCertStore,

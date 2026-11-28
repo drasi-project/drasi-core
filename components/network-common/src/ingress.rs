@@ -31,7 +31,7 @@ use drasi_plugin_sdk::lifecycle::{
     CancellationToken as LifecycleCancellation, LifecycleError, LifecycleResult, StopMode,
 };
 use drasi_plugin_sdk::telemetry::{ExecutionContext, ExecutionScope};
-use drasi_plugin_sdk::{NativeAdmission, Scope};
+use drasi_plugin_sdk::{HostAdmission, Scope};
 use futures_util::FutureExt;
 use std::{
     collections::VecDeque,
@@ -204,7 +204,7 @@ enum AdmissionMode {
         sequence: Arc<Mutex<u64>>,
         identity: GraphProducerIdentity,
     },
-    Durable(NativeAdmission),
+    Durable(HostAdmission),
 }
 
 fn output_port() -> &'static PortId {
@@ -213,7 +213,7 @@ fn output_port() -> &'static PortId {
 }
 
 impl Ingress {
-    pub fn durable(&self) -> Option<&NativeAdmission> {
+    pub fn durable(&self) -> Option<&HostAdmission> {
         match &self.mode {
             AdmissionMode::Durable(service) => Some(service),
             AdmissionMode::Volatile { .. } => None,
@@ -599,7 +599,7 @@ impl SourceRuntime {
         descriptor: ComponentDescriptor,
         config: IngressConfig,
         scope: Option<&Scope>,
-        admission: Option<NativeAdmission>,
+        admission: Option<HostAdmission>,
     ) -> Result<Self> {
         config.validate()?;
         let mode = match admission {

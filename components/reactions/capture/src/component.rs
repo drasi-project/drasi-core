@@ -5,7 +5,7 @@ use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
     StartContext, StopContext,
 };
-use drasi_plugin_sdk::{NativeComponent, NativeSink};
+use drasi_plugin_sdk::{PluginComponent, PluginSink};
 
 use async_trait::async_trait;
 use drasi_contracts::{
@@ -159,7 +159,7 @@ impl Capture {
     }
 }
 #[async_trait]
-impl NativeComponent for Capture {
+impl PluginComponent for Capture {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -203,7 +203,7 @@ impl Capture {
     }
 }
 #[async_trait]
-impl NativeSink for Capture {
+impl PluginSink for Capture {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

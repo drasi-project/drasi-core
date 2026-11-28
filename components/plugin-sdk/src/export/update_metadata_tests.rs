@@ -6,7 +6,7 @@ use crate::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeReason, StateIntent, StopMode, UpdateBoundary,
 };
 use crate::{
-    ApplyUpdateRequest, ComponentUpdateData, ComponentUpdateMode, NativeManagement, UpdateRequest,
+    ApplyUpdateRequest, ComponentUpdateData, ComponentUpdateMode, PluginManagement, UpdateRequest,
 };
 use abi::operation::*;
 use async_trait::async_trait;
@@ -281,7 +281,7 @@ impl ComputationComponent for QueryComponent {
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(self.configuration.clone())
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     fn output_readers(&self) -> OutputReaders {
@@ -291,7 +291,7 @@ impl ComputationComponent for QueryComponent {
 }
 
 #[async_trait]
-impl NativeManagement for QueryComponent {
+impl PluginManagement for QueryComponent {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         assess_capacity(request)
     }

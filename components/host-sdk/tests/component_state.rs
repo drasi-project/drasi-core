@@ -81,7 +81,7 @@ struct Sink {
     state: sdk::ComponentStateService,
 }
 #[async_trait]
-impl sdk::NativeComponent for Sink {
+impl sdk::PluginComponent for Sink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -91,7 +91,7 @@ impl sdk::NativeComponent for Sink {
     sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::NativeSink for Sink {
+impl sdk::PluginSink for Sink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

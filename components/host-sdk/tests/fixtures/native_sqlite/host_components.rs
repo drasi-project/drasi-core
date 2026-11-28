@@ -1692,7 +1692,7 @@ async fn rest_cleanup_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 async fn native_schema_reader_lifecycle() -> Result<()> {
-    use drasi_plugin_sdk::{NativeComponent, NativeSource};
+    use drasi_plugin_sdk::{PluginComponent, PluginSource};
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("source.db");
     rusqlite::Connection::open(&path)?

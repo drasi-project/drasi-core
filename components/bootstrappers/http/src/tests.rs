@@ -21,7 +21,7 @@ fn session() -> Result<BootstrapSession> {
     ))
 }
 
-fn create(request: &CreateRequest) -> Result<NativeBootstrapProvider> {
+fn create(request: &CreateRequest) -> Result<PluginBootstrapProvider> {
     HttpBootstrapFactory.create(request, &session()?, None)
 }
 

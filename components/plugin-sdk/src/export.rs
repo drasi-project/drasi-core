@@ -4,8 +4,8 @@
 use anyhow::Context as _;
 
 use crate::{
-    NativeComponent as ComputationComponent, NativeService as ComputationService,
-    NativeSink as EnvelopeSink, NativeSource as EnvelopeSource, NativeTransformer as Transformer,
+    PluginComponent as ComputationComponent, PluginService as ComputationService,
+    PluginSink as EnvelopeSink, PluginSource as EnvelopeSource, PluginTransformer as Transformer,
 };
 use drasi_contracts::{
     BinaryEnvelopeCodec, ComponentRole, ComponentSemanticKind, ConsumerProgressView,
@@ -54,7 +54,7 @@ use crate::{
     transaction::RetainedTransaction,
     transport::{self, Failure},
     wire::{self, CreateRequest, InstanceMetadata},
-    ControlSender, NativeControlHandler, NativeTransactionContext, TransactionalComponent,
+    ControlSender, HostTransactionContext, PluginControlHandler, TransactionalComponent,
 };
 
 /// Configuration-only factory. `create` must not do I/O or start workers. Both
@@ -112,7 +112,7 @@ pub trait Factory: Send + Sync + 'static {
     /// ordinary initial creation. Actual I/O remains in lifecycle/processing.
     ///
     /// A source whose bootstrap coordinator is bound is constructed by that
-    /// coordinator (`NativeSourceBootstrapCoordinator::create_source`) with
+    /// coordinator (`PluginSourceBootstrapCoordinator::create_source`) with
     /// the same progress binding, not by this method.
     fn create(
         &self,
@@ -151,7 +151,7 @@ pub trait SourceBootstrapCoordination: Send + Sync {
         &self,
         request: &CreateRequest,
         progress: crate::SourceBootstrapProgress,
-    ) -> anyhow::Result<Arc<dyn crate::NativeSourceBootstrapCoordinator>>;
+    ) -> anyhow::Result<Arc<dyn crate::PluginSourceBootstrapCoordinator>>;
 }
 
 /// Every Host service bound to one construction, delivered together. Each is
@@ -161,11 +161,11 @@ pub trait SourceBootstrapCoordination: Send + Sync {
 #[derive(Default)]
 #[non_exhaustive]
 pub struct ServiceBindings {
-    pub source_progress: Option<crate::NativeSourceProgress>,
-    pub consumer_progress: Option<crate::NativeConsumerProgress>,
-    pub admission: Option<crate::NativeAdmission>,
-    pub output_snapshots: Option<crate::NativeOutputSnapshots>,
-    pub processing: Option<crate::NativeProcessing>,
+    pub source_progress: Option<crate::HostSourceProgress>,
+    pub consumer_progress: Option<crate::HostConsumerProgress>,
+    pub admission: Option<crate::HostAdmission>,
+    pub output_snapshots: Option<crate::HostOutputSnapshots>,
+    pub processing: Option<crate::HostProcessing>,
     /// On-demand credentials from the bound identity resource.
     pub credentials: Option<crate::identity::CredentialService>,
     /// Durable component state.
@@ -177,23 +177,23 @@ impl ServiceBindings {
     pub fn none() -> Self {
         Self::default()
     }
-    pub fn with_source_progress(mut self, progress: crate::NativeSourceProgress) -> Self {
+    pub fn with_source_progress(mut self, progress: crate::HostSourceProgress) -> Self {
         self.source_progress = Some(progress);
         self
     }
-    pub fn with_consumer_progress(mut self, progress: crate::NativeConsumerProgress) -> Self {
+    pub fn with_consumer_progress(mut self, progress: crate::HostConsumerProgress) -> Self {
         self.consumer_progress = Some(progress);
         self
     }
-    pub fn with_admission(mut self, admission: crate::NativeAdmission) -> Self {
+    pub fn with_admission(mut self, admission: crate::HostAdmission) -> Self {
         self.admission = Some(admission);
         self
     }
-    pub fn with_output_snapshots(mut self, snapshots: crate::NativeOutputSnapshots) -> Self {
+    pub fn with_output_snapshots(mut self, snapshots: crate::HostOutputSnapshots) -> Self {
         self.output_snapshots = Some(snapshots);
         self
     }
-    pub fn with_processing(mut self, processing: crate::NativeProcessing) -> Self {
+    pub fn with_processing(mut self, processing: crate::HostProcessing) -> Self {
         self.processing = Some(processing);
         self
     }
@@ -248,8 +248,8 @@ pub enum Component {
     Transformer(Box<dyn Transformer>),
     Transactional(Box<dyn TransactionalComponent>),
     Sink(Box<dyn EnvelopeSink>),
-    Consumer(Box<dyn crate::NativeConsumer>),
-    TransactionalConsumer(Box<dyn crate::NativeTransactionalConsumer>),
+    Consumer(Box<dyn crate::PluginConsumer>),
+    TransactionalConsumer(Box<dyn crate::PluginTransactionalConsumer>),
     Service(Box<dyn ComputationService>),
 }
 impl Component {
@@ -293,7 +293,7 @@ impl Component {
 
 pub struct CreatedComponent {
     pub component: Component,
-    pub control_handler: Option<Arc<dyn NativeControlHandler>>,
+    pub control_handler: Option<Arc<dyn PluginControlHandler>>,
 }
 impl From<Component> for CreatedComponent {
     fn from(component: Component) -> Self {
@@ -1141,7 +1141,7 @@ unsafe fn begin_consumer_operation(
                                 .map_err(Failure::from);
                         }
                         let context = transaction.as_ref().map(|transaction| {
-                            NativeTransactionContext::new(
+                            HostTransactionContext::new(
                                 instance.metadata.descriptor.id(),
                                 transaction,
                                 &instance.codec,
@@ -1252,7 +1252,7 @@ unsafe extern "C" fn create_bootstrap(
         let progress = if progress.is_null() {
             None
         } else {
-            let progress = unsafe { crate::NativeSourceProgress::from_borrowed(progress) }
+            let progress = unsafe { crate::HostSourceProgress::from_borrowed(progress) }
                 .map_err(Failure::from)?;
             let scope = request
                 .scope
@@ -1263,7 +1263,7 @@ unsafe extern "C" fn create_bootstrap(
             }
             Some(progress)
         };
-        let reader = progress.as_ref().map(crate::NativeSourceProgress::reader);
+        let reader = progress.as_ref().map(crate::HostSourceProgress::reader);
         let provider = factory
             .create(&request, &session, progress)
             .map_err(Failure::from)?;
@@ -1459,7 +1459,7 @@ struct Instance {
     factory_state: FactoryState,
     codec: Arc<BinaryEnvelopeCodec>,
     control: ControlSender,
-    control_handler: Option<Arc<dyn NativeControlHandler>>,
+    control_handler: Option<Arc<dyn PluginControlHandler>>,
     wakeup: Option<Arc<dyn WakeupSource>>,
     busy: AtomicBool,
     running: AtomicBool,
@@ -1619,17 +1619,17 @@ unsafe extern "C" fn create_component(
             let services = ServiceBindings {
                 source_progress: (!bindings.source_progress.is_null())
                     .then(|| unsafe {
-                        crate::NativeSourceProgress::from_borrowed(bindings.source_progress)
+                        crate::HostSourceProgress::from_borrowed(bindings.source_progress)
                     })
                     .transpose()?,
                 consumer_progress: (!bindings.consumer_progress.is_null())
                     .then(|| unsafe {
-                        crate::NativeConsumerProgress::from_borrowed(bindings.consumer_progress)
+                        crate::HostConsumerProgress::from_borrowed(bindings.consumer_progress)
                     })
                     .transpose()?,
                 admission: (!bindings.admission.is_null())
                     .then(|| unsafe {
-                        crate::NativeAdmission::from_borrowed(
+                        crate::HostAdmission::from_borrowed(
                             bindings.admission,
                             state.plugin.codec.clone(),
                         )
@@ -1638,11 +1638,11 @@ unsafe extern "C" fn create_component(
                     .transpose()?,
                 output_snapshots: (!bindings.output_snapshots.is_null())
                     .then(|| unsafe {
-                        crate::NativeOutputSnapshots::from_borrowed(bindings.output_snapshots)
+                        crate::HostOutputSnapshots::from_borrowed(bindings.output_snapshots)
                     })
                     .transpose()?,
                 processing: (!bindings.processing.is_null())
-                    .then(|| unsafe { crate::NativeProcessing::from_borrowed(bindings.processing) })
+                    .then(|| unsafe { crate::HostProcessing::from_borrowed(bindings.processing) })
                     .transpose()?,
                 credentials: (!bindings.credentials.is_null())
                     .then(|| unsafe {
@@ -3097,7 +3097,7 @@ async fn execute_payload(
                 input.changes().schema() == step.transaction_input_schema().descriptor(),
                 "native transaction input schema mismatch"
             );
-            let context = NativeTransactionContext::new(
+            let context = HostTransactionContext::new(
                 instance.metadata.descriptor.id(),
                 transaction.as_ref().expect("validated"),
                 &instance.codec,
@@ -3123,7 +3123,7 @@ fn bootstrap_input(component: &mut Component) -> anyhow::Result<crate::Bootstrap
 
 fn durable_output(
     component: &mut Component,
-) -> anyhow::Result<&mut dyn crate::NativeDurableOutput> {
+) -> anyhow::Result<&mut dyn crate::PluginDurableOutput> {
     component
         .transformer_mut()?
         .durable_output()
@@ -3166,8 +3166,8 @@ mod definition_tests {
             &self,
             _: &CreateRequest,
             _: &crate::BootstrapSession,
-            _: Option<crate::NativeSourceProgress>,
-        ) -> anyhow::Result<crate::NativeBootstrapProvider> {
+            _: Option<crate::HostSourceProgress>,
+        ) -> anyhow::Result<crate::PluginBootstrapProvider> {
             anyhow::bail!("discovery must not construct a snapshot provider")
         }
     }

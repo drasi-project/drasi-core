@@ -39,8 +39,8 @@ pub(super) fn bind(
             plugin_kind: kind.into(),
             tracing: graph.policy().tracing_enabled(),
             metrics: graph.policy().metrics_enabled(),
-            native_metrics_required: graph.policy().native_metrics_required(),
-            native_query_observations_required: graph.policy().native_query_observations_required(),
+            plugin_metrics_required: graph.policy().plugin_metrics_required(),
+            plugin_query_observations_required: graph.policy().plugin_query_observations_required(),
             trace_directives: graph.trace_directives(),
             log_directives: logging.as_ref().map_or_else(
                 || "off".into(),

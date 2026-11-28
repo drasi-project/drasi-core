@@ -30,7 +30,7 @@ use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ConfigDetails,
     ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices,
-    NativeSourceBootstrapCoordinator, PluginDefinition, ServiceBindings,
+    PluginDefinition, PluginSourceBootstrapCoordinator, ServiceBindings,
     SourceBootstrapCoordination, SourceBootstrapProgress, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
@@ -188,7 +188,7 @@ macro_rules! postgres_factory {
                 &self,
                 request: &CreateRequest,
                 progress: SourceBootstrapProgress,
-            ) -> Result<Arc<dyn NativeSourceBootstrapCoordinator>> {
+            ) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
                 let (config, _) = parse($mode, request)?;
                 Ok(Arc::new(bootstrap::coordinator::Coordinator::new(
                     request, $mode, config, progress,

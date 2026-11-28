@@ -24,9 +24,9 @@ use crate::{
         nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
         LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
     },
-    ApplyUpdateRequest, BootstrapInput, CreateRequest, NativeBootstrapInput, NativeComponent,
-    NativeDurableBootstrapInput, NativeDurableOutput, NativeInputBindings, NativeManagement,
-    NativeProcessing, NativeTransformer, UpdateRequest,
+    ApplyUpdateRequest, BootstrapInput, CreateRequest, HostProcessing, PluginBootstrapInput,
+    PluginComponent, PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings,
+    PluginManagement, PluginTransformer, UpdateRequest,
 };
 
 fn output_port() -> PortId {
@@ -42,7 +42,7 @@ pub struct StatefulTransformer<L: TransformerLogic> {
     output: Arc<TransformerOutput>,
     // Built once: readers compare providers by identity across republication.
     readers: OutputReaders,
-    processing: NativeProcessing,
+    processing: HostProcessing,
     engine: Engine<L>,
     started: bool,
     failed: bool,
@@ -57,7 +57,7 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
     pub fn new(
         request: &CreateRequest,
         descriptor: ComponentDescriptor,
-        processing: NativeProcessing,
+        processing: HostProcessing,
         logic: L,
         settings: Settings,
     ) -> anyhow::Result<Self> {
@@ -249,8 +249,8 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
 }
 
 #[async_trait]
-impl<L: TransformerLogic> NativeComponent for StatefulTransformer<L> {
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+impl<L: TransformerLogic> PluginComponent for StatefulTransformer<L> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         if self.logic.manages_updates() {
             Some(self)
         } else {
@@ -308,13 +308,13 @@ impl<L: TransformerLogic> NativeComponent for StatefulTransformer<L> {
         Ok(())
     }
 
-    fn input_bindings(&mut self) -> Option<&mut dyn NativeInputBindings> {
+    fn input_bindings(&mut self) -> Option<&mut dyn PluginInputBindings> {
         Some(self)
     }
 }
 
 #[async_trait]
-impl<L: TransformerLogic> NativeManagement for StatefulTransformer<L> {
+impl<L: TransformerLogic> PluginManagement for StatefulTransformer<L> {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         let state = self.engine.opened().ok();
         match self.logic.plan_update(state.as_deref(), request) {
@@ -333,7 +333,7 @@ impl<L: TransformerLogic> NativeManagement for StatefulTransformer<L> {
 }
 
 #[async_trait]
-impl<L: TransformerLogic> NativeTransformer for StatefulTransformer<L> {
+impl<L: TransformerLogic> PluginTransformer for StatefulTransformer<L> {
     fn has_pending_emissions(&self) -> bool {
         self.draining_futures || self.engine.has_pending_emissions()
     }
@@ -473,20 +473,20 @@ impl<L: TransformerLogic> NativeTransformer for StatefulTransformer<L> {
         Some(BootstrapInput::Durable(self))
     }
 
-    fn durable_output(&mut self) -> Option<&mut dyn NativeDurableOutput> {
+    fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
         Some(self)
     }
 }
 
 #[async_trait]
-impl<L: TransformerLogic> NativeInputBindings for StatefulTransformer<L> {
+impl<L: TransformerLogic> PluginInputBindings for StatefulTransformer<L> {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         self.logic.bind_inputs(bindings)
     }
 }
 
 #[async_trait]
-impl<L: TransformerLogic> NativeDurableOutput for StatefulTransformer<L> {
+impl<L: TransformerLogic> PluginDurableOutput for StatefulTransformer<L> {
     async fn delivery_completed(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.started && !self.failed,
@@ -514,7 +514,7 @@ impl<L: TransformerLogic> NativeDurableOutput for StatefulTransformer<L> {
 }
 
 #[async_trait]
-impl<L: TransformerLogic> NativeBootstrapInput for StatefulTransformer<L> {
+impl<L: TransformerLogic> PluginBootstrapInput for StatefulTransformer<L> {
     fn bootstrap_status(&self) -> anyhow::Result<BootstrapStatus> {
         Ok(self.engine.bootstrap_status())
     }
@@ -585,7 +585,7 @@ impl<L: TransformerLogic> NativeBootstrapInput for StatefulTransformer<L> {
 }
 
 #[async_trait]
-impl<L: TransformerLogic> NativeDurableBootstrapInput for StatefulTransformer<L> {
+impl<L: TransformerLogic> PluginDurableBootstrapInput for StatefulTransformer<L> {
     fn begin_rebuild(&mut self, after: Option<OutputCursor>) -> anyhow::Result<bool> {
         anyhow::ensure!(!self.failed, "transformer initialization is fenced");
         self.engine.begin_rebuild(after)

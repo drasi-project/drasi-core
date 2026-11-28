@@ -19,7 +19,7 @@ use drasi_core_types::models::{
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, CreateRequest,
-    ElementNamespace, NativeBootstrapProvider, NativeSourceProgress, QuiescentBootstrapProvider,
+    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, QuiescentBootstrapProvider,
     Scope, ServedSource,
 };
 use std::sync::Arc;
@@ -69,8 +69,8 @@ impl BootstrapFactory for MockBootstrapFactory {
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
-        progress: Option<NativeSourceProgress>,
-    ) -> Result<NativeBootstrapProvider> {
+        progress: Option<HostSourceProgress>,
+    ) -> Result<PluginBootstrapProvider> {
         anyhow::ensure!(
             progress.is_none(),
             "the mock bootstrap does not establish a persistent source boundary"
@@ -78,7 +78,7 @@ impl BootstrapFactory for MockBootstrapFactory {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
-        Ok(NativeBootstrapProvider::Quiescent(Arc::new(
+        Ok(PluginBootstrapProvider::Quiescent(Arc::new(
             MockBootstrapProvider {
                 served: session.served()?.clone(),
                 labels: session.labels.clone(),

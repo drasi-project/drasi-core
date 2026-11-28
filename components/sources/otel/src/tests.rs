@@ -19,7 +19,7 @@ use drasi_contracts::{ComponentId, GraphChangeCodec};
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
-use drasi_plugin_sdk::{NativeComponent, NativeSource};
+use drasi_plugin_sdk::{PluginComponent, PluginSource};
 use prost::Message;
 use serde_json::{json, Value};
 use std::io::Write;
@@ -165,7 +165,7 @@ fn conformance() -> SourceConformance<'static> {
     SourceConformance::new(&OtelSourceFactory, ID).expect("conformance")
 }
 
-fn create(configuration: Value) -> Result<Box<dyn NativeSource>> {
+fn create(configuration: Value) -> Result<Box<dyn PluginSource>> {
     create_source(
         &OtelSourceFactory,
         &ComponentId::try_new(ID)?,
@@ -173,7 +173,7 @@ fn create(configuration: Value) -> Result<Box<dyn NativeSource>> {
     )
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn NativeSource>> {
+async fn started(configuration: Value) -> Result<Box<dyn PluginSource>> {
     let mut source = create(configuration)?;
     source.initialize(&contexts::initialize()).await?;
     source.start(&mut contexts::start()).await?;
@@ -181,7 +181,7 @@ async fn started(configuration: Value) -> Result<Box<dyn NativeSource>> {
 }
 
 /// Receives queued changes until `count` have arrived.
-async fn receive(source: &mut dyn NativeSource, count: usize) -> Result<Vec<SourceChange>> {
+async fn receive(source: &mut dyn PluginSource, count: usize) -> Result<Vec<SourceChange>> {
     let mut changes = Vec::new();
     while changes.len() < count {
         let envelope = tokio::time::timeout(Duration::from_secs(5), source.next())

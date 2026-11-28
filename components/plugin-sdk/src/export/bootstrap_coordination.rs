@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     abi::bootstrap_coordination::*,
     bootstrap_coordination::{SourceBootstrapLiveProgress, SourceBootstrapProgress},
-    NativeSourceBootstrapCoordinator,
+    PluginSourceBootstrapCoordinator,
 };
 use async_trait::async_trait;
 use drasi_contracts::{
@@ -50,7 +50,7 @@ pub(super) struct Coordinator {
     index: usize,
     request: CreateRequest,
     progress: SourceBootstrapProgress,
-    engine: Arc<dyn NativeSourceBootstrapCoordinator>,
+    engine: Arc<dyn PluginSourceBootstrapCoordinator>,
     lifecycle: Mutex<Lifecycle>,
     stopping: AtomicBool,
     stopped: AtomicBool,
@@ -365,7 +365,7 @@ unsafe fn progress(
             raw.consumers.is_null() && raw.members.is_null() && raw.member_count == 0,
             "single bootstrap owner cannot also have group members"
         );
-        let reader = unsafe { crate::NativeSourceProgress::from_borrowed(raw.single)? }.reader();
+        let reader = unsafe { crate::HostSourceProgress::from_borrowed(raw.single)? }.reader();
         anyhow::ensure!(
             reader.graph_id() == scope.graph_id && reader.component_id() != &request.id,
             "bootstrap owner belongs to another graph or the source itself"
@@ -380,7 +380,7 @@ unsafe fn progress(
                 .is_multiple_of(std::mem::align_of::<BootstrapProgressMemberV1>()),
         "invalid bootstrap group member array"
     );
-    let consumers = unsafe { crate::NativeConsumerProgress::from_borrowed(raw.consumers)? };
+    let consumers = unsafe { crate::HostConsumerProgress::from_borrowed(raw.consumers)? };
     let view = consumers.reader();
     anyhow::ensure!(
         view.graph_id() == scope.graph_id && view.producer_id() == &request.id,
@@ -392,7 +392,7 @@ unsafe fn progress(
     for member in raw_members {
         let id = unsafe { crate::bootstrap_coordination::decode_query(member.id)? };
         let reader =
-            unsafe { crate::NativeSourceProgress::from_borrowed(&member.progress)? }.reader();
+            unsafe { crate::HostSourceProgress::from_borrowed(&member.progress)? }.reader();
         anyhow::ensure!(
             expected.contains(&id)
                 && reader.graph_id() == scope.graph_id
@@ -616,7 +616,7 @@ unsafe extern "C" fn open(
             transport::write_out(
                 out,
                 crate::bootstrap::export_provider(
-                    crate::NativeBootstrapProvider::Durable(provider),
+                    crate::PluginBootstrapProvider::Durable(provider),
                     owner.plugin.codec.clone(),
                     Some(reader),
                     owner.plugin.io.clone(),
@@ -711,7 +711,7 @@ unsafe extern "C" fn create_bootstrap(
                 "paired bootstrap requires its actual query progress",
             ));
         }
-        let source = unsafe { crate::NativeSourceBootstrap::from_borrowed(source)? };
+        let source = unsafe { crate::SourceBootstrapPairing::from_borrowed(source)? };
         let binding = source.metadata();
         if binding.query != request.id || binding.source == request.id {
             return Err(Failure::protocol("paired bootstrap scope/query mismatch"));

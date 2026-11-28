@@ -167,7 +167,7 @@ impl sdk::SourceBootstrapCoordination for SourceFactory {
         &self,
         _: &CreateRequest,
         progress: sdk::SourceBootstrapProgress,
-    ) -> anyhow::Result<Arc<dyn sdk::NativeSourceBootstrapCoordinator>> {
+    ) -> anyhow::Result<Arc<dyn sdk::PluginSourceBootstrapCoordinator>> {
         *self.state.progress.lock().unwrap() = Some(progress);
         Ok(self.state.clone())
     }
@@ -180,7 +180,7 @@ struct LiveSource {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for LiveSource {
+impl sdk::PluginComponent for LiveSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -254,7 +254,7 @@ impl sdk::NativeComponent for LiveSource {
 }
 
 #[async_trait]
-impl sdk::NativeSource for LiveSource {
+impl sdk::PluginSource for LiveSource {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         match &self.live {
             sdk::SourceBootstrapLiveProgress::Single(view) => Some(view.clone()),
@@ -271,7 +271,7 @@ fn protocol() -> sdk::BootstrapProtocol {
 }
 
 #[async_trait]
-impl sdk::NativeSourceBootstrapCoordinator for State {
+impl sdk::PluginSourceBootstrapCoordinator for State {
     fn protocol(&self) -> sdk::BootstrapProtocol {
         protocol()
     }
@@ -403,14 +403,14 @@ impl sdk::BootstrapFactory for PairedFactory {
         &self,
         _: &CreateRequest,
         _: &sdk::BootstrapSession,
-        _: Option<sdk::NativeSourceProgress>,
-    ) -> anyhow::Result<sdk::NativeBootstrapProvider> {
+        _: Option<sdk::HostSourceProgress>,
+    ) -> anyhow::Result<sdk::PluginBootstrapProvider> {
         anyhow::bail!("unpaired fixture")
     }
     fn create_with_source_bootstrap(
         &self,
         _: &CreateRequest,
-        source: sdk::NativeSourceBootstrap,
+        source: sdk::SourceBootstrapPairing,
     ) -> anyhow::Result<sdk::LinkedBootstrapProvider> {
         anyhow::ensure!(
             source.metadata().source

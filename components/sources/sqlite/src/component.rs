@@ -25,8 +25,8 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, ControlSender, NativeComponent, NativeConsumerProgress, NativeManagement,
-    NativeSource, NativeSourceProgress, UpdateRequest,
+    ApplyUpdateRequest, ControlSender, HostConsumerProgress, HostSourceProgress, PluginComponent,
+    PluginManagement, PluginSource, UpdateRequest,
 };
 use drasi_sqlite_common::{
     native::{
@@ -89,7 +89,7 @@ impl SqliteSource {
         id: ComponentId,
         stream: StreamId,
         config: SqliteConfig,
-        progress: NativeSourceProgress,
+        progress: HostSourceProgress,
     ) -> Result<Self> {
         Self::validate_replay(&config)?;
         let source = SourceConfig::from_engine(&stream, &config, false)?;
@@ -101,7 +101,7 @@ impl SqliteSource {
         id: ComponentId,
         stream: StreamId,
         config: SqliteConfig,
-        progress: NativeConsumerProgress,
+        progress: HostConsumerProgress,
     ) -> Result<Self> {
         Self::validate_replay(&config)?;
         let source = SourceConfig::from_engine(&stream, &config, true)?;
@@ -111,7 +111,7 @@ impl SqliteSource {
     pub(crate) fn with_consumers(
         id: ComponentId,
         config: SourceConfig,
-        progress: NativeConsumerProgress,
+        progress: HostConsumerProgress,
     ) -> Result<Self> {
         anyhow::ensure!(
             progress.reader().producer_id() == &id,
@@ -307,11 +307,11 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for SqliteSource {
+impl PluginComponent for SqliteSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     fn configuration(&self) -> Result<serde_json::Value> {
@@ -486,7 +486,7 @@ impl NativeComponent for SqliteSource {
 }
 
 #[async_trait]
-impl NativeManagement for SqliteSource {
+impl PluginManagement for SqliteSource {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         self.live_assessment(request)
     }
@@ -543,7 +543,7 @@ impl NativeManagement for SqliteSource {
 }
 
 #[async_trait]
-impl NativeSource for SqliteSource {
+impl PluginSource for SqliteSource {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(self.runtime.source_schema_reader())
     }

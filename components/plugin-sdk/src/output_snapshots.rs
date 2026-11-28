@@ -57,7 +57,7 @@ pub struct OutputSnapshotHeader {
     pub schema: SchemaDescriptor,
 }
 
-pub struct NativeOutputSnapshot {
+pub struct HostOutputSnapshot {
     pub endpoint: OutputEndpoint,
     /// The output's producer epoch and logical sequence at capture.
     pub cursor: OutputCursor,
@@ -77,9 +77,9 @@ impl Drop for RetainedSnapshots {
 }
 
 #[derive(Clone)]
-pub struct NativeOutputSnapshots(Arc<RetainedSnapshots>);
+pub struct HostOutputSnapshots(Arc<RetainedSnapshots>);
 
-impl NativeOutputSnapshots {
+impl HostOutputSnapshots {
     /// # Safety
     /// The host table must obey the version-1 snapshot contract and remain
     /// callable until the retained capability is released.
@@ -106,7 +106,7 @@ impl NativeOutputSnapshots {
         &self,
         endpoint: &OutputEndpoint,
         schema: &Arc<Schema>,
-    ) -> anyhow::Result<NativeOutputSnapshot> {
+    ) -> anyhow::Result<HostOutputSnapshot> {
         let reader = self.open(endpoint)?;
         let bytes = reader.request(operation::PREPARE).await?;
         let outcome: Outcome<OutputSnapshotHeader> = wire::decode(&bytes)?;
@@ -125,7 +125,7 @@ impl NativeOutputSnapshots {
             "output snapshot position belongs to another component"
         );
         let schema = schema.clone();
-        Ok(NativeOutputSnapshot {
+        Ok(HostOutputSnapshot {
             endpoint: endpoint.clone(),
             cursor,
             dataset: header.dataset,

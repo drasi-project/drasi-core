@@ -105,7 +105,7 @@ struct Transformer {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Transformer {
+impl sdk::PluginComponent for Transformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -166,7 +166,7 @@ impl sdk::NativeComponent for Transformer {
 }
 
 #[async_trait]
-impl sdk::NativeTransformer for Transformer {
+impl sdk::PluginTransformer for Transformer {
     async fn transform(&mut self, _: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }

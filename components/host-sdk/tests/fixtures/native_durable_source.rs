@@ -88,7 +88,7 @@ struct Source {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Source {
+impl sdk::PluginComponent for Source {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -116,7 +116,7 @@ impl sdk::NativeComponent for Source {
 }
 
 #[async_trait]
-impl sdk::NativeSource for Source {
+impl sdk::PluginSource for Source {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }

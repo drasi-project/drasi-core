@@ -75,7 +75,7 @@ async fn commit_visibility() -> anyhow::Result<()> {
     let clock = Arc::new(Clock(AtomicU64::new(10_000)));
     let mut binding = binding(directory.path(), clock)?;
     let service =
-        binding.with_table(|table| unsafe { sdk::NativeProcessing::from_borrowed(table) })?;
+        binding.with_table(|table| unsafe { sdk::HostProcessing::from_borrowed(table) })?;
     let scheduling = service
         .scheduling()
         .context("missing negotiated scheduling")?;
@@ -175,7 +175,7 @@ async fn rollback_and_completion() -> anyhow::Result<()> {
     let clock = Arc::new(Clock(AtomicU64::new(10_000)));
     let mut binding = binding(directory.path(), clock)?;
     let service =
-        binding.with_table(|table| unsafe { sdk::NativeProcessing::from_borrowed(table) })?;
+        binding.with_table(|table| unsafe { sdk::HostProcessing::from_borrowed(table) })?;
     let scheduling = service.scheduling().context("scheduling")?;
     binding.open().await?;
     let (staged, staged_wait) = oneshot::channel();
@@ -314,7 +314,7 @@ async fn scheduled_service_rejects_unnegotiated_requests_and_volatile_storage() 
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     assert!(service.scheduling().is_none());
     binding.open().await?;
     let failure = service
@@ -333,7 +333,7 @@ async fn cancelled_operation() -> anyhow::Result<()> {
     let clock = Arc::new(Clock(AtomicU64::new(10_000)));
     let mut binding = binding(directory.path(), clock)?;
     let service =
-        binding.with_table(|table| unsafe { sdk::NativeProcessing::from_borrowed(table) })?;
+        binding.with_table(|table| unsafe { sdk::HostProcessing::from_borrowed(table) })?;
     let scheduling = service.scheduling().context("scheduling")?;
     binding.open().await?;
     let (staged, staged_wait) = oneshot::channel();

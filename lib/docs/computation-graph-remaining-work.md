@@ -2522,7 +2522,7 @@ from the graph relation instead of `source`/`stream` keys; the SQLite file
 snapshot declares its element identities and is refused on a source with
 other tables or keys; quiescent-versus-durable completion is checked at
 binding; queries pass their labels and providers select tables and endpoints
-by them; `NativeBootstrapProvider` is split into required
+by them; `PluginBootstrapProvider` is split into required
 `QuiescentBootstrapProvider` and `DurableBootstrapProvider` hooks.
 
 The transformers now have a standard
@@ -2972,7 +2972,7 @@ The linked plugin runs the SDK conformance kit on both Tokio flavours, and tests
 
 ### Shared network source runtime
 
-`drasi-core/components/network-common` (`SourceRuntime`/`Ingress`, shared by the HTTP and gRPC sources). Pause gating of data admission (producer metadata stays available, also from the host while the source is parked), StopMode-aware stop (Drain lets in-flight durable commits finish and answers them; Abort interrupts them as uncertain), back-pressured durable admission (`NativeAdmission::admit_wait`, with the committed prefix of a non-atomic batch always reported), authentication, TLS, rate, connection and handshake limits, managed updates and server-sequenced durable admission are implemented; the items below remain.
+`drasi-core/components/network-common` (`SourceRuntime`/`Ingress`, shared by the HTTP and gRPC sources). Pause gating of data admission (producer metadata stays available, also from the host while the source is parked), StopMode-aware stop (Drain lets in-flight durable commits finish and answers them; Abort interrupts them as uncertain), back-pressured durable admission (`HostAdmission::admit_wait`, with the committed prefix of a non-atomic batch always reported), authentication, TLS, rate, connection and handshake limits, managed updates and server-sequenced durable admission are implemented; the items below remain.
 
 <a id="net-08"></a>
 <a id="source-d-12"></a>
@@ -3186,7 +3186,7 @@ Malformed, oversize and deeply nested `Struct` input is not tested, and the mapp
 
 ### Bridge source
 
-`drasi-core/components/sources/bridge` (`drasi.bridge/source`) with `bridge-common`. A plugin-SDK source (`NativeSource`, `source_admission`) exported by its own library and linked statically by `instance-host`; TLS comes from its `tls` configuration and seal/drain are served on the link's control lane. It has no `DESIGN.md` or `CONFIGURATION.md`. Its hostile-input codec limits, mTLS leaf pinning, bounded queues and owned workers are in place; lifecycle, observability, hosting and documentation work remains. Sink-side bridge work is in the bridge sink section (BS-NN).
+`drasi-core/components/sources/bridge` (`drasi.bridge/source`) with `bridge-common`. A plugin-SDK source (`PluginSource`, `source_admission`) exported by its own library and linked statically by `instance-host`; TLS comes from its `tls` configuration and seal/drain are served on the link's control lane. It has no `DESIGN.md` or `CONFIGURATION.md`. Its hostile-input codec limits, mTLS leaf pinning, bounded queues and owned workers are in place; lifecycle, observability, hosting and documentation work remains. Sink-side bridge work is in the bridge sink section (BS-NN).
 
 <a id="br-01"></a>
 
@@ -4032,7 +4032,7 @@ The profiler owns no external state but does not declare
 no `Factory::assess`, so changing the interval needs a recreate.
 
 **What remains:** declare a no-op erase; classify `reportIntervalSecs` and
-`windowSize` as InPlace at Pause with a `NativeManagement` apply.
+`windowSize` as InPlace at Pause with a `PluginManagement` apply.
 
 **Example:** removing the profiler with erase fails with "native component
 does not support permanent state removal".
@@ -4206,7 +4206,7 @@ that it delivers exactly once only.
 **Effort:** Medium.
 
 `drasi_plugin_sdk::testing::SinkConformance` drives plain
-`NativeSink`s only. The stored-procedure sinks, and the HTTP delivery consumer,
+`PluginSink`s only. The stored-procedure sinks, and the HTTP delivery consumer,
 reuse only its `assess_matrix`; their lifecycle, erase and retry behaviour is
 proven by hand-written unit and live tests instead.
 
@@ -4348,7 +4348,7 @@ should finish without Stop/Start and without repeating committed operations.
 A plugin author writing a database sink must handle full replacements,
 patches, removed properties and identity-only deletes. An absent before image
 is not null. The author must also choose between `Handled`, `ConsumerMode::External`
-and `NativeTransactionalConsumer`, which give different guarantees. The SDK
+and `PluginTransactionalConsumer`, which give different guarantees. The SDK
 explains each part separately, but no example shows them together. Authors
 copy legacy templates or assume every delete has `before.id`. The
 stored-procedure sinks now implement the External profile with a destination
@@ -4364,7 +4364,7 @@ cursor, but they are large production crates, not a teaching example.
   deduplication where the effect and a receipt commit together.
 - Add a table to `SINKS.md` and `REACTION-GUIDE.md` stating whether each
   profile's guarantee covers an operation, a batch or a source transaction.
-  `NativeTransactionalConsumer` does not enlist the vendor database.
+  `PluginTransactionalConsumer` does not enlist the vendor database.
 
 **Example:** a sink writes `DELETE FROM t WHERE id = $1` from `before.id`. It
 fails on an identity-only delete that has no before image. The example should
@@ -4517,7 +4517,7 @@ is retired.
 
 `drasi-core/components/reactions/bridge` (with
 `drasi-core/components/bridge-common`) is a plugin-SDK
-sink (`NativeSink`) exported by its own library. A durable sender keeps its
+sink (`PluginSink`) exported by its own library. A durable sender keeps its
 mapping in a file under `mappingDirectory`. Several items are shared with the
 bridge source (Source BR-xx).
 

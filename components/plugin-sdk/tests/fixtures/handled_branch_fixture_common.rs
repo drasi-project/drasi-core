@@ -6,7 +6,7 @@ use drasi_contracts::{
     ComponentDescriptor, ComponentRole, ImplementationIdentity, InputEnvelope, OutputEnvelope,
     PortDescriptor, PortDirection, PortId, QueryChangeCodec, StreamId, SystemMetadata,
 };
-use drasi_plugin_sdk::{self as sdk, NativeComponent, NativeTransformer};
+use drasi_plugin_sdk::{self as sdk, PluginComponent, PluginTransformer};
 use std::sync::Arc;
 
 struct Factory;
@@ -85,7 +85,7 @@ struct Transformer {
     sequence: u64,
 }
 #[async_trait]
-impl NativeComponent for Transformer {
+impl PluginComponent for Transformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -130,7 +130,7 @@ impl NativeComponent for Transformer {
     }
 }
 #[async_trait]
-impl NativeTransformer for Transformer {
+impl PluginTransformer for Transformer {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(self.input.is_none(), "fixture input already retained");
         self.input = Some(input);

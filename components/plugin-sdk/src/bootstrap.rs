@@ -27,7 +27,7 @@ use crate::{
     transaction::RetainedTransaction,
     transport::{self, Failure},
     wire::{self, CreateRequest},
-    NativeSourceProgress,
+    HostSourceProgress,
 };
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -277,12 +277,12 @@ pub trait DurableBootstrapProvider: Send + Sync {
 
 /// A constructed provider, typed by its declared completion.
 #[derive(Clone)]
-pub enum NativeBootstrapProvider {
+pub enum PluginBootstrapProvider {
     Quiescent(Arc<dyn QuiescentBootstrapProvider>),
     Durable(Arc<dyn DurableBootstrapProvider>),
 }
 
-impl NativeBootstrapProvider {
+impl PluginBootstrapProvider {
     pub fn completion(&self) -> BootstrapCompletionKind {
         match self {
             Self::Quiescent(_) => BootstrapCompletionKind::Quiescent,
@@ -336,7 +336,7 @@ pub trait BootstrapFactory: Send + Sync + 'static {
     fn create_with_source_bootstrap(
         &self,
         _request: &CreateRequest,
-        _source: crate::NativeSourceBootstrap,
+        _source: crate::SourceBootstrapPairing,
     ) -> anyhow::Result<crate::LinkedBootstrapProvider> {
         anyhow::bail!("bootstrap factory does not implement source pairing")
     }
@@ -348,8 +348,8 @@ pub trait BootstrapFactory: Send + Sync + 'static {
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
-        progress: Option<NativeSourceProgress>,
-    ) -> anyhow::Result<NativeBootstrapProvider>;
+        progress: Option<HostSourceProgress>,
+    ) -> anyhow::Result<PluginBootstrapProvider>;
 }
 
 /// The bootstrap factory of a paired family: its providers are created by the
@@ -401,7 +401,7 @@ impl BootstrapFactory for PairedBootstrapFactory {
     fn create_with_source_bootstrap(
         &self,
         request: &CreateRequest,
-        source: crate::NativeSourceBootstrap,
+        source: crate::SourceBootstrapPairing,
     ) -> anyhow::Result<crate::LinkedBootstrapProvider> {
         self.metadata()
             .configuration
@@ -418,8 +418,8 @@ impl BootstrapFactory for PairedBootstrapFactory {
         &self,
         _: &CreateRequest,
         _: &BootstrapSession,
-        _: Option<NativeSourceProgress>,
-    ) -> anyhow::Result<NativeBootstrapProvider> {
+        _: Option<HostSourceProgress>,
+    ) -> anyhow::Result<PluginBootstrapProvider> {
         anyhow::bail!(
             "paired bootstrap provider {} is created by its source's coordinator",
             self.protocol
@@ -608,7 +608,7 @@ struct SnapshotSlot {
 }
 struct Instance {
     execution_scope: crate::telemetry::ExecutionScope,
-    provider: NativeBootstrapProvider,
+    provider: PluginBootstrapProvider,
     codec: Arc<BinaryEnvelopeCodec>,
     stream: Mutex<SnapshotSlot>,
     busy: AtomicBool,
@@ -679,8 +679,8 @@ impl Instance {
                 let (preparation, pending) = match &self.provider {
                     // A quiescent provider is always ready and never asks for
                     // a snapshot after a completed bootstrap.
-                    NativeBootstrapProvider::Quiescent(_) => (BootstrapPreparation::Ready, false),
-                    NativeBootstrapProvider::Durable(provider) => {
+                    PluginBootstrapProvider::Quiescent(_) => (BootstrapPreparation::Ready, false),
+                    PluginBootstrapProvider::Durable(provider) => {
                         let state = state.as_ref().map(|state| state as &dyn BootstrapState);
                         let preparation = provider.prepare(state).await?;
                         (preparation, provider.has_pending_snapshot()?)
@@ -706,7 +706,7 @@ impl Instance {
                     changes,
                     watermarks,
                 } = match &self.provider {
-                    NativeBootstrapProvider::Quiescent(provider) => {
+                    PluginBootstrapProvider::Quiescent(provider) => {
                         let snapshot = provider.snapshot().await?;
                         anyhow::ensure!(
                             snapshot.watermarks.is_empty(),
@@ -714,7 +714,7 @@ impl Instance {
                         );
                         snapshot
                     }
-                    NativeBootstrapProvider::Durable(provider) => {
+                    PluginBootstrapProvider::Durable(provider) => {
                         let state = state.as_ref().map(|state| state as &dyn BootstrapState);
                         provider.snapshot(state).await?
                     }
@@ -781,8 +781,8 @@ impl Instance {
                     "bootstrap stream has not completed"
                 );
                 let (watermarks, state) = match &self.provider {
-                    NativeBootstrapProvider::Quiescent(_) => (Vec::new(), None),
-                    NativeBootstrapProvider::Durable(provider) => (
+                    PluginBootstrapProvider::Quiescent(_) => (Vec::new(), None),
+                    PluginBootstrapProvider::Durable(provider) => (
                         provider
                             .complete_snapshot()
                             .await?
@@ -844,7 +844,7 @@ impl Drop for OperationGuard {
 }
 
 pub(crate) fn export_provider(
-    provider: NativeBootstrapProvider,
+    provider: PluginBootstrapProvider,
     codec: Arc<BinaryEnvelopeCodec>,
     reader: Option<SourceProgressView>,
     io: Arc<crate::io_runtime::PluginIo>,
@@ -1051,7 +1051,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn quiescent_provider_is_always_ready_and_cannot_hand_over() -> anyhow::Result<()> {
         let provider = export_provider(
-            NativeBootstrapProvider::Quiescent(Arc::new(LeakingWatermark)),
+            PluginBootstrapProvider::Quiescent(Arc::new(LeakingWatermark)),
             Arc::new(wire::codec(&[drasi_contracts::GraphChangeCodec::schema()])?),
             None,
             test_io(),
@@ -1127,7 +1127,7 @@ mod tests {
         ] {
             for snapshot_first in [false, true] {
                 let provider = export_provider(
-                    NativeBootstrapProvider::Durable(Arc::new(RetryPreparation {
+                    PluginBootstrapProvider::Durable(Arc::new(RetryPreparation {
                         initial,
                         calls: std::sync::atomic::AtomicUsize::new(0),
                     })),

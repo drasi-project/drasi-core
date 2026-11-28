@@ -119,7 +119,7 @@ struct Service {
 }
 
 #[async_trait]
-impl drasi_plugin_sdk::NativeComponent for Service {
+impl drasi_plugin_sdk::PluginComponent for Service {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -196,7 +196,7 @@ impl Service {
 }
 
 #[async_trait]
-impl drasi_plugin_sdk::NativeService for Service {
+impl drasi_plugin_sdk::PluginService for Service {
     async fn run(&mut self) -> Result<()> {
         if self.configuration.mode == "block" {
             if !self.configuration.marker.is_empty() {

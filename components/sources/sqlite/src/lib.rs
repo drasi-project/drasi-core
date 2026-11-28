@@ -35,9 +35,9 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ConfigDetails, ControlSender, CreateRequest,
-    CreatedComponent, Factory, FactoryMetadata, HostServices, NativeSourceBootstrapCoordinator,
-    PluginDefinition, ServiceBindings, SourceBootstrapCoordination, SourceBootstrapProgress,
-    UpdatePlanner, UpdateRequest,
+    CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
+    SourceBootstrapProgress, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -205,7 +205,7 @@ impl SourceBootstrapCoordination for SqliteFactory {
         &self,
         request: &CreateRequest,
         progress: SourceBootstrapProgress,
-    ) -> Result<Arc<dyn NativeSourceBootstrapCoordinator>> {
+    ) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
         let config = self.configuration(request)?;
         anyhow::ensure!(
             config.coordinated_snapshot,

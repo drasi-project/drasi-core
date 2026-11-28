@@ -211,7 +211,7 @@ struct Producer {
     policy: Option<Arc<InputPositionPolicy>>,
 }
 #[async_trait]
-impl sdk::NativeComponent for Producer {
+impl sdk::PluginComponent for Producer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -315,7 +315,7 @@ impl sdk::NativeComponent for Producer {
     }
 }
 #[async_trait]
-impl sdk::NativeSource for Producer {
+impl sdk::PluginSource for Producer {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         (self.mode == "dual").then(|| {
             SourceProgressView::new(Arc::new(SingleOwner(
@@ -333,7 +333,7 @@ impl sdk::NativeSource for Producer {
     }
 }
 #[async_trait]
-impl sdk::NativeTransformer for Producer {
+impl sdk::PluginTransformer for Producer {
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         self.commands.reader.snapshot()?;
         let sequence = self.commands.transforms.fetch_add(1, Ordering::SeqCst) + 1;
@@ -414,7 +414,7 @@ struct Commands {
     completions: AtomicU64,
 }
 #[async_trait]
-impl sdk::NativeControlHandler for Commands {
+impl sdk::PluginControlHandler for Commands {
     async fn on_message(&self, message: sdk::ControlMessage, _: sdk::ControlSender) -> Result<()> {
         let sdk::ControlNotification::Custom { kind, payload } = message.notification else {
             return Ok(());
@@ -549,7 +549,7 @@ impl SinkState {
     }
 }
 #[async_trait]
-impl sdk::NativeControlHandler for SinkState {
+impl sdk::PluginControlHandler for SinkState {
     async fn on_message(&self, message: sdk::ControlMessage, _: sdk::ControlSender) -> Result<()> {
         let sdk::ControlNotification::Custom { kind, payload } = message.notification else {
             return Ok(());
@@ -573,7 +573,7 @@ struct HandledSink {
     state: Arc<SinkState>,
 }
 #[async_trait]
-impl sdk::NativeComponent for HandledSink {
+impl sdk::PluginComponent for HandledSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -628,7 +628,7 @@ impl sdk::NativeComponent for HandledSink {
     }
 }
 #[async_trait]
-impl sdk::NativeSink for HandledSink {
+impl sdk::PluginSink for HandledSink {
     fn completion(&self) -> SinkCompletion {
         self.completion
     }

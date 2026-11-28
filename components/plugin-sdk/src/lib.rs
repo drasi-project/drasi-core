@@ -64,31 +64,31 @@ pub mod update_planning;
 pub mod wire;
 
 pub use activation_credentials::{ActivationCredentialContext, ActivationCredentials};
-pub use admission::{AdmissionError, AdmissionErrorKind, NativeAdmission};
+pub use admission::{AdmissionError, AdmissionErrorKind, HostAdmission};
 pub use bootstrap::{
     BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol, BootstrapSession,
-    DurableBootstrapProvider, ElementIdentity, ElementNamespace, NativeBootstrapProvider,
-    PairedBootstrapFactory, QuiescentBootstrapProvider, ServedSource, SourceBootstrapOpen,
+    DurableBootstrapProvider, ElementIdentity, ElementNamespace, PairedBootstrapFactory,
+    PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource, SourceBootstrapOpen,
 };
 pub use bootstrap_coordination::{
-    CoordinatorDescription, LinkedBootstrapProvider, NativeSourceBootstrap,
-    NativeSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapMetadata,
+    CoordinatorDescription, LinkedBootstrapProvider, PluginSourceBootstrapCoordinator,
+    SourceBootstrapLiveProgress, SourceBootstrapMetadata, SourceBootstrapPairing,
     SourceBootstrapProgress,
 };
 pub use bounded_bootstrap::BoundedBootstrapCuts;
 pub use component::{
-    BootstrapInput, NativeBootstrapInput, NativeComponent, NativeDurableBootstrapInput,
-    NativeDurableOutput, NativeInputBindings, NativeManagement, NativeService, NativeSink,
-    NativeSource, NativeTransformer,
+    BootstrapInput, PluginBootstrapInput, PluginComponent, PluginDurableBootstrapInput,
+    PluginDurableOutput, PluginInputBindings, PluginManagement, PluginService, PluginSink,
+    PluginSource, PluginTransformer,
 };
 pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};
 pub use configuration::{ConfigDefinition, ConfigDetails, ConfigOption};
-pub use consumer::{ConsumerMode, NativeConsumer, NativeTransactionalConsumer};
-pub use consumer_progress::NativeConsumerProgress;
+pub use consumer::{ConsumerMode, PluginConsumer, PluginTransactionalConsumer};
+pub use consumer_progress::HostConsumerProgress;
 pub use control::{
     ControlDirection, ControlMessage, ControlNotification, ControlSender, ControlTarget,
-    NativeControlHandler, SendControl,
+    PluginControlHandler, SendControl,
 };
 pub use export::{
     ActivationCredentialEndpoint, Component, CreatedComponent, ExportedPlugin, Factory,
@@ -104,18 +104,18 @@ pub use metadata::{
     HostServices, PluginMetadata, ProviderCategory, ProviderFactoryMetadata,
 };
 pub use output_snapshots::{
-    NativeOutputSnapshot, NativeOutputSnapshots, OutputSnapshotHeader, SnapshotOpen,
+    HostOutputSnapshot, HostOutputSnapshots, OutputSnapshotHeader, SnapshotOpen,
 };
-pub use processing::{NativeProcessing, NativeProcessingContext};
-pub use progress::NativeSourceProgress;
+pub use processing::{HostProcessing, HostProcessingContext};
+pub use progress::HostSourceProgress;
 #[cfg(feature = "indexes")]
 pub use providers::{IndexProviderFactory, IndexProviderRequest};
 pub use providers::{
     ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderFactory, ProviderScope,
 };
-pub use scheduling::NativeScheduling;
+pub use scheduling::HostScheduling;
 pub use secret_store::{SecretStore, SecretStoreFactory, SecretValue};
-pub use transaction::{NativeTransactionContext, TransactionalComponent};
+pub use transaction::{HostTransactionContext, TransactionalComponent};
 pub use wire::{
     ApplyUpdateRequest, CreateRequest, DisposeRequest, LifecycleRequest, Scope, UpdateDirective,
     UpdateRequest,
@@ -192,7 +192,7 @@ macro_rules! export_computation_plugin {
         pub extern "C" fn drasi_computation_plugin_telemetry_v2(
         ) -> *const $crate::abi::telemetry::PluginTelemetryV2 {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Err(error) = $crate::telemetry_bridge::initialize_native_logging() {
+                if let Err(error) = $crate::telemetry_bridge::initialize_plugin_logging() {
                     eprintln!("native telemetry initialization failed: {error}");
                     return std::ptr::null();
                 }

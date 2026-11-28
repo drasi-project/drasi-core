@@ -20,7 +20,7 @@ use drasi_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeSource, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -61,11 +61,11 @@ impl MySqlComponent {
 }
 
 #[async_trait]
-impl NativeComponent for MySqlComponent {
+impl PluginComponent for MySqlComponent {
     fn descriptor(&self) -> &ComponentDescriptor {
         self.source.descriptor()
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     fn configuration(&self) -> Result<serde_json::Value> {
@@ -146,7 +146,7 @@ impl NativeComponent for MySqlComponent {
 }
 
 #[async_trait]
-impl NativeManagement for MySqlComponent {
+impl PluginManagement for MySqlComponent {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         self.live_assessment(request)
     }
@@ -202,7 +202,7 @@ impl NativeManagement for MySqlComponent {
 }
 
 #[async_trait]
-impl NativeSource for MySqlComponent {
+impl PluginSource for MySqlComponent {
     fn source_schema_reader(&self) -> Option<Arc<dyn drasi_contracts::SourceSchemaReader>> {
         Some(self.source.schema_reader())
     }

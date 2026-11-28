@@ -21,7 +21,7 @@ unsafe impl Sync for QueryClient {}
 
 impl std::fmt::Debug for QueryClient {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("NativeQueryTelemetry")
+        formatter.write_str("PluginQueryTelemetry")
     }
 }
 

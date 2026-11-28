@@ -101,7 +101,7 @@ pub(crate) fn decode_creation(
     }
     if binding.is_some() {
         scope = scope.with_adapter(Some(std::sync::Arc::new(
-            crate::telemetry_capture::NativeContextAdapter,
+            crate::telemetry_capture::PluginContextAdapter,
         )));
     } else {
         #[cfg(feature = "otel-context")]
@@ -511,8 +511,8 @@ mod tests {
                 plugin_kind: "test".into(),
                 tracing: false,
                 metrics: false,
-                native_metrics_required: false,
-                native_query_observations_required: false,
+                plugin_metrics_required: false,
+                plugin_query_observations_required: false,
                 trace_directives: "off".into(),
                 log_directives: "off".into(),
                 metric_exclusions: vec![],

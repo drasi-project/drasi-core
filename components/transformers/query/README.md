@@ -328,7 +328,7 @@ This is the atomic profile's contract; non-atomic publication uses the separate
 phases below.
 Only one output may await graph
 handoff. No subsequent input can overwrite that obligation. The existing
-`NativeDurableOutput::delivery_completed` hook records confirmation; direct callers must invoke it
+`PluginDurableOutput::delivery_completed` hook records confirmation; direct callers must invoke it
 after handling the returned output, just as the graph does.
 
 Startup validates the stored configuration and scope, restores the persistent

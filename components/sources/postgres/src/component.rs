@@ -30,8 +30,8 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, NativeComponent, NativeConsumerProgress,
-    NativeManagement, NativeSource, UpdateRequest,
+    ActivationCredentials, ApplyUpdateRequest, HostConsumerProgress, PluginComponent,
+    PluginManagement, PluginSource, UpdateRequest,
 };
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_live_config, row_position};
 use drasi_postgres_common::{
@@ -216,7 +216,7 @@ impl PostgresTransactionSource {
         id: ComponentId,
         stream: StreamId,
         config: PostgresTransactionConfig,
-        progress: NativeConsumerProgress,
+        progress: HostConsumerProgress,
     ) -> Result<Self> {
         let graph = progress.reader().graph_id().to_owned();
         let mut source = Self::build(
@@ -851,11 +851,11 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for PostgresTransactionSource {
+impl PluginComponent for PostgresTransactionSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
@@ -934,7 +934,7 @@ impl NativeComponent for PostgresTransactionSource {
 }
 
 #[async_trait]
-impl NativeManagement for PostgresTransactionSource {
+impl PluginManagement for PostgresTransactionSource {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         self.live_assessment(request)
     }
@@ -1009,7 +1009,7 @@ impl NativeManagement for PostgresTransactionSource {
 }
 
 #[async_trait]
-impl NativeSource for PostgresTransactionSource {
+impl PluginSource for PostgresTransactionSource {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(Arc::new(SchemaReader(self.activation.clone())))
     }

@@ -2269,7 +2269,7 @@ a Rust field is volatile.
 
 For recoverable **native non-query work**, negotiate `scheduled_processing`
 alongside indexed processing, committed input progress and wakeups. Use
-`NativeProcessingContext` to request, replace or cancel work, then claim and
+`HostProcessingContext` to request, replace or cancel work, then claim and
 explicitly complete due work. `processing.scheduling().wakeup_source()` connects
 the existing graph wakeup hook. Requests, state and retained output commit
 together; only committed deadlines become visible. Incarnation tokens reject
@@ -7203,18 +7203,18 @@ runs its components in a graph. Use these libraries for distinct purposes:
 
 A plugin takes its data types from the contracts and core types rather than
 from `drasi-lib`. The host's graph schedules all of its processing; a plugin
-never runs a second executor. Each component implements `NativeComponent` and
+never runs a second executor. Each component implements `PluginComponent` and
 the trait for its role:
 
 | Role | Trait | Required processing methods |
 |---|---|---|
-| Source | `NativeSource` | `next`, which returns `None` only when the source is exhausted |
-| Transformer | `NativeTransformer` | `transform`, from one input envelope to zero or more output envelopes |
-| Sink | `NativeSink` | `completion`, which returns `Handled` or `Accepted` ([Chapter 4](#4-maintain-an-application-view)), and `handle` |
-| Service | `NativeService` | `run` |
+| Source | `PluginSource` | `next`, which returns `None` only when the source is exhausted |
+| Transformer | `PluginTransformer` | `transform`, from one input envelope to zero or more output envelopes |
+| Sink | `PluginSink` | `completion`, which returns `Handled` or `Accepted` ([Chapter 4](#4-maintain-an-application-view)), and `handle` |
+| Service | `PluginService` | `run` |
 
 A sink whose deliveries the host's `DeliveryRunner` records implements
-`DeliveryHandler` in place of `NativeSink`, or `NativeTransactionalConsumer` to
+`DeliveryHandler` in place of `PluginSink`, or `PluginTransactionalConsumer` to
 complete each operation in the host's transaction
 ([Chapter 12](#12-complete-business-work)). A transformer that joins the host's
 transaction implements `TransactionalComponent`
@@ -7235,7 +7235,7 @@ places:
 | An explicit request to delete data reaches `dispose` as `StateIntent::Erase`, which the component honors or refuses | The host requests `StateIntent::Erase` only from a factory that declares `Capabilities::erases_owned_state` |
 | `configuration()` can report that the configuration is unavailable | `configuration()` is required; the host validates its result against the factory's schema |
 | `description()` declares the component's guarantees, and a factory's `describe` must declare the same | The factory's `describe` alone declares them; the host uses its answer as the component's description |
-| `ComponentManagement` with `assess` and `apply` | `NativeManagement`, returned from `NativeComponent::management()` and declared with `Capabilities::management` and the supported `Capabilities::update_modes` |
+| `ComponentManagement` with `assess` and `apply` | `PluginManagement`, returned from `PluginComponent::management()` and declared with `Capabilities::management` and the supported `Capabilities::update_modes` |
 | Factory `plan_update` returns a `ComponentUpdatePlan` | `Factory::update_planner()` returns an `UpdatePlanner`, whose `assess` returns an `Assessment` |
 
 #### Implement the factory
@@ -7279,7 +7279,7 @@ them. Native plugins share one convention:
 
 The schema checks field types and published limits; the constructor still
 validates relationships between fields and resources. Each component returns
-the configuration it runs with from `NativeComponent::configuration()`. The host
+the configuration it runs with from `PluginComponent::configuration()`. The host
 validates it at construction and uses it to plan updates and to reconstruct the
 component, so it must not be a second copy that can drift.
 
@@ -7287,7 +7287,7 @@ A factory that can change a running component returns an `UpdatePlanner`. Its
 `assess` compares the current and proposed configurations and returns an
 `Assessment`: unsupported, or supported at a pause, at a stop, or by replacing
 the object, with the component's data preserved or reloaded. A pause or stop
-boundary also requires `NativeManagement` on the component
+boundary also requires `PluginManagement` on the component
 ([Change a component's configuration](#change-a-components-configuration)).
 
 #### Declare host services
@@ -7301,12 +7301,12 @@ them together to `create` in `ServiceBindings`:
 
 | `HostServices` field | Role | The component receives | Binding |
 |---|---|---|---|
-| `source_progress` | Source | `NativeSourceProgress`, a read-only view of one downstream query's committed progress | Optional |
-| `consumer_progress` | Source or transformer | `NativeConsumerProgress`, the committed progress of each required consumer; membership is fixed per binding | Required |
-| `source_admission` | Source with one output | `NativeAdmission`, which admits input into the host's QoS channel | Optional |
-| `output_snapshot_reads` | Sink or transformer | `NativeOutputSnapshots`, committed snapshots of allow-listed outputs | Optional |
+| `source_progress` | Source | `HostSourceProgress`, a read-only view of one downstream query's committed progress | Optional |
+| `consumer_progress` | Source or transformer | `HostConsumerProgress`, the committed progress of each required consumer; membership is fixed per binding | Required |
+| `source_admission` | Source with one output | `HostAdmission`, which admits input into the host's QoS channel | Optional |
+| `output_snapshot_reads` | Sink or transformer | `HostOutputSnapshots`, committed snapshots of allow-listed outputs | Optional |
 | `consumer` | `Handled` sink | Delivery through the host's `DeliveryRunner`, which records each completed operation | Required |
-| `sink_batching` | Sink | Batches of inputs that the host collects, through `NativeSink::handle_batch` | — |
+| `sink_batching` | Sink | Batches of inputs that the host collects, through `PluginSink::handle_batch` | — |
 | `bootstrap_coordination` | Source | A coordinator for its paired bootstrap providers, from `Factory::bootstrap_coordination` | — |
 | `activation_credentials` | Any | Credentials from an identity resource on each start and on an erasing dispose ([Supply credentials to a component](#supply-credentials-to-a-component)) | Optional |
 | `credentials` | Any | `CredentialService`, which requests credentials from an identity resource with a bounded context during an activation | Optional |
@@ -7582,7 +7582,7 @@ Durable producers bind their output destinations and confirm delivery.
 Confirmation follows acceptance by every outgoing branch, not downstream
 business handling. Retain unfinished output after failure or cancellation. A
 native transformer declares `Capabilities::durable_output` and returns a
-`NativeDurableOutput` handler: `delivery_completed` trims output that every
+`PluginDurableOutput` handler: `delivery_completed` trims output that every
 destination has accepted, and `resume_delivery` marks retained output for
 replay once the host has bound the destinations again.
 
@@ -8110,7 +8110,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Handle sink delivery failures | `DeliveryFailure`, `PermanentFailurePolicy`, `ObservedComponent::skipped_inputs`; [delivery failures](#handle-delivery-failures) |
 | Remove a component | `DrasiLib::remove_component`, `ComponentRemoval`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
 | Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
-| Change a running component's configuration | `ComponentFactory::plan_update`, `ComponentManagement`, `apply_desired_state`; native `UpdatePlanner`, `NativeManagement`; [assess and apply](#change-a-components-configuration) |
+| Change a running component's configuration | `ComponentFactory::plan_update`, `ComponentManagement`, `apply_desired_state`; native `UpdatePlanner`, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
 | Configure and read a native query | The query plugin's query factory, `QueryExecutionSettings`, `QueryResultsCatalog` |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/query_test_control.rs) |
 | Select inputs through the ordinary query API | `Query::from_input_by_name`, `from_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
@@ -8137,7 +8137,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Observe committed query progress | `DrasiLib::get_query_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](#configure-drasi-server-telemetry) |
 | Understand internal data representation and flow | [Internal data design](../computation-graph-data-design.md): records, standard schemas, transport, query transformations, persistence and replay |
 | Handle public failures | `DrasiError`, `error::OperationFailures`, `GraphError`, lifecycle reports |
-| Author and export a native plugin | `NativeComponent`, `NativeSource`, `NativeTransformer`, `NativeSink`, `NativeService`, `Factory`, `PluginDefinition`, `export_computation_plugin!`; [native authoring](#author-native-dynamic-components) and the [native SDK guide](../../../components/plugin-sdk/README.md) |
+| Author and export a native plugin | `PluginComponent`, `PluginSource`, `PluginTransformer`, `PluginSink`, `PluginService`, `Factory`, `PluginDefinition`, `export_computation_plugin!`; [native authoring](#author-native-dynamic-components) and the [native SDK guide](../../../components/plugin-sdk/README.md) |
 | Declare native host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
 | Serve bootstrap data from a plugin | `BootstrapFactory`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`; [plugin bootstrap providers](#serve-bootstrap-data-from-a-plugin) |
 | Own native plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::workers`; [owned workers](#keep-background-work-owned) |

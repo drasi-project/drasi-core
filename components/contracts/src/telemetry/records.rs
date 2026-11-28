@@ -16,8 +16,8 @@ pub const MAX_TELEMETRY_TEXT_BYTES: usize = 4096;
 pub const MAX_TELEMETRY_ATTRIBUTES: usize = 64;
 pub const MAX_TELEMETRY_EVENTS: usize = 32;
 pub const MAX_TELEMETRY_LINKS: usize = 32;
-pub const MAX_NATIVE_OPEN_SPANS: usize = 4096;
-pub const MAX_NATIVE_BINDINGS: usize = 1024;
+pub const MAX_PLUGIN_OPEN_SPANS: usize = 4096;
+pub const MAX_PLUGIN_BINDINGS: usize = 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -56,8 +56,8 @@ impl TelemetryLimits {
         .contains(&0)
             || self.bytes < self.record_bytes
             || self.record_bytes > MAX_TELEMETRY_RECORD_BYTES
-            || self.open_spans > MAX_NATIVE_OPEN_SPANS
-            || self.bindings > MAX_NATIVE_BINDINGS
+            || self.open_spans > MAX_PLUGIN_OPEN_SPANS
+            || self.bindings > MAX_PLUGIN_BINDINGS
             || self.metric_handles > 16_384
         {
             return Err(TelemetryError::Invalid(
@@ -208,9 +208,9 @@ pub struct PluginTelemetryConfig {
     pub plugin_kind: String,
     pub tracing: bool,
     pub metrics: bool,
-    pub native_metrics_required: bool,
+    pub plugin_metrics_required: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub native_query_observations_required: bool,
+    pub plugin_query_observations_required: bool,
     #[serde(deserialize_with = "text")]
     pub trace_directives: String,
     #[serde(deserialize_with = "text")]
@@ -666,11 +666,11 @@ mod tests {
                 ..limits
             },
             TelemetryLimits {
-                open_spans: MAX_NATIVE_OPEN_SPANS + 1,
+                open_spans: MAX_PLUGIN_OPEN_SPANS + 1,
                 ..limits
             },
             TelemetryLimits {
-                bindings: MAX_NATIVE_BINDINGS + 1,
+                bindings: MAX_PLUGIN_BINDINGS + 1,
                 ..limits
             },
         ] {

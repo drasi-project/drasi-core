@@ -69,7 +69,7 @@ struct Linked {
 
 impl Linked {
     async fn start(path: &Path, graph: &str, component: u128, settings: Value) -> Result<Self> {
-        use drasi_plugin_sdk::{Factory, NativeComponent};
+        use drasi_plugin_sdk::{Factory, PluginComponent};
         let factory = drasi_reaction_storedproc_postgres::PostgresStoredProcFactory;
         let metadata = factory.metadata();
         let mut sink = factory.build(&drasi_plugin_sdk::CreateRequest {
@@ -106,7 +106,7 @@ impl Linked {
     }
 
     async fn stop(mut self) -> Result<()> {
-        use drasi_plugin_sdk::NativeComponent;
+        use drasi_plugin_sdk::PluginComponent;
         self.sink.stop(&lifecycle_ctx::native_stop()).await?;
         self.runner.shutdown().await
     }

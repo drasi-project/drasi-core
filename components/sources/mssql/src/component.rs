@@ -36,7 +36,7 @@ use drasi_plugin_sdk::lifecycle::{
     StopMode, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, NativeComponent, NativeManagement, NativeSource,
+    ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource,
     UpdateRequest,
 };
 use std::{
@@ -521,11 +521,11 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for MsSqlSource {
+impl PluginComponent for MsSqlSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     fn configuration(&self) -> Result<serde_json::Value> {
@@ -588,7 +588,7 @@ impl NativeComponent for MsSqlSource {
 }
 
 #[async_trait]
-impl NativeManagement for MsSqlSource {
+impl PluginManagement for MsSqlSource {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         self.live_assessment(request)
     }
@@ -648,7 +648,7 @@ impl NativeManagement for MsSqlSource {
 }
 
 #[async_trait]
-impl NativeSource for MsSqlSource {
+impl PluginSource for MsSqlSource {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(self.schema_reader.clone())
     }

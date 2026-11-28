@@ -5,7 +5,7 @@ use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
     StartContext, StopContext,
 };
-use drasi_plugin_sdk::{NativeComponent, NativeTransformer};
+use drasi_plugin_sdk::{PluginComponent, PluginTransformer};
 
 use async_trait::async_trait;
 use drasi_contracts::{
@@ -13,7 +13,7 @@ use drasi_contracts::{
     GraphProducerProgress, InputEnvelope, OutputEnvelope, PortId, Schema, StreamId,
 };
 use drasi_core_types::models::{Element, ElementValue, SourceChange};
-use drasi_plugin_sdk::{NativeTransactionContext, TransactionalComponent};
+use drasi_plugin_sdk::{HostTransactionContext, TransactionalComponent};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -152,7 +152,7 @@ impl Arithmetic {
     }
 }
 #[async_trait]
-impl NativeComponent for Arithmetic {
+impl PluginComponent for Arithmetic {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -185,7 +185,7 @@ impl NativeComponent for Arithmetic {
     }
 }
 #[async_trait]
-impl NativeTransformer for Arithmetic {
+impl PluginTransformer for Arithmetic {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
             self.running && input.port.as_str() == "in",
@@ -240,7 +240,7 @@ impl TransactionalComponent for Arithmetic {
     async fn transform_in_transaction(
         &self,
         input: ChangeEnvelope,
-        context: &NativeTransactionContext<'_>,
+        context: &HostTransactionContext<'_>,
     ) -> anyhow::Result<ChangeEnvelope> {
         anyhow::ensure!(
             !self.running,

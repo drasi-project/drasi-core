@@ -9,7 +9,7 @@ use crate::lifecycle::{
 };
 use crate::{
     ApplyUpdateRequest, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
-    NativeManagement, UpdateRequest,
+    PluginManagement, UpdateRequest,
 };
 use abi::operation::*;
 use async_trait::async_trait;
@@ -345,7 +345,7 @@ impl Factory for ProbeFactory {
         Ok(CreatedComponent {
             component,
             control_handler: self.options.control.then(|| {
-                Arc::new(Independent(self.state.clone())) as Arc<dyn NativeControlHandler>
+                Arc::new(Independent(self.state.clone())) as Arc<dyn PluginControlHandler>
             }),
         })
     }
@@ -367,7 +367,7 @@ impl ComputationComponent for Defaults {
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(self.configuration.clone())
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         if self.apply {
             Some(self)
         } else {
@@ -378,7 +378,7 @@ impl ComputationComponent for Defaults {
 }
 
 #[async_trait]
-impl NativeManagement for Defaults {
+impl PluginManagement for Defaults {
     fn assess(&self, _: &UpdateRequest) -> anyhow::Result<Assessment> {
         Ok(Assessment::from(self.plan))
     }
@@ -416,7 +416,7 @@ impl ComputationComponent for Probe {
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(self.configuration.clone())
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         if self.options.apply {
             Some(self)
         } else {
@@ -512,7 +512,7 @@ impl ComputationComponent for Probe {
 }
 
 #[async_trait]
-impl NativeManagement for Probe {
+impl PluginManagement for Probe {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         assert!(!request.current.activation_credentials_bound);
         assert!(!request.proposed.activation_credentials_bound);
@@ -593,7 +593,7 @@ impl crate::TransactionalComponent for Probe {
     async fn transform_in_transaction(
         &self,
         input: drasi_contracts::ChangeEnvelope,
-        context: &crate::NativeTransactionContext<'_>,
+        context: &crate::HostTransactionContext<'_>,
     ) -> anyhow::Result<drasi_contracts::ChangeEnvelope> {
         anyhow::ensure!(self.worker.is_none(), "participant has a standalone worker");
         assert_eq!(context.step_id(), self.descriptor.id());
@@ -641,7 +641,7 @@ impl Independent {
 }
 
 #[async_trait]
-impl NativeControlHandler for Independent {
+impl PluginControlHandler for Independent {
     async fn on_message(&self, _: crate::ControlMessage, _: ControlSender) -> anyhow::Result<()> {
         self.pending("control").await;
         Ok(())

@@ -353,7 +353,7 @@ impl Capture {
         let key = binding.binding_key();
         let slot = {
             let mut counts = self.0.counts.lock().map_err(|_| TelemetryError::Poisoned)?;
-            if counts.total >= MAX_NATIVE_OPEN_SPANS
+            if counts.total >= MAX_PLUGIN_OPEN_SPANS
                 || counts.bindings.get(&key).copied().unwrap_or(0)
                     >= binding.config().limits.open_spans
             {
@@ -749,10 +749,10 @@ fn link(id: &Id, context: &TraceContextV1) -> Result<()> {
 }
 
 #[derive(Debug)]
-pub(crate) struct NativeContextAdapter;
+pub(crate) struct PluginContextAdapter;
 struct Guard;
 impl TraceContextGuard for Guard {}
-impl TraceContextAdapter for NativeContextAdapter {
+impl TraceContextAdapter for PluginContextAdapter {
     fn enter(&self, _: &ExecutionContext) -> Box<dyn TraceContextGuard> {
         Box::new(Guard)
     }
@@ -796,8 +796,8 @@ impl TraceContextAdapter for NativeContextAdapter {
     }
 }
 
-pub(crate) struct NativeLogger;
-pub(crate) static LOGGER: NativeLogger = NativeLogger;
+pub(crate) struct PluginLogger;
+pub(crate) static LOGGER: PluginLogger = PluginLogger;
 
 /// Installs the library's single `log` logger. Both the host logging extension
 /// and native telemetry initialization use it, in either order.
@@ -809,7 +809,7 @@ pub(crate) fn install_logger() -> std::result::Result<(), String> {
         .clone()
 }
 
-impl log::Log for NativeLogger {
+impl log::Log for PluginLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
         let level = match metadata.level() {
             log::Level::Trace => TelemetryLogLevel::Trace,
@@ -937,8 +937,8 @@ mod tests {
                 plugin_kind: "test".into(),
                 tracing: true,
                 metrics: false,
-                native_metrics_required: false,
-                native_query_observations_required: false,
+                plugin_metrics_required: false,
+                plugin_query_observations_required: false,
                 trace_directives: "trace".into(),
                 log_directives: "off".into(),
                 metric_exclusions: vec![],
@@ -956,7 +956,7 @@ mod tests {
         let scope = ExecutionScope::new(Default::default())
             .with_component(backend.config.scope.clone(), 1)
             .with_plugin_telemetry(Some(PluginTelemetry::new(backend.clone())))
-            .with_adapter(Some(Arc::new(NativeContextAdapter)));
+            .with_adapter(Some(Arc::new(PluginContextAdapter)));
         (backend, scope)
     }
 
@@ -974,10 +974,10 @@ mod tests {
             let span = tracing::info_span!("capture.root", value = tracing::field::Empty);
             span.record("value", tracing::field::debug(Reentrant));
             let link_context = TraceContextV1::new([7; 16], [8; 8], 1, None).unwrap();
-            NativeContextAdapter.add_link(&span, &link_context).unwrap();
+            PluginContextAdapter.add_link(&span, &link_context).unwrap();
             assert_eq!(backend.roots.load(Ordering::SeqCst), 0);
-            let original = NativeContextAdapter.span_context(&span);
-            assert_eq!(NativeContextAdapter.span_context(&span), original);
+            let original = PluginContextAdapter.span_context(&span);
+            assert_eq!(PluginContextAdapter.span_context(&span), original);
             span.in_scope(|| {
                 assert_eq!(ExecutionContext::current(), original);
                 tracing::info!(count = 3, "work done");

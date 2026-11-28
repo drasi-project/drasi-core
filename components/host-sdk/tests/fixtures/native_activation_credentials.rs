@@ -231,7 +231,7 @@ impl Drop for InFlight {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Sink {
+impl sdk::PluginComponent for Sink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -359,7 +359,7 @@ impl Sink {
 }
 
 #[async_trait]
-impl sdk::NativeSink for Sink {
+impl sdk::PluginSink for Sink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

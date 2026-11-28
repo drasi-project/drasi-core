@@ -229,7 +229,7 @@ mod tests {
     use drasi_lib::computation::v1::ComponentId;
     use drasi_plugin_sdk::{
         transport::{take_reply, take_status, OperationFuture},
-        NativeSourceProgress,
+        HostSourceProgress,
     };
     use futures_util::poll;
     use std::time::Duration;
@@ -244,8 +244,8 @@ mod tests {
         )
     }
 
-    fn capability(binding: &ProgressBinding) -> NativeSourceProgress {
-        unsafe { NativeSourceProgress::from_borrowed(&binding.table()).unwrap() }
+    fn capability(binding: &ProgressBinding) -> HostSourceProgress {
+        unsafe { HostSourceProgress::from_borrowed(&binding.table()).unwrap() }
     }
 
     fn raw_subscription(binding: &ProgressBinding) -> ProgressSubscriptionV1 {

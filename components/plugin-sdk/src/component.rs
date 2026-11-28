@@ -23,7 +23,7 @@ use crate::{
 };
 
 #[async_trait]
-pub trait NativeComponent: Send + Sync {
+pub trait PluginComponent: Send + Sync {
     fn descriptor(&self) -> &ComponentDescriptor;
     /// The component's current literal configuration. Required: the Host
     /// validates it against the factory schema at construction and uses it for
@@ -31,13 +31,13 @@ pub trait NativeComponent: Send + Sync {
     fn configuration(&self) -> anyhow::Result<serde_json::Value>;
     /// Instance management for Pause and Stop boundary updates. Presence must
     /// match `Capabilities::management`; it is fixed for the object's lifetime.
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         None
     }
     /// The input-binding update handler. Present exactly when the factory
     /// declares `Capabilities::input_binding_updates`; fixed for the object's
     /// lifetime.
-    fn input_bindings(&mut self) -> Option<&mut dyn NativeInputBindings> {
+    fn input_bindings(&mut self) -> Option<&mut dyn PluginInputBindings> {
         None
     }
     /// Snapshot and/or replay providers for this component's declared output
@@ -97,7 +97,7 @@ pub trait NativeComponent: Send + Sync {
 /// Receives the graph's current incoming bindings (declared by
 /// `Capabilities::input_binding_updates`).
 #[async_trait]
-pub trait NativeInputBindings: Send + Sync {
+pub trait PluginInputBindings: Send + Sync {
     /// Called before start and before processing with the current declared
     /// incoming edges. Calls are serialized with processing and may repeat the
     /// same bindings; implementations must tolerate repetition and cancellation.
@@ -111,7 +111,7 @@ pub trait NativeInputBindings: Send + Sync {
 /// to install for this activation), or `Capabilities::durable_bootstrap`
 /// ([`BootstrapInput::Durable`]); the input port comes from that declaration.
 #[async_trait]
-pub trait NativeBootstrapInput<Completion = BootstrapCompletion>: Send + Sync {
+pub trait PluginBootstrapInput<Completion = BootstrapCompletion>: Send + Sync {
     /// Whether this instance's configuration requests initialization and
     /// whether it is complete. A durable input also says whether a reset is
     /// allowed.
@@ -123,7 +123,7 @@ pub trait NativeBootstrapInput<Completion = BootstrapCompletion>: Send + Sync {
 /// Durable initialization: atomic completion with the processing owner's
 /// state, and an explicit reset when the provider can no longer resume.
 #[async_trait]
-pub trait NativeDurableBootstrapInput: NativeBootstrapInput {
+pub trait PluginDurableBootstrapInput: PluginBootstrapInput {
     /// Accept an authoritative replacement read without destroying the installed
     /// view. On completion, install the new cut and publish only its difference.
     /// `after` is the installed input cut, or `None` for a first input added
@@ -141,9 +141,9 @@ pub trait NativeDurableBootstrapInput: NativeBootstrapInput {
 
 /// The bootstrap handler a transformer exposes, matching its declaration.
 pub enum BootstrapInput<'a> {
-    Quiescent(&'a mut dyn NativeBootstrapInput),
-    Bounded(&'a mut dyn NativeBootstrapInput<crate::BoundedBootstrapCuts>),
-    Durable(&'a mut dyn NativeDurableBootstrapInput),
+    Quiescent(&'a mut dyn PluginBootstrapInput),
+    Bounded(&'a mut dyn PluginBootstrapInput<crate::BoundedBootstrapCuts>),
+    Durable(&'a mut dyn PluginDurableBootstrapInput),
 }
 
 impl BootstrapInput<'_> {
@@ -176,7 +176,7 @@ impl BootstrapInput<'_> {
 /// Delivery tracking for a transformer declaring `Capabilities::durable_output`:
 /// retained output trims only through these hooks, so both are required.
 #[async_trait]
-pub trait NativeDurableOutput: Send + Sync {
+pub trait PluginDurableOutput: Send + Sync {
     /// The Host delivered `outputs` to every destination; trim them.
     async fn delivery_completed(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()>;
     /// Resume delivering retained, unacknowledged output after the Host bound
@@ -187,7 +187,7 @@ pub trait NativeDurableOutput: Send + Sync {
 /// Updates a retained object at a Pause or Stop boundary. Replace is never an
 /// instance operation: the host disposes the old object and constructs anew.
 #[async_trait]
-pub trait NativeManagement: Send + Sync {
+pub trait PluginManagement: Send + Sync {
     /// Side-effect-free assessment of a proposed change using live facts. A
     /// failure is an error, never an implicit Replace.
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment>;
@@ -205,7 +205,7 @@ pub trait NativeManagement: Send + Sync {
 }
 
 #[async_trait]
-pub trait NativeSource: NativeComponent {
+pub trait PluginSource: PluginComponent {
     /// An independent reader of the live source's data schema. Obtaining the
     /// reader performs no I/O and must not acquire the source processing lock.
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
@@ -223,7 +223,7 @@ pub trait NativeSource: NativeComponent {
 }
 
 #[async_trait]
-pub trait NativeTransformer: NativeComponent {
+pub trait PluginTransformer: PluginComponent {
     /// The provider-driven initialization handler. Present exactly when the
     /// factory declares quiescent or durable bootstrap, as the matching variant.
     fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
@@ -231,12 +231,12 @@ pub trait NativeTransformer: NativeComponent {
     }
     /// The durable delivery handler. Present exactly when the factory
     /// declares `Capabilities::durable_output`.
-    fn durable_output(&mut self) -> Option<&mut dyn NativeDurableOutput> {
+    fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
         None
     }
     /// Delivery notification for a transformer without durable output, which
     /// retains nothing; a durable transformer receives it through
-    /// [`NativeDurableOutput::delivery_completed`] instead.
+    /// [`PluginDurableOutput::delivery_completed`] instead.
     async fn delivery_completed(&mut self, _outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
         Ok(())
     }
@@ -256,7 +256,7 @@ pub trait NativeTransformer: NativeComponent {
 }
 
 #[async_trait]
-pub trait NativeSink: NativeComponent {
+pub trait PluginSink: PluginComponent {
     fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
         Ok(None)
     }
@@ -275,8 +275,8 @@ pub trait NativeSink: NativeComponent {
 }
 
 #[async_trait]
-pub trait NativeService: NativeComponent {
+pub trait PluginService: PluginComponent {
     /// Perform service processing. This is not a lifecycle alias; temporary
-    /// quiescence uses NativeComponent::pause/resume.
+    /// quiescence uses PluginComponent::pause/resume.
     async fn run(&mut self) -> anyhow::Result<()>;
 }

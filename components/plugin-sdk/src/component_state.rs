@@ -7,7 +7,7 @@
 //!
 //! The Host stores the state in its index provider. A source with durable
 //! admission keeps it with its admission journal and can commit changes with
-//! an admitted event ([`crate::NativeAdmission::admit_with_state`]), so state
+//! an admitted event ([`crate::HostAdmission::admit_with_state`]), so state
 //! and input never diverge after a crash. Each [`ComponentStateService::commit`]
 //! applies all of its mutations or none, within the bounds of
 //! [`drasi_contracts::component_state`]. Erasing disposal removes

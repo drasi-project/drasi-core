@@ -11,17 +11,17 @@ use drasi_core_types::interface::IndexError;
 
 use crate::{
     abi::processing::{request, schedule_observation},
-    processing::{NativeProcessing, NativeProcessingContext},
+    processing::{HostProcessing, HostProcessingContext},
 };
 
 /// Read-only, revocable observation of a component's committed scheduled work.
 ///
 /// Request, replace, cancel and completion are available only on the borrowed
-/// [`NativeProcessingContext`]. Waiting starts no plugin-owned scheduler task.
+/// [`HostProcessingContext`]. Waiting starts no plugin-owned scheduler task.
 #[derive(Clone)]
-pub struct NativeScheduling(pub(crate) NativeProcessing);
+pub struct HostScheduling(pub(crate) HostProcessing);
 
-impl NativeScheduling {
+impl HostScheduling {
     /// The earliest committed deadline, in Unix epoch milliseconds.
     pub async fn next_deadline(&self) -> anyhow::Result<Option<u64>> {
         self.0
@@ -36,7 +36,7 @@ impl NativeScheduling {
 }
 
 #[async_trait]
-impl WakeupSource for NativeScheduling {
+impl WakeupSource for HostScheduling {
     async fn wait(&self) -> anyhow::Result<()> {
         self.0.observe_schedule(schedule_observation::WAIT).await
     }
@@ -46,7 +46,7 @@ impl WakeupSource for NativeScheduling {
     }
 }
 
-impl NativeProcessingContext {
+impl HostProcessingContext {
     /// Request previously absent work alongside component state. Neither the
     /// request nor its deadline is committed until the enclosing run succeeds.
     pub async fn request_scheduled_work(

@@ -67,7 +67,7 @@ pub use update::{update_plan, validate_reconstruction};
 
 use crate::{
     wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
-    Capabilities, ComponentDescription, ConfigOption, ConfigType, NativeProcessingContext,
+    Capabilities, ComponentDescription, ConfigOption, ConfigType, HostProcessingContext,
     OutputDescription, ProgressPersistence, ResourceDurability,
 };
 
@@ -92,12 +92,12 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
 
     /// Bind private stores to one processing operation. Dropping the
     /// returned guard unbinds them.
-    fn bind(&self, _context: &Arc<NativeProcessingContext>) -> Result<Box<dyn Send>> {
+    fn bind(&self, _context: &Arc<HostProcessingContext>) -> Result<Box<dyn Send>> {
         Ok(Box::new(()))
     }
 
     /// Open private state inside a bound operation, after any owned reset.
-    async fn open(&self, context: &Arc<NativeProcessingContext>) -> Result<Arc<Self::State>>;
+    async fn open(&self, context: &Arc<HostProcessingContext>) -> Result<Arc<Self::State>>;
 
     /// Clear in-memory state that an owned storage reset does not reach.
     async fn reset(&self, _state: &Self::State) -> Result<()> {

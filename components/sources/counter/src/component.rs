@@ -6,7 +6,7 @@ use drasi_plugin_sdk::{
         nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
         LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
     },
-    NativeComponent, NativeManagement, NativeSource,
+    PluginComponent, PluginManagement, PluginSource,
 };
 
 use async_trait::async_trait;
@@ -18,7 +18,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, ControlMessage, ControlNotification, ControlSender, NativeControlHandler,
+    ApplyUpdateRequest, ControlMessage, ControlNotification, ControlSender, PluginControlHandler,
     UpdateRequest,
 };
 use serde::{Deserialize, Serialize};
@@ -130,14 +130,14 @@ impl Counter {
     }
 }
 #[async_trait]
-impl NativeComponent for Counter {
+impl PluginComponent for Counter {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.configuration)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
@@ -166,7 +166,7 @@ impl NativeComponent for Counter {
     }
 }
 #[async_trait]
-impl NativeManagement for Counter {
+impl PluginManagement for Counter {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         plan_update(request).map(Assessment::from)
     }
@@ -200,7 +200,7 @@ impl Counter {
     }
 }
 #[async_trait]
-impl NativeSource for Counter {
+impl PluginSource for Counter {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         anyhow::ensure!(self.running, "counter is not running");
         if self.emitted == self.configuration.count {
@@ -254,7 +254,7 @@ impl NativeSource for Counter {
     }
 }
 #[async_trait]
-impl NativeControlHandler for CounterControl {
+impl PluginControlHandler for CounterControl {
     async fn on_message(
         &self,
         message: ControlMessage,

@@ -33,9 +33,9 @@ use drasi_mysql_common::native::{
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ConfigDetails,
-    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices,
-    NativeConsumerProgress, PluginDefinition, ServiceBindings, SourceBootstrapCoordination,
-    UpdatePlanner, UpdateRequest,
+    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostConsumerProgress,
+    HostServices, PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
+    UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -208,10 +208,7 @@ fn create_untracked(mode: Mode, request: &CreateRequest) -> Result<CreatedCompon
 }
 
 /// The consumer binding of a shared factory, checked against the graph.
-fn consumers(
-    request: &CreateRequest,
-    progress: &NativeConsumerProgress,
-) -> Result<ConsumerBinding> {
+fn consumers(request: &CreateRequest, progress: &HostConsumerProgress) -> Result<ConsumerBinding> {
     let scope = request
         .scope
         .as_ref()
@@ -244,7 +241,7 @@ macro_rules! mysql_factory {
                 &self,
                 request: &CreateRequest,
                 progress: drasi_plugin_sdk::SourceBootstrapProgress,
-            ) -> Result<Arc<dyn drasi_plugin_sdk::NativeSourceBootstrapCoordinator>> {
+            ) -> Result<Arc<dyn drasi_plugin_sdk::PluginSourceBootstrapCoordinator>> {
                 Ok(Arc::new(coordinator::Coordinator::new(
                     request,
                     parse($mode, request)?,
@@ -331,7 +328,7 @@ fn create(
 
 fn create_transactions(
     request: &CreateRequest,
-    progress: drasi_plugin_sdk::NativeSourceProgress,
+    progress: drasi_plugin_sdk::HostSourceProgress,
 ) -> Result<CreatedComponent> {
     let config = parse(Mode::Transactions, request)?;
     let scope = request
@@ -364,7 +361,7 @@ fn create_transactions(
 
 fn create_shared_transactions(
     request: &CreateRequest,
-    progress: NativeConsumerProgress,
+    progress: HostConsumerProgress,
 ) -> Result<CreatedComponent> {
     let config = parse(Mode::SharedTransactions, request)?;
     let consumers = consumers(request, &progress)?;
@@ -391,7 +388,7 @@ fn create_shared_transactions(
 fn create_shared_rows(
     mode: Mode,
     request: &CreateRequest,
-    progress: &NativeConsumerProgress,
+    progress: &HostConsumerProgress,
 ) -> Result<CreatedComponent> {
     let config = parse(mode, request)?;
     let consumers = consumers(request, progress)?;

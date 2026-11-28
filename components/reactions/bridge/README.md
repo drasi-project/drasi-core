@@ -2,7 +2,7 @@
 
 `drasi-reaction-bridge` is the plugin exporting the `drasi.bridge/sink`
 factory (implementation `"1"`, configuration `1`) and its `BridgeSink`
-(`NativeSink`). It consumes the standard graph schema on `in`.
+(`PluginSink`). It consumes the standard graph schema on `in`.
 
 Link it statically through the host SDK, or load the library built with the
 `dynamic-plugin` feature (`libdrasi_reaction_bridge`):

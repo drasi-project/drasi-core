@@ -14,7 +14,7 @@ use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
     StartContext, StopContext,
 };
-use drasi_plugin_sdk::{NativeComponent, NativeInputBindings, NativeTransformer};
+use drasi_plugin_sdk::{PluginComponent, PluginInputBindings, PluginTransformer};
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -160,7 +160,7 @@ impl Middleware {
 }
 
 #[async_trait]
-impl NativeComponent for Middleware {
+impl PluginComponent for Middleware {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -180,7 +180,7 @@ impl NativeComponent for Middleware {
             readers
         }
     }
-    fn input_bindings(&mut self) -> Option<&mut dyn NativeInputBindings> {
+    fn input_bindings(&mut self) -> Option<&mut dyn PluginInputBindings> {
         Some(self)
     }
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
@@ -213,7 +213,7 @@ impl NativeComponent for Middleware {
 }
 
 #[async_trait]
-impl NativeInputBindings for Middleware {
+impl PluginInputBindings for Middleware {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> Result<()> {
         self.single_input = match bindings {
             [binding] if binding.input_port.as_str() == "in" => Some(binding.clone()),
@@ -224,7 +224,7 @@ impl NativeInputBindings for Middleware {
 }
 
 #[async_trait]
-impl NativeTransformer for Middleware {
+impl PluginTransformer for Middleware {
     async fn delivery_completed(&mut self, _outputs: &[OutputEnvelope]) -> Result<()> {
         self.check_running()
     }

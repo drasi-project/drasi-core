@@ -19,7 +19,7 @@ use drasi_plugin_sdk::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
         ResumeContext, StartContext, StopContext,
     },
-    NativeComponent, NativeSink,
+    PluginComponent, PluginSink,
 };
 
 /// The sending endpoint. Construction opens nothing; Start loads (and owns)
@@ -133,7 +133,7 @@ impl BridgeSink {
 }
 
 #[async_trait]
-impl NativeComponent for BridgeSink {
+impl PluginComponent for BridgeSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -202,7 +202,7 @@ impl NativeComponent for BridgeSink {
 }
 
 #[async_trait]
-impl NativeSink for BridgeSink {
+impl PluginSink for BridgeSink {
     fn completion(&self) -> SinkCompletion {
         self.config.completion()
     }

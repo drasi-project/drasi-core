@@ -27,7 +27,7 @@ use drasi_core::{
 };
 use drasi_plugin_sdk::{
     transformer::{Observations, Phase, Rows, TransformerLogic, TransformerOutput, OUTPUT_PORT},
-    ApplyUpdateRequest, FactoryMetadata, NativeProcessingContext, UpdateRequest,
+    ApplyUpdateRequest, FactoryMetadata, HostProcessingContext, UpdateRequest,
 };
 use drasi_query_common::{ContinuousQueryDefinition, QueryInputScopes, QueryOperation};
 
@@ -77,11 +77,11 @@ impl TransformerLogic for QueryLogic {
     type Prepared = Prepared;
     type Evaluation = Vec<QueryPartEvaluationContext>;
 
-    fn bind(&self, context: &Arc<NativeProcessingContext>) -> Result<Box<dyn Send>> {
+    fn bind(&self, context: &Arc<HostProcessingContext>) -> Result<Box<dyn Send>> {
         Ok(Box::new(self.indexes.bind(context.clone())?))
     }
 
-    async fn open(&self, _context: &Arc<NativeProcessingContext>) -> Result<Arc<QueryEvaluator>> {
+    async fn open(&self, _context: &Arc<HostProcessingContext>) -> Result<Arc<QueryEvaluator>> {
         Ok(Arc::new(
             evaluator(
                 &self.definition.query,

@@ -215,7 +215,7 @@ impl sdk::Factory for TestFactory {
                 _ => unreachable!(),
             },
             control_handler: self.controlled.then(|| {
-                Arc::new(ReleaseHandler(notification)) as Arc<dyn sdk::NativeControlHandler>
+                Arc::new(ReleaseHandler(notification)) as Arc<dyn sdk::PluginControlHandler>
             }),
         })
     }
@@ -228,7 +228,7 @@ struct TestComponent {
     controlled: bool,
 }
 #[async_trait]
-impl sdk::NativeComponent for TestComponent {
+impl sdk::PluginComponent for TestComponent {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -289,7 +289,7 @@ impl sdk::NativeComponent for TestComponent {
     }
 }
 #[async_trait]
-impl sdk::NativeSource for TestComponent {
+impl sdk::PluginSource for TestComponent {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         if self.configuration["panic_next"] == true {
             self.seen += 1;
@@ -315,7 +315,7 @@ impl sdk::NativeSource for TestComponent {
     }
 }
 #[async_trait]
-impl sdk::NativeTransformer for TestComponent {
+impl sdk::PluginTransformer for TestComponent {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
             self.configuration["fail_transform"] != true,
@@ -337,7 +337,7 @@ impl sdk::NativeTransformer for TestComponent {
     }
 }
 #[async_trait]
-impl sdk::NativeSink for TestComponent {
+impl sdk::PluginSink for TestComponent {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }
@@ -347,7 +347,7 @@ impl sdk::NativeSink for TestComponent {
     }
 }
 #[async_trait]
-impl sdk::NativeService for TestComponent {
+impl sdk::PluginService for TestComponent {
     async fn run(&mut self) -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(2)).await;
         self.seen += 1;
@@ -365,7 +365,7 @@ impl sdk::TransactionalComponent for TestComponent {
     async fn transform_in_transaction(
         &self,
         input: ChangeEnvelope,
-        context: &sdk::NativeTransactionContext<'_>,
+        context: &sdk::HostTransactionContext<'_>,
     ) -> anyhow::Result<ChangeEnvelope> {
         use drasi_core::models::ElementValue;
         context.put("seen", ElementValue::Integer(1)).await?;
@@ -378,7 +378,7 @@ impl sdk::TransactionalComponent for TestComponent {
 }
 struct ReleaseHandler(Arc<tokio::sync::Notify>);
 #[async_trait]
-impl sdk::NativeControlHandler for ReleaseHandler {
+impl sdk::PluginControlHandler for ReleaseHandler {
     async fn on_message(
         &self,
         message: sdk::ControlMessage,

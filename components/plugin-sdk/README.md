@@ -11,14 +11,14 @@ every other ABI version and any unknown native wire version.
 
 ## Authoring
 
-A plugin exports configuration-only factories for this SDK's `NativeSource`,
-`NativeTransformer`, `NativeSink` and `NativeService` interfaces. Shared messages,
+A plugin exports configuration-only factories for this SDK's `PluginSource`,
+`PluginTransformer`, `PluginSink` and `PluginService` interfaces. Shared messages,
 schemas and codecs come from `drasi-contracts`; graph and result
 values come from `drasi-core-types`. None requires the graph runtime, query
 evaluator, query parsers or legacy plugin SDK.
 
-1. Implement `NativeComponent` and the appropriate processing trait, including
-   the real `NativeComponent::configuration()` persistence hook.
+1. Implement `PluginComponent` and the appropriate processing trait, including
+   the real `PluginComponent::configuration()` persistence hook.
 2. Implement this SDK's `Factory`. Its `metadata()` declares implementation and
    configuration versions, a `ConfigSchema`, fixed port/schema descriptors, sink
    completion and explicit `Capabilities`, including `Capabilities::services`:
@@ -46,7 +46,7 @@ evaluator, query parsers or legacy plugin SDK.
    capability is declared. A library that claims a capability it does not
    implement is refused at load, never at first construction.
    A sink that can replace its state from a snapshot returns a
-   `SnapshotConsumer` from `NativeSink::snapshot_consumer(port)` for each such
+   `SnapshotConsumer` from `PluginSink::snapshot_consumer(port)` for each such
    input (no I/O, fixed at construction) and lists exactly those ports in
    `Capabilities::snapshot_inputs`. Export rejects duplicate, unknown,
    output-direction or non-sink claims, and any construction whose handlers
@@ -74,11 +74,11 @@ export_computation_plugin!(definition());
 ### Runtime-independent implementations
 
 Replace runtime-only imports with `drasi-contracts` data types and
-the SDK's `NativeComponent`/processing traits. A native source receives only a
+the SDK's `PluginComponent`/processing traits. A native source receives only a
 `SourceProgressView`, not the host's `QuerySourceProgress` owner. It declares
 `replay_retention()` separately when needed; the SDK still verifies the exact
 negotiated reader and consumer identity. Bootstrap factories describe their
-output (`BootstrapFactory::describe`) and return a `NativeBootstrapProvider`:
+output (`BootstrapFactory::describe`) and return a `PluginBootstrapProvider`:
 a `QuiescentBootstrapProvider` or a `DurableBootstrapProvider`, every hook
 required. Graph-local control handlers, admission owners,
 query APIs and construction contexts are intentionally absent from these
@@ -283,7 +283,7 @@ queue and run against a nonblocking, nonrecursive host recorder.
 
 Submission reports accepted/full/invalid/closed; accepted does not mean exported.
 Host rejection is not counted again by the SDK. Local SDK loss snapshots are
-available through `telemetry_bridge::native_telemetry_losses()`; bound host
+available through `telemetry_bridge::plugin_telemetry_losses()`; bound host
 diagnostics and collector losses remain readable without metric export.
 Stop/join producers before collector shutdown, drain accepted records, then shut
 down the host provider. Timed-out/cancelled cleanup retains its owner for retry.
@@ -331,7 +331,7 @@ Component::Sink(Box::new(sink)).into()
 Component::Service(Box::new(service)).into()
 ```
 
-`CreatedComponent` can additionally carry an `Arc<dyn NativeControlHandler>`.
+`CreatedComponent` can additionally carry an `Arc<dyn PluginControlHandler>`.
 Ports, role, capabilities, sink completion, configuration and transaction schemas
 are checked against metadata at construction. The SDK supplies plugin provenance;
 conflicting author-supplied provenance is an error. `ConfigSchema` is the graph's
@@ -341,9 +341,9 @@ domain-specific constraints. Secret fields require host-side unresolved referenc
 
 Use the execution interface that matches the data ports. For example, a Source
 that consumes an upstream input, or a Reaction that publishes a receipt stream,
-implements `NativeTransformer` and sets `Capabilities::semantic_kind` to
+implements `PluginTransformer` and sets `Capabilities::semantic_kind` to
 `Source` or `Reaction`. Its input bindings and output readers work just as for
-other transformers. A Reaction that only performs an action uses `NativeSink`
+other transformers. A Reaction that only performs an action uses `PluginSink`
 and need not offer a snapshot. Reading an output must not repeat the action.
 
 `Capabilities::output_progress` describes whether all outputs originate their
@@ -353,15 +353,15 @@ and does not itself establish durability or validate a producer identity.
 
 ### Object lifetime, activation and temporary pauses
 
-Every `NativeComponent` implements six required async hooks, each returning
+Every `PluginComponent` implements six required async hooks, each returning
 `LifecycleResult` and taking a typed context from `drasi_plugin_sdk::lifecycle`:
 
 ```rust,ignore
 use async_trait::async_trait;
-use drasi_plugin_sdk::{lifecycle::*, NativeComponent};
+use drasi_plugin_sdk::{lifecycle::*, PluginComponent};
 
 #[async_trait]
-impl NativeComponent for MySource {
+impl PluginComponent for MySource {
     fn descriptor(&self) -> &ComponentDescriptor { &self.descriptor }
     async fn initialize(&mut self, ctx: &InitializeContext) -> LifecycleResult { nothing_to_do() }
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
@@ -429,7 +429,7 @@ committed output does not change; an update applied while paused closes them,
 and resume opens reads again. A
 component that cannot actually settle its independent work returns
 `unsupported` from `pause`; it never succeeds as a no-op. Stopping a paused
-component does not resume it first. `NativeService::run` remains a processing
+component does not resume it first. `PluginService::run` remains a processing
 operation, not a lifecycle alias. Components with their own workers must
 implement the real pause/join/resource behavior required by their plans;
 successful passive hooks do not prove draining, persistence or external-effect
@@ -454,7 +454,7 @@ Host services its components are constructed with:
 | `output_snapshot_reads` | committed snapshots of graph outputs (sink, transformer) | `ServiceBindings::output_snapshots` | optional |
 | `Capabilities::indexed_processing` | Host-owned indexed processing (transformer) | `ServiceBindings::processing` | required |
 | `consumer` | Host-owned deliveries (handled sink) | the SDK's consumer wrapper | required |
-| `sink_batching` | Host-collected input batches (sink) | `NativeSink::batching` | — |
+| `sink_batching` | Host-collected input batches (sink) | `PluginSink::batching` | — |
 | `bootstrap_coordination` | source/bootstrap coordinator (source) | `Factory::bootstrap_coordination` | — |
 | `activation_credentials` | identity-resource credentials pushed at START | `Factory::activation_credentials` | optional |
 | `credentials` | on-demand identity-resource credentials | `ServiceBindings::credentials` | optional |
@@ -469,7 +469,7 @@ is defined: single-owner with consumer-group progress, admission with a
 progress owner, a consumer with Host-owned batching, durable output with
 consumer progress, and coordination without exactly one progress mode. A
 source whose coordinator is bound is constructed by that coordinator
-(`NativeSourceBootstrapCoordinator::create_source`) from the same progress
+(`PluginSourceBootstrapCoordinator::create_source`) from the same progress
 binding.
 
 ```rust,ignore
@@ -523,12 +523,12 @@ or storage guarantees. Core owns those checks and must reject a plan it cannot
 safely execute.
 
 Pause and Stop boundaries require `Capabilities::management` and instance
-management: return `Some(self)` from `NativeComponent::management()` and
-implement `NativeManagement`:
+management: return `Some(self)` from `PluginComponent::management()` and
+implement `PluginManagement`:
 
 ```rust,ignore
 #[async_trait]
-impl NativeManagement for MySource {
+impl PluginManagement for MySource {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         Ok(Assessment::supported(UpdateBoundary::Pause, ComponentUpdateData::Preserve))
     }
@@ -670,8 +670,8 @@ provider it never asks its inputs.
 ## Quiescent provider-driven transformer initialization
 
 A transformer can declare `Capabilities::quiescent_bootstrap = Some(input_port)`.
-Its `NativeTransformer::bootstrap_input()` returns
-`BootstrapInput::Quiescent(handler)`, a `NativeBootstrapInput` whose
+Its `PluginTransformer::bootstrap_input()` returns
+`BootstrapInput::Quiescent(handler)`, a `PluginBootstrapInput` whose
 `bootstrap_status`, `bootstrap` and `bootstrap_completed` are all required; the
 input port comes from the declaration. A transformer declaring no bootstrap
 returns `None`, and the exporter refuses a construction whose handler differs
@@ -687,7 +687,7 @@ initialization barrier without loading records.
 `start()` prepares private initialization state. The Host SDK then requests a
 bootstrap session over the transformer's connected `bootstrap` input edges:
 prepare, stream snapshot envelopes, complete the snapshot and await provider
-stop. Each envelope reaches `NativeBootstrapInput::bootstrap(InputEnvelope)`.
+stop. Each envelope reaches `PluginBootstrapInput::bootstrap(InputEnvelope)`.
 Only after that succeeds does `bootstrap_completed(completion)` publish initialized
 state. The exporter blocks ordinary data operations and output reads until
 completion; initialization callbacks do not emit live result batches.
@@ -711,7 +711,7 @@ dropping an owner is not proof of completed asynchronous cleanup.
 ### Bounded (volatile) transformer initialization
 
 Declare `bounded_bootstrap = Some(input_port)` and return
-`BootstrapInput::Bounded`, implementing `NativeBootstrapInput<BoundedBootstrapCuts>`.
+`BootstrapInput::Bounded`, implementing `PluginBootstrapInput<BoundedBootstrapCuts>`.
 Use `with_upstream_initial_state` in the pure description to declare the
 configuration's initialization policy. The Host streams the actual records
 before calling completion, just as for quiescent initialization. A graph
@@ -746,7 +746,7 @@ existing factory callbacks, including progress and coordinated-source creation.
 Ordinary Rust request literals set it to `false`; the base request encoding,
 base ABI 0.1.0 layouts, and wire version 1 remain unchanged.
 
-A bound instance receives the resolved credentials in `NativeComponent::start`,
+A bound instance receives the resolved credentials in `PluginComponent::start`,
 through `StartContext::credentials()` or `take_credentials()`. Credentialed
 startup is therefore part of the normal START operation, with the same
 ownership, busy/role gates, panic containment, progress activation, schema
@@ -838,7 +838,7 @@ validated, before anything is resolved. Secret fields never publish defaults.
 shorthand into these values: `"${NAME}"`, `"${NAME:-default}"`,
 `{"kind": "EnvironmentVariable", "name", "default"?}` and
 `{"kind": "Secret", "name"}`. Resolved secrets are passed to the plugin at
-construction only; `NativeComponent::configuration` must still return every
+construction only; `PluginComponent::configuration` must still return every
 field, including secret ones, because it is what reconstruction uses, and secret
 values must never be logged.
 
@@ -878,7 +878,7 @@ information; a malformed one, or one naming an undeclared factory, is refused.
 
 ## Read-only source data schemas
 
-`NativeSource::source_schema_reader()` may return an independent
+`PluginSource::source_schema_reader()` may return an independent
 `SourceSchemaReader` over the source's actual catalog or bounded worker. Obtaining
 the reader is configuration-only; it must not perform I/O or acquire the mutable
 source processing lock. Reads must remain possible while `next()` is pending.
@@ -894,7 +894,7 @@ This interface exposes no SQL execution, database query or transaction methods.
 
 ## Optional per-output snapshot, replay, follow and query readers
 
-`NativeComponent::output_readers()` returns the component's `OutputReaders`: a
+`PluginComponent::output_readers()` returns the component's `OutputReaders`: a
 `SnapshotProvider`, `ReplayProvider`, `SnapshotFollowProvider` and/or
 `QueryViewProvider` for each
 declared **output** port, registered independently (neither implies another, and
@@ -988,13 +988,13 @@ detects epoch change, lag and expiry within the lease's bounds only.
 ## Read-only output snapshots
 
 A sink or transformer factory declares `HostServices::output_snapshot_reads`; the
-host supplies an optional `NativeOutputSnapshots` capability in
+host supplies an optional `HostOutputSnapshots` capability in
 `ServiceBindings::output_snapshots`, limited to an explicit
 allow-list of output endpoints (component and port) of sources, transformers or
 queries. The plugin cannot register outputs, obtain graph ownership or mutate
 state through this capability.
 
-`snapshot(&OutputEndpoint, &Schema)` returns a `NativeOutputSnapshot`: the
+`snapshot(&OutputEndpoint, &Schema)` returns a `HostOutputSnapshot`: the
 output's `OutputCursor` (producer epoch and logical sequence), its dataset and a
 bounded-operation stream of validated full-image `Record`s in the caller's
 schema. The host captures the snapshot through the graph's output catalogue; each
@@ -1034,8 +1034,8 @@ construction outside a graph passes the bindings to
 `NativeFactory::create_component_with_inputs`.
 
 Alternatively, a sink or transformer can set
-`Capabilities::input_binding_updates`, implement `NativeInputBindings::bind_inputs`
-and return the handler from `NativeComponent::input_bindings()`. The graph
+`Capabilities::input_binding_updates`, implement `PluginInputBindings::bind_inputs`
+and return the handler from `PluginComponent::input_bindings()`. The graph
 calls the hook before start and before processing with the current validated
 bindings, including after a live rebind. It can repeat an unchanged set; the
 implementation must tolerate repetition and cancellation. The hook runs
@@ -1049,16 +1049,16 @@ have graph input bindings and cannot use this update capability.
 ## Read-only consumer progress
 
 Source and transformer factories declare `HostServices::consumer_progress` and
-receive `ServiceBindings::consumer_progress` (a `NativeConsumerProgress`).
+receive `ServiceBindings::consumer_progress` (a `HostConsumerProgress`).
 Declaring it makes the binding required: creation without it fails. Declaring
 both single-owner and consumer-group progress is refused when the plugin is
 defined.
 
-Keep the supplied `NativeConsumerProgress::reader()` and return that exact view
-from `NativeComponent::consumer_progress_reader()`. A newly wrapped view with
+Keep the supplied `HostConsumerProgress::reader()` and return that exact view
+from `PluginComponent::consumer_progress_reader()`. A newly wrapped view with
 matching graph/producer names is not the same binding. Constructors retain the
 capability without reading mutable progress; snapshot/subscription operations
-become available during `start`. `NativeConsumerProgress::consumer_ids()` exposes
+become available during `start`. `HostConsumerProgress::consumer_ids()` exposes
 the validated immutable membership for constructor checks without a progress read.
 Each snapshot includes every fixed consumer's
 independent `SourceProgressSnapshot`, including consumers without checkpoints or
@@ -1066,13 +1066,13 @@ with failures. The SDK validates membership and retains the existing opaque
 checkpoint encoding. `wait_ready()` / `wait_recovered()` require all members and
 surface failures instead of skipping the slowest or failing consumer.
 
-`NativeComponent::consumer_replay_retention()` optionally declares the actual
+`PluginComponent::consumer_replay_retention()` optionally declares the actual
 upstream retention. It does not infer durability from the consumer set, promise
 external effects, or replace the Host's actual owner-resource proof. Both the
 reader and retention declaration must remain unchanged during activation.
 
 When replayed events require source-defined ordering, implement
-`NativeComponent::input_position_policy() -> Option<Arc<InputPositionPolicy>>`.
+`PluginComponent::input_position_policy() -> Option<Arc<InputPositionPolicy>>`.
 Construct one immutable policy and return clones of that same Arc. The SDK
 captures it separately from mutable processing state and exports an opaque,
 producer-retained comparator. The declared `SourceProgressKey` identifies the
@@ -1276,7 +1276,7 @@ port ids, so a primary is preserved.
 
 Use the supplied `ControlSender` for ready/not-ready and neighbor notifications.
 For inbound messages, opt into `capabilities.control` and supply a
-`NativeControlHandler`. Its calls are polled independently of mutable data calls;
+`PluginControlHandler`. Its calls are polled independently of mutable data calls;
 control never waits for a data pipe's capacity. Host attachment/generation and
 neighbor checks remain authoritative. Queue-full, stale and closed sends fail.
 
@@ -1295,7 +1295,7 @@ exactly one input/output, and set `capabilities.transactional`. Implement:
 async fn transform_in_transaction(
     &self,
     input: ChangeEnvelope,
-    context: &NativeTransactionContext<'_>,
+    context: &HostTransactionContext<'_>,
 ) -> anyhow::Result<ChangeEnvelope>;
 ```
 
@@ -1332,7 +1332,7 @@ plugin supplies only a `transformer::TransformerLogic`. See the
 ## Optional host-owned indexed processing
 
 An ordinary transformer may declare `capabilities.indexed_processing` and
-receive `NativeProcessing` in `ServiceBindings::processing`, always bound when
+receive `HostProcessing` in `ServiceBindings::processing`, always bound when
 declared. The
 graph must bind a host `NativeProcessingResource::new(provider)` as its
 `processing` dependency.
@@ -1340,8 +1340,8 @@ For committed-progress components, the factory prepares the actual provider
 before the graph captures its recovery contract, without activating native
 processing. Direct constructors may call `prepare_processing()` explicitly.
 Other indexed components open their provider at start. The
-plugin calls `NativeProcessing::run` with async work. Its
-`NativeProcessingContext` currently supports element get/set/delete and slot
+plugin calls `HostProcessing::run` with async work. Its
+`HostProcessingContext` currently supports element get/set/delete and slot
 lookup, join configuration, archive point reads, element/archive clearing, and
 future-queue operations. Each context is revoked at the end of that operation.
 Join configuration is not transactional: a failed operation that attempted it
@@ -1415,7 +1415,7 @@ the actual catalogue transport counter so replacement cannot reuse a sequence.
 `durable_bootstrap = Some(input_port)` requires that input's indexed processing
 and committed progress. The component returns
 `BootstrapInput::Durable(handler)` from `bootstrap_input()`: a
-`NativeDurableBootstrapInput` that reports whether bootstrap is
+`PluginDurableBootstrapInput` that reports whether bootstrap is
 configured/completed, consumes streamed initialization through `bootstrap`,
 atomically stages watermarks/completion state in `bootstrap_completed` and
 discards partial state in the required `reset_bootstrap`. The Host bootstraps it
@@ -1428,14 +1428,14 @@ views or matching names are not accepted as ownership.
 `stage_delivery_progress` operations. The Host owns destination encoding,
 fingerprints, actual group handles and the preflight publication used by graph
 reconciliation/retirement. Generic checkpoint writes cannot replace these
-records. The component returns a `NativeDurableOutput` from
-`NativeTransformer::durable_output()`: its required `delivery_completed` trims
+records. The component returns a `PluginDurableOutput` from
+`PluginTransformer::durable_output()`: its required `delivery_completed` trims
 delivered output and its required `resume_delivery` reschedules pending output
 after an unchanged binding. Construction is refused when the handler differs
 from the declaration, so a durable transformer cannot fall back to the
 notification-only default that retains nothing.
 
-Use `NativeProcessing::run_output` for work that may append a retained output;
+Use `HostProcessing::run_output` for work that may append a retained output;
 ordinary `run` is for metadata, bootstrap and replay-counter operations.
 The opt-in `OutputProcessingWorkV1` descriptor has its own exact header; the
 base C tables remain unchanged and unsupported hosts reject the descriptor.
@@ -1509,9 +1509,9 @@ shared publication/reset protocol.
 
 A non-query transformer can declare `scheduled_processing`, alongside
 `indexed_processing`, `committed_input_progress` and `wakeups`. Its
-`ServiceBindings::processing` carries the same `NativeProcessing` owner as other
+`ServiceBindings::processing` carries the same `HostProcessing` owner as other
 indexed transformers. `processing.scheduling()` returns the negotiated
-`NativeScheduling` observer; return its `wakeup_source()` from the transformer's
+`HostScheduling` observer; return its `wakeup_source()` from the transformer's
 normal wakeup hook. No plugin scheduler task, private graph or second
 transaction/session is needed.
 
@@ -1521,7 +1521,7 @@ no-op memory provider and explicitly non-atomic publication are rejected rather
 than given a rollback guarantee. Existing query scheduling, including its
 memory and non-atomic profiles, is unchanged.
 
-All mutations belong to a `NativeProcessing::run` or `run_output` operation:
+All mutations belong to a `HostProcessing::run` or `run_output` operation:
 
 | Context operation | Contract |
 |---|---|
@@ -1549,7 +1549,7 @@ in the existing Core future queue, in the same actual transaction as component
 state. Generic checkpoint writes, raw future-queue mutations and generic state
 reset cannot bypass these typed operations.
 
-`NativeScheduling::next_deadline()` observes only the last committed deadline.
+`HostScheduling::next_deadline()` observes only the last committed deadline.
 It performs no storage transaction and never consumes work. Deadline
 publication follows successful commit under the existing processing
 serialization; shared transactions use the existing committed-mutation hook.
@@ -1570,7 +1570,7 @@ For due output, use `run_output`: claim, change business state, append the
 retained output, stage its sequence and complete the claim in that one
 operation. Declare `durable_output`, continuations and startup continuation
 when using the existing output-retention service. Reconstruct and replay
-unconfirmed output before new work, then use `NativeDurableOutput::delivery_completed` to advance
+unconfirmed output before new work, then use `PluginDurableOutput::delivery_completed` to advance
 delivery progress. One committed completion is not exactly-once external
 delivery; a failed delivery can replay the same logical output identity.
 
@@ -1600,8 +1600,8 @@ combinations or the mixed SQLite/query/non-query CW-82 application.
 Declare `HostServices::consumer` as `External` or `Transactional`, with a
 handled, non-snapshot sink descriptor; the consumer extension carries only its
 operations.
-Return `Component::Consumer` for a `NativeComponent + DeliveryHandler`, or
-`Component::TransactionalConsumer` for a `NativeTransactionalConsumer`. Ordinary
+Return `Component::Consumer` for a `PluginComponent + DeliveryHandler`, or
+`Component::TransactionalConsumer` for a `PluginTransactionalConsumer`. Ordinary
 `Component::Sink` factories retain their existing behavior and acquire no ledger.
 A consumer is always constructed with the Host's delivery service bound.
 
@@ -1631,7 +1631,7 @@ alone is not external exactly-once delivery. Classify known transient and
 permanent errors with `DeliveryFailure`. Queued/accepted responses are not
 handled completion.
 
-Transactional handlers receive the non-cloneable `NativeTransactionContext`.
+Transactional handlers receive the non-cloneable `HostTransactionContext`.
 State and each operation's completion commit in the same actual host transaction.
 All commit-sensitive state must live in that context: no independent writers,
 external effects, background workers, nested transactions, or commit-sensitive
@@ -1654,7 +1654,7 @@ Declare `HostServices::source_admission` only for a single-output source. The
 binding is optional: `ServiceBindings::admission` is `None` when the graph binds
 no admission channel, and the source then keeps its unbound behavior.
 
-`NativeAdmission` is a retained C capability, not a Rust graph handle. Its
+`HostAdmission` is a retained C capability, not a Rust graph handle. Its
 immutable `identity()` allows configuration-only validation of the bound scope,
 component and output stream. Its async methods register/retire producers, read
 producer status/receipts and admit input. A producer session plus consecutive
@@ -1691,7 +1691,7 @@ explicitly.
 
 The host factory's optional `source_progress` dependency accepts an actual
 `QuerySourceProgressResource`. It checks graph scope before foreign construction,
-retains the real owner locally, and gives the plugin only a `NativeSourceProgress`
+retains the real owner locally, and gives the plugin only a `HostSourceProgress`
 C capability. Call `reader()` to pass the same external reader to a native source.
 The SDK requires the source's `recovery_reader()` to return that actual reader,
 not a same-named substitute or a locally fabricated owner. A declared replay
@@ -1738,7 +1738,7 @@ The optional `bootstrap_coordination_v1` extension pairs a source with query-own
 bootstrap providers when initialization must share the source's actual engine
 and leases. It is not a general plugin service or application SQL API.
 
-The source factory constructs one `NativeSourceBootstrapCoordinator` without I/O.
+The source factory constructs one `PluginSourceBootstrapCoordinator` without I/O.
 Its `SourceBootstrapProgress` contains either the actual single owner or the
 fixed consumer group and all actual member readers. These bootstrap readers are
 active under the coordinator resource lifecycle, even before the live source is
@@ -1749,7 +1749,7 @@ which the Host verifies by identity.
 
 Source and paired bootstrap resources depend on this graph-owned coordinator.
 The source library alone owns its snapshot/live worker coordination. A paired
-bootstrap factory validates `NativeSourceBootstrap::metadata()` and calls
+bootstrap factory validates `SourceBootstrapPairing::metadata()` and calls
 `open()` to transfer the original source-allocated bootstrap handle. Existing
 preparation, bounded snapshot polling, completion-state and awaited-stop
 operations remain unchanged; no extra snapshot executor or SQL worker is added.
@@ -1773,7 +1773,7 @@ calling the plugin entry point; catalogue discovery happens during loading.
 The Host publishes each bootstrap factory as a graph factory with the
 `BootstrapProvider` role; see "Bootstrap ports and provider components".
 The Host SDK exposes the negotiated `NativePlugin::bootstrap_factories()`.
-Plugin-side factories return `NativeBootstrapProvider`; only the host-side
+Plugin-side factories return `PluginBootstrapProvider`; only the host-side
 `NativeBootstrapFactory::create_provider` returns a real
 `ComputationBootstrapProvider`. Factories only configure providers: preparation
 and snapshot work remain consumer-owned sessions.

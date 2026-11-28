@@ -205,7 +205,7 @@ async fn apply(
         current,
         proposed,
     );
-    let assessment = NativeManagement::assess(policy, &request)?;
+    let assessment = PluginManagement::assess(policy, &request)?;
     let update = ApplyUpdateRequest {
         operation_id: "op".into(),
         request,
@@ -776,7 +776,7 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
         ),
     );
     assert_eq!(
-        NativeManagement::assess(&policy, &request)?
+        PluginManagement::assess(&policy, &request)?
             .plan()
             .map(|plan| plan.mode),
         Assessment::supported(UpdateBoundary::Replace, ComponentUpdateData::Preserve)

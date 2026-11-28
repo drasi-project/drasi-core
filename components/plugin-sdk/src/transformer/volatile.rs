@@ -16,12 +16,12 @@ use super::{
     },
     Rows, TransformerLogic,
 };
-use crate::NativeProcessing;
+use crate::HostProcessing;
 
 impl<L: TransformerLogic> Engine<L> {
     pub(super) async fn start_volatile(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         force_reset: bool,
     ) -> Result<()> {
         let updating =

@@ -15,8 +15,8 @@ use drasi_host_sdk::computation::NativePlugin;
 use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::{self as sdk, abi};
 
-fn captured() -> &'static Mutex<Option<sdk::NativeAdmission>> {
-    static HANDLE: OnceLock<Mutex<Option<sdk::NativeAdmission>>> = OnceLock::new();
+fn captured() -> &'static Mutex<Option<sdk::HostAdmission>> {
+    static HANDLE: OnceLock<Mutex<Option<sdk::HostAdmission>>> = OnceLock::new();
     HANDLE.get_or_init(|| Mutex::new(None))
 }
 
@@ -87,10 +87,10 @@ impl sdk::Factory for Factory {
 
 struct Source {
     descriptor: ComponentDescriptor,
-    admission: Option<sdk::NativeAdmission>,
+    admission: Option<sdk::HostAdmission>,
 }
 #[async_trait]
-impl sdk::NativeComponent for Source {
+impl sdk::PluginComponent for Source {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -100,7 +100,7 @@ impl sdk::NativeComponent for Source {
     drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::NativeSource for Source {
+impl sdk::PluginSource for Source {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         assert!(
             self.admission.is_none(),

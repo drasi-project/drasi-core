@@ -1,7 +1,7 @@
 # Native transformer standard
 
-This guide states what a production native transformer (`NativeComponent` +
-`NativeTransformer`, or a `TransactionalComponent`) must do beyond compiling
+This guide states what a production native transformer (`PluginComponent` +
+`PluginTransformer`, or a `TransactionalComponent`) must do beyond compiling
 against the native SDK (`drasi_plugin_abi::ABI_VERSION`). It
 applies to every crate in this directory. A transformer that maintains state
 is built on the SDK's [stateful transformer runtime](#stateful-transformers),
@@ -139,7 +139,7 @@ Construction still validates against the same declaration.
 | Hook | Required behaviour |
 |---|---|
 | `initialize` | Compile everything configuration-derived (pipelines, expressions, schemas). Start no workers and open no external connections. |
-| `start` | Prepare a fresh processing epoch. A volatile transformer creates its new producer identity here (or at construction) and resets its sequence; a durable one reopens its committed state through `NativeProcessing`. Observe `ctx.cancellation()`/`ctx.deadline()` across every await. A transformer that latched a processing failure refuses to start until it is reconstructed, unless it rebuilds all of its volatile state here. |
+| `start` | Prepare a fresh processing epoch. A volatile transformer creates its new producer identity here (or at construction) and resets its sequence; a durable one reopens its committed state through `HostProcessing`. Observe `ctx.cancellation()`/`ctx.deadline()` across every await. A transformer that latched a processing failure refuses to start until it is reconstructed, unless it rebuilds all of its volatile state here. |
 | `pause` | A Host-driven transformer with no workers may return `nothing_to_do()`: the Host calls no `transform` while paused. A transformer with wakeups, continuations or its own workers must gate them or return `lifecycle::unsupported(...)`. |
 | `resume` | Reopen exactly what Pause closed. Output reads and their follow leases stay open across a pause and resume. |
 | `stop` | Stop admitting work, settle in-flight state and keep committed state. `Drain` finishes the in-flight operation within the deadline; `Abort` cancels promptly. Never report an earlier transform failure as a Stop failure. |
@@ -159,7 +159,7 @@ inconsistent.
 The stateful transformer runtime implements this section. A transformer
 whose outputs must survive a restart without recomputation
 declares `durable_output`, `output_replays` for those ports, and uses the
-Host's output-retention service through `NativeProcessing::run_output`, which
+Host's output-retention service through `HostProcessing::run_output`, which
 commits business state, the retained output and its sequence together.
 
 - **`delivery_completed(outputs)`** is the graph's all-branches-accepted
@@ -190,15 +190,15 @@ input, and can serve its own current output as a snapshot to downstream
 consumers.
 
 - **Quiescent initialization:** declare `quiescent_bootstrap = Some(port)` and
-  return `BootstrapInput::Quiescent`, a `NativeBootstrapInput` handler, from
-  `NativeTransformer::bootstrap_input`; the input port comes from the
+  return `BootstrapInput::Quiescent`, a `PluginBootstrapInput` handler, from
+  `PluginTransformer::bootstrap_input`; the input port comes from the
   declaration. Records arrive through `bootstrap(InputEnvelope)`;
   `bootstrap_completed` publishes the initialized state. The provider must be
   quiescent; the graph refuses any other provider when the edge binds. The Host
   blocks data operations and output reads until completion.
 - **Durable initialization:** declare `durable_bootstrap = Some(port)` (it
   requires indexed processing and committed input progress on that port),
-  return `BootstrapInput::Durable`, a `NativeDurableBootstrapInput` handler,
+  return `BootstrapInput::Durable`, a `PluginDurableBootstrapInput` handler,
   from `bootstrap_input`, and stage watermarks and completion state atomically
   in `bootstrap_completed`.
 - **Status:** `bootstrap_status` reports `configured` (the configuration asks
@@ -209,7 +209,7 @@ consumers.
   Host calls only while initializing and only when `reset_allowed` is true.
 - **Relay to consumers:** list the output ports whose current state can be
   read as a snapshot in `output_snapshots` and register exactly those
-  providers in `NativeComponent::output_readers`. A downstream query then
+  providers in `PluginComponent::output_readers`. A downstream query then
   initializes from the transformer's output instead of bypassing it. The
   snapshot is hidden until initialization completes. A transformer sends no
   labels in its own bootstrap requests: its snapshot is not bounded by a
@@ -220,7 +220,7 @@ consumers.
 - A transformer that must join the Host's transaction declares
   `capabilities.transactional`, returns `Component::Transactional`, has exactly
   one input and one output, and implements `transform_in_transaction`. All
-  mutable business state goes through the `NativeTransactionContext`; the
+  mutable business state goes through the `HostTransactionContext`; the
   participant has no commit, no workers, no wakeups, no continuations and no
   external effects. The Host's `TransactionTransformer` owns isolation,
   recovery, the outbox and the commit.
@@ -236,7 +236,7 @@ consumers.
 
 - A transformer whose configuration can change without reconstruction
   returns an `UpdatePlanner` from `Factory::update_planner` (its `assess` is
-  pure: configuration only), implements `NativeManagement`, and declares
+  pure: configuration only), implements `PluginManagement`, and declares
   `management: true` with every supported `update_modes` entry.
 - Classify each field by the weakest safe boundary: per-envelope values can
   change in place (Pause); values bound at start need a restart (Stop);

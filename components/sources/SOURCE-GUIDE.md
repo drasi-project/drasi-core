@@ -1,7 +1,7 @@
 # Native source standard
 
-This guide states what a production native source (`NativeComponent` +
-`NativeSource`) must do beyond compiling against the ABI 0.1 SDK. It applies to
+This guide states what a production native source (`PluginComponent` +
+`PluginSource`) must do beyond compiling against the ABI 0.1 SDK. It applies to
 every crate in this directory. The HTTP and gRPC sources are the reference
 implementations. For the SDK contracts themselves, see the
 [native SDK guide](../plugin-sdk/README.md).
@@ -52,7 +52,7 @@ A source whose only work is network admission refuses new input while paused
   `component_state` and use `ServiceBindings::state` (`get`, `keys`, atomic
   `commit` within the bounds of `component_state`). With durable admission
   the state lives with the admission journal; commit it with the input it
-  describes (`NativeAdmission::admit_with_state`/`admit_wait_with_state`), so
+  describes (`HostAdmission::admit_with_state`/`admit_wait_with_state`), so
   state and input never diverge after a crash. Without admission, bind a
   `state` index-provider resource. Restore state at Start. The Host erases it
   on an erasing disposal; Stop and restart keep it. Replay positions belong in
@@ -63,7 +63,7 @@ A source whose only work is network admission refuses new input while paused
 - Implement `UpdatePlanner::assess` and return it from `Factory::update_planner`. The
   assessment must be pure: configuration only, with no I/O, no clock and no
   external state.
-- Implement `NativeManagement` and declare `management: true` with every
+- Implement `PluginManagement` and declare `management: true` with every
   supported `update_modes` entry.
 - Classify every configuration field by the weakest safe boundary, and take the
   strongest boundary among the changed fields. `drasi_network_common::update::BoundaryPlanner`

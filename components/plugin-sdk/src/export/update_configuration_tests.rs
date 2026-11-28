@@ -7,7 +7,7 @@ use crate::lifecycle::{
 };
 use crate::{
     ApplyUpdateRequest, ComponentUpdateData, ComponentUpdateMode, ConfigDefinition, ConfigOption,
-    ConfigType, NativeManagement, UpdateRequest,
+    ConfigType, PluginManagement, UpdateRequest,
 };
 use abi::operation::*;
 use async_trait::async_trait;
@@ -141,14 +141,14 @@ impl ComputationComponent for ParsedCounter {
     fn configuration(&self) -> anyhow::Result<Value> {
         Ok(self.configuration.clone())
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     crate::passive_lifecycle!();
 }
 
 #[async_trait]
-impl NativeManagement for ParsedCounter {
+impl PluginManagement for ParsedCounter {
     fn assess(&self, _: &UpdateRequest) -> anyhow::Result<Assessment> {
         Ok(in_place())
     }

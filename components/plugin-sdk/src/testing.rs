@@ -31,7 +31,7 @@ use crate::{
         ResumeContext, StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
     },
     ApplyUpdateRequest, Component, ConfigDetails, ControlSender, CreateRequest, Factory,
-    FactoryMetadata, NativeComponent, NativeSink, NativeSource, ServiceBindings, UpdateRequest,
+    FactoryMetadata, PluginComponent, PluginSink, PluginSource, ServiceBindings, UpdateRequest,
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
@@ -224,18 +224,18 @@ macro_rules! linked_lifecycle {
         }
     };
 }
-linked_lifecycle!(dyn NativeSource);
-linked_lifecycle!(dyn NativeSink);
+linked_lifecycle!(dyn PluginSource);
+linked_lifecycle!(dyn PluginSink);
 
 #[async_trait]
-impl SourceSubject for Linked<dyn NativeSource> {
+impl SourceSubject for Linked<dyn PluginSource> {
     async fn next(&mut self) -> Result<bool> {
         Ok(self.0.next().await?.is_some())
     }
 }
 
 #[async_trait]
-impl SinkSubject for Linked<dyn NativeSink> {
+impl SinkSubject for Linked<dyn PluginSink> {
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.0.handle(input).await
     }
@@ -337,7 +337,7 @@ pub fn create_source(
     factory: &dyn Factory,
     id: &ComponentId,
     configuration: Value,
-) -> Result<Box<dyn NativeSource>> {
+) -> Result<Box<dyn PluginSource>> {
     match factory
         .create(
             &create_request(factory, id, configuration),
@@ -749,7 +749,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
 }
 
 async fn apply(
-    source: &mut dyn NativeComponent,
+    source: &mut dyn PluginComponent,
     boundary: UpdateBoundary,
     update: &ApplyUpdateRequest,
 ) -> Result<()> {
@@ -770,7 +770,7 @@ pub fn create_sink(
     id: &ComponentId,
     configuration: Value,
     inputs: &[InputBinding],
-) -> Result<Box<dyn NativeSink>> {
+) -> Result<Box<dyn PluginSink>> {
     let mut request = create_request(factory, id, configuration);
     request.inputs = inputs.to_vec();
     match factory

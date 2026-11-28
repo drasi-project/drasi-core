@@ -35,7 +35,7 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeSink, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSink, UpdateRequest,
 };
 use std::{collections::BTreeMap, time::Duration};
 use tonic::{
@@ -601,14 +601,14 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for GrpcSink {
+impl PluginComponent for GrpcSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         self.config.to_value()
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     /// Templates, metadata, TLS material and routes were compiled and
@@ -667,7 +667,7 @@ impl NativeComponent for GrpcSink {
 }
 
 #[async_trait]
-impl NativeManagement for GrpcSink {
+impl PluginManagement for GrpcSink {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -718,7 +718,7 @@ impl NativeManagement for GrpcSink {
 }
 
 #[async_trait]
-impl NativeSink for GrpcSink {
+impl PluginSink for GrpcSink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

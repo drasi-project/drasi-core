@@ -10,7 +10,7 @@ use drasi_contracts::{ComponentId, GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
-    NativeBootstrapProvider, NativeSourceProgress, PluginDefinition,
+    HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -65,8 +65,8 @@ impl BootstrapFactory for HttpBootstrapFactory {
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
-        progress: Option<NativeSourceProgress>,
-    ) -> Result<NativeBootstrapProvider> {
+        progress: Option<HostSourceProgress>,
+    ) -> Result<PluginBootstrapProvider> {
         anyhow::ensure!(
             progress.is_none(),
             "HTTP bootstrap does not establish a persistent source boundary"
@@ -86,6 +86,6 @@ impl BootstrapFactory for HttpBootstrapFactory {
             session.labels.clone(),
         )?;
         provider.query_scope = Some((scope, request.id.clone()));
-        Ok(NativeBootstrapProvider::Quiescent(Arc::new(provider)))
+        Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }

@@ -9,7 +9,7 @@ use drasi_plugin_sdk::lifecycle::{ApplyError, LifecycleErrorKind, StopMode, Upda
 use drasi_plugin_sdk::testing::{
     contexts, create_sink, update_request, SinkConformance, SinkProbe,
 };
-use drasi_plugin_sdk::{ApplyUpdateRequest, ConsumerMode, ExportedPlugin, Factory, NativeSink};
+use drasi_plugin_sdk::{ApplyUpdateRequest, ConsumerMode, ExportedPlugin, Factory, PluginSink};
 use serde_json::{json, Value};
 use std::time::Instant;
 
@@ -46,7 +46,7 @@ fn with(mut value: Value, extra: Value) -> Value {
     value
 }
 
-fn sink(configuration: Value) -> Result<Box<dyn NativeSink>> {
+fn sink(configuration: Value) -> Result<Box<dyn PluginSink>> {
     create_sink(
         &HttpSinkFactory,
         &ComponentId::try_new(SINK_ID)?,
@@ -55,7 +55,7 @@ fn sink(configuration: Value) -> Result<Box<dyn NativeSink>> {
     )
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn NativeSink>> {
+async fn started(configuration: Value) -> Result<Box<dyn PluginSink>> {
     let mut sink = sink(configuration)?;
     sink.initialize(&contexts::initialize()).await?;
     sink.start(&mut contexts::start()).await?;

@@ -1,7 +1,7 @@
 # Native sink standard
 
-This guide states what a production native sink (`NativeComponent` +
-`NativeSink`, or a `DeliveryHandler` consumer) must do beyond compiling against
+This guide states what a production native sink (`PluginComponent` +
+`PluginSink`, or a `DeliveryHandler` consumer) must do beyond compiling against
 the native SDK (`drasi_plugin_abi::ABI_VERSION`). It applies to every crate in this directory. The HTTP, gRPC, SSE
 and log sinks are the reference implementations. The general rules in the
 [native source standard](../sources/SOURCE-GUIDE.md) for management,

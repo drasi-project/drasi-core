@@ -201,7 +201,7 @@ headless Kubernetes Service returns NXDOMAIN for a while.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `NativeManagement` classify every
+The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
 field (table in [CONFIGURATION.md](CONFIGURATION.md#settings)). InPlace
 (`reconnectBudgetMs`) applies to the running worker after a completed pause.
 Restart fields apply while stopped. Fields the cursor is bound to are

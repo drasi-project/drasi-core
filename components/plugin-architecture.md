@@ -141,8 +141,8 @@ weaken dependency checks for the SDK or non-query components.
 
 ### Native components
 
-A native library can expose factories for `NativeSource`, `NativeTransformer`,
-`NativeSink` and `NativeService`. Each also implements `NativeComponent`.
+A native library can expose factories for `PluginSource`, `PluginTransformer`,
+`PluginSink` and `PluginService`. Each also implements `PluginComponent`.
 The factory describes its configuration, ports, schemas, completion behavior
 and actually implemented capabilities. Snapshot replacement is declared per sink
 input port and must match the handlers the constructed sink actually registers.
@@ -183,7 +183,7 @@ implementation supplies the required contract. See the
 Ordinary providers implement `drasi_lib::bootstrap::BootstrapProvider` and
 `drasi_plugin_sdk::BootstrapPluginDescriptor`. They retain their own typed
 configuration and receive the documented execution context/settings. Native
-providers instead use `NativeBootstrapProvider` from the native SDK. See the
+providers instead use `PluginBootstrapProvider` from the native SDK. See the
 [ordinary bootstrap guide](bootstrappers/README.md).
 
 ### Identity, secret and storage providers
@@ -413,7 +413,7 @@ For ordinary Source/Reaction implementations, required
 returns `()`. It wires base services independently of optional developer hooks.
 `initialize`, `start`, `stop`, `dispose`, `pause_processing`, and
 `resume_processing` are no-argument async `Result<()>` hooks with no-op defaults.
-Native authors use `NativeComponent` and the role interfaces from the
+Native authors use `PluginComponent` and the role interfaces from the
 [native SDK](plugin-sdk/README.md), not ordinary bases or vtables.
 Its six hooks (`initialize`, `start`, `pause`, `resume`, `stop`, `dispose`) are
 required and take typed contexts carrying the operation ID, cooperative deadline
@@ -454,7 +454,7 @@ destructive removal, after successful stop and before dispose. Temporary pause
 retains activation and is not an alias or mandatory prelude to stop/start.
 
 Native updates are separate from the lifecycle: the factory's pure `assess`, or
-an instance's optional `NativeManagement::assess`, returns an `Assessment` with an
+an instance's optional `PluginManagement::assess`, returns an `Assessment` with an
 `UpdateBoundary` (Pause, Stop or Replace, stored as InPlace, Restart or
 Recreate). The host establishes that boundary, then calls `apply` for Pause or
 Stop; Replace disposes the old object and constructs a new one. `Refused` and
@@ -532,7 +532,7 @@ abi-version = "0.1.0"
 kind = "example-native"
 ```
 
-Implement `NativeComponent` plus the processing trait, then a configuration-only
+Implement `PluginComponent` plus the processing trait, then a configuration-only
 `Factory`. Register executable schemas and factories in `PluginDefinition`.
 Gate `export_computation_plugin!` behind `dynamic-plugin`. Include the actual
 configuration persistence hook, not a placeholder success response.

@@ -96,7 +96,7 @@ struct SchemaSource {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for SchemaSource {
+impl sdk::PluginComponent for SchemaSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -107,7 +107,7 @@ impl sdk::NativeComponent for SchemaSource {
 }
 
 #[async_trait]
-impl sdk::NativeSource for SchemaSource {
+impl sdk::PluginSource for SchemaSource {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(self.reader.clone())
     }

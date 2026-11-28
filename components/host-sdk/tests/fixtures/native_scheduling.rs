@@ -148,8 +148,8 @@ struct Delay {
     fail_input: bool,
     fail_due: bool,
     codec: Arc<BinaryEnvelopeCodec>,
-    processing: sdk::NativeProcessing,
-    scheduling: sdk::NativeScheduling,
+    processing: sdk::HostProcessing,
+    scheduling: sdk::HostScheduling,
     producer: Option<GraphProducerIdentity>,
     pending: Option<ChangeEnvelope>,
     replay: bool,
@@ -162,7 +162,7 @@ fn page() -> OutboxPageLimits {
     }
 }
 
-async fn number(context: &sdk::NativeProcessingContext, key: &str) -> anyhow::Result<u64> {
+async fn number(context: &sdk::HostProcessingContext, key: &str) -> anyhow::Result<u64> {
     Ok(context
         .read_checkpoint(key)
         .await?
@@ -170,7 +170,7 @@ async fn number(context: &sdk::NativeProcessingContext, key: &str) -> anyhow::Re
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Delay {
+impl sdk::PluginComponent for Delay {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -289,7 +289,7 @@ impl sdk::NativeComponent for Delay {
 }
 
 #[async_trait]
-impl sdk::NativeTransformer for Delay {
+impl sdk::PluginTransformer for Delay {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         Some(self.scheduling.wakeup_source())
     }
@@ -449,13 +449,13 @@ impl sdk::NativeTransformer for Delay {
             envelope: output,
         }])
     }
-    fn durable_output(&mut self) -> Option<&mut dyn sdk::NativeDurableOutput> {
+    fn durable_output(&mut self) -> Option<&mut dyn sdk::PluginDurableOutput> {
         Some(self)
     }
 }
 
 #[async_trait]
-impl sdk::NativeDurableOutput for Delay {
+impl sdk::PluginDurableOutput for Delay {
     async fn delivery_completed(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
         if outputs.is_empty() {
             return Ok(());

@@ -5,7 +5,7 @@ use super::*;
 use async_trait::async_trait;
 use drasi_contracts::{ConsumerProgressProvider, SourceProgressSnapshot};
 use drasi_core_types::interface::SourceCheckpoint;
-use drasi_plugin_sdk::{Factory, NativeComponent, NativeSource};
+use drasi_plugin_sdk::{Factory, PluginComponent, PluginSource};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use tokio::sync::watch;
 

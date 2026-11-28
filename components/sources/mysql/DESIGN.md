@@ -288,7 +288,7 @@ never purged.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` (pure) and `NativeManagement` classify
+The factory's `UpdatePlanner::assess` (pure) and `PluginManagement` classify
 every field; see [CONFIGURATION.md](CONFIGURATION.md#updates).
 `reconnectBudgetMs` applies in place after a completed pause. Connection,
 credential, TLS, `serverId`, heartbeat, timeout and limit changes apply at Stop

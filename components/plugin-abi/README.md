@@ -146,7 +146,7 @@ MessagePack or, for a failure reason, at most 4096 UTF-8 bytes.
 
 Admission, producer registration/retirement, status and receipt lookup share the
 host graph's bounded service. At most 16 native operation handles are outstanding
-(`MAX_OUTSTANDING_REQUESTS`; the SDK's `NativeAdmission` queues its callers below
+(`MAX_OUTSTANDING_REQUESTS`; the SDK's `HostAdmission` queues its callers below
 it); cancelling/dropping a handle releases its slot. An ADMIT with `wait` waits
 for graph activation, mailbox and journal capacity instead of answering `Busy` or
 `CapacityExhausted`. Producer metadata is answered even while the source has no

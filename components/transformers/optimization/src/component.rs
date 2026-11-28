@@ -17,7 +17,7 @@ use drasi_plugin_sdk::{
         ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
         LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
     },
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeTransformer, Scope, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginTransformer, Scope, UpdateRequest,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -372,7 +372,7 @@ impl Optimization {
 }
 
 #[async_trait]
-impl NativeComponent for Optimization {
+impl PluginComponent for Optimization {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -388,7 +388,7 @@ impl NativeComponent for Optimization {
         )
     }
 
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
 
@@ -474,7 +474,7 @@ impl NativeComponent for Optimization {
 }
 
 #[async_trait]
-impl NativeManagement for Optimization {
+impl PluginManagement for Optimization {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -527,7 +527,7 @@ impl NativeManagement for Optimization {
 }
 
 #[async_trait]
-impl NativeTransformer for Optimization {
+impl PluginTransformer for Optimization {
     /// Records the input; solving happens on a later wakeup, so nothing is
     /// emitted here.
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {

@@ -18,7 +18,7 @@ use drasi_plugin_sdk::{
         LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
     },
     update_planning::{ensure_same_component, inputs_changed},
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeTransformer, Scope, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginTransformer, Scope, UpdateRequest,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -312,7 +312,7 @@ fn at(mut element: Element, high_water: u64) -> Element {
 }
 
 #[async_trait]
-impl NativeComponent for PolicyTransformer {
+impl PluginComponent for PolicyTransformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -321,7 +321,7 @@ impl NativeComponent for PolicyTransformer {
         Ok(serde_json::to_value(&self.live.config)?)
     }
 
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
 
@@ -397,7 +397,7 @@ impl NativeComponent for PolicyTransformer {
 }
 
 #[async_trait]
-impl NativeManagement for PolicyTransformer {
+impl PluginManagement for PolicyTransformer {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         let assessment = assess(request)?;
         let proposed = PolicyConfig::parse(request.proposed.configuration.clone())?;
@@ -428,7 +428,7 @@ impl NativeManagement for PolicyTransformer {
                 "the policy configuration changed after the update was assessed",
             ));
         }
-        let assessment = NativeManagement::assess(self, &update.request).map_err(refused)?;
+        let assessment = PluginManagement::assess(self, &update.request).map_err(refused)?;
         let Some(plan) = assessment.plan() else {
             return Err(refused("the update is not supported"));
         };
@@ -462,7 +462,7 @@ impl NativeManagement for PolicyTransformer {
 }
 
 #[async_trait]
-impl NativeTransformer for PolicyTransformer {
+impl PluginTransformer for PolicyTransformer {
     fn has_pending_emissions(&self) -> bool {
         self.started && !self.paused && !self.retired && !self.pending.is_empty()
     }

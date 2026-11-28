@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
-use drasi_plugin_sdk::{NativeComponent, NativeSource};
+use drasi_plugin_sdk::{PluginComponent, PluginSource};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -79,7 +79,7 @@ fn conformance() -> SourceConformance<'static> {
     SourceConformance::new(&HttpSourceFactory, ID).expect("conformance")
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn NativeSource>> {
+async fn started(configuration: Value) -> Result<Box<dyn PluginSource>> {
     let mut source = create_source(
         &HttpSourceFactory,
         &drasi_contracts::ComponentId::try_new(ID)?,

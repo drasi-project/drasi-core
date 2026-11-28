@@ -52,14 +52,14 @@ impl ControlHandler for PeerControl {
     }
 }
 
-struct NativeService {
+struct PluginService {
     descriptor: ComponentDescriptor,
     starts: Arc<AtomicUsize>,
     stops: Arc<AtomicUsize>,
 }
 
 #[async_trait]
-impl ComputationComponent for NativeService {
+impl ComputationComponent for PluginService {
     fn description(&self) -> crate::computation::v1::ComponentDescription {
         crate::computation::v1::ComponentDescription::undeclared()
     }
@@ -92,7 +92,7 @@ impl ComputationComponent for NativeService {
 }
 
 #[async_trait]
-impl ComputationService for NativeService {
+impl ComputationService for PluginService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -147,7 +147,7 @@ impl ComponentFactory for NativeServiceFactory {
                 )));
             }
         }
-        Ok(ConstructedComponent::service(Box::new(NativeService {
+        Ok(ConstructedComponent::service(Box::new(PluginService {
             descriptor: context.specification.descriptor.clone(),
             starts: self.starts.clone(),
             stops: self.stops.clone(),
@@ -2144,7 +2144,7 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
     let extra = ComponentBatch::builder()
         .service(
             ComponentName::try_new("query").unwrap(),
-            Box::new(NativeService {
+            Box::new(PluginService {
                 descriptor: ComponentDescriptor::try_new(independent_query_id.clone(), vec![])
                     .unwrap(),
                 starts: Arc::new(AtomicUsize::new(0)),
@@ -2405,7 +2405,7 @@ async fn native_components_share_instance_lifecycle_without_starting_manual_comp
             .add_computation_component(
                 ComponentAddition::new(
                     ComponentName::try_new(id).unwrap(),
-                    ConstructedComponent::service(Box::new(NativeService {
+                    ConstructedComponent::service(Box::new(PluginService {
                         descriptor: ComponentDescriptor::try_new(component_id, vec![]).unwrap(),
                         starts: starts.clone(),
                         stops: stops.clone(),

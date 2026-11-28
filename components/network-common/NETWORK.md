@@ -21,7 +21,7 @@ ordinary layouts are rejected.
 | `drasi.network/http-delivery` | consumer (`External`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/grpc-sink` | `EnvelopeSink` | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/sse-sink` | `EnvelopeSink` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/http-bootstrap` | `NativeBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
+| `drasi.network/http-bootstrap` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
 
 HTTP webhook/auth/mapping, REST bootstrap, HTTP/gRPC rendering and protocol
 helpers are extracted from the existing implementations into shared crates.

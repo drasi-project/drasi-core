@@ -1265,7 +1265,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
             let addition = if name == "before-start" {
                 ComponentAddition::new(
                     ComponentName::try_new(name).unwrap(),
-                    ConstructedComponent::service(Box::new(NativeService {
+                    ConstructedComponent::service(Box::new(PluginService {
                         descriptor,
                         starts: starts.clone(),
                         stops: stops.clone(),

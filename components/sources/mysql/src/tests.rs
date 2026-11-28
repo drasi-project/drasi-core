@@ -10,7 +10,7 @@ use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, PauseContext, ResumeContext, StartContext, StopContext,
     },
-    ExportedPlugin, NativeComponent,
+    ExportedPlugin, PluginComponent,
 };
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -69,7 +69,7 @@ fn source(factory: &dyn Factory, configuration: Value) -> Result<Box<dyn NativeS
     }
 }
 
-use drasi_plugin_sdk::NativeSource as NativeSourceObject;
+use drasi_plugin_sdk::PluginSource as NativeSourceObject;
 
 #[test]
 fn positional_factories_are_explicit_and_do_not_claim_coordinated_loading() -> Result<()> {

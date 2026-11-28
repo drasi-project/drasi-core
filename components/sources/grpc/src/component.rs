@@ -21,7 +21,7 @@ use drasi_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, NativeAdmission, NativeComponent, NativeManagement, NativeSource, Scope,
+    ApplyUpdateRequest, HostAdmission, PluginComponent, PluginManagement, PluginSource, Scope,
     UpdateRequest,
 };
 use futures_util::Stream;
@@ -53,7 +53,7 @@ impl GrpcSource {
         descriptor: ComponentDescriptor,
         config: GrpcSourceConfig,
         scope: Option<&Scope>,
-        admission: Option<NativeAdmission>,
+        admission: Option<HostAdmission>,
     ) -> Result<Self> {
         config.validate_exposure()?;
         Ok(Self {
@@ -161,14 +161,14 @@ pub(crate) fn transport_timeout(admission: Duration) -> Duration {
 }
 
 #[async_trait]
-impl NativeComponent for GrpcSource {
+impl PluginComponent for GrpcSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.runtime.descriptor
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
@@ -222,7 +222,7 @@ impl NativeComponent for GrpcSource {
 }
 
 #[async_trait]
-impl NativeManagement for GrpcSource {
+impl PluginManagement for GrpcSource {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -274,7 +274,7 @@ impl NativeManagement for GrpcSource {
 }
 
 #[async_trait]
-impl NativeSource for GrpcSource {
+impl PluginSource for GrpcSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         self.runtime.next().await
     }

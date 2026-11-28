@@ -28,7 +28,7 @@ use drasi_core_types::models::{
 use serde::{de::DeserializeOwned, Serialize};
 
 use super::binding::ContextBinding;
-use crate::NativeProcessingContext;
+use crate::HostProcessingContext;
 
 /// The durable state a transformer's logic reads and writes in one operation.
 #[async_trait]
@@ -239,15 +239,15 @@ fn table_value(table: &str, element: &Element) -> Result<String> {
 
 /// The state kept in the host element index of the bound operation.
 #[derive(Default)]
-pub struct HostState(ContextBinding<NativeProcessingContext>);
+pub struct HostState(ContextBinding<HostProcessingContext>);
 
 impl HostState {
     /// Bind this operation's context. Keep the guard until the operation ends.
-    pub fn bind(&self, context: &Arc<NativeProcessingContext>) -> Result<Box<dyn Send>> {
+    pub fn bind(&self, context: &Arc<HostProcessingContext>) -> Result<Box<dyn Send>> {
         Ok(Box::new(self.0.bind(context.clone())?))
     }
 
-    fn context(&self) -> Result<Arc<NativeProcessingContext>> {
+    fn context(&self) -> Result<Arc<HostProcessingContext>> {
         Ok(self.0.get()?)
     }
 }

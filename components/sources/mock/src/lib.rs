@@ -127,7 +127,7 @@ impl Factory for MockSourceFactory {
         )?;
         #[cfg(any(test, feature = "test-support"))]
         let control_handler =
-            Some(Arc::new(source.control()) as Arc<dyn drasi_plugin_sdk::NativeControlHandler>);
+            Some(Arc::new(source.control()) as Arc<dyn drasi_plugin_sdk::PluginControlHandler>);
         #[cfg(not(any(test, feature = "test-support")))]
         let control_handler = None;
         Ok(CreatedComponent {

@@ -84,16 +84,16 @@ impl ComputationComponent for TestTransformer {
         Ok(serde_json::json!({}))
     }
 
-    fn input_bindings(&mut self) -> Option<&mut dyn crate::NativeInputBindings> {
+    fn input_bindings(&mut self) -> Option<&mut dyn crate::PluginInputBindings> {
         self.implemented
-            .then_some(self as &mut dyn crate::NativeInputBindings)
+            .then_some(self as &mut dyn crate::PluginInputBindings)
     }
 
     crate::passive_lifecycle!();
 }
 
 #[async_trait]
-impl crate::NativeInputBindings for TestTransformer {
+impl crate::PluginInputBindings for TestTransformer {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         anyhow::ensure!(
             !bindings

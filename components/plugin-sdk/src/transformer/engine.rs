@@ -26,7 +26,7 @@ use super::{
     logical_sequence, non_atomic, observations::Observations, output::TransformerOutput, rebuild,
     recovery, Options, Phase, Rows, Settings, TransformerLogic,
 };
-use crate::{CreateRequest, NativeProcessing, NativeProcessingContext};
+use crate::{CreateRequest, HostProcessing, HostProcessingContext};
 
 pub(super) const CONFIGURATION: &str = "\0transformer:configuration:v1";
 pub(super) const UPDATE_OPERATION: &str = "\0transformer:update-operation:v1";
@@ -102,7 +102,7 @@ pub(super) fn decode(bytes: Option<Vec<u8>>) -> Result<Option<ChangeEnvelope>> {
     bytes.map(|bytes| Ok(codec()?.decode(&bytes)?)).transpose()
 }
 
-pub(super) async fn number(context: &NativeProcessingContext, key: &str) -> Result<u64> {
+pub(super) async fn number(context: &HostProcessingContext, key: &str) -> Result<u64> {
     let value = context
         .read_checkpoint(key)
         .await?
@@ -115,7 +115,7 @@ pub(super) async fn number(context: &NativeProcessingContext, key: &str) -> Resu
 }
 
 pub(super) async fn delivered_sequence(
-    context: &NativeProcessingContext,
+    context: &HostProcessingContext,
     volatile: bool,
 ) -> Result<u64> {
     if volatile {
@@ -131,8 +131,8 @@ pub(super) async fn delivered_sequence(
 /// Run one operation with the logic's private stores bound to it.
 pub(super) fn bound<L: TransformerLogic>(
     logic: &L,
-    context: NativeProcessingContext,
-) -> Result<(Arc<NativeProcessingContext>, Box<dyn Send>)> {
+    context: HostProcessingContext,
+) -> Result<(Arc<HostProcessingContext>, Box<dyn Send>)> {
     let context = Arc::new(context);
     let binding = logic.bind(&context)?;
     Ok((context, binding))
@@ -141,7 +141,7 @@ pub(super) fn bound<L: TransformerLogic>(
 // A completed view of zero configured inputs is not a completed read of an
 // empty producer. Only the former may enter its first real initialization.
 pub(super) async fn first_input_boundary(
-    context: &NativeProcessingContext,
+    context: &HostProcessingContext,
     configured: bool,
     unconnected: bool,
     fresh: bool,
@@ -195,7 +195,7 @@ pub(super) async fn first_input_boundary(
 
 /// Store the live rows for `rows`, the rows an output leaves.
 pub(super) async fn apply_live_rows<L: TransformerLogic>(
-    context: &NativeProcessingContext,
+    context: &HostProcessingContext,
     logic: &L,
     output: &ChangeEnvelope,
     rows: &Rows,
@@ -214,7 +214,7 @@ pub(super) async fn apply_live_rows<L: TransformerLogic>(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stage_output<L: TransformerLogic>(
-    context: &NativeProcessingContext,
+    context: &HostProcessingContext,
     logic: &L,
     state: &TransformerOutput,
     mut output: ChangeEnvelope,
@@ -347,7 +347,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn start(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         force_reset: bool,
     ) -> Result<()> {
         if self.volatile {
@@ -731,7 +731,7 @@ impl<L: TransformerLogic> Engine<L> {
         self.state.clone().context("transformer state is not open")
     }
 
-    pub(super) async fn refresh_schedule(&self, processing: &NativeProcessing) -> Result<()> {
+    pub(super) async fn refresh_schedule(&self, processing: &HostProcessing) -> Result<()> {
         let logic = self.logic.clone();
         let state = self.opened()?;
         let next_due = processing
@@ -754,7 +754,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn bootstrap(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         input: InputEnvelope,
         input_scope: Option<drasi_contracts::ComponentId>,
     ) -> Result<()> {
@@ -838,7 +838,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn complete_bootstrap(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         completion: BootstrapCompletion,
     ) -> Result<()> {
         if self.bootstrap_complete {
@@ -927,7 +927,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn transform(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         input: InputEnvelope,
         input_scope: Option<drasi_contracts::ComponentId>,
     ) -> Result<Option<ChangeEnvelope>> {
@@ -964,7 +964,7 @@ impl<L: TransformerLogic> Engine<L> {
         {
             return Ok(None);
         }
-        let work = move |context: NativeProcessingContext| async move {
+        let work = move |context: HostProcessingContext| async move {
             let (context, _binding) = bound(&*logic, context)?;
             let prepared = observations
                 .phase(QueryObservationKind::PrepareInput, Phase::Steady, async {
@@ -1081,7 +1081,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn on_wakeup(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         run: super::observations::Run,
     ) -> Result<(Option<ChangeEnvelope>, u64)> {
         anyhow::ensure!(
@@ -1099,7 +1099,7 @@ impl<L: TransformerLogic> Engine<L> {
         if non_atomic {
             Box::pin(non_atomic::begin(processing)).await?;
         }
-        let work = move |context: NativeProcessingContext| async move {
+        let work = move |context: HostProcessingContext| async move {
             let (context, _binding) = bound(&*logic, context)?;
             let now = context.physical_time().await?;
             anyhow::ensure!(
@@ -1163,7 +1163,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn continue_output(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
     ) -> Result<Option<ChangeEnvelope>> {
         if !self.replay {
             return Ok(None);
@@ -1197,7 +1197,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn delivery_completed(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         outputs: &[OutputEnvelope],
     ) -> Result<()> {
         if outputs.is_empty() {

@@ -349,10 +349,10 @@ impl ResolvedTelemetry {
             .filter(|_| self.allows_metric("drasi.pipeline.end_to_end.duration"))
     }
 
-    pub fn native_metrics_required(&self) -> bool {
+    pub fn plugin_metrics_required(&self) -> bool {
         self.native_metrics
     }
-    pub fn native_query_observations_required(&self) -> bool {
+    pub fn plugin_query_observations_required(&self) -> bool {
         self.native_query_observations
     }
     pub fn metric_exclusions(&self) -> &[String] {
@@ -656,7 +656,7 @@ mod tests {
         assert!(!TelemetrySettings::default()
             .resolve()
             .unwrap()
-            .native_query_observations_required());
+            .plugin_query_observations_required());
         assert!(matches!(
             TelemetrySettings::default()
                 .require_native_query_observations()
@@ -676,7 +676,7 @@ mod tests {
             .require_native_query_observations()
             .resolve()
             .unwrap()
-            .native_query_observations_required());
+            .plugin_query_observations_required());
         assert!(TelemetrySettings::default()
             .require_distributed_tracing()
             .resolve()
@@ -692,6 +692,6 @@ mod tests {
             .require_native_metrics()
             .resolve()
             .unwrap()
-            .native_metrics_required());
+            .plugin_metrics_required());
     }
 }

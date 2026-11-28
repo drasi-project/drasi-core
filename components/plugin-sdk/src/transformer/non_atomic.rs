@@ -18,7 +18,7 @@ use super::{
     output::TransformerOutput,
     recovery, Phase, TransformerLogic,
 };
-use crate::{NativeProcessing, NativeProcessingContext};
+use crate::{HostProcessing, HostProcessingContext};
 
 /// The publication marker the host's processing provider also recognizes.
 pub(super) const PENDING_OUTPUT: &str = "\0computation:pending-output:v1";
@@ -48,7 +48,7 @@ impl Publication {
     }
 }
 
-pub(super) async fn stage(context: &NativeProcessingContext, state: Publication) -> Result<()> {
+pub(super) async fn stage(context: &HostProcessingContext, state: Publication) -> Result<()> {
     let checkpoint = state.checkpoint();
     context
         .stage_checkpoint(
@@ -60,7 +60,7 @@ pub(super) async fn stage(context: &NativeProcessingContext, state: Publication)
     Ok(())
 }
 
-pub(super) async fn begin(processing: &NativeProcessing) -> Result<()> {
+pub(super) async fn begin(processing: &HostProcessing) -> Result<()> {
     processing
         .run(|context| async move { stage(&context, Publication::Evaluating).await })
         .await
@@ -68,7 +68,7 @@ pub(super) async fn begin(processing: &NativeProcessing) -> Result<()> {
 
 /// Mark a new input as being evaluated. Returns whether it is a duplicate.
 pub(super) async fn begin_input<L: TransformerLogic>(
-    processing: &NativeProcessing,
+    processing: &HostProcessing,
     logic: Arc<L>,
     input: InputEnvelope,
 ) -> Result<bool> {
@@ -89,7 +89,7 @@ pub(super) async fn begin_input<L: TransformerLogic>(
 }
 
 pub(super) async fn finish<L: TransformerLogic>(
-    processing: &NativeProcessing,
+    processing: &HostProcessing,
     logic: Arc<L>,
     state: Arc<TransformerOutput>,
     retention: u64,
@@ -140,7 +140,7 @@ pub(super) async fn finish<L: TransformerLogic>(
 impl<L: TransformerLogic> Engine<L> {
     pub(super) async fn prepare_non_atomic_reset(
         &self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         force: bool,
     ) -> Result<()> {
         let configuration = self.configuration.clone();

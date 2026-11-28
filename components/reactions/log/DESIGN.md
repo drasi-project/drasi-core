@@ -126,7 +126,7 @@ can still abort it.
 ## Management
 
 The factory plans updates (`Factory::update_planner`) and the live object
-exports `NativeManagement`. Supported modes are `InPlace` and `Recreate`.
+exports `PluginManagement`. Supported modes are `InPlace` and `Recreate`.
 
 | Change | Boundary |
 |---|---|

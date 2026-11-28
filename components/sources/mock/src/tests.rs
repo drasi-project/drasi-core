@@ -18,7 +18,7 @@ use drasi_plugin_sdk::testing::{
 };
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, BootstrapFactory, BootstrapSession, ControlMessage, ControlNotification,
-    NativeBootstrapProvider, NativeComponent, NativeControlHandler, NativeSource, ServedSource,
+    PluginBootstrapProvider, PluginComponent, PluginControlHandler, PluginSource, ServedSource,
 };
 use futures::TryStreamExt;
 use rand::{rngs::StdRng, SeedableRng};
@@ -680,7 +680,7 @@ async fn bootstrap(session: BootstrapSession) -> anyhow::Result<Vec<SourceChange
         activation_credentials_bound: false,
         update_directive: None,
     };
-    let NativeBootstrapProvider::Quiescent(provider) = factory.create(&request, &session, None)?
+    let PluginBootstrapProvider::Quiescent(provider) = factory.create(&request, &session, None)?
     else {
         anyhow::bail!("the declared completion is quiescent")
     };

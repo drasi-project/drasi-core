@@ -19,7 +19,7 @@ use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
     transformer::{self, Observations, Phase, StatefulTransformer, TransformerLogic},
     Component, ConfigDefinition, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, NativeProcessingContext, ServiceBindings,
+    FactoryMetadata, HostProcessingContext, ServiceBindings,
 };
 use serde::Deserialize;
 
@@ -60,7 +60,7 @@ impl TransformerLogic for MiddlewareLogic {
     type Prepared = Vec<SourceChange>;
     type Evaluation = Vec<SourceChange>;
 
-    async fn open(&self, _context: &Arc<NativeProcessingContext>) -> Result<Arc<()>> {
+    async fn open(&self, _context: &Arc<HostProcessingContext>) -> Result<Arc<()>> {
         Ok(Arc::new(()))
     }
 

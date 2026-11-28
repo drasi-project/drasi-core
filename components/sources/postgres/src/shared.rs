@@ -7,7 +7,7 @@ use drasi_contracts::{
     InputPositionComparator, InputPositionPolicy, SourceProgressKey, SourceProgressSnapshot,
     StreamId,
 };
-use drasi_plugin_sdk::NativeConsumerProgress;
+use drasi_plugin_sdk::HostConsumerProgress;
 use drasi_postgres_common::replication::rows::{
     compare_row_positions, minimum_row_checkpoint, row_checkpoint, row_position, RowPosition,
     RowProgressMinimum,
@@ -119,7 +119,7 @@ pub(crate) struct SharedBinding {
     pub policy: Arc<InputPositionPolicy>,
     pub counters: Arc<SharedCounters>,
     pub mode: SharedMode,
-    _native_progress: Option<NativeConsumerProgress>,
+    _native_progress: Option<HostConsumerProgress>,
     history: Arc<Mutex<Option<SharedHistory>>>,
 }
 
@@ -141,7 +141,7 @@ impl SharedBinding {
         Self::with_mode(source, reader, consumers, SharedMode::Transactions)
     }
 
-    pub fn transactions(source: &ComponentId, progress: NativeConsumerProgress) -> Result<Self> {
+    pub fn transactions(source: &ComponentId, progress: HostConsumerProgress) -> Result<Self> {
         let mut binding = Self::with_mode(
             source,
             progress.reader(),

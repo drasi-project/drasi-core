@@ -20,7 +20,7 @@ use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, transformer, Capabilities, Component, ConfigDetails, ConfigSchema,
     ConfigType, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    NativeProcessing, PluginDefinition, ServiceBindings, UpdateRequest,
+    HostProcessing, PluginDefinition, ServiceBindings, UpdateRequest,
 };
 use drasi_query_common::{query_builder, ContinuousQueryDefinition, QueryExecutionSettingsExt};
 
@@ -308,7 +308,7 @@ fn query_configuration(
 fn create_query(
     request: &CreateRequest,
     metadata: FactoryMetadata,
-    processing: NativeProcessing,
+    processing: HostProcessing,
     middleware: Arc<MiddlewareTypeRegistry>,
 ) -> anyhow::Result<CreatedComponent> {
     transformer::validate_reconstruction(request)?;

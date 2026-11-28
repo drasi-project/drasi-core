@@ -187,9 +187,9 @@ impl Drop for Provider {
 }
 
 #[derive(Clone)]
-pub struct NativeConsumerProgress(Arc<Provider>);
+pub struct HostConsumerProgress(Arc<Provider>);
 
-impl NativeConsumerProgress {
+impl HostConsumerProgress {
     /// # Safety
     /// The producer must obey consumer-progress-v1 and remain callable until
     /// release. The table is borrowed for this call; its context is retained.

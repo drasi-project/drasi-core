@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::NativeComponent as ComputationComponent;
-use crate::{abi, transport::Failure, wire, Component, NativeTransactionContext};
+use crate::PluginComponent as ComputationComponent;
+use crate::{abi, transport::Failure, wire, Component, HostTransactionContext};
 use async_trait::async_trait;
 use drasi_contracts::{
     BinaryEnvelopeCodec, DeliveryBatch, DeliveryBatchIdentity, DeliveryGuarantee, DeliveryHandler,
@@ -48,17 +48,17 @@ pub struct FactoryConsumer {
     pub mode: Option<ConsumerMode>,
 }
 
-pub trait NativeConsumer: ComputationComponent + DeliveryHandler {}
-impl<T: ComputationComponent + DeliveryHandler> NativeConsumer for T {}
+pub trait PluginConsumer: ComputationComponent + DeliveryHandler {}
+impl<T: ComputationComponent + DeliveryHandler> PluginConsumer for T {}
 
 /// Only the borrowed host context may hold commit-sensitive business state.
 /// No independent writes, external effects, workers or commit operation.
 #[async_trait]
-pub trait NativeTransactionalConsumer: ComputationComponent {
+pub trait PluginTransactionalConsumer: ComputationComponent {
     async fn handle(
         &self,
         item: DeliveryItem<'_>,
-        context: &NativeTransactionContext<'_>,
+        context: &HostTransactionContext<'_>,
     ) -> anyhow::Result<()>;
 }
 
@@ -249,7 +249,7 @@ impl ConsumerState {
         &self,
         component: &mut Component,
         input: &[u8],
-        context: Option<&NativeTransactionContext<'_>>,
+        context: Option<&HostTransactionContext<'_>>,
     ) -> Result<Vec<u8>, Failure> {
         let request: HandleOperation = wire::decode(input).map_err(Failure::from)?;
         let batch = {

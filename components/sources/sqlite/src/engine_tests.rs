@@ -16,7 +16,7 @@ use drasi_contracts::{
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::{
     lifecycle::{StartContext, StopContext},
-    NativeComponent, NativeSource,
+    PluginComponent, PluginSource,
 };
 use drasi_sqlite_common::native::journal;
 use std::{

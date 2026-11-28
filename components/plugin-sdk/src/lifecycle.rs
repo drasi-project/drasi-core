@@ -3,7 +3,7 @@
 
 //! Native lifecycle contexts and authoring helpers.
 //!
-//! Every [`crate::NativeComponent`] implements six required hooks: Initialize,
+//! Every [`crate::PluginComponent`] implements six required hooks: Initialize,
 //! Start, Pause, Resume, Stop and Dispose. Each receives a typed context with
 //! the operation identity, deadline and cancellation token. The exporter
 //! rejects invalid sequences before plugin code runs.
@@ -41,14 +41,14 @@ macro_rules! scoped_context {
     };
 }
 
-/// Context for [`crate::NativeComponent::initialize`].
+/// Context for [`crate::PluginComponent::initialize`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct InitializeContext {
     scope: OperationScope,
 }
 
-/// Context for [`crate::NativeComponent::start`].
+/// Context for [`crate::PluginComponent::start`].
 #[non_exhaustive]
 pub struct StartContext {
     scope: OperationScope,
@@ -58,21 +58,21 @@ pub struct StartContext {
     state_subscribers: bool,
 }
 
-/// Context for [`crate::NativeComponent::pause`].
+/// Context for [`crate::PluginComponent::pause`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PauseContext {
     scope: OperationScope,
 }
 
-/// Context for [`crate::NativeComponent::resume`].
+/// Context for [`crate::PluginComponent::resume`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ResumeContext {
     scope: OperationScope,
 }
 
-/// Context for [`crate::NativeComponent::stop`].
+/// Context for [`crate::PluginComponent::stop`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct StopContext {
@@ -80,7 +80,7 @@ pub struct StopContext {
     mode: StopMode,
 }
 
-/// Context for [`crate::NativeComponent::dispose`].
+/// Context for [`crate::PluginComponent::dispose`].
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct DisposeContext {
@@ -91,7 +91,7 @@ pub struct DisposeContext {
     credentials: Option<ActivationCredentials>,
 }
 
-/// Context for [`crate::NativeManagement::apply`].
+/// Context for [`crate::PluginManagement::apply`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ApplyContext {
@@ -560,7 +560,7 @@ mod tests {
     struct Passive(drasi_contracts::ComponentDescriptor);
 
     #[async_trait::async_trait]
-    impl crate::NativeComponent for Passive {
+    impl crate::PluginComponent for Passive {
         fn descriptor(&self) -> &drasi_contracts::ComponentDescriptor {
             &self.0
         }
@@ -573,7 +573,7 @@ mod tests {
     #[allow(dead_code)]
     fn passive_lifecycle_implements_the_trait(
         component: Passive,
-    ) -> Box<dyn crate::NativeComponent> {
+    ) -> Box<dyn crate::PluginComponent> {
         Box::new(component)
     }
 

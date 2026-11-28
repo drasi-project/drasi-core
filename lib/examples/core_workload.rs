@@ -433,13 +433,13 @@ async fn ordinary(options: &Options) -> Result<Value> {
     Ok(measured)
 }
 
-struct NativeSource {
+struct PluginSource {
     descriptor: ComponentDescriptor,
     receiver: mpsc::Receiver<SourceChange>,
     sequence: u64,
 }
 
-struct NativeSink {
+struct PluginSink {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<QueryOutput>,
 }
@@ -458,11 +458,11 @@ macro_rules! component {
         }
     };
 }
-component!(NativeSource);
-component!(NativeSink);
+component!(PluginSource);
+component!(PluginSink);
 
 #[async_trait]
-impl EnvelopeSource for NativeSource {
+impl EnvelopeSource for PluginSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);
@@ -482,7 +482,7 @@ impl EnvelopeSource for NativeSource {
 }
 
 #[async_trait]
-impl EnvelopeSink for NativeSink {
+impl EnvelopeSink for PluginSink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Accepted
     }
@@ -570,7 +570,7 @@ async fn native(options: &Options) -> Result<Value> {
     let mut builder = ComputationGraph::builder("core-workload")
         .source(
             ComponentName::try_new("input")?,
-            Box::new(NativeSource {
+            Box::new(PluginSource {
                 descriptor: descriptor(
                     "input",
                     "out",
@@ -620,7 +620,7 @@ async fn native(options: &Options) -> Result<Value> {
             .component(ComponentName::try_new(id.as_str())?, query, factory.clone())
             .sink(
                 ComponentName::try_new(sink.as_str())?,
-                Box::new(NativeSink {
+                Box::new(PluginSink {
                     descriptor: descriptor(
                         &sink,
                         "in",

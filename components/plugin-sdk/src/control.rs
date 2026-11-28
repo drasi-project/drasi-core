@@ -56,7 +56,7 @@ pub struct SendControl {
 /// Shared handler polled independently of the component's mutable data call.
 /// Generation/neighbor validation remains exclusively host-owned.
 #[async_trait]
-pub trait NativeControlHandler: Send + Sync {
+pub trait PluginControlHandler: Send + Sync {
     async fn on_message(
         &self,
         message: ControlMessage,

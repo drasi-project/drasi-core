@@ -181,7 +181,7 @@ impl Handler {
     }
 }
 #[async_trait]
-impl sdk::NativeComponent for Handler {
+impl sdk::PluginComponent for Handler {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -288,11 +288,11 @@ impl DeliveryHandler for Handler {
     }
 }
 #[async_trait]
-impl sdk::NativeTransactionalConsumer for Handler {
+impl sdk::PluginTransactionalConsumer for Handler {
     async fn handle(
         &self,
         item: DeliveryItem<'_>,
-        context: &sdk::NativeTransactionContext<'_>,
+        context: &sdk::HostTransactionContext<'_>,
     ) -> anyhow::Result<()> {
         let count = match context.get("count").await? {
             None => 0,

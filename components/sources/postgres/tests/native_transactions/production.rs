@@ -379,7 +379,7 @@ async fn postgres_pause_holds_output_and_outlasts_wal_sender_timeout() -> Result
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn postgres_schema_reader_describes_emitted_labels_and_types() -> Result<()> {
-    use drasi_plugin_sdk::NativeSource;
+    use drasi_plugin_sdk::PluginSource;
     let database = Database::new().await?;
     let progress = progress();
     let source = drasi_source_postgres::PostgresTransactionSource::new(

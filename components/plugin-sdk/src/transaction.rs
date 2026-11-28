@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::NativeTransformer as Transformer;
+use crate::PluginTransformer as Transformer;
 use crate::{
     abi,
     transport::{checked_table, take_status, Failure, OperationFuture},
@@ -23,7 +23,7 @@ pub trait TransactionalComponent: Transformer {
     async fn transform_in_transaction(
         &self,
         input: ChangeEnvelope,
-        context: &NativeTransactionContext<'_>,
+        context: &HostTransactionContext<'_>,
     ) -> anyhow::Result<ChangeEnvelope>;
 }
 
@@ -73,12 +73,12 @@ impl Drop for RetainedTransaction {
 /// A non-cloneable borrow, valid for one participant invocation. Host state is
 /// accessed by serialized RPCs polled inside the host's original transaction
 /// borrow. No Rust TransactionContext or task-local scope crosses the ABI.
-pub struct NativeTransactionContext<'a> {
+pub struct HostTransactionContext<'a> {
     step: &'a ComponentId,
     transaction: &'a RetainedTransaction,
     codec: &'a BinaryEnvelopeCodec,
 }
-impl<'a> NativeTransactionContext<'a> {
+impl<'a> HostTransactionContext<'a> {
     pub(crate) fn new(
         step: &'a ComponentId,
         transaction: &'a RetainedTransaction,
@@ -298,7 +298,7 @@ mod tests {
         let retained = unsafe { RetainedTransaction::new(&raw) }.unwrap();
         let codec = wire::codec(&[GraphChangeCodec::schema()]).unwrap();
         let step = ComponentId::try_new("5f6b6bd3-1794-4ba5-8fc4-a65f2e12dfbd").unwrap();
-        let context = NativeTransactionContext::new(&step, &retained, &codec);
+        let context = HostTransactionContext::new(&step, &retained, &codec);
         assert_eq!(context.step_id(), &step);
         assert_eq!(context.get("key").await.unwrap(), None);
         let value = ElementValue::List(vec![

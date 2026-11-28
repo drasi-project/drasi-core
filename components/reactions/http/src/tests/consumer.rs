@@ -12,7 +12,7 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_request, update_request};
-use drasi_plugin_sdk::{ApplyUpdateRequest, Component, ControlSender, Factory, NativeConsumer};
+use drasi_plugin_sdk::{ApplyUpdateRequest, Component, ControlSender, Factory, PluginConsumer};
 use serde_json::{json, Value};
 use std::num::NonZeroUsize;
 
@@ -38,7 +38,7 @@ fn mismatch(request: &Captured) -> Reply {
     }
 }
 
-fn consumer(configuration: Value) -> Result<Box<dyn NativeConsumer>> {
+fn consumer(configuration: Value) -> Result<Box<dyn PluginConsumer>> {
     let factory = HttpDeliveryFactory;
     let request = create_request(&factory, &ComponentId::try_new(CONSUMER_ID)?, configuration);
     match factory
@@ -54,7 +54,7 @@ fn consumer(configuration: Value) -> Result<Box<dyn NativeConsumer>> {
     }
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn NativeConsumer>> {
+async fn started(configuration: Value) -> Result<Box<dyn PluginConsumer>> {
     let mut consumer = consumer(configuration)?;
     consumer.initialize(&contexts::initialize()).await?;
     consumer.start(&mut contexts::start()).await?;

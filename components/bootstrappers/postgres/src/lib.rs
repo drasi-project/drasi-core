@@ -23,7 +23,7 @@ use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
-    NativeBootstrapProvider, NativeSourceProgress, PairedBootstrapFactory, PluginDefinition,
+    HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
 };
 use drasi_postgres_common::replication::coordination;
 use std::sync::Arc;
@@ -117,8 +117,8 @@ impl BootstrapFactory for StandalonePostgresBootstrapFactory {
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
-        progress: Option<NativeSourceProgress>,
-    ) -> Result<NativeBootstrapProvider> {
+        progress: Option<HostSourceProgress>,
+    ) -> Result<PluginBootstrapProvider> {
         anyhow::ensure!(
             progress.is_none(),
             "standalone PostgreSQL snapshots do not own source progress"
@@ -138,7 +138,7 @@ impl BootstrapFactory for StandalonePostgresBootstrapFactory {
             PostgresBootstrapProvider::new(served.source.clone(), served.stream.clone(), config)?
                 .with_labels(session.labels.clone());
         provider.query_scope = Some((scope, request.id.clone()));
-        Ok(NativeBootstrapProvider::Quiescent(Arc::new(provider)))
+        Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }
 

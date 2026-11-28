@@ -44,7 +44,7 @@ profiles are not supported.
                  ProjectionState (state.rs): insert or update, caps, TTL schedule
                                          │  one group at a time
                                          ▼
-                 Ingress::admit_all ── bounded volatile queue ─► NativeSource::next ─► graph
+                 Ingress::admit_all ── bounded volatile queue ─► PluginSource::next ─► graph
                                          ▲
                  TTL sweeper (1 s) ── Engine::sweep ── deletes for expired elements
 ```

@@ -19,7 +19,7 @@
 //! Clients using the session protocol must not register the source's own
 //! component UUID as their producer name.
 //!
-//! Both models admit with back-pressure ([`NativeAdmission::admit_wait`]): a
+//! Both models admit with back-pressure ([`HostAdmission::admit_wait`]): a
 //! momentarily full graph mailbox or journal makes the request wait, bounded
 //! by `timeoutMs`, instead of failing part-way through a batch.
 //!
@@ -39,7 +39,7 @@ use crate::ingress::{AdmitFailure, Ingress, IngressError, IngressErrorKind};
 use drasi_contracts::{AdmissionReceipt, ChangeEnvelope, GraphChangeCodec, ProducerSession};
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::{
-    component_state::StateMutation, AdmissionError, AdmissionErrorKind, NativeAdmission,
+    component_state::StateMutation, AdmissionError, AdmissionErrorKind, HostAdmission,
 };
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -126,7 +126,7 @@ fn requires_resync(kind: AdmissionErrorKind) -> bool {
 }
 
 impl Ingress {
-    pub fn admission_service(&self) -> Result<&NativeAdmission, AdmissionError> {
+    pub fn admission_service(&self) -> Result<&HostAdmission, AdmissionError> {
         self.durable().ok_or_else(|| AdmissionError {
             kind: AdmissionErrorKind::NotEnabled,
             message: "source has no durable admission binding".into(),
@@ -284,7 +284,7 @@ impl Ingress {
     /// therefore means it was definitely not admitted.
     async fn resolve_deadline(
         &self,
-        service: &NativeAdmission,
+        service: &HostAdmission,
         session: &ProducerSession,
         sequence: u64,
     ) -> Result<Option<AdmissionReceipt>, AdmissionError> {
@@ -315,7 +315,7 @@ impl Ingress {
     /// the number of leading events committed.
     pub(crate) async fn admit_implicit(
         &self,
-        service: &NativeAdmission,
+        service: &HostAdmission,
         changes: Vec<SourceChange>,
     ) -> Result<usize, AdmitFailure> {
         self.admit_implicit_events(
@@ -378,7 +378,7 @@ impl Ingress {
 
     async fn admit_implicit_events(
         &self,
-        service: &NativeAdmission,
+        service: &HostAdmission,
         events: Vec<ImplicitEvent>,
     ) -> Result<usize, AdmitFailure> {
         let _admission = self.enter_admission().await.map_err(AdmitFailure::before)?;
@@ -622,7 +622,7 @@ mod tests {
             describe: Some(describe),
         };
         let codec = Arc::new(wire::codec(&[GraphChangeCodec::schema()])?);
-        let admission = unsafe { NativeAdmission::from_borrowed(&table, codec) }
+        let admission = unsafe { HostAdmission::from_borrowed(&table, codec) }
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let config = IngressConfig {
             stream: drasi_contracts::StreamId::try_new("test")?,

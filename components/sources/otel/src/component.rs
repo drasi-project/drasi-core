@@ -19,8 +19,8 @@ use drasi_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, ComponentStateService, NativeAdmission, NativeComponent, NativeManagement,
-    NativeSource, Scope, UpdateRequest,
+    ApplyUpdateRequest, ComponentStateService, HostAdmission, PluginComponent, PluginManagement,
+    PluginSource, Scope, UpdateRequest,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::net::TcpListener;
@@ -41,7 +41,7 @@ impl OtelSource {
         descriptor: ComponentDescriptor,
         config: OtelSourceConfig,
         scope: Option<&Scope>,
-        admission: Option<NativeAdmission>,
+        admission: Option<HostAdmission>,
         state: Option<ComponentStateService>,
     ) -> Result<Self> {
         config.validate_exposure()?;
@@ -180,14 +180,14 @@ struct ServeOptions {
 }
 
 #[async_trait]
-impl NativeComponent for OtelSource {
+impl PluginComponent for OtelSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.runtime.descriptor
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     /// Configuration was fully validated at construction (secrets arrive
@@ -311,7 +311,7 @@ impl OtelSource {
 }
 
 #[async_trait]
-impl NativeManagement for OtelSource {
+impl PluginManagement for OtelSource {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -363,7 +363,7 @@ impl NativeManagement for OtelSource {
 }
 
 #[async_trait]
-impl NativeSource for OtelSource {
+impl PluginSource for OtelSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         self.runtime.next().await
     }

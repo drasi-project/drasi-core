@@ -91,13 +91,13 @@ A paired family has three parts:
   `PairedBootstrapFactory::new(implementation, protocol)`, which takes no
   configuration and opens the provider from the paired source.
 
-The source's coordinator (`NativeSourceBootstrapCoordinator`) constructs the
+The source's coordinator (`PluginSourceBootstrapCoordinator`) constructs the
 source and opens each query's provider from the same creation request, so the
 provider uses the source's identity, stream, connection settings, table
 selection, keys, slot or barrier names and retention. Nothing the source owns
 is repeated in the provider's configuration. The coordinator connects with the
 source's current activation credentials (sessions are relayed only while the
-source is active). `NativeSourceBootstrapCoordinator::protocol` must equal the
+source is active). `PluginSourceBootstrapCoordinator::protocol` must equal the
 protocol the source declares; the Host refuses the source otherwise. The
 paired provider receives a typed `SourceBootstrapMetadata` (source,
 protocol, query, labels), never the source's configuration or

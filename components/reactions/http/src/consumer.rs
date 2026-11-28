@@ -26,7 +26,7 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
     UpdateBoundary,
 };
-use drasi_plugin_sdk::{ApplyUpdateRequest, NativeComponent, NativeManagement, UpdateRequest};
+use drasi_plugin_sdk::{ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{num::NonZeroUsize, time::Duration};
@@ -230,14 +230,14 @@ impl HttpDeliveryConsumer {
 }
 
 #[async_trait]
-impl NativeComponent for HttpDeliveryConsumer {
+impl PluginComponent for HttpDeliveryConsumer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> Result<Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
@@ -278,7 +278,7 @@ impl NativeComponent for HttpDeliveryConsumer {
 }
 
 #[async_trait]
-impl NativeManagement for HttpDeliveryConsumer {
+impl PluginManagement for HttpDeliveryConsumer {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }

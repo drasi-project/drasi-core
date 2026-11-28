@@ -41,7 +41,7 @@ mod tests {
     use std::mem::size_of;
 
     #[test]
-    fn consumer_extension_preserves_frozen_native_tables() {
+    fn consumer_extension_preserves_frozen_tables() {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginConsumerV1>(), 24 + 3 * pointer);
         assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);

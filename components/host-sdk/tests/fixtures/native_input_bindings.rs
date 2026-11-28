@@ -152,7 +152,7 @@ impl Transformer {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Transformer {
+impl sdk::PluginComponent for Transformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -206,13 +206,13 @@ impl sdk::NativeComponent for Transformer {
     ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
-    fn input_bindings(&mut self) -> Option<&mut dyn sdk::NativeInputBindings> {
+    fn input_bindings(&mut self) -> Option<&mut dyn sdk::PluginInputBindings> {
         Some(self)
     }
 }
 
 #[async_trait]
-impl sdk::NativeInputBindings for Transformer {
+impl sdk::PluginInputBindings for Transformer {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         self.bindings = Some(bindings.to_vec());
         Ok(())
@@ -220,7 +220,7 @@ impl sdk::NativeInputBindings for Transformer {
 }
 
 #[async_trait]
-impl sdk::NativeTransformer for Transformer {
+impl sdk::PluginTransformer for Transformer {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let observation = serde_json::json!({
             "stream": input.envelope.system().stream().as_str(),
@@ -250,7 +250,7 @@ impl sdk::TransactionalComponent for Transformer {
     async fn transform_in_transaction(
         &self,
         input: ChangeEnvelope,
-        _: &sdk::NativeTransactionContext<'_>,
+        _: &sdk::HostTransactionContext<'_>,
     ) -> anyhow::Result<ChangeEnvelope> {
         Ok(input)
     }
@@ -343,7 +343,7 @@ struct Consumer {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Consumer {
+impl sdk::PluginComponent for Consumer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -394,13 +394,13 @@ impl sdk::NativeComponent for Consumer {
     ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
-    fn input_bindings(&mut self) -> Option<&mut dyn sdk::NativeInputBindings> {
+    fn input_bindings(&mut self) -> Option<&mut dyn sdk::PluginInputBindings> {
         Some(self)
     }
 }
 
 #[async_trait]
-impl sdk::NativeInputBindings for Consumer {
+impl sdk::PluginInputBindings for Consumer {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> anyhow::Result<()> {
         std::fs::write(&self.observations, serde_json::to_vec(bindings)?)?;
         self.bound = true;

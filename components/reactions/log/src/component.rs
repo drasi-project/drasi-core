@@ -17,7 +17,7 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeSink, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSink, UpdateRequest,
 };
 
 /// Everything derived from the configuration that `handle` reads. Replaced
@@ -167,7 +167,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for LogSink {
+impl PluginComponent for LogSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -176,7 +176,7 @@ impl NativeComponent for LogSink {
         Ok(serde_json::to_value(&self.live.config)?)
     }
 
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
 
@@ -236,7 +236,7 @@ impl NativeComponent for LogSink {
 }
 
 #[async_trait]
-impl NativeManagement for LogSink {
+impl PluginManagement for LogSink {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         let assessment = assess(request)?;
         // The live bound outputs are the facts an in-place update relies on.
@@ -303,7 +303,7 @@ impl NativeManagement for LogSink {
 }
 
 #[async_trait]
-impl NativeSink for LogSink {
+impl PluginSink for LogSink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

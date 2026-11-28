@@ -18,7 +18,7 @@ use drasi_core::{
 };
 use drasi_plugin_sdk::{
     transformer::{BoundContext, ContextBinding, ContextGuard},
-    NativeProcessingContext,
+    HostProcessingContext,
 };
 use ordered_float::OrderedFloat;
 
@@ -27,7 +27,7 @@ fn binding_error(message: &'static str) -> IndexError {
 }
 
 #[derive(Default)]
-pub(crate) struct Indexes(ContextBinding<NativeProcessingContext>, AtomicBool);
+pub(crate) struct Indexes(ContextBinding<HostProcessingContext>, AtomicBool);
 
 impl Indexes {
     pub(crate) fn take_future_changes(&self) -> bool {
@@ -36,13 +36,13 @@ impl Indexes {
 
     pub(crate) fn bind(
         &self,
-        context: Arc<NativeProcessingContext>,
-    ) -> Result<ContextGuard<NativeProcessingContext>, IndexError> {
+        context: Arc<HostProcessingContext>,
+    ) -> Result<ContextGuard<HostProcessingContext>, IndexError> {
         self.0.bind(context)
     }
 }
 
-fn slot_stream(context: Weak<BoundContext<NativeProcessingContext>>, stream: u64) -> ElementStream {
+fn slot_stream(context: Weak<BoundContext<HostProcessingContext>>, stream: u64) -> ElementStream {
     Box::pin(async_stream::try_stream! {
         loop {
             // A lazy stream belongs to the operation that opened it, never a later binding.

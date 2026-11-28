@@ -250,7 +250,7 @@ impl HandledBranchTransport for Client {
             )
         };
         match status {
-            abi::status::OK => Ok(HandledBranchContext::Tracked(Arc::new(NativeLease {
+            abi::status::OK => Ok(HandledBranchContext::Tracked(Arc::new(TimingLease {
                 host: self.host.clone(),
                 token: HandledBranchToken {
                     owner: acquired.owner,
@@ -276,24 +276,24 @@ impl HandledBranchTransport for Client {
     }
 }
 
-struct NativeLease {
+struct TimingLease {
     host: Arc<HostLease>,
     token: HandledBranchToken,
 }
-impl std::fmt::Debug for NativeLease {
+impl std::fmt::Debug for TimingLease {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_tuple("NativeTimingLease")
+            .debug_tuple("TimingLease")
             .field(&self.token)
             .finish()
     }
 }
-impl HandledBranchLease for NativeLease {
+impl HandledBranchLease for TimingLease {
     fn token(&self) -> HandledBranchToken {
         self.token
     }
 }
-impl Drop for NativeLease {
+impl Drop for TimingLease {
     fn drop(&mut self) {
         let status = unsafe {
             self.host.0.release.expect("validated")(self.host.0.context, to_abi(self.token))

@@ -14,7 +14,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use drasi_lib::DrasiLib;
-use drasi_plugin_sdk::{NativeComponent, NativeSink, NativeSource};
+use drasi_plugin_sdk::{PluginComponent, PluginSink, PluginSource};
 use tokio::sync::mpsc;
 
 struct Capture {

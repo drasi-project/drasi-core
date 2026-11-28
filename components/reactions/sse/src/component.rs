@@ -33,8 +33,8 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
-    Factory, FactoryMetadata, NativeComponent, NativeManagement, NativeOutputSnapshot,
-    NativeOutputSnapshots, NativeSink, UpdateRequest,
+    Factory, FactoryMetadata, HostOutputSnapshot, HostOutputSnapshots, PluginComponent,
+    PluginManagement, PluginSink, UpdateRequest,
 };
 use serde_json::{json, Value};
 use std::{
@@ -294,7 +294,7 @@ pub(crate) struct Activation {
     read_cancel: std::sync::Mutex<CancellationToken>,
     subscribers: Arc<AtomicUsize>,
     outputs: Arc<SinkOutputs>,
-    snapshots: Option<NativeOutputSnapshots>,
+    snapshots: Option<HostOutputSnapshots>,
 }
 
 impl Activation {
@@ -345,7 +345,7 @@ pub(crate) struct SseSink {
     outputs: SinkOutputs,
     renderer: SseRenderer,
     settings: Arc<Live<Settings>>,
-    snapshots: Option<NativeOutputSnapshots>,
+    snapshots: Option<HostOutputSnapshots>,
     pub(crate) running: Option<Running>,
 }
 
@@ -354,7 +354,7 @@ impl SseSink {
         descriptor: ComponentDescriptor,
         config: SseSinkConfig,
         outputs: SinkOutputs,
-        snapshots: Option<NativeOutputSnapshots>,
+        snapshots: Option<HostOutputSnapshots>,
     ) -> Result<Self> {
         Ok(Self {
             descriptor,
@@ -388,14 +388,14 @@ async fn sleep_until(deadline: Option<Instant>) {
 }
 
 #[async_trait]
-impl NativeComponent for SseSink {
+impl PluginComponent for SseSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> Result<Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     /// Templates, routes, tokens and TLS material are validated at
@@ -578,7 +578,7 @@ impl NativeComponent for SseSink {
 }
 
 #[async_trait]
-impl NativeManagement for SseSink {
+impl PluginManagement for SseSink {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         config::assess(request)
     }
@@ -638,7 +638,7 @@ impl NativeManagement for SseSink {
 }
 
 #[async_trait]
-impl NativeSink for SseSink {
+impl PluginSink for SseSink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Accepted
     }
@@ -1137,7 +1137,7 @@ async fn snapshot_response(activation: &Activation, alias: String) -> Response {
 /// Pause or Stop ends the body with an error, so the client sees a truncated
 /// response rather than a falsely complete one.
 fn snapshot_body(
-    snapshot: NativeOutputSnapshot,
+    snapshot: HostOutputSnapshot,
     cancel: CancellationToken,
     guard: tokio::sync::OwnedRwLockReadGuard<()>,
 ) -> impl futures_util::Stream<Item = std::result::Result<String, std::io::Error>> + Send {

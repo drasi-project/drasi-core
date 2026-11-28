@@ -7,7 +7,7 @@ use super::*;
 use drasi_contracts::{ComponentId, InputBinding, OutputEndpoint, PortId, StreamId};
 use drasi_plugin_sdk::{
     lifecycle::UpdateBoundary, testing::SinkConformance, ActivationCredentials, ExportedPlugin,
-    NativeComponent, Scope,
+    PluginComponent, Scope,
 };
 use drasi_reaction_common::OperationType;
 use serde_json::{json, Value};
@@ -53,7 +53,7 @@ fn request(configuration: Value) -> CreateRequest {
     }
 }
 
-fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::NativeConsumer>> {
+fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::PluginConsumer>> {
     match MySqlStoredProcFactory
         .create(
             request,

@@ -353,7 +353,7 @@ struct Node {
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Node {
+impl sdk::PluginComponent for Node {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -383,7 +383,7 @@ impl sdk::NativeComponent for Node {
 }
 
 #[async_trait]
-impl sdk::NativeSource for Node {
+impl sdk::PluginSource for Node {
     /// Never produces: pending data work must not delay output reads.
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
@@ -391,7 +391,7 @@ impl sdk::NativeSource for Node {
 }
 
 #[async_trait]
-impl sdk::NativeTransformer for Node {
+impl sdk::PluginTransformer for Node {
     async fn transform(&mut self, _input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         Ok(Vec::new())
     }

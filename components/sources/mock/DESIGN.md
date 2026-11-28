@@ -18,8 +18,8 @@ It is not a persistent or replayable source.
 
 ## Architecture
 
-The source implements `NativeComponent`, `NativeSource` and
-`NativeManagement`. It owns no workers: the Host pulls `next`, and each call
+The source implements `PluginComponent`, `PluginSource` and
+`PluginManagement`. It owns no workers: the Host pulls `next`, and each call
 returns one change. A queue holds the changes of the current tick; `next`
 returns the oldest queued change, otherwise an injected change, otherwise it
 waits for the next tick of a `tokio::time::interval` (missed ticks are
@@ -66,7 +66,7 @@ updates a sensor, deletes `mesh_chord_0` and inserts `mesh_chord_1`.
 
 ## Schema
 
-`NativeSource::source_schema_reader` returns the fixed schema of the data
+`PluginSource::source_schema_reader` returns the fixed schema of the data
 type (no I/O): one node label with the properties above, plus the
 `CONNECTED_TO` relation (`SensorReading → SensorReading`, `strength`) when
 `mesh` is set. The Host serves schema reads while the source is active.

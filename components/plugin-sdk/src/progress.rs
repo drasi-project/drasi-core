@@ -223,9 +223,9 @@ impl Drop for Provider {
 }
 
 #[derive(Clone)]
-pub struct NativeSourceProgress(Arc<Provider>);
+pub struct HostSourceProgress(Arc<Provider>);
 
-impl NativeSourceProgress {
+impl HostSourceProgress {
     /// # Safety
     /// The producer must obey recovery-v1 and remain callable until release.
     pub unsafe fn from_borrowed(raw: *const SourceProgressV1) -> anyhow::Result<Self> {
@@ -556,9 +556,9 @@ mod tests {
             };
             let mut invalid = table;
             invalid.retain = None;
-            assert!(unsafe { NativeSourceProgress::from_borrowed(&invalid) }.is_err());
+            assert!(unsafe { HostSourceProgress::from_borrowed(&invalid) }.is_err());
             assert_eq!(Arc::strong_count(&owner), 1);
-            let progress = unsafe { NativeSourceProgress::from_borrowed(&table)? };
+            let progress = unsafe { HostSourceProgress::from_borrowed(&table)? };
             assert_eq!(Arc::strong_count(&owner), 2);
             assert!(progress.reader().snapshot()?.ready);
             let subscription = progress.reader().subscribe();

@@ -24,7 +24,7 @@ use super::{
     },
     logical_sequence, Phase, Rows, TransformerLogic,
 };
-use crate::NativeProcessing;
+use crate::HostProcessing;
 
 // Keep scan calls out of the installation transaction. A larger rebuild needs
 // a storage-backed staging generation, not an unbounded Vec or a partial install.
@@ -99,7 +99,7 @@ impl<L: TransformerLogic> Engine<L> {
 
     pub(super) async fn complete_or_rebuild(
         &mut self,
-        processing: &NativeProcessing,
+        processing: &HostProcessing,
         completion: BootstrapCompletion,
     ) -> Result<()> {
         let Some(rebuild) = self.rebuild.take() else {

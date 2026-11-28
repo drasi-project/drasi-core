@@ -9,7 +9,7 @@ use super::*;
 use crate::lifecycle_ctx;
 use drasi_plugin_sdk::{
     lifecycle::{DisposeContext, DisposeReason, StartContext, StateIntent},
-    ActivationCredentials, NativeComponent as _, NativeSource as _,
+    ActivationCredentials, PluginComponent as _, PluginSource as _,
 };
 use drasi_postgres_common::replication::{rows::RowPosition, PostgresCdcError};
 use drasi_source_postgres::PostgresTransactionSource as PluginSource;

@@ -19,7 +19,7 @@ use drasi_lib::computation::v1::{
     SourceProgressReader, StartContext, StopContext, StreamId,
 };
 use drasi_plugin_sdk::{
-    lifecycle as native_lifecycle, DurableBootstrapProvider, NativeComponent, NativeSource,
+    lifecycle as native_lifecycle, DurableBootstrapProvider, PluginComponent, PluginSource,
 };
 use drasi_source_postgres::{
     config::Mode, PostgresTransactionConfig,

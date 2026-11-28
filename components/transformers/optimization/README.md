@@ -32,7 +32,7 @@ The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
   - `Pause` stops launching solves and stops publication; `Resume` catches up.
   - `Stop` abandons in-flight work; drain behaves like abort.
   - `Dispose` with erase clears everything.
-- **Management.** Model updates are planned through `NativeManagement`.
+- **Management.** Model updates are planned through `PluginManagement`.
   - Changing `stream` needs a `Replace` boundary.
   - Every other change is applied in place at a `Pause` boundary.
   - An applied update abandons the running solve and forces a fresh solve.

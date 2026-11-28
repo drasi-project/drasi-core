@@ -14,7 +14,7 @@ use drasi_plugin_sdk::lifecycle::{
 use drasi_plugin_sdk::testing::{
     contexts, create_sink, update_request, SinkConformance, SinkProbe,
 };
-use drasi_plugin_sdk::NativeSink;
+use drasi_plugin_sdk::PluginSink;
 use proto::reaction::{
     self, change_service_server::ChangeService, change_service_server::ChangeServiceServer,
 };
@@ -247,7 +247,7 @@ fn with(mut value: Value, extra: Value) -> Value {
     value
 }
 
-fn sink(configuration: Value) -> Result<Box<dyn NativeSink>> {
+fn sink(configuration: Value) -> Result<Box<dyn PluginSink>> {
     create_sink(
         &GrpcSinkFactory,
         &ComponentId::try_new(ID)?,
@@ -256,7 +256,7 @@ fn sink(configuration: Value) -> Result<Box<dyn NativeSink>> {
     )
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn NativeSink>> {
+async fn started(configuration: Value) -> Result<Box<dyn PluginSink>> {
     let mut sink = sink(configuration)?;
     sink.initialize(&contexts::initialize()).await?;
     sink.start(&mut contexts::start()).await?;

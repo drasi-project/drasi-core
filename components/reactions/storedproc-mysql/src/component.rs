@@ -18,7 +18,7 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, NativeComponent, NativeManagement, UpdateRequest,
+    ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest,
 };
 
 /// The native MySQL stored-procedure consumer (`ConsumerMode::External`).
@@ -80,14 +80,14 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeComponent for MySqlStoredProcSink {
+impl PluginComponent for MySqlStoredProcSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         self.runtime.descriptor()
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         self.runtime.configuration()
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     /// Templates, routes and the cursor table name were validated and
@@ -152,7 +152,7 @@ fn pair(credentials: ActivationCredentials) -> Result<(String, String)> {
 }
 
 #[async_trait]
-impl NativeManagement for MySqlStoredProcSink {
+impl PluginManagement for MySqlStoredProcSink {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         if !self.credentials_bound {
             MySqlStoredProcConfig::parse(request.proposed.configuration.clone())?;

@@ -14,7 +14,7 @@ use drasi_core_types::models::{
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleErrorKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_sink, SinkConformance, SinkProbe};
-use drasi_plugin_sdk::{ExportedPlugin, NativeComponent, NativeSink};
+use drasi_plugin_sdk::{ExportedPlugin, PluginComponent, PluginSink};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
 
@@ -486,7 +486,7 @@ async fn apply_refuses_a_stale_or_unpaused_update() -> Result<()> {
     );
     request.current.inputs = inputs();
     request.proposed.inputs = inputs();
-    let assessment = NativeManagement::assess(&sink, &request)?;
+    let assessment = PluginManagement::assess(&sink, &request)?;
     let update = ApplyUpdateRequest {
         operation_id: "op".into(),
         request: request.clone(),
@@ -517,7 +517,7 @@ async fn apply_refuses_a_stale_or_unpaused_update() -> Result<()> {
     Ok(())
 }
 
-use drasi_plugin_sdk::NativeManagement;
+use drasi_plugin_sdk::PluginManagement;
 
 // ------------------------------------------------- templates (legacy ports)
 

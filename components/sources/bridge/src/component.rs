@@ -19,7 +19,7 @@ use drasi_plugin_sdk::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
         ResumeContext, StartContext, StopContext,
     },
-    NativeAdmission, NativeComponent, NativeSource,
+    HostAdmission, PluginComponent, PluginSource,
 };
 use futures_util::FutureExt;
 use tokio::{
@@ -40,7 +40,7 @@ pub struct BridgeSource {
     config: BridgeConfig,
     graph_id: String,
     descriptor: ComponentDescriptor,
-    admission: Option<NativeAdmission>,
+    admission: Option<HostAdmission>,
     observations: Arc<Observations>,
     runtime: Option<Runtime>,
 }
@@ -49,7 +49,7 @@ impl BridgeSource {
     pub fn new(
         config: BridgeConfig,
         graph_id: String,
-        admission: Option<NativeAdmission>,
+        admission: Option<HostAdmission>,
     ) -> anyhow::Result<Self> {
         config.validate_role(ComponentRole::Source)?;
         let descriptor = config.descriptor(ComponentRole::Source)?;
@@ -118,7 +118,7 @@ impl BridgeSource {
 }
 
 #[async_trait]
-impl NativeComponent for BridgeSource {
+impl PluginComponent for BridgeSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -286,7 +286,7 @@ impl NativeComponent for BridgeSource {
 }
 
 #[async_trait]
-impl NativeSource for BridgeSource {
+impl PluginSource for BridgeSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let runtime = self
             .runtime

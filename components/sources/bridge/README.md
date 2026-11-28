@@ -2,7 +2,7 @@
 
 `drasi-source-bridge` is the plugin exporting the `drasi.bridge/source`
 factory (implementation `"1"`, configuration `1`) and its `BridgeSource`
-(`NativeSource`). It emits the standard graph schema on `out`.
+(`PluginSource`). It emits the standard graph schema on `out`.
 
 Link it statically through the host SDK, or load the library built with the
 `dynamic-plugin` feature (`libdrasi_source_bridge`):

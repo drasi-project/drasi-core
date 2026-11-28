@@ -81,9 +81,9 @@ pub struct InputProgressDecision {
 /// The service is not yet the complete indexed-state or durable-output
 /// contract required by query plugins.
 #[derive(Clone)]
-pub struct NativeProcessing(Arc<RetainedProcessing>);
+pub struct HostProcessing(Arc<RetainedProcessing>);
 
-impl NativeProcessing {
+impl HostProcessing {
     /// # Safety
     /// The table must obey the processing ABI and remain callable until released.
     pub unsafe fn from_borrowed(raw: *const ProcessingV1) -> Result<Self, Failure> {
@@ -119,8 +119,8 @@ impl NativeProcessing {
 
     /// Read-only scheduled-work observation, only when this factory negotiated
     /// the versioned scheduling extension. Mutations use the processing context.
-    pub fn scheduling(&self) -> Option<crate::NativeScheduling> {
-        self.0 .1.map(|_| crate::NativeScheduling(self.clone()))
+    pub fn scheduling(&self) -> Option<crate::HostScheduling> {
+        self.0 .1.map(|_| crate::HostScheduling(self.clone()))
     }
 
     pub(crate) async fn observe_schedule<T: DeserializeOwned>(
@@ -147,7 +147,7 @@ impl NativeProcessing {
     /// writes. State handles are revoked before this call completes.
     pub async fn run<F, Fut, T>(&self, work: F) -> anyhow::Result<T>
     where
-        F: FnOnce(NativeProcessingContext) -> Fut + Send + 'static,
+        F: FnOnce(HostProcessingContext) -> Fut + Send + 'static,
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
         T: Serialize + DeserializeOwned + Send + 'static,
     {
@@ -158,7 +158,7 @@ impl NativeProcessing {
     /// transaction. At most one retained output may be appended by this work.
     pub async fn run_output<F, Fut, T>(&self, work: F) -> anyhow::Result<T>
     where
-        F: FnOnce(NativeProcessingContext) -> Fut + Send + 'static,
+        F: FnOnce(HostProcessingContext) -> Fut + Send + 'static,
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
         T: Serialize + DeserializeOwned + Send + 'static,
     {
@@ -170,7 +170,7 @@ impl NativeProcessing {
     /// resume_input_progress; intervening metadata/evaluation work is rejected.
     pub async fn run_deferred_progress<F, Fut, T>(&self, work: F) -> anyhow::Result<T>
     where
-        F: FnOnce(NativeProcessingContext) -> Fut + Send + 'static,
+        F: FnOnce(HostProcessingContext) -> Fut + Send + 'static,
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
         T: Serialize + DeserializeOwned + Send + 'static,
     {
@@ -179,7 +179,7 @@ impl NativeProcessing {
 
     async fn run_kind<F, Fut, T>(&self, work: F, mode: u32) -> anyhow::Result<T>
     where
-        F: FnOnce(NativeProcessingContext) -> Fut + Send + 'static,
+        F: FnOnce(HostProcessingContext) -> Fut + Send + 'static,
         Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
         T: Serialize + DeserializeOwned + Send + 'static,
     {
@@ -226,10 +226,10 @@ impl NativeProcessing {
 }
 
 /// A revocable view of the active host session, not a transaction owner.
-pub struct NativeProcessingContext {
+pub struct HostProcessingContext {
     transaction: RetainedTransaction,
 }
-impl NativeProcessingContext {
+impl HostProcessingContext {
     /// Persist reset intent before any independently committed state is cleared.
     pub async fn begin_non_atomic_reset(
         &self,
@@ -767,7 +767,7 @@ unsafe extern "C" fn begin<F, Fut, T>(
     out: *mut abi::OperationHandle,
 ) -> abi::Status
 where
-    F: FnOnce(NativeProcessingContext) -> Fut + Send + 'static,
+    F: FnOnce(HostProcessingContext) -> Fut + Send + 'static,
     Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
     T: Serialize + DeserializeOwned + Send + 'static,
 {
@@ -787,7 +787,7 @@ where
         let future = scope
             .in_scope(|| {
                 scope.scope(async move {
-                    let result = work(NativeProcessingContext { transaction }).await?;
+                    let result = work(HostProcessingContext { transaction }).await?;
                     let bytes = wire::encode(&result)?;
                     let _: T = wire::decode(&bytes)?;
                     Ok(bytes)
@@ -830,7 +830,7 @@ mod tests {
             release: Some(release),
             run: Some(run),
         };
-        let plain = unsafe { NativeProcessing::from_borrowed(&base)? };
+        let plain = unsafe { HostProcessing::from_borrowed(&base)? };
         assert!(plain.scheduling().is_none());
         let mut extended = ScheduledProcessingV1 {
             processing: ProcessingV1 {
@@ -849,16 +849,16 @@ mod tests {
                 .is_err(),
             "an older host/SDK cannot reinterpret the extended table as base processing"
         );
-        let scheduled = unsafe { NativeProcessing::from_borrowed(&extended.processing)? };
+        let scheduled = unsafe { HostProcessing::from_borrowed(&extended.processing)? };
         assert!(scheduled.scheduling().is_some());
         extended.version += 1;
-        assert!(unsafe { NativeProcessing::from_borrowed(&extended.processing) }.is_err());
+        assert!(unsafe { HostProcessing::from_borrowed(&extended.processing) }.is_err());
         extended.version = SCHEDULING_VERSION;
         extended.reserved = 1;
-        assert!(unsafe { NativeProcessing::from_borrowed(&extended.processing) }.is_err());
+        assert!(unsafe { HostProcessing::from_borrowed(&extended.processing) }.is_err());
         extended.reserved = 0;
         extended.observe = None;
-        assert!(unsafe { NativeProcessing::from_borrowed(&extended.processing) }.is_err());
+        assert!(unsafe { HostProcessing::from_borrowed(&extended.processing) }.is_err());
         Ok(())
     }
 

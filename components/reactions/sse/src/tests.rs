@@ -22,7 +22,7 @@ use drasi_plugin_sdk::testing::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    NativeComponent, NativeManagement, NativeSink,
+    PluginComponent, PluginManagement, PluginSink,
 };
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -92,7 +92,7 @@ fn component_id() -> ComponentId {
     ComponentId::try_new(ID).expect("id")
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn NativeSink>> {
+async fn started(configuration: Value) -> Result<Box<dyn PluginSink>> {
     let mut sink = create_sink(&SseFactory, &component_id(), configuration, &inputs())?;
     sink.initialize(&contexts::initialize()).await?;
     sink.start(&mut contexts::start()).await?;
@@ -332,19 +332,19 @@ impl drasi_plugin_sdk::UpdatePlanner for Observed {
 }
 
 struct ObservedSink {
-    inner: Box<dyn NativeSink>,
+    inner: Box<dyn PluginSink>,
     probe: Arc<SseProbe>,
 }
 
 #[async_trait]
-impl NativeComponent for ObservedSink {
+impl PluginComponent for ObservedSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()
     }
     fn configuration(&self) -> Result<Value> {
         self.inner.configuration()
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         self.inner.management()
     }
     async fn initialize(&mut self, ctx: &InitializeContext) -> LifecycleResult {
@@ -368,7 +368,7 @@ impl NativeComponent for ObservedSink {
 }
 
 #[async_trait]
-impl NativeSink for ObservedSink {
+impl PluginSink for ObservedSink {
     fn completion(&self) -> SinkCompletion {
         self.inner.completion()
     }

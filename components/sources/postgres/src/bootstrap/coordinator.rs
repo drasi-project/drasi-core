@@ -19,7 +19,7 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    NativeSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
 };
 use std::{
     collections::BTreeMap,
@@ -111,7 +111,7 @@ impl Coordinator {
 }
 
 #[async_trait]
-impl NativeSourceBootstrapCoordinator for Coordinator {
+impl PluginSourceBootstrapCoordinator for Coordinator {
     fn protocol(&self) -> BootstrapProtocol {
         super::protocol(self.mode)
     }

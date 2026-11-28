@@ -49,14 +49,14 @@ impl SourceSchemaReader for Reader {
     }
 }
 
-struct NativeSource {
+struct PluginSource {
     descriptor: ComponentDescriptor,
     reader: Option<Arc<dyn SourceSchemaReader>>,
     probe: Arc<Probe>,
 }
 
 #[async_trait]
-impl ComputationComponent for NativeSource {
+impl ComputationComponent for PluginSource {
     fn description(&self) -> crate::computation::v1::ComponentDescription {
         crate::computation::v1::ComponentDescription::undeclared()
     }
@@ -105,7 +105,7 @@ impl ComputationComponent for NativeSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for NativeSource {
+impl EnvelopeSource for PluginSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.probe.next_entered.notify_one();
         std::future::pending().await
@@ -163,7 +163,7 @@ fn source(
     id: ComponentId,
     schema: Option<Option<SourceSchema>>,
 ) -> (
-    NativeSource,
+    PluginSource,
     Arc<Probe>,
     Option<Weak<dyn SourceSchemaReader>>,
 ) {
@@ -176,7 +176,7 @@ fn source(
     });
     let weak = reader.as_ref().map(Arc::downgrade);
     (
-        NativeSource {
+        PluginSource {
             descriptor: descriptor(id, true),
             reader,
             probe: probe.clone(),
@@ -186,7 +186,7 @@ fn source(
     )
 }
 
-async fn add(core: &DrasiLib, name: ComponentName, source: NativeSource) -> ComponentHandle {
+async fn add(core: &DrasiLib, name: ComponentName, source: PluginSource) -> ComponentHandle {
     let id = source.descriptor.id().to_string();
     let mut registry = core.computation_control().unwrap().subscribe_registry();
     let handle = core
@@ -653,7 +653,7 @@ fn release_schema_probe(probe: &Probe) {
 async fn add_schema_probe(
     core: &DrasiLib,
     name: ComponentName,
-    source: NativeSource,
+    source: PluginSource,
 ) -> anyhow::Result<ComponentHandle> {
     let id = source.descriptor.id().to_string();
     core.add_computation_component(
@@ -1013,7 +1013,7 @@ impl ComponentFactory for DeferredSchemaFactory {
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         self.probe.constructing.notify_one();
         self.probe.release_construction.notified().await;
-        Ok(ConstructedComponent::source(Box::new(NativeSource {
+        Ok(ConstructedComponent::source(Box::new(PluginSource {
             descriptor: context.specification.descriptor.clone(),
             reader: self.reader.clone(),
             probe: self.probe.clone(),

@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
         ExecutionContext, ExecutionScope, OpenTelemetryContextAdapter, TraceContextAdapter,
         TraceContextV1,
     },
-    NativeComponent, NativeSink, NativeSource, NativeTransformer,
+    PluginComponent, PluginSink, PluginSource, PluginTransformer,
 };
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
@@ -279,7 +279,7 @@ impl Probe {
 }
 
 #[async_trait]
-impl NativeComponent for Probe {
+impl PluginComponent for Probe {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -331,7 +331,7 @@ impl NativeComponent for Probe {
 }
 
 #[async_trait]
-impl NativeSource for Probe {
+impl PluginSource for Probe {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         anyhow::ensure!(self.running, "source stopped");
         if self.emitted == 1 {
@@ -383,7 +383,7 @@ impl NativeSource for Probe {
 }
 
 #[async_trait]
-impl NativeTransformer for Probe {
+impl PluginTransformer for Probe {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(self.running, "transformer stopped");
         let operation = ExecutionContext::current();
@@ -423,7 +423,7 @@ impl NativeTransformer for Probe {
 }
 
 #[async_trait]
-impl NativeSink for Probe {
+impl PluginSink for Probe {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

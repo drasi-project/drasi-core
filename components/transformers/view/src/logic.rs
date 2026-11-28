@@ -12,7 +12,7 @@ use drasi_core_types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
     transformer::{self, HostState, Observations, Phase, TransformerLogic},
-    CreateRequest, NativeProcessingContext,
+    CreateRequest, HostProcessingContext,
 };
 use serde::Deserialize;
 
@@ -99,11 +99,11 @@ impl TransformerLogic for ViewLogic {
     type Prepared = Vec<SourceChange>;
     type Evaluation = Vec<SourceChange>;
 
-    fn bind(&self, context: &Arc<NativeProcessingContext>) -> Result<Box<dyn Send>> {
+    fn bind(&self, context: &Arc<HostProcessingContext>) -> Result<Box<dyn Send>> {
         self.state.bind(context)
     }
 
-    async fn open(&self, _context: &Arc<NativeProcessingContext>) -> Result<Arc<()>> {
+    async fn open(&self, _context: &Arc<HostProcessingContext>) -> Result<Arc<()>> {
         Ok(Arc::new(()))
     }
 

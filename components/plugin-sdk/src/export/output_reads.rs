@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Producer side of the per-output read extension. Providers are captured once
-//! at construction from `NativeComponent::output_readers`. A read never takes the
+//! at construction from `PluginComponent::output_readers`. A read never takes the
 //! component's processing lock or data-operation slot, so it is independent of a
 //! pending `next`/`transform`. Every read is fenced by the component's
 //! activation generation: stop, restart, release or replacement ends it.

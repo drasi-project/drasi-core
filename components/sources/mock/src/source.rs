@@ -19,7 +19,7 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, NativeComponent, NativeManagement, NativeSource, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
 };
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::VecDeque;
@@ -166,14 +166,14 @@ impl MockSource {
 }
 
 #[async_trait]
-impl NativeComponent for MockSource {
+impl PluginComponent for MockSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.configuration)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
@@ -223,7 +223,7 @@ impl NativeComponent for MockSource {
 }
 
 #[async_trait]
-impl NativeManagement for MockSource {
+impl PluginManagement for MockSource {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         config::assess(request)
     }
@@ -240,7 +240,7 @@ impl NativeManagement for MockSource {
 }
 
 #[async_trait]
-impl NativeSource for MockSource {
+impl PluginSource for MockSource {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(self.schema.clone())
     }
@@ -294,7 +294,7 @@ pub(crate) struct MockControl(MockInjector);
 
 #[cfg(any(test, feature = "test-support"))]
 #[async_trait]
-impl drasi_plugin_sdk::NativeControlHandler for MockControl {
+impl drasi_plugin_sdk::PluginControlHandler for MockControl {
     async fn on_message(
         &self,
         message: drasi_plugin_sdk::ControlMessage,

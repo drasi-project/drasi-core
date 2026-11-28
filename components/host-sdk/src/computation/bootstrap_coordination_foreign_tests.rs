@@ -494,7 +494,7 @@ impl sdk::Factory for OrdinaryFactory {
 
 struct OrdinarySource(ComponentDescriptor);
 #[async_trait]
-impl sdk::NativeComponent for OrdinarySource {
+impl sdk::PluginComponent for OrdinarySource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
     }
@@ -504,7 +504,7 @@ impl sdk::NativeComponent for OrdinarySource {
     drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::NativeSource for OrdinarySource {
+impl sdk::PluginSource for OrdinarySource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(None)
     }

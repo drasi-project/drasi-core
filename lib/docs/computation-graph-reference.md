@@ -744,7 +744,7 @@ Both codecs preserve current event-local controls separately from historical
 lineage. Build hosts and native libraries from matching sources.
 
 The SDK's optional `TransactionalComponent` interface adds a borrowed
-`NativeTransactionContext`. It exposes step-local values/elements through the
+`HostTransactionContext`. It exposes step-local values/elements through the
 host's active transaction, not the Rust transaction object itself. The host
 rejects failed, cancelled or unfinished state requests before a step succeeds.
 Participants cannot commit, retain a usable transaction after the call, or

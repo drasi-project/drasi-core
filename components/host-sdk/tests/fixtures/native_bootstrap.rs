@@ -125,8 +125,8 @@ impl sdk::BootstrapFactory for Factory {
         &self,
         request: &sdk::CreateRequest,
         _session: &sdk::BootstrapSession,
-        progress: Option<sdk::NativeSourceProgress>,
-    ) -> anyhow::Result<sdk::NativeBootstrapProvider> {
+        progress: Option<sdk::HostSourceProgress>,
+    ) -> anyhow::Result<sdk::PluginBootstrapProvider> {
         let config: Configuration = serde_json::from_value(request.configuration.clone())?;
         anyhow::ensure!(config.count <= 100, "fixture count exceeds limit");
         anyhow::ensure!(
@@ -137,7 +137,7 @@ impl sdk::BootstrapFactory for Factory {
             "fixture secret was not resolved"
         );
         let invalid_reader = AtomicBool::new(config.mode == "forge-reader");
-        Ok(sdk::NativeBootstrapProvider::Durable(Arc::new(Provider {
+        Ok(sdk::PluginBootstrapProvider::Durable(Arc::new(Provider {
             config,
             progress,
             worker: Mutex::new(None),
@@ -173,7 +173,7 @@ struct Worker {
 }
 struct Provider {
     config: Configuration,
-    progress: Option<sdk::NativeSourceProgress>,
+    progress: Option<sdk::HostSourceProgress>,
     worker: Mutex<Option<Worker>>,
     invalid_reader: AtomicBool,
     pending: AtomicBool,

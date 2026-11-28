@@ -24,7 +24,7 @@ use drasi_plugin_sdk::lifecycle::{
     StopMode, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, NativeComponent, NativeManagement, UpdateRequest,
+    ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest,
 };
 use drasi_storedproc_common::{driver::Delivery, ErrorClass, OperationContext, Position};
 use serde_json::Value;
@@ -323,14 +323,14 @@ fn lifecycle_error(error: anyhow::Error) -> LifecycleError {
 }
 
 #[async_trait]
-impl NativeComponent for MsSqlStoredProcSink {
+impl PluginComponent for MsSqlStoredProcSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> Result<Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    fn management(&mut self) -> Option<&mut dyn NativeManagement> {
+    fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
     /// Templates were compiled and routes resolved at construction; nothing
@@ -417,7 +417,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl NativeManagement for MsSqlStoredProcSink {
+impl PluginManagement for MsSqlStoredProcSink {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         management::assess(request)
     }

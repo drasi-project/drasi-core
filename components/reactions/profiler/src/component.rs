@@ -12,7 +12,7 @@ use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, ActivationScope, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext,
 };
-use drasi_plugin_sdk::{NativeComponent, NativeSink};
+use drasi_plugin_sdk::{PluginComponent, PluginSink};
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
@@ -185,7 +185,7 @@ impl ProfilerSink {
 }
 
 #[async_trait]
-impl NativeComponent for ProfilerSink {
+impl PluginComponent for ProfilerSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -251,7 +251,7 @@ impl ProfilerSink {
 }
 
 #[async_trait]
-impl NativeSink for ProfilerSink {
+impl PluginSink for ProfilerSink {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }

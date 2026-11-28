@@ -13,7 +13,7 @@ use drasi_contracts::{
 };
 use drasi_core_types::interface::StorageDurability;
 use drasi_plugin_sdk::{
-    testing::create_request, wire::Scope, NativeSourceBootstrapCoordinator,
+    testing::create_request, wire::Scope, PluginSourceBootstrapCoordinator,
     SourceBootstrapLiveProgress,
 };
 use serde_json::json;
@@ -102,7 +102,7 @@ fn members(graph: &str, queries: &[&str]) -> Members {
 fn coordinator(
     request: &CreateRequest,
     group: &Members,
-) -> Result<Arc<dyn NativeSourceBootstrapCoordinator>> {
+) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
     SqliteFactory(Mode::Shared).create_bootstrap_coordinator(
         request,
         SourceBootstrapProgress::Shared {

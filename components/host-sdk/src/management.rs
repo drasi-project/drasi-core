@@ -79,8 +79,8 @@ enum Recipe {
     },
     SharedQos(SharedQosConfig),
     SourceTimeMergeStorage(SourceTimeMergeStorageConfig),
-    NativeConsumer(NativeConsumerConfig),
-    NativeOutputSnapshots(NativeOutputSnapshotsConfig),
+    PluginConsumer(NativeConsumerConfig),
+    HostOutputSnapshots(NativeOutputSnapshotsConfig),
     ConsumerProgress(ConsumerProgressConfig),
     Middleware,
     QueryMiddleware,
@@ -660,12 +660,10 @@ impl ManagementResourceResolver for HostManagementResources {
                 .cloned()
                 .unwrap_or_default();
             match serde_json::from_value(configuration.clone())? {
-                Recipe::NativeConsumer(config) => {
+                Recipe::PluginConsumer(config) => {
                     config.validate_dependencies(resource, &dependencies)?
                 }
-                Recipe::NativeOutputSnapshots(config) => {
-                    config.validate(resource, &dependencies)?
-                }
+                Recipe::HostOutputSnapshots(config) => config.validate(resource, &dependencies)?,
                 Recipe::ConsumerProgress(config) => config.validate(resource, &dependencies)?,
                 Recipe::SourceProgress { indexes, .. } => {
                     validate_source_progress(resource, &indexes, &dependencies)?
@@ -734,7 +732,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .map_or(true, |entry| !entry.metadata().volatile),
                 Recipe::SharedStorage { .. }
                 | Recipe::SharedQos(_)
-                | Recipe::NativeConsumer(_)
+                | Recipe::PluginConsumer(_)
                 | Recipe::SourceTimeMergeStorage(_) => true,
                 Recipe::Qos {
                     provider, recovery, ..
@@ -780,13 +778,13 @@ impl ManagementResourceResolver for HostManagementResources {
                 .resolve(specification, dependencies, &self.factories)
                 .await;
         }
-        if let Recipe::NativeConsumer(config) = recipe {
+        if let Recipe::PluginConsumer(config) = recipe {
             return config.resolve(instance, graph, specification, dependencies);
         }
         if let Recipe::SourceTimeMergeStorage(config) = recipe {
             return config.resolve(instance, graph, specification, dependencies);
         }
-        if let Recipe::NativeOutputSnapshots(config) = recipe {
+        if let Recipe::HostOutputSnapshots(config) = recipe {
             return config.resolve(specification, dependencies);
         }
         if let Recipe::ConsumerProgress(config) = recipe {
@@ -924,11 +922,11 @@ impl ManagementResourceResolver for HostManagementResources {
                 SharedStorageGroup::new(graph, component, indexes)?.resource()
             }
             Recipe::SharedQos(_) => unreachable!("shared QoS resolved with dependencies"),
-            Recipe::NativeConsumer(_) => unreachable!("native consumer resolved with dependencies"),
+            Recipe::PluginConsumer(_) => unreachable!("native consumer resolved with dependencies"),
             Recipe::SourceTimeMergeStorage(_) => {
                 unreachable!("time merge storage resolved with dependencies")
             }
-            Recipe::NativeOutputSnapshots(_) => {
+            Recipe::HostOutputSnapshots(_) => {
                 unreachable!("native output snapshots resolved separately")
             }
             Recipe::ConsumerProgress(_) => {

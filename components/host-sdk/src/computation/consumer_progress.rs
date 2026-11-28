@@ -362,7 +362,7 @@ mod tests {
     use drasi_lib::computation::v1::QuerySourceProgress;
     use drasi_plugin_sdk::{
         transport::{take_reply, take_status, OperationFuture},
-        NativeConsumerProgress,
+        HostConsumerProgress,
     };
     use futures_util::poll;
     use std::time::Duration;
@@ -382,8 +382,8 @@ mod tests {
             .unwrap(),
         )
     }
-    fn capability(binding: &ConsumerProgressBinding) -> NativeConsumerProgress {
-        unsafe { NativeConsumerProgress::from_borrowed(&binding.table()).unwrap() }
+    fn capability(binding: &ConsumerProgressBinding) -> HostConsumerProgress {
+        unsafe { HostConsumerProgress::from_borrowed(&binding.table()).unwrap() }
     }
     fn raw_subscription(binding: &ConsumerProgressBinding) -> ConsumerProgressSubscriptionV1 {
         let table = binding.table();
@@ -611,7 +611,7 @@ mod tests {
                 5 => table.snapshot = None,
                 _ => table.subscribe = None,
             }
-            assert!(unsafe { NativeConsumerProgress::from_borrowed(&table) }.is_err());
+            assert!(unsafe { HostConsumerProgress::from_borrowed(&table) }.is_err());
             assert_eq!(Arc::strong_count(&binding.0), 1);
         }
         let capability = capability(&binding);
@@ -680,12 +680,12 @@ mod tests {
         let binding = ConsumerProgressBinding::new(&owner)?;
         let mut raw = binding.table();
         raw.describe = Some(invalid_description);
-        assert!(unsafe { NativeConsumerProgress::from_borrowed(&raw) }.is_err());
+        assert!(unsafe { HostConsumerProgress::from_borrowed(&raw) }.is_err());
         assert_eq!(Arc::strong_count(&binding.0), 1);
         binding.activate()?.complete();
         let mut raw = binding.table();
         raw.subscribe = Some(partial_subscription);
-        let capability = unsafe { NativeConsumerProgress::from_borrowed(&raw)? };
+        let capability = unsafe { HostConsumerProgress::from_borrowed(&raw)? };
         assert!(capability.reader().subscribe().is_err());
         assert_eq!(binding.0.subscriptions.load(Ordering::Acquire), 0);
         assert_eq!(Arc::strong_count(&binding.0), 2);

@@ -71,7 +71,7 @@ impl crate::SourceBootstrapCoordination for ShapedFactory {
         &self,
         _: &CreateRequest,
         _: crate::SourceBootstrapProgress,
-    ) -> anyhow::Result<Arc<dyn crate::NativeSourceBootstrapCoordinator>> {
+    ) -> anyhow::Result<Arc<dyn crate::PluginSourceBootstrapCoordinator>> {
         anyhow::bail!("not coordinated in these tests")
     }
 }
@@ -177,7 +177,7 @@ impl ComputationComponent for ShapedTransformer {
 }
 
 #[async_trait]
-impl crate::NativeDurableOutput for ShapedTransformer {
+impl crate::PluginDurableOutput for ShapedTransformer {
     async fn delivery_completed(&mut self, _: &[OutputEnvelope]) -> anyhow::Result<()> {
         self.seen.durable_deliveries.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -189,9 +189,9 @@ impl crate::NativeDurableOutput for ShapedTransformer {
 
 #[async_trait]
 impl Transformer for ShapedTransformer {
-    fn durable_output(&mut self) -> Option<&mut dyn crate::NativeDurableOutput> {
+    fn durable_output(&mut self) -> Option<&mut dyn crate::PluginDurableOutput> {
         self.durable_handler
-            .then_some(self as &mut dyn crate::NativeDurableOutput)
+            .then_some(self as &mut dyn crate::PluginDurableOutput)
     }
     fn has_pending_emissions(&self) -> bool {
         false

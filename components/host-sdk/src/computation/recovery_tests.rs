@@ -520,8 +520,8 @@ async fn native_recovery_cancelled_start_retains_no_sqlite_worker_and_rejects_ab
     Ok(())
 }
 
-fn captured() -> &'static Mutex<Option<sdk::NativeSourceProgress>> {
-    static CAPTURE: OnceLock<Mutex<Option<sdk::NativeSourceProgress>>> = OnceLock::new();
+fn captured() -> &'static Mutex<Option<sdk::HostSourceProgress>> {
+    static CAPTURE: OnceLock<Mutex<Option<sdk::HostSourceProgress>>> = OnceLock::new();
     CAPTURE.get_or_init(|| Mutex::new(None))
 }
 /// A source that declares source progress when its flag is set.
@@ -614,7 +614,7 @@ struct Probe {
     started: bool,
 }
 #[async_trait]
-impl sdk::NativeComponent for Probe {
+impl sdk::PluginComponent for Probe {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -669,7 +669,7 @@ impl sdk::NativeComponent for Probe {
     }
 }
 #[async_trait]
-impl sdk::NativeSource for Probe {
+impl sdk::PluginSource for Probe {
     fn recovery_reader(&self) -> Option<drasi_contracts::SourceProgressView> {
         self.reader.clone()
     }

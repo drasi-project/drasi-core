@@ -28,8 +28,7 @@ use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
-    CreateRequest, ElementNamespace, NativeBootstrapProvider, NativeSourceProgress,
-    PluginDefinition,
+    CreateRequest, ElementNamespace, HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -243,8 +242,8 @@ impl BootstrapFactory for FileBootstrapFactory {
         &self,
         request: &CreateRequest,
         session: &BootstrapSession,
-        progress: Option<NativeSourceProgress>,
-    ) -> Result<NativeBootstrapProvider> {
+        progress: Option<HostSourceProgress>,
+    ) -> Result<PluginBootstrapProvider> {
         anyhow::ensure!(
             progress.is_none(),
             "file bootstrap does not bind persistent source progress"
@@ -262,7 +261,7 @@ impl BootstrapFactory for FileBootstrapFactory {
             SqliteBootstrapProvider::new(served.source.clone(), served.stream.clone(), settings)?
                 .with_labels(session.labels.clone());
         provider.query_scope = Some((scope, request.id.clone()));
-        Ok(NativeBootstrapProvider::Quiescent(Arc::new(provider)))
+        Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }
 
@@ -294,7 +293,7 @@ mod tests {
         ))
     }
 
-    fn create(request: &CreateRequest) -> Result<NativeBootstrapProvider> {
+    fn create(request: &CreateRequest) -> Result<PluginBootstrapProvider> {
         FileBootstrapFactory.create(request, &session()?, None)
     }
 

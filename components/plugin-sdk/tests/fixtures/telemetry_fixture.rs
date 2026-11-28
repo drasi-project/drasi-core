@@ -170,7 +170,7 @@ async fn join(slot: &RwLock<Option<JoinHandle<anyhow::Result<()>>>>) -> anyhow::
 }
 
 #[async_trait]
-impl sdk::NativeComponent for Probe {
+impl sdk::PluginComponent for Probe {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -229,7 +229,7 @@ impl sdk::NativeComponent for Probe {
 }
 
 #[async_trait]
-impl sdk::NativeService for Probe {
+impl sdk::PluginService for Probe {
     async fn run(&mut self) -> anyhow::Result<()> {
         let (counter, repeated, gauge, histogram, absolute) = (
             self.counter.clone(),

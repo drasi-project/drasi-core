@@ -29,7 +29,7 @@ use drasi_contracts::{
 use drasi_plugin_sdk::{
     lifecycle::Assessment, ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities,
     Component, ConfigDetails, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, HostServices, NativeConsumerProgress, PluginDefinition, ServiceBindings,
+    FactoryMetadata, HostConsumerProgress, HostServices, PluginDefinition, ServiceBindings,
     SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
@@ -88,7 +88,7 @@ impl MsSqlSourceFactory {
     pub fn create_source(
         &self,
         request: &CreateRequest,
-        progress: &NativeConsumerProgress,
+        progress: &HostConsumerProgress,
         connectors: ConnectorFactory,
     ) -> Result<MsSqlSource> {
         self.metadata()
@@ -211,7 +211,7 @@ impl SourceBootstrapCoordination for MsSqlSourceFactory {
         &self,
         request: &CreateRequest,
         progress: drasi_plugin_sdk::SourceBootstrapProgress,
-    ) -> Result<Arc<dyn drasi_plugin_sdk::NativeSourceBootstrapCoordinator>> {
+    ) -> Result<Arc<dyn drasi_plugin_sdk::PluginSourceBootstrapCoordinator>> {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;

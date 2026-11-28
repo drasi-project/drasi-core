@@ -337,7 +337,7 @@ impl ConfigSchema {
 ///
 /// `output_snapshots` and `output_replays` list the output ports for which the
 /// constructed component registered a snapshot or replay provider
-/// (`NativeComponent::output_readers`). Each list must match the actual
+/// (`PluginComponent::output_readers`). Each list must match the actual
 /// registrations exactly and the two are independent; empty lists are omitted
 /// from the manifest. `output_follows` lists the output ports whose constructed
 /// component registered a snapshot-follow provider (bounded lease: coherent
@@ -412,7 +412,7 @@ pub struct Capabilities {
     /// Without it the host only requests `StateIntent::Preserve`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erases_owned_state: bool,
-    /// The component exports instance management (`NativeComponent::management`)
+    /// The component exports instance management (`PluginComponent::management`)
     /// for live assessment and Pause/Stop boundary updates. Required exactly
     /// when `update_modes` names a retained-object boundary.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

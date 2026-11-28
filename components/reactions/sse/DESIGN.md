@@ -193,7 +193,7 @@ lifecycle path relies on it: Stop always joins.
 ## Management
 
 The factory plans updates (`Factory::update_planner`, `UpdatePlanner::assess`) and
-the instance exports `NativeManagement`. Capabilities declare `management`
+the instance exports `PluginManagement`. Capabilities declare `management`
 and update modes `InPlace`, `Restart` and `Recreate`.
 
 | Boundary | Fields |

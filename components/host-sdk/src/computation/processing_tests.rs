@@ -50,7 +50,7 @@ async fn transaction_case() -> anyhow::Result<()> {
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     assert!(service.run(|_| async { Ok(()) }).await.is_err());
     binding.open().await?;
 
@@ -228,7 +228,7 @@ async fn native_indexed_processing_trims_large_output_after_projection_without_i
             .expect("fixture UUID"),
     );
     binding.open().await?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     service
         .run(|context| async move {
             let payload = vec![b'x'; 128 * 1024];
@@ -292,7 +292,7 @@ async fn native_indexed_processing_rejects_atomic_state_on_an_unqualified_bundle
             .expect("fixture UUID"),
     );
     binding.open().await?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     assert!(service
         .run(|context| async move {
             context.stage_checkpoint("source", 1, None).await?;
@@ -314,7 +314,7 @@ async fn native_indexed_processing_rejects_atomic_state_pages_over_budget() -> a
             .expect("fixture UUID"),
     );
     binding.open().await?;
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     for (live_rows, records, bytes) in [
         (false, abi::processing::MAX_OUTBOX_PAGE_RECORDS + 1, 1024),
         (false, 1, abi::MAX_MESSAGE_BYTES + 1),
@@ -382,7 +382,7 @@ async fn native_indexed_processing_exposes_slots_joins_archive_and_future_queue(
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     service
         .run(|context| async move {
@@ -472,7 +472,7 @@ async fn native_indexed_processing_failed_join_configuration_fences_owner() -> a
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     let result: anyhow::Result<()> = service
         .run(|context| async move {
@@ -515,7 +515,7 @@ async fn native_indexed_processing_uses_and_fences_the_actual_shared_group() -> 
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     service
         .run(|context| async move {
@@ -562,7 +562,7 @@ async fn native_indexed_processing_cancelled_work_fences_its_owner() -> anyhow::
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     let entered = Arc::new(Notify::new());
     let signal = entered.clone();
@@ -661,7 +661,7 @@ async fn native_indexed_processing_close_cancels_started_work() -> anyhow::Resul
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
-    let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
     binding.open().await?;
     let entered = Arc::new(Notify::new());
     let signal = entered.clone();
@@ -773,7 +773,7 @@ async fn native_indexed_processing_preserves_index_errors_and_rejects_ignored_er
             drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
                 .expect("fixture UUID"),
         );
-        let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
+        let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
         binding.open().await?;
         let error = service
             .run(move |context| async move {

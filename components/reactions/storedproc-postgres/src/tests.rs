@@ -12,7 +12,7 @@ use drasi_plugin_sdk::{
         ApplyContext, DisposeContext, InitializeContext, LifecycleErrorKind, PauseContext,
         ResumeContext, StartContext, StopContext, UpdateBoundary,
     },
-    ApplyUpdateRequest, ExportedPlugin, NativeComponent, NativeManagement, Scope,
+    ApplyUpdateRequest, ExportedPlugin, PluginComponent, PluginManagement, Scope,
 };
 use drasi_reaction_common::OperationType;
 use serde_json::{json, Value};
