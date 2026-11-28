@@ -8,7 +8,7 @@ use super::{
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ChangeEnvelope, ChangeOperation, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
     SourceTransactionBuilder, SourceTransactionError, StreamId,
 };

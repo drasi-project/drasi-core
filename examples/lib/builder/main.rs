@@ -50,14 +50,14 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use drasi_computation_sink_log::LOG_SINK;
-use drasi_computation_source_http::HTTP_SOURCE;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::computation::NativePlugin;
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{computation::v1::*, DrasiLib, Query};
+use drasi_reaction_log::LOG_SINK;
+use drasi_source_http::HTTP_SOURCE;
 use serde_json::json;
 use tokio::sync::RwLock;
 
@@ -83,15 +83,11 @@ async fn main() -> Result<()> {
     // The query plugin also supplies the factory for continuous queries.
 
     let mut factories = FactoryRegistry::standard();
-    for plugin in [
-        drasi_computation_source_http::plugin()?,
-        drasi_computation_sink_log::plugin()?,
-    ] {
+    for plugin in [drasi_source_http::plugin()?, drasi_reaction_log::plugin()?] {
         NativePlugin::from_definition(plugin)?.register_factories(&mut factories)?;
     }
     let query_factory =
-        NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?
-            .query_factory()?;
+        NativePlugin::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?;
 
     // =========================================================================
     // Step 2: Declare the HTTP source

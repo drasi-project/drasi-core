@@ -37,7 +37,7 @@ fn positional_catalog_fences_include_qualified_ddl_from_other_databases() {
         assert!(positional_statement_preserves_catalog(sql, schema, "test"));
     }
 }
-use drasi_computation_contracts::SourceTransactionCodec;
+use drasi_contracts::SourceTransactionCodec;
 use std::num::NonZeroUsize;
 
 fn format() -> FormatDescriptionEvent<'static> {

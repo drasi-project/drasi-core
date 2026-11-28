@@ -68,7 +68,7 @@ use crate::error::{DrasiError, Result};
 use crate::indexes::ComputationIndexProvider;
 use crate::lib_core::DrasiLib;
 use crate::{ComponentId, ComponentName};
-use drasi_computation_contracts::PortId;
+use drasi_contracts::PortId;
 use drasi_core::models::SourceMiddlewareConfig;
 
 // ============================================================================

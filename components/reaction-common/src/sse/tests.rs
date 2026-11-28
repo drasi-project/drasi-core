@@ -3,7 +3,7 @@
 
 use super::*;
 use chrono::{TimeZone, Utc};
-use drasi_computation_contracts::{ComponentId, ComponentName};
+use drasi_contracts::{ComponentId, ComponentName};
 
 const QUERY_ID: &str = "00000000-0000-0000-0000-000000000071";
 

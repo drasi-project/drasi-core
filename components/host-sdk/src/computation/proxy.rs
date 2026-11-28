@@ -3,8 +3,9 @@
 
 use anyhow::Context as _;
 use async_trait::async_trait;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::*;
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk::{
     metadata::FactoryMetadata,
     transport::{
         checked_table, take_reply, take_status, Failure, OperationCancellation, OperationFuture,
@@ -12,7 +13,6 @@ use drasi_computation_plugin_sdk::{
     },
     wire::{self, InstanceMetadata, LifecycleRequest},
 };
-use drasi_lib::computation::v1::*;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -22,7 +22,7 @@ use super::{
     control::{self, ControlBinding},
     loader::PluginOwner,
 };
-use drasi_computation_plugin_sdk::telemetry_transport;
+use drasi_plugin_sdk::telemetry_transport;
 use std::{
     future::Future,
     ops::Deref,
@@ -60,9 +60,7 @@ impl NativeReply {
     ) -> std::result::Result<Self, Failure> {
         if contextual {
             let decoded = match timing {
-                Some(timing) => {
-                    drasi_computation_plugin_sdk::timing_transport::decode_reply(&bytes, timing)
-                }
+                Some(timing) => drasi_plugin_sdk::timing_transport::decode_reply(&bytes, timing),
                 None => telemetry_transport::decode_reply(&bytes),
             }
             .map_err(|error| Failure::protocol(error.to_string()))?;
@@ -470,9 +468,8 @@ impl RemoteComponent {
             None
         };
         if let (Some(timing), Some(extension)) = (&timing, timing_extension) {
-            let encoded = drasi_computation_plugin_sdk::timing_transport::encode_request(
-                &current, contexts, input,
-            )?;
+            let encoded =
+                drasi_plugin_sdk::timing_transport::encode_request(&current, contexts, input)?;
             let table = timing.table();
             let mut operation = abi::OperationHandle::null();
             unsafe {
@@ -667,12 +664,12 @@ pub struct NativeComponentProxy {
     /// describer), forwarded unchanged.
     description: drasi_lib::computation::v1::ComponentDescription,
     metadata: FactoryMetadata,
-    creation_request: drasi_computation_plugin_sdk::CreateRequest,
+    creation_request: drasi_plugin_sdk::CreateRequest,
     pub(super) codec: Arc<BinaryEnvelopeCodec>,
     schemas: Vec<Arc<Schema>>,
     pending: bool,
     activated: bool,
-    construction_scope: Option<drasi_computation_plugin_sdk::Scope>,
+    construction_scope: Option<drasi_plugin_sdk::Scope>,
     bindings: SourceBindings,
     input_bindings: Vec<InputBinding>,
     batching: Option<abi::batching::PluginBatchingV1>,
@@ -698,15 +695,13 @@ pub struct NativeComponentProxy {
     bootstrap_replay: std::collections::VecDeque<InputEnvelope>,
     source_schema: Option<Arc<super::source_schema::NativeSourceSchemaReader>>,
     output_reads: Option<super::output_reads::NativeOutputReads>,
-    state_reads:
-        std::collections::BTreeMap<PortId, drasi_computation_plugin_sdk::wire::StateReadMode>,
-    query_descriptions:
-        std::collections::BTreeMap<PortId, drasi_computation_contracts::QueryDescription>,
+    state_reads: std::collections::BTreeMap<PortId, drasi_plugin_sdk::wire::StateReadMode>,
+    query_descriptions: std::collections::BTreeMap<PortId, drasi_contracts::QueryDescription>,
     query_api: Option<Arc<QueryApi>>,
     query_construction: Option<Box<super::query::QueryBinding>>,
     identity: Option<(
         Arc<super::IdentityResource>,
-        drasi_computation_plugin_sdk::ActivationCredentialContext,
+        drasi_plugin_sdk::ActivationCredentialContext,
     )>,
     /// On-demand credentials, open from START until STOP completes and
     /// during an erasing DISPOSE.
@@ -720,7 +715,7 @@ pub struct NativeComponentProxy {
     /// metadata declares it.
     management: Option<abi::management::PluginManagementV1>,
     /// The latest live assessment, whose fingerprint an accepted apply repeats.
-    assessment: Mutex<Option<(drasi_computation_plugin_sdk::UpdateRequest, Assessment)>>,
+    assessment: Mutex<Option<(drasi_plugin_sdk::UpdateRequest, Assessment)>>,
 }
 
 pub(super) struct SourceCoordinator {
@@ -792,8 +787,8 @@ pub(super) struct BoundConsumerProgress {
 mod consumer_position_tests {
     use super::super::{tests::consumer_progress_fixture as fixture, NativePlugin};
     use super::*;
-    use drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES;
-    use drasi_computation_plugin_sdk as sdk;
+    use drasi_contracts::MAX_SOURCE_POSITION_BYTES;
+    use drasi_plugin_sdk as sdk;
     use futures_util::poll;
 
     #[tokio::test(flavor = "current_thread")]
@@ -988,7 +983,7 @@ impl NativeComponentProxy {
     pub(super) unsafe fn new(
         raw: abi::ComponentHandle,
         metadata: FactoryMetadata,
-        request: &drasi_computation_plugin_sdk::CreateRequest,
+        request: &drasi_plugin_sdk::CreateRequest,
         codec: Arc<BinaryEnvelopeCodec>,
         schemas: Vec<Arc<Schema>>,
         plugin: Arc<PluginOwner>,
@@ -1022,8 +1017,8 @@ impl NativeComponentProxy {
                     inner.raw.state,
                 ))?
             };
-            let recovery: drasi_computation_plugin_sdk::progress::InstanceRecovery =
-                drasi_computation_plugin_sdk::progress::decode(&bytes)?;
+            let recovery: drasi_plugin_sdk::progress::InstanceRecovery =
+                drasi_plugin_sdk::progress::decode(&bytes)?;
             anyhow::ensure!(
                 recovery.version == abi::recovery::VERSION,
                 "unsupported native source recovery declaration"
@@ -1036,8 +1031,8 @@ impl NativeComponentProxy {
                     inner.raw.state,
                 ))?
             };
-            let recovery: drasi_computation_plugin_sdk::consumer_progress::InstanceProgress =
-                drasi_computation_plugin_sdk::consumer_progress::decode(&bytes)?;
+            let recovery: drasi_plugin_sdk::consumer_progress::InstanceProgress =
+                drasi_plugin_sdk::consumer_progress::decode(&bytes)?;
             anyhow::ensure!(
                 recovery.version == abi::consumer_progress::VERSION,
                 "unsupported native consumer progress declaration"
@@ -1216,7 +1211,7 @@ impl NativeComponentProxy {
         mut self,
         identity: Option<(
             Arc<super::IdentityResource>,
-            drasi_computation_plugin_sdk::ActivationCredentialContext,
+            drasi_plugin_sdk::ActivationCredentialContext,
         )>,
     ) -> Self {
         self.identity = identity;
@@ -1462,7 +1457,7 @@ impl NativeComponentProxy {
     /// view supplies no local source-retirement proof. Stop revokes old views.
     pub fn committed_input_progress(
         &self,
-    ) -> anyhow::Result<Option<drasi_computation_contracts::SourceProgressView>> {
+    ) -> anyhow::Result<Option<drasi_contracts::SourceProgressView>> {
         Ok(self
             .processing
             .as_ref()
@@ -1473,7 +1468,7 @@ impl NativeComponentProxy {
 
     /// State used by a bootstrap provider in this component's actual processing
     /// transaction domain. The handle is inactive until its owner is opened.
-    pub fn bootstrap_state(&self) -> Option<Arc<dyn drasi_computation_contracts::BootstrapState>> {
+    pub fn bootstrap_state(&self) -> Option<Arc<dyn drasi_contracts::BootstrapState>> {
         self.processing
             .as_ref()
             .map(|processing| processing.bootstrap_state())
@@ -1974,7 +1969,7 @@ impl ComputationComponent for NativeComponentProxy {
         if self.metadata.capabilities.durable_bootstrap.is_some()
             || self.metadata.capabilities.bootstrap_optional
         {
-            let status: drasi_computation_contracts::BootstrapStatus = wire::decode(
+            let status: drasi_contracts::BootstrapStatus = wire::decode(
                 &self
                     .inner
                     .call(abi::operation::BOOTSTRAP_STATUS, &[])
@@ -2069,7 +2064,7 @@ impl ComputationComponent for NativeComponentProxy {
                 || self.metadata.capabilities.bootstrap_optional
             {
                 if !unconnected {
-                    let status: drasi_computation_contracts::BootstrapStatus = wire::decode(
+                    let status: drasi_contracts::BootstrapStatus = wire::decode(
                         &self
                             .inner
                             .call(abi::operation::BOOTSTRAP_STATUS, &[])
@@ -2082,8 +2077,8 @@ impl ComputationComponent for NativeComponentProxy {
                     );
                 }
                 let completion = if self.metadata.capabilities.quiescent_bootstrap.is_none() {
-                    wire::encode(&drasi_computation_plugin_sdk::bootstrap::Completed::from(
-                        drasi_computation_contracts::BootstrapCompletion::default(),
+                    wire::encode(&drasi_plugin_sdk::bootstrap::Completed::from(
+                        drasi_contracts::BootstrapCompletion::default(),
                     ))?
                 } else {
                     Vec::new()

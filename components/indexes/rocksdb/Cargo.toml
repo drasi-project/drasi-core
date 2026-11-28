@@ -51,8 +51,8 @@ tracing = "0.1.37"
 prost = "0.12.3"
 chrono = "0.4"
 anyhow = "1.0"
-drasi-computation-plugin-sdk = { workspace = true, features = ["indexes"] }
-drasi-computation-contracts = { workspace = true }
+drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
+drasi-contracts = { workspace = true }
 
 [dev-dependencies]
 drasi-query-cypher.workspace = true

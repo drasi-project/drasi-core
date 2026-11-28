@@ -6,9 +6,9 @@ This example runs an OpenTelemetry Collector in Docker and a Drasi OTLP source o
 send-otlp  -->  Collector :4317  -->  Drasi source :14317  -->  query  -->  log sink
 ```
 
-The Collector is the OTLP endpoint you send to. It forwards traces, metrics, and logs to the OTel source plugin (`drasi-computation-source-otel`), which projects allowlisted telemetry into the live graph. The plugins are linked statically and registered with `DrasiLib::builder().with_component_factories(...)`.
+The Collector is the OTLP endpoint you send to. It forwards traces, metrics, and logs to the OTel source plugin (`drasi-source-otel`), which projects allowlisted telemetry into the live graph. The plugins are linked statically and registered with `DrasiLib::builder().with_component_factories(...)`.
 
-Config keys are documented in [`components/computation-plugins/sources/otel/CONFIGURATION.md`](../../../components/computation-plugins/sources/otel/CONFIGURATION.md).
+Config keys are documented in [`components/sources/otel/CONFIGURATION.md`](../../../components/sources/otel/CONFIGURATION.md).
 
 ## Prerequisites
 

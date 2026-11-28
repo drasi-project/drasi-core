@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use anyhow::Context;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ChangeEnvelope, ChangeOperation, GraphProducerProgress, OutputCursor, QueryChangeCodec,
     QueryRecoveryError, QueryRecoveryIdentity, QueryRecoveryPolicy, Record, RecordId,
 };
@@ -215,10 +215,8 @@ mod tests {
 
     #[test]
     fn reset_owner_ignores_only_the_configuration_fingerprint() {
-        let id = drasi_computation_contracts::ComponentId::try_new(
-            "8d4b0698-33c7-54a1-8939-9d950171837f",
-        )
-        .expect("query ID");
+        let id = drasi_contracts::ComponentId::try_new("8d4b0698-33c7-54a1-8939-9d950171837f")
+            .expect("query ID");
         let expected =
             QueryRecoveryIdentity::try_new("graph", id.clone(), 1, None).expect("current identity");
         let previous =

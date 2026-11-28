@@ -58,7 +58,7 @@ impl QosChannel {
     /// Commits state mutations without input, all or none. An uncertain
     /// commit fences the channel like any other journal write.
     pub async fn commit_state(&self, mutations: &[StateMutation]) -> Result<(), PipeError> {
-        drasi_computation_contracts::component_state::validate_mutations(mutations)
+        drasi_contracts::component_state::validate_mutations(mutations)
             .map_err(|error| PipeError::Backend(error.into()))?;
         let state = self.state.lock().await;
         self.check()?;

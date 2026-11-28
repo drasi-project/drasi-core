@@ -24,7 +24,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_stream::Stream;
 
-pub use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
+pub use drasi_contracts::exchange::{QueryResult, ResultDiff};
 
 use crate::observability::ExecutionContext;
 

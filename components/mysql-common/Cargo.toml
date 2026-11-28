@@ -33,19 +33,19 @@ workspace = true
 storedproc = [
     "dep:mysql_async",
     "dep:handlebars",
-    "dep:drasi-computation-storedproc-common",
+    "dep:drasi-storedproc-common",
     "dep:thiserror",
     "dep:drasi-reaction-common",
-    "dep:drasi-computation-template-common",
+    "dep:drasi-template-common",
 ]
 
 [dependencies]
 drasi-core-types.workspace = true
-drasi-computation-contracts = { workspace = true }
-drasi-computation-plugin-sdk = { workspace = true }
+drasi-contracts = { workspace = true }
+drasi-plugin-sdk = { workspace = true }
 drasi-reaction-common = { workspace = true, optional = true }
-drasi-computation-storedproc-common = { workspace = true, optional = true }
-drasi-computation-template-common = { workspace = true, optional = true }
+drasi-storedproc-common = { workspace = true, optional = true }
+drasi-template-common = { workspace = true, optional = true }
 thiserror = { version = "2", optional = true }
 anyhow = "1.0"
 log = "0.4"

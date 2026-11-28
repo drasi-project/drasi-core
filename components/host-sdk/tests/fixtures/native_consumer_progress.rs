@@ -5,12 +5,12 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::*;
-use drasi_computation_plugin_sdk as sdk;
+use drasi_contracts::*;
 use drasi_core::{
     interface::StorageDurability,
     models::{Element, ElementReference, ElementValue, SourceChange},
 };
+use drasi_plugin_sdk as sdk;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex,
@@ -33,9 +33,9 @@ impl sdk::Factory for Factory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let directions = match self.0 {
@@ -245,8 +245,8 @@ impl sdk::NativeComponent for Producer {
     }
     async fn start(
         &mut self,
-        _ctx: &mut drasi_computation_plugin_sdk::lifecycle::StartContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             self.starts += 1;
             self.commands.starts.fetch_add(1, Ordering::SeqCst);
@@ -267,8 +267,8 @@ impl sdk::NativeComponent for Producer {
     }
     async fn stop(
         &mut self,
-        _ctx: &drasi_computation_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &drasi_plugin_sdk::lifecycle::StopContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             self.stops += 1;
             self.commands.stops.fetch_add(1, Ordering::SeqCst);
@@ -291,26 +291,26 @@ impl sdk::NativeComponent for Producer {
     }
     async fn initialize(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn pause(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::PauseContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn resume(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn dispose(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
 }
@@ -491,9 +491,9 @@ impl sdk::Factory for SinkFactory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let mut metadata = sdk::Factory::metadata(&Factory(ComponentRole::Sink, false));
@@ -582,8 +582,8 @@ impl sdk::NativeComponent for HandledSink {
     }
     async fn start(
         &mut self,
-        _ctx: &mut drasi_computation_plugin_sdk::lifecycle::StartContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             self.state.calls()?.starts += 1;
             Ok(())
@@ -593,8 +593,8 @@ impl sdk::NativeComponent for HandledSink {
     }
     async fn stop(
         &mut self,
-        _ctx: &drasi_computation_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &drasi_plugin_sdk::lifecycle::StopContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             self.state.calls()?.stops += 1;
             Ok(())
@@ -604,26 +604,26 @@ impl sdk::NativeComponent for HandledSink {
     }
     async fn initialize(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn pause(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::PauseContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn resume(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn dispose(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
 }

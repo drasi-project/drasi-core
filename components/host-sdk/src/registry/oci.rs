@@ -68,7 +68,7 @@ fn validate_binary_abi(
     if manifest_family != COMPUTATION_ABI_FAMILY {
         bail!("unsupported plugin ABI family {manifest_family}");
     }
-    let binary_abi = drasi_computation_plugin_abi::read_abi_version_marker(binary)
+    let binary_abi = drasi_plugin_abi::read_abi_version_marker(binary)
         .map_err(|error| anyhow::anyhow!("unsupported plugin ABI: {error}"))?;
     if manifest_abi != metadata_abi || metadata_abi != binary_abi {
         bail!(
@@ -486,7 +486,7 @@ pub struct PluginVersionInfo {
 mod abi_tests {
     use super::*;
 
-    const ABI: &str = drasi_computation_plugin_abi::ABI_VERSION;
+    const ABI: &str = drasi_plugin_abi::ABI_VERSION;
 
     fn manifest(family: Option<&str>, abi: Option<&str>) -> OciImageManifest {
         let annotations: std::collections::BTreeMap<_, _> = [
@@ -504,7 +504,7 @@ mod abi_tests {
 
     fn metadata(family: Option<&str>, abi: Option<&str>) -> PluginMetadataJson {
         PluginMetadataJson {
-            name: "drasi-computation-source-mock".into(),
+            name: "drasi-source-mock".into(),
             kind: "mock-source".into(),
             plugin_type: "computation".into(),
             version: "0.1.0".into(),

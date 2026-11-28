@@ -31,7 +31,7 @@ fn library() -> PathBuf {
         })
         .unwrap_or_else(|| workspace.join("target"));
     target.join("debug").join(format!(
-        "{}drasi_computation_transformer_query{}",
+        "{}drasi_transformer_query{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
     ))
@@ -144,7 +144,7 @@ fn create_with_text(
         factory.create_component_with_processing(
             ComponentId::try_new(QUERY_ID)?,
             serde_json::json!({"query": text, "volatile": volatile}),
-            drasi_computation_plugin_sdk::Scope {
+            drasi_plugin_sdk::Scope {
                 instance_id: instance.into(),
                 graph_id: "query-observations".into(),
                 generation: 1,
@@ -328,7 +328,7 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
     let mut query = execution.in_scope(|| factory.create_component_with_processing(
         ComponentId::try_new(QUERY_ID)?,
         serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "volatile": true, "bootstrap": true}),
-        drasi_computation_plugin_sdk::Scope { instance_id: instance.into(), graph_id: "query-observations".into(), generation: 1 },
+        drasi_plugin_sdk::Scope { instance_id: instance.into(), graph_id: "query-observations".into(), generation: 1 },
         Arc::new(InMemoryComputationProvider),
     ))?;
     let bootstrap = Arc::new(Bootstrap(std::sync::atomic::AtomicUsize::new(0)));
@@ -569,7 +569,7 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
     let mut query = execution.in_scope(|| factory.create_component_with_processing_publication(
         ComponentId::try_new(QUERY_ID)?,
         serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "publication": "non_atomic"}),
-        drasi_computation_plugin_sdk::Scope { instance_id: "non-atomic".into(), graph_id: "query-observations".into(), generation: 1 },
+        drasi_plugin_sdk::Scope { instance_id: "non-atomic".into(), graph_id: "query-observations".into(), generation: 1 },
         provider, None, QueryPublicationMode::NonAtomic,
     ))?;
     query.initialize(&hooks::initialize_ctx()).await?;
@@ -827,7 +827,7 @@ mod traces {
             let mut query = execution.in_scope(|| factory.create_component_with_processing(
                 ComponentId::try_new(QUERY_ID)?,
                 serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "volatile": true, "bootstrap": true}),
-                drasi_computation_plugin_sdk::Scope { instance_id: "bootstrap-traces".into(), graph_id: "query-observations".into(), generation: 1 },
+                drasi_plugin_sdk::Scope { instance_id: "bootstrap-traces".into(), graph_id: "query-observations".into(), generation: 1 },
                 Arc::new(InMemoryComputationProvider),
             ))?;
             query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(Arc::new(

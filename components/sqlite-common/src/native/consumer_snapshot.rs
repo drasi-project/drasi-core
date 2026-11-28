@@ -7,7 +7,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     workers::{join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCompletion},
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
     ConsumerProgressSnapshot, ConsumerProgressView, SourceProgressKey, SourceProgressView,
@@ -457,7 +457,7 @@ impl SqliteConsumerSnapshot {
     pub async fn snapshot_with_labels(
         &self,
         state: &dyn BootstrapState,
-        labels: Option<drasi_computation_contracts::BootstrapLabels>,
+        labels: Option<drasi_contracts::BootstrapLabels>,
     ) -> Result<SnapshotReader> {
         let _lifecycle = self.member.lifecycle.lock().await;
         let previous = {

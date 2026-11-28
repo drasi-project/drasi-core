@@ -57,7 +57,7 @@ pub enum HandlingOutcome {
     Failed { reason: String },
 }
 
-pub use drasi_computation_contracts::PipeError;
+pub use drasi_contracts::PipeError;
 
 /// Failure to confirm acceptance, returning the immutable event. Volatile failures
 /// are definite nonacceptance; durable commit ambiguity is explicitly distinguished.

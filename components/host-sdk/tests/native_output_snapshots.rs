@@ -34,7 +34,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 /// The statically linked continuous query plugin's `QueryConfig` factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
     NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+        drasi_transformer_query::plugin().expect("query plugin definition"),
     )
     .expect("query plugin")
     .query_factory()
@@ -400,7 +400,7 @@ async fn start_sink(
     max_readers: usize,
     allowed: &[(&str, Option<&str>)],
 ) -> Result<drasi_host_sdk::computation::NativeComponentProxy> {
-    let plugin = NativePlugin::from_definition(drasi_computation_sink_sse::plugin()?)?;
+    let plugin = NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?;
     let policy = Arc::new(NativeOutputSnapshotsResource::new(
         allowed
             .iter()
@@ -428,7 +428,7 @@ async fn start_sink(
     let mut sink = plugin.factories()[0].create_component_with_output_snapshots(
         component_id("ui"),
         sink_configuration.clone(),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: "snapshot-tests".into(),
             graph_id: catalogue.graph_id().to_string(),
             generation: 1,
@@ -648,7 +648,7 @@ async fn snapshot_readers_are_bounded_and_a_sink_without_the_capability_answers_
 
         // Without the capability bound there is no snapshot, and no empty one.
         let bare_port = free_port()?;
-        let plugin = NativePlugin::from_definition(drasi_computation_sink_sse::plugin()?)?;
+        let plugin = NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?;
         let mut unbound = sink_inputs::create(
             &plugin.factories()[0],
             component_id("unbound"),

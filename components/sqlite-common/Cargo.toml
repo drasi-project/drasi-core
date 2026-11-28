@@ -15,7 +15,7 @@ rest = ["dep:axum", "tokio/net"]
 
 [dependencies]
 drasi-core-types.workspace = true
-drasi-computation-contracts = { workspace = true }
+drasi-contracts = { workspace = true }
 anyhow = "1"
 base64 = "0.22"
 async-trait = "0.1"

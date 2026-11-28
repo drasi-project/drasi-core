@@ -595,7 +595,7 @@ mod tests {
     use super::*;
     use crate::reaction::output::DefaultChangeNotification;
     use chrono::TimeZone;
-    use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
+    use drasi_contracts::exchange::{QueryResult, ResultDiff};
     use serde_json::json;
     use std::collections::HashMap;
 

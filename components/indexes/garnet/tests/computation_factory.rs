@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_computation_contracts::ImplementationIdentity;
-use drasi_computation_plugin_sdk::{IndexProviderRequest, ProviderCreateRequest, ProviderScope};
+use drasi_contracts::ImplementationIdentity;
 use drasi_index_garnet::computation::{plugin, CONFIGURATION_VERSION, GARNET_INDEXES};
+use drasi_plugin_sdk::{IndexProviderRequest, ProviderCreateRequest, ProviderScope};
 use serde_json::json;
 
 fn request(configuration: serde_json::Value) -> IndexProviderRequest {

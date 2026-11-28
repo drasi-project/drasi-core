@@ -9,7 +9,7 @@ import unittest
 
 
 SCRIPT = Path(__file__).with_name("build-test-plugins.sh").resolve()
-NATIVE = {"drasi-computation-sink-capture", "drasi-computation-source-counter"}
+NATIVE = {"drasi-reaction-capture", "drasi-source-counter"}
 FIXTURES = {
     "native_recovery", "native_consumer_progress_metadata",
     "native_bootstrap_coordination_metadata", "native_bootstrap_coordination_partial",
@@ -29,7 +29,7 @@ if args[0] == "metadata":
         "packages": [] if os.environ.get("TEST_NO_NATIVE") else [{
             "name": name,
             "metadata": {"drasi-plugin": {"abi-family": "computation"}},
-        } for name in ("drasi-computation-source-counter", "drasi-computation-sink-capture")] + [{
+        } for name in ("drasi-source-counter", "drasi-reaction-capture")] + [{
             "name": "drasi-undeclared",
             "metadata": None,
         }],
@@ -81,7 +81,8 @@ class BuildTestPlugins(unittest.TestCase):
         staged = root / "custom target/debug/plugins"
         staged.mkdir(parents=True)
         (staged / f"{prefix}drasi_computation_standard.{ext}").write_text("obsolete")
-        (staged / f"{prefix}drasi_computation_source_counter.{ext}").write_text("stale")
+        (staged / f"{prefix}drasi_computation_sink_capture.{ext}").write_text("renamed")
+        (staged / f"{prefix}drasi_source_counter.{ext}").write_text("stale")
         env = os.environ.copy()
         for key in ("TEST_FAIL", "TEST_MISSING", "TEST_NO_NATIVE"):
             env.pop(key, None)
@@ -113,12 +114,12 @@ class BuildTestPlugins(unittest.TestCase):
                 self.assertTrue(all(p.read_text() == "fresh" for p in staged.glob(f"*.{ext}")))
 
     def test_missing_artifact_fails_instead_of_accepting_stale_staged_file(self):
-        root, result = self.run_script(TEST_MISSING="drasi_computation_source_counter")
+        root, result = self.run_script(TEST_MISSING="drasi_source_counter")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Expected plugin not found or empty:", result.stderr)
-        self.assertIn("libdrasi_computation_source_counter.so", result.stderr)
+        self.assertIn("libdrasi_source_counter.so", result.stderr)
         # The stale staged copy is neither accepted nor silently refreshed.
-        staged = root / "custom target/debug/plugins/libdrasi_computation_source_counter.so"
+        staged = root / "custom target/debug/plugins/libdrasi_source_counter.so"
         self.assertEqual(staged.read_text(), "stale")
 
     def test_missing_fixture_fails(self):
@@ -127,7 +128,7 @@ class BuildTestPlugins(unittest.TestCase):
         self.assertIn("native_recovery", result.stderr)
 
     def test_cargo_failure_stops_the_build(self):
-        root, result = self.run_script(TEST_FAIL="drasi-computation-source-counter")
+        root, result = self.run_script(TEST_FAIL="drasi-source-counter")
         self.assertEqual(result.returncode, 17)
         calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()]
         self.assertEqual(len(calls), 3)

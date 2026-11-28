@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig};
 use drasi_host_sdk::computation::{
     NativeBootstrapProxy, NativeSourceBootstrapProgress, NativeSourceBootstrapResource,
 };
 use drasi_lib::DrasiLib;
+use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig};
 use std::{
     net::TcpListener,
     num::{NonZeroU64, NonZeroUsize},
@@ -131,7 +131,7 @@ impl Graph {
             .context("missing local processing owner")?;
         let bootstrap_state = query.bootstrap_state().context("missing bootstrap state")?;
         let source_library = library().with_file_name(format!(
-            "{}drasi_computation_source_sqlite{}",
+            "{}drasi_source_sqlite{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
         ));

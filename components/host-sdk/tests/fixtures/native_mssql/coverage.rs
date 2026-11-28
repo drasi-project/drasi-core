@@ -101,7 +101,7 @@ impl Harness {
                 bootstrap,
                 id(name),
                 crate::provider_config(&settings, json!({})),
-                drasi_computation_plugin_sdk::Scope {
+                drasi_plugin_sdk::Scope {
                     instance_id: "mssql-coverage".into(),
                     graph_id: ComponentBatch::GRAPH_ID.into(),
                     generation: 1,
@@ -121,7 +121,7 @@ impl Harness {
                         "stream": stream(name), "outboxCapacity": 1,
                         "volatile": indexes.is_volatile(), "bootstrap": true,
                     }),
-                    drasi_computation_plugin_sdk::Scope {
+                    drasi_plugin_sdk::Scope {
                         instance_id: "mssql-coverage".into(),
                         graph_id: ComponentBatch::GRAPH_ID.into(),
                         generation: 1,

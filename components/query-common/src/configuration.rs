@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use drasi_computation_contracts::{
+use drasi_contracts::{
     validate_identifier, validate_query_joins, ComponentId, ComputationQueryLanguage, InputBinding,
     InputEnvelope, PortId, QueryExecutionSettings, QueryInputConfig, StreamId,
 };
@@ -132,7 +132,7 @@ pub fn query_input_scopes(
     let mut aliases = BTreeMap::new();
     for input in inputs {
         aliases.insert(
-            drasi_computation_contracts::query_source_component_id(query, &input.component)?,
+            drasi_contracts::query_source_component_id(query, &input.component)?,
             input.component.clone(),
         );
     }

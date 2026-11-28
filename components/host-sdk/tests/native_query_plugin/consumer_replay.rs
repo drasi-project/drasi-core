@@ -7,7 +7,7 @@
 
 use super::retained_recovery::replay;
 use super::*;
-use drasi_computation_contracts::QueryRecoveryReader;
+use drasi_contracts::QueryRecoveryReader;
 use drasi_core::computation::InMemoryComputationProvider;
 use drasi_host_sdk::computation::NativeBootstrapResource;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -681,7 +681,7 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
         );
         reopened.stop(&crate::hooks::stop_ctx()).await?;
     }
-    let codec = drasi_computation_plugin_sdk::wire::codec(&[QueryChangeCodec::schema()])?;
+    let codec = drasi_plugin_sdk::wire::codec(&[QueryChangeCodec::schema()])?;
     let storage = provider(directory.path())?;
     let unidentified = {
         let owner = drasi_core::computation::ComputationTransaction::try_new(

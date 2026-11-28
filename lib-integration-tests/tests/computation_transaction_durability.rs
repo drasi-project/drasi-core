@@ -259,7 +259,7 @@ async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
 /// A persistent query from the continuous query plugin.
 async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
         .factories()
@@ -273,7 +273,7 @@ async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Que
             "stream": format!("{name}/out"),
             "outboxCapacity": 8,
         }),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: "transaction-crash".into(),
             graph_id: "transaction-crash".into(),
             generation: 1,
@@ -607,7 +607,7 @@ async fn rows(query: &Query) -> Result<Vec<(i64, i64, i64)>> {
         .recovery_view(None)
         .await;
     let view = match view {
-        Err(drasi_computation_contracts::OutputReadError::NotReady(_)) => return Ok(Vec::new()),
+        Err(drasi_contracts::OutputReadError::NotReady(_)) => return Ok(Vec::new()),
         view => view?,
     };
     let mut result = Vec::new();

@@ -37,7 +37,7 @@ use super::{
 use super::{QueryExecutionSettings, QueryMiddlewareResource};
 use super::{QuerySourceProgressResource, SourceProgressKey};
 
-pub use drasi_computation_contracts::ComputationQueryLanguage;
+pub use drasi_contracts::ComputationQueryLanguage;
 
 #[cfg(test)]
 #[path = "query_fingerprint_tests.rs"]
@@ -74,11 +74,11 @@ pub struct QueryIndexProviderResource(pub Arc<dyn ComputationIndexProvider>);
 /// persistent.
 pub fn index_provider_capabilities(
     provider: &dyn ComputationIndexProvider,
-) -> drasi_computation_contracts::ResourceCapabilities {
+) -> drasi_contracts::ResourceCapabilities {
     if provider.is_volatile() {
-        drasi_computation_contracts::ResourceCapabilities::VOLATILE
+        drasi_contracts::ResourceCapabilities::VOLATILE
     } else {
-        drasi_computation_contracts::ResourceCapabilities::DURABLE
+        drasi_contracts::ResourceCapabilities::DURABLE
     }
 }
 
@@ -98,9 +98,9 @@ impl QueryIndexProviderResource {
 /// replayable outputs, a volatile one volatile outputs.
 pub fn indexed_description(
     descriptor: &ComponentDescriptor,
-    durability: drasi_computation_contracts::ResourceDurability,
-) -> drasi_computation_contracts::ComponentDescription {
-    use drasi_computation_contracts::{
+    durability: drasi_contracts::ResourceDurability,
+) -> drasi_contracts::ComponentDescription {
+    use drasi_contracts::{
         ComponentDescription, OutputDescription, ProgressPersistence, ResourceDurability,
     };
     let progress = match durability {
@@ -114,8 +114,8 @@ pub fn indexed_description(
         .with_outputs(descriptor, OutputDescription::following(durability))
         .with_bootstrap_ports(
             descriptor,
-            drasi_computation_contracts::BootstrapInputDescription::DURABLE,
-            drasi_computation_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT,
+            drasi_contracts::BootstrapInputDescription::DURABLE,
+            drasi_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT,
         )
 }
 
@@ -124,7 +124,7 @@ pub fn indexed_description(
 /// so its connected inputs carry only the live suffix.
 pub(crate) fn query_description(
     context: &super::ConstructionContext,
-) -> drasi_computation_contracts::ComponentDescription {
+) -> drasi_contracts::ComponentDescription {
     let mut description = indexed_description(
         &context.specification.descriptor,
         bound_durability(context, "indexes"),
@@ -142,13 +142,13 @@ pub(crate) fn query_description(
 pub fn bound_durability(
     context: &super::ConstructionContext,
     dependency: &str,
-) -> drasi_computation_contracts::ResourceDurability {
+) -> drasi_contracts::ResourceDurability {
     context
         .dependency_capabilities()
         .get(dependency)
         .and_then(|resources| resources.first())
         .map_or(
-            drasi_computation_contracts::ResourceDurability::Undeclared,
+            drasi_contracts::ResourceDurability::Undeclared,
             |resource| resource.durability,
         )
 }
@@ -178,9 +178,14 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
         .map(|(name, value_type, required)| {
             (
                 Arc::from(name),
-                ConfigurationField { constraint: match name {
-                        "execution" => Some(drasi_computation_contracts::ConfigurationConstraint::query_execution()),
-                        "query_config" => Some(drasi_computation_contracts::ConfigurationConstraint::assigned_query_identity()),
+                ConfigurationField {
+                    constraint: match name {
+                        "execution" => {
+                            Some(drasi_contracts::ConfigurationConstraint::query_execution())
+                        }
+                        "query_config" => Some(
+                            drasi_contracts::ConfigurationConstraint::assigned_query_identity(),
+                        ),
                         _ => None,
                     },
                     value_type,
@@ -418,7 +423,7 @@ impl ComponentFactory for ContinuousQueryFactory {
         &self,
         context: &crate::computation::v1::ConstructionContext,
     ) -> anyhow::Result<crate::computation::v1::ComponentDescription> {
-        use drasi_computation_contracts::ResourceDurability;
+        use drasi_contracts::ResourceDurability;
         let durability = bound_durability(context, "indexes");
         let progress = bound_durability(context, "source_progress");
         anyhow::ensure!(

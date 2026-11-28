@@ -259,8 +259,8 @@ async fn external_reconstruction(plugin: &NativePlugin) -> anyhow::Result<()> {
             // completed prefix with the same operation keys.
             let error = result.expect_err("transient first attempt");
             assert!(matches!(
-                drasi_computation_contracts::delivery_failure_class(&error),
-                Some(drasi_computation_contracts::DeliveryFailureClass::Transient { .. })
+                drasi_contracts::delivery_failure_class(&error),
+                Some(drasi_contracts::DeliveryFailureClass::Transient { .. })
             ));
             result = consumer.handle(batch()?).await;
         }
@@ -326,7 +326,7 @@ async fn transactional_reconstruction(plugin: &NativePlugin) -> anyhow::Result<(
 #[tokio::test(flavor = "current_thread")]
 async fn native_consumer_skip_is_settled_once_and_enforced_against_the_declaration(
 ) -> anyhow::Result<()> {
-    use drasi_computation_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
+    use drasi_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
     let plugin = plugin()?;
     let factory = factory(plugin.as_ref(), sdk::ConsumerMode::External);
     for (policy, mode, settled) in [
@@ -351,8 +351,8 @@ async fn native_consumer_skip_is_settled_once_and_enforced_against_the_declarati
         let error = consumer.handle(batch()?).await.unwrap_err();
         if settled {
             assert_eq!(
-                drasi_computation_contracts::delivery_failure_class(&error),
-                Some(drasi_computation_contracts::DeliveryFailureClass::Permanent)
+                drasi_contracts::delivery_failure_class(&error),
+                Some(drasi_contracts::DeliveryFailureClass::Permanent)
             );
             assert!(error.chain().any(|cause| matches!(
                 cause.downcast_ref::<DeliveryError>(),
@@ -1195,8 +1195,8 @@ async fn native_consumer_delivers_volatile_queries_only_at_least_once_by_opt_in(
         .err()
         .ok_or_else(|| anyhow::anyhow!("the volatile input must be refused"))?;
     assert_eq!(
-        drasi_computation_contracts::delivery_failure_class(&error),
-        Some(drasi_computation_contracts::DeliveryFailureClass::Permanent),
+        drasi_contracts::delivery_failure_class(&error),
+        Some(drasi_contracts::DeliveryFailureClass::Permanent),
         "{error:#}"
     );
     assert!(

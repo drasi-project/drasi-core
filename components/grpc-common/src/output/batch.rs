@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use drasi_computation_contracts::ComponentId;
+use drasi_contracts::ComponentId;
 use std::collections::HashMap;
 
 use crate::reaction::QueryResultItem as ProtoQueryResultItem;

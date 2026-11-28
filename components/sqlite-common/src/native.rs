@@ -4,7 +4,7 @@
 //! Shared SQLite execution without graph, query, storage owners or a plugin ABI.
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::SourceTransactionLimits;
+use drasi_contracts::SourceTransactionLimits;
 use serde::{Deserialize, Serialize};
 use std::{
     num::{NonZeroU64, NonZeroUsize},
@@ -40,8 +40,8 @@ pub const PROTOCOL_VERSION: u32 = 1;
 
 /// The coordination protocol of a journal source (`shared` selects the
 /// consumer-group protocol).
-pub fn coordination_protocol(shared: bool) -> drasi_computation_contracts::BootstrapProtocol {
-    drasi_computation_contracts::BootstrapProtocol::new(
+pub fn coordination_protocol(shared: bool) -> drasi_contracts::BootstrapProtocol {
+    drasi_contracts::BootstrapProtocol::new(
         if shared {
             SHARED_PROTOCOL
         } else {
@@ -56,8 +56,8 @@ pub fn coordination_protocol(shared: bool) -> drasi_computation_contracts::Boots
 pub fn element_identity(
     tables: &[String],
     table_keys: &[crate::TableKeyConfig],
-) -> Result<drasi_computation_contracts::ElementIdentity> {
-    Ok(drasi_computation_contracts::ElementIdentity {
+) -> Result<drasi_contracts::ElementIdentity> {
+    Ok(drasi_contracts::ElementIdentity {
         scheme: crate::ELEMENT_IDENTITY_SCHEME.into(),
         binding: crate::element_identity_binding(tables, table_keys)?,
     })
@@ -65,10 +65,7 @@ pub fn element_identity(
 
 /// Whether a table is read for a query declaring `labels`: a row's label is
 /// its table's name, and `None` reads every captured table.
-pub fn table_selected(
-    labels: Option<&drasi_computation_contracts::BootstrapLabels>,
-    table: &str,
-) -> bool {
+pub fn table_selected(labels: Option<&drasi_contracts::BootstrapLabels>, table: &str) -> bool {
     labels.is_none_or(|labels| labels.requests_node(table))
 }
 
@@ -90,9 +87,9 @@ pub enum SqliteProgress {
 /// without a journal the source keeps no progress.
 pub fn description(
     progress: SqliteProgress,
-    descriptor: &drasi_computation_contracts::ComponentDescriptor,
-) -> drasi_computation_contracts::ComponentDescription {
-    use drasi_computation_contracts::{
+    descriptor: &drasi_contracts::ComponentDescriptor,
+) -> drasi_contracts::ComponentDescription {
+    use drasi_contracts::{
         ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
         ProgressPersistence,
     };

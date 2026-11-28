@@ -4,7 +4,7 @@
 //! Command templates compiled once at construction.
 //!
 //! Templates are compiled by the shared native template engine
-//! (`drasi-computation-template-common`) under its parameter-only rule, so
+//! (`drasi-template-common`) under its parameter-only rule, so
 //! every value is a `{{param …}}` that renders as a `?` placeholder and is
 //! bound positionally. Rendering is strict: a referenced field that the
 //! change does not carry is a render failure, which is permanent for that
@@ -12,7 +12,7 @@
 
 use super::config::MySqlStoredProcConfig;
 use anyhow::{Context, Result};
-use drasi_computation_template_common::{ParameterTemplate, Placeholder};
+use drasi_template_common::{ParameterTemplate, Placeholder};
 use serde_json::Value;
 use std::collections::HashMap;
 

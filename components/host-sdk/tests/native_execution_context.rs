@@ -6,7 +6,6 @@
 #![cfg(test)]
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{abi, transport, wire};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
@@ -18,6 +17,7 @@ use drasi_lib::{
         TelemetrySettings, TraceContextV1,
     },
 };
+use drasi_plugin_sdk::{abi, transport, wire};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
 use serde_json::{json, Value};
@@ -70,7 +70,7 @@ fn fixture(base: bool) -> PathBuf {
 fn load(base: bool) -> Result<Arc<NativePlugin>> {
     let path = fixture(base);
     anyhow::ensure!(path.is_file(),
-        "missing fixture {}; run cargo build -p drasi-computation-plugin-sdk --examples --features otel-context --locked",
+        "missing fixture {}; run cargo build -p drasi-plugin-sdk --examples --features otel-context --locked",
         path.display());
     computation::load(path)
 }

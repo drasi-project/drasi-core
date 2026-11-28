@@ -8,16 +8,16 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::{InputEnvelope, PortId};
-use drasi_computation_plugin_sdk::lifecycle::UpdateBoundary;
-use drasi_computation_plugin_sdk::testing::{
-    Offer, SinkConformance, SinkProbe, SourceConformance, SourceProbe, STEP_TIMEOUT,
-};
+use drasi_contracts::{InputEnvelope, PortId};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::computation::conformance::LoadedTarget;
 use drasi_lib::computation::v1::{GraphChangeCodec, StreamId};
+use drasi_plugin_sdk::lifecycle::UpdateBoundary;
+use drasi_plugin_sdk::testing::{
+    Offer, SinkConformance, SinkProbe, SourceConformance, SourceProbe, STEP_TIMEOUT,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -69,7 +69,7 @@ fn free_port() -> u16 {
 
 fn http_source() -> Result<SourceConformance<'static, LoadedTarget>> {
     SourceConformance::with_target(
-        LoadedTarget::load(library("drasi-computation-source-http")?, HTTP_SOURCE)?,
+        LoadedTarget::load(library("drasi-source-http")?, HTTP_SOURCE)?,
         SOURCE_ID,
     )
 }
@@ -111,7 +111,7 @@ impl SourceProbe for HttpProbe {
 
 fn capture_sink() -> Result<SinkConformance<'static, LoadedTarget>> {
     SinkConformance::with_target(
-        LoadedTarget::load(library("drasi-computation-sink-capture")?, CAPTURE)?,
+        LoadedTarget::load(library("drasi-reaction-capture")?, CAPTURE)?,
         SINK_ID,
         Vec::new(),
     )

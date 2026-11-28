@@ -11,7 +11,7 @@ pub mod progress;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::{DeliveryFailure, DeliveryHandler, DeliveryItem};
+use drasi_contracts::{DeliveryFailure, DeliveryHandler, DeliveryItem};
 use tokio_postgres::{Client, IsolationLevel, Row, Transaction};
 
 const MAX_STREAMS: i64 = 4096;

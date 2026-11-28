@@ -115,7 +115,7 @@ async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Res
     );
     assert!(matches!(
         QueryChangeCodec::metadata(&due[0].envelope)?.input_origin,
-        Some(drasi_computation_contracts::QueryInputOrigin::Scheduled(reference))
+        Some(drasi_contracts::QueryInputOrigin::Scheduled(reference))
             if reference.namespace.as_ref() == "source"
     ));
     expired(&query, true).await?;

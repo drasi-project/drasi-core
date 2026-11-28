@@ -8,7 +8,7 @@
 
 use super::settings::*;
 use crate::client::Encryption;
-use drasi_computation_plugin_sdk::{ConfigOption, ConfigType};
+use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use serde_json::json;
 
 fn string(name: &str, required: bool, description: &str) -> ConfigOption {
@@ -61,7 +61,7 @@ pub fn options() -> Vec<ConfigOption> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::ConfigDefinition;
+    use drasi_plugin_sdk::ConfigDefinition;
 
     #[test]
     fn options_describe_exactly_the_settings_and_their_defaults() {

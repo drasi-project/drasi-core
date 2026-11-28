@@ -1,9 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_computation_contracts::telemetry::{
-    HandledBranchKey, HandledBranchLimits, HandledBranchTracker,
-};
+use drasi_contracts::telemetry::{HandledBranchKey, HandledBranchLimits, HandledBranchTracker};
 use std::{process::Command, time::Instant};
 
 fn rss_kib() -> Result<u64, Box<dyn std::error::Error>> {

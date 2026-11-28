@@ -233,7 +233,7 @@ impl SourceTimeMergeTransformer {
                 },
                 "invalid merge source receipt"
             );
-            drasi_computation_contracts::encode_bounded_messagepack(
+            drasi_contracts::encode_bounded_messagepack(
                 &(&source.progress_key, &source.producer),
                 MAX_SOURCE_IDENTITY_BYTES,
             )?;

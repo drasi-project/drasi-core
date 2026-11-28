@@ -5,15 +5,15 @@ use super::{
     consumer_progress::ConsumerProgressBinding, loader::PluginOwner, progress::ProgressBinding,
 };
 use async_trait::async_trait;
-use drasi_computation_plugin_abi::{self as abi, bootstrap_coordination::*};
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::{
+    ComponentId, ConsumerProgressSet, OutputCatalogue, QuerySourceProgress, ResourceCleanup,
+};
+use drasi_plugin_abi::{self as abi, bootstrap_coordination::*};
+use drasi_plugin_sdk::{
     bootstrap,
     transport::{self, checked_table, take_reply, take_status, Failure, OperationFuture},
     BootstrapLabels, BootstrapProtocol, CoordinatorDescription, CreateRequest, Scope,
     SourceBootstrapMetadata, SourceBootstrapOpen,
-};
-use drasi_lib::computation::v1::{
-    ComponentId, ConsumerProgressSet, OutputCatalogue, QuerySourceProgress, ResourceCleanup,
 };
 use std::{
     collections::BTreeMap,
@@ -40,8 +40,8 @@ impl NativeSourceBootstrapProgress {
             .scope
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("source bootstrap requires graph scope"))?;
-        drasi_computation_contracts::validate_identifier("instance", &scope.instance_id)?;
-        drasi_computation_contracts::validate_identifier("graph", &scope.graph_id)?;
+        drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
+        drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
         match self {
             Self::Single(owner) => anyhow::ensure!(
                 owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
@@ -228,9 +228,7 @@ impl NativeSourceBootstrapResource {
             "source bootstrap identity binding does not match its creation request"
         );
         let bytes = if identity.is_some() {
-            drasi_computation_plugin_sdk::activation_credentials::encode_bound_create_request(
-                &request,
-            )?
+            drasi_plugin_sdk::activation_credentials::encode_bound_create_request(&request)?
         } else {
             bootstrap::encode(&request)?
         };

@@ -26,7 +26,7 @@ mod index_observation;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::QueryInputOrigin;
+use drasi_contracts::QueryInputOrigin;
 use drasi_core::interface::{CheckpointKey, CheckpointStore, SourceCheckpoint};
 use drasi_core::models::ElementReference;
 use drasi_lib::application::PropertyMapBuilder;
@@ -132,7 +132,7 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
     let outbox_sequences: Vec<u64> = raw_outbox.iter().map(|(seq, _)| *seq).collect();
     let mut outbox_names = Vec::new();
     let mut outbox_origins = Vec::new();
-    let codec = drasi_computation_plugin_sdk::wire::codec(&[QueryChangeCodec::schema()])?;
+    let codec = drasi_plugin_sdk::wire::codec(&[QueryChangeCodec::schema()])?;
     let mut output_scope: Option<ResultNodeProjector> = None;
     for (_seq, data) in &raw_outbox {
         let envelope = codec

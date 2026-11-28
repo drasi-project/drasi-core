@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Journal coordination of the SQLite source plugin
-//! (`drasi-computation-source-sqlite`) and its paired bootstrap plugin
-//! (`drasi-computation-bootstrap-sqlite`), loaded statically through the Host
+//! (`drasi-source-sqlite`) and its paired bootstrap plugin
+//! (`drasi-bootstrap-sqlite`), loaded statically through the Host
 //! SDK. Each test drives the plugin's source component and real continuous
 //! queries directly, so it controls which query consumes which transaction,
 //! and writes through the source's authenticated REST API.
@@ -125,8 +125,8 @@ fn config(path: &Path, port: u16) -> Value {
     })
 }
 
-fn scope() -> drasi_computation_plugin_sdk::Scope {
-    drasi_computation_plugin_sdk::Scope {
+fn scope() -> drasi_plugin_sdk::Scope {
+    drasi_plugin_sdk::Scope {
         instance_id: GRAPH.into(),
         graph_id: GRAPH.into(),
         generation: 1,
@@ -149,7 +149,7 @@ fn plugin(
 fn source_factory(kind: &str) -> Result<Arc<NativeFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)
+        NativePlugin::from_definition(drasi_source_sqlite::plugin()?)
     })?
     .factories()
     .iter()
@@ -161,7 +161,7 @@ fn source_factory(kind: &str) -> Result<Arc<NativeFactory>> {
 fn bootstrap_factory(kind: &str) -> Result<Arc<NativeBootstrapFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)
+        NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)
     })?
     .bootstrap_factories()
     .iter()
@@ -179,7 +179,7 @@ async fn replay_source(
     config: Value,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<NativeComponentProxy> {
-    let mut source = source_factory(drasi_computation_source_sqlite::SQLITE_REPLAY)?
+    let mut source = source_factory(drasi_source_sqlite::SQLITE_REPLAY)?
         .create_component_with_services(
             id(SOURCE_ID),
             config,
@@ -199,7 +199,7 @@ async fn shared_source(
     config: Value,
     consumers: Arc<ConsumerProgressSet>,
 ) -> Result<NativeComponentProxy> {
-    let mut source = source_factory(drasi_computation_source_sqlite::SQLITE_SHARED)?
+    let mut source = source_factory(drasi_source_sqlite::SQLITE_SHARED)?
         .create_component_with_consumer_progress(id(SOURCE_ID), config, scope(), consumers)?;
     source.initialize(&lifecycle_ctx::initialize()).await?;
     Ok(source)
@@ -350,7 +350,7 @@ impl std::ops::DerefMut for Query {
 fn query_factory() -> Result<Arc<NativeFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)
+        NativePlugin::from_definition(drasi_transformer_query::plugin()?)
     })?
     .factories()
     .iter()

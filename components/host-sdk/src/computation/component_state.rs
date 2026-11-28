@@ -12,13 +12,13 @@ use std::{
     },
 };
 
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::{ComponentState, ComponentStateError, StateMutation};
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk::{
     component_state::{StateFailure, StateFailureKind},
     transport::{self, Failure},
     wire,
 };
-use drasi_lib::computation::v1::{ComponentState, ComponentStateError, StateMutation};
 
 /// Requests one binding may have outstanding at once.
 const REQUEST_LIMIT: usize = 64;
@@ -125,7 +125,7 @@ async fn apply(state: Arc<ComponentState>, code: u32, input: Vec<u8>) -> Result<
             let result = state
                 .get(&key)
                 .await
-                .map(|value| value.map(drasi_computation_contracts::component_state::StateValue))
+                .map(|value| value.map(drasi_contracts::component_state::StateValue))
                 .map_err(|error| failure(StateFailureKind::Failed, error));
             Ok(wire::encode(&result)?)
         }
@@ -198,8 +198,8 @@ unsafe extern "C" fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::{ComponentStateService, StateFailureKind};
     use drasi_core::computation::InMemoryComputationProvider;
+    use drasi_plugin_sdk::{ComponentStateService, StateFailureKind};
 
     #[tokio::test]
     async fn the_service_round_trips_commits_refusals_and_closure() -> anyhow::Result<()> {

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{ensure, Result};
-use drasi_computation_contracts::InputPositionComparator;
+use drasi_contracts::InputPositionComparator;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 

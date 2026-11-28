@@ -71,7 +71,7 @@ pub fn apply_ctx(boundary: UpdateBoundary) -> ApplyContext {
 
 /// Contexts for driving SDK components directly.
 pub mod sdk {
-    use drasi_computation_plugin_sdk::lifecycle::{StartContext, StopContext, StopMode};
+    use drasi_plugin_sdk::lifecycle::{StartContext, StopContext, StopMode};
 
     pub fn start_ctx() -> StartContext {
         StartContext::new(super::scope("test-start"), None)

@@ -9,7 +9,7 @@ description = "Shared query-component behavior for linked and native hosting ada
 readme = "README.md"
 
 [dependencies]
-drasi-computation-contracts = { workspace = true }
+drasi-contracts = { workspace = true }
 drasi-core = { workspace = true }
 drasi-functions-cypher = { workspace = true }
 drasi-functions-gql = { workspace = true }

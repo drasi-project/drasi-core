@@ -6,13 +6,13 @@ use super::{
     proxy::{BoundConsumerProgress, BoundProgress, NativeComponentProxy, SourceBindings},
 };
 use async_trait::async_trait;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::*;
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk::{
     metadata::FactoryMetadata,
     transport::{checked_table, take_status},
     wire::{self, CreateRequest, Scope},
 };
-use drasi_lib::computation::v1::*;
 use std::{collections::BTreeMap, sync::Arc};
 
 /// The graph's view of a published plugin schema. A field with nested members or
@@ -20,9 +20,9 @@ use std::{collections::BTreeMap, sync::Arc};
 /// nested values and refuses literals at nested secret (`writeOnly`)
 /// positions.
 pub fn runtime_configuration_schema(
-    schema: &drasi_computation_plugin_sdk::ConfigSchema,
+    schema: &drasi_plugin_sdk::ConfigSchema,
 ) -> ConfigurationSchema {
-    use drasi_computation_plugin_sdk::ConfigType;
+    use drasi_plugin_sdk::ConfigType;
     ConfigurationSchema {
         fields: schema
             .fields
@@ -30,10 +30,8 @@ pub fn runtime_configuration_schema(
             .map(|(name, field)| {
                 let constraint = if field.properties.is_some() || field.items.is_some() {
                     Some(
-                        drasi_computation_contracts::ConfigurationConstraint::try_new(
-                            field.structure_schema(),
-                        )
-                        .expect("a validated configuration schema compiles"),
+                        drasi_contracts::ConfigurationConstraint::try_new(field.structure_schema())
+                            .expect("a validated configuration schema compiles"),
                     )
                 } else {
                     field.constraint.clone()
@@ -83,7 +81,7 @@ pub struct NativeFactory {
     telemetry_v4: Option<abi::telemetry::PluginTelemetryV4>,
     pub(super) query_authoring: std::sync::Mutex<Option<std::sync::Weak<dyn ComponentFactory>>>,
     metadata: FactoryMetadata,
-    configuration_details: Option<drasi_computation_plugin_sdk::ConfigDetails>,
+    configuration_details: Option<drasi_plugin_sdk::ConfigDetails>,
     descriptor: FactoryDescriptor,
     port_formats: Option<PortFormatCatalogue>,
     raw: abi::FactoryHandle,
@@ -355,8 +353,8 @@ impl NativeFactory {
     /// mutating an instance. A plan does not authorize discarding retained work.
     pub fn plan_update_request(
         &self,
-        request: &drasi_computation_plugin_sdk::wire::UpdateRequest,
-    ) -> anyhow::Result<drasi_computation_contracts::ComponentUpdatePlan> {
+        request: &drasi_plugin_sdk::wire::UpdateRequest,
+    ) -> anyhow::Result<drasi_contracts::ComponentUpdatePlan> {
         anyhow::ensure!(
             !self.metadata.capabilities.update_modes.is_empty(),
             "native factory does not support managed updates"
@@ -378,7 +376,7 @@ impl NativeFactory {
         );
         let table = unsafe { checked_table(self.raw.vtable)? };
         let response = unsafe {
-            drasi_computation_plugin_sdk::transport::take_reply(table
+            drasi_plugin_sdk::transport::take_reply(table
                 .assess
                 .expect("validated factory assessment")(
                 self.raw.state,
@@ -506,16 +504,16 @@ impl NativeFactory {
     }
     pub(super) fn with_configuration_details(
         mut self,
-        details: Option<drasi_computation_plugin_sdk::ConfigDetails>,
+        details: Option<drasi_plugin_sdk::ConfigDetails>,
     ) -> Self {
         self.configuration_details = details;
         self
     }
-    pub fn configuration_details(&self) -> Option<&drasi_computation_plugin_sdk::ConfigDetails> {
+    pub fn configuration_details(&self) -> Option<&drasi_plugin_sdk::ConfigDetails> {
         self.configuration_details.as_ref()
     }
     pub fn configuration_schema(&self) -> serde_json::Value {
-        drasi_computation_plugin_sdk::configuration::configuration_json_schema(
+        drasi_plugin_sdk::configuration::configuration_json_schema(
             &self.metadata.configuration,
             self.configuration_details(),
         )
@@ -527,14 +525,14 @@ impl NativeFactory {
         }
         Ok(())
     }
-    pub fn consumer_mode(&self) -> Option<drasi_computation_plugin_sdk::ConsumerMode> {
+    pub fn consumer_mode(&self) -> Option<drasi_plugin_sdk::ConsumerMode> {
         self.metadata.capabilities.services.consumer
     }
     /// The creation request a graph construction context describes.
     fn context_request(
         &self,
         context: &ConstructionContext,
-        update_directive: Option<drasi_computation_plugin_sdk::UpdateDirective>,
+        update_directive: Option<drasi_plugin_sdk::UpdateDirective>,
     ) -> CreateRequest {
         CreateRequest {
             id: context.component_id.clone(),
@@ -568,7 +566,7 @@ impl NativeFactory {
         descriptor: &ComponentDescriptor,
         dependencies: drasi_lib::computation::v1::DependencyCapabilities,
     ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        let payload = serde_json::to_vec(&drasi_computation_plugin_sdk::wire::DescribeRequest {
+        let payload = serde_json::to_vec(&drasi_plugin_sdk::wire::DescribeRequest {
             request: request.clone(),
             descriptor: descriptor.clone(),
             dependencies,
@@ -579,7 +577,7 @@ impl NativeFactory {
         );
         let table = unsafe { checked_table(self.raw.vtable)? };
         let response = unsafe {
-            drasi_computation_plugin_sdk::transport::take_reply(table
+            drasi_plugin_sdk::transport::take_reply(table
                 .describe
                 .expect("validated factory describer")(
                 self.raw.state,
@@ -614,7 +612,7 @@ impl NativeFactory {
         description: drasi_lib::computation::v1::ComponentDescription,
         descriptor: &ComponentDescriptor,
     ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        use drasi_computation_contracts::{BootstrapInputDescription, BootstrapOutputDescription};
+        use drasi_contracts::{BootstrapInputDescription, BootstrapOutputDescription};
         use drasi_lib::computation::v1::PortDescription;
         anyhow::ensure!(
             !description.ports.values().any(|port| matches!(
@@ -702,14 +700,11 @@ impl NativeFactory {
         bindings.consumer = true;
         let component = self.construct(request, bindings)?;
         let response = unsafe {
-            drasi_computation_plugin_sdk::transport::take_reply(extension
-                .inspect
-                .expect("validated")(
-                component.inner.state()
+            drasi_plugin_sdk::transport::take_reply(extension.inspect.expect("validated")(
+                component.inner.state(),
             ))?
         };
-        let actual: drasi_computation_plugin_sdk::consumer::FactoryConsumer =
-            wire::decode(&response)?;
+        let actual: drasi_plugin_sdk::consumer::FactoryConsumer = wire::decode(&response)?;
         anyhow::ensure!(
             actual.version == abi::consumer::VERSION && actual.mode == Some(mode),
             "native consumer changed its declared mode"
@@ -1219,14 +1214,12 @@ impl NativeFactory {
                 request.activation_credentials_bound = true;
                 let request_bytes = wire::encode(&request)?;
                 let response = unsafe {
-                    drasi_computation_plugin_sdk::transport::take_reply(extension
-                        .context
-                        .expect("validated")(
+                    drasi_plugin_sdk::transport::take_reply(extension.context.expect("validated")(
                         self.raw.state,
                         abi::BorrowedBytes::new(&request_bytes),
                     ))?
                 };
-                let endpoint: drasi_computation_plugin_sdk::ActivationCredentialContext =
+                let endpoint: drasi_plugin_sdk::ActivationCredentialContext =
                     wire::decode(&response)?;
                 endpoint.validate()?;
                 Ok((resource, endpoint))
@@ -1244,7 +1237,7 @@ impl NativeFactory {
         let context_enabled =
             execution_scope.has_adapter() || !execution_scope.context().is_empty();
         let bytes = if self.telemetry.is_some() {
-            drasi_computation_plugin_sdk::telemetry_transport::encode_creation(&bytes)?
+            drasi_plugin_sdk::telemetry_transport::encode_creation(&bytes)?
         } else {
             anyhow::ensure!(
                 execution_scope.context().is_empty(),

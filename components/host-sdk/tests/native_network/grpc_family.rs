@@ -10,7 +10,7 @@ const B_QUERY_ID: &str = "00000000-0000-0000-0000-000000000602";
 
 #[tokio::test(flavor = "current_thread")]
 async fn incoming_grpc_trace_context_survives_unary_streaming_and_native_transport() -> Result<()> {
-    use drasi_computation_plugin_sdk::telemetry::ExecutionContext;
+    use drasi_plugin_sdk::telemetry::ExecutionContext;
 
     for linked in [true, false] {
         let port = free_port()?;
@@ -444,7 +444,7 @@ async fn native_grpc_retries_the_same_batch_and_requires_exact_acknowledgement()
 }
 
 fn delivery_class(error: &anyhow::Error) -> Option<DeliveryFailureClass> {
-    drasi_computation_contracts::delivery_failure_class(error)
+    drasi_contracts::delivery_failure_class(error)
 }
 
 /// A failed delivery crosses the plugin ABI with its classification: the

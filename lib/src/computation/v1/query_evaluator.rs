@@ -73,7 +73,7 @@ use crate::metrics::query_metrics::QueryOperationTimer as TransactionTimer;
 
 struct InputProgress {
     graph: super::producer_progress::GraphInputProgress,
-    input_origin: drasi_computation_contracts::QueryInputOrigin,
+    input_origin: drasi_contracts::QueryInputOrigin,
     profiling: Option<ProfilingMetadata>,
 }
 
@@ -94,11 +94,9 @@ fn input_progress(input: &super::ChangeEnvelope) -> anyhow::Result<InputProgress
     let raw = GraphChangeCodec::source_metadata(input)?;
     let input_origin = raw
         .as_ref()
-        .map(|metadata| {
-            drasi_computation_contracts::QueryInputOrigin::Source(metadata.source_id.clone())
-        })
+        .map(|metadata| drasi_contracts::QueryInputOrigin::Source(metadata.source_id.clone()))
         .unwrap_or_else(|| {
-            drasi_computation_contracts::QueryInputOrigin::Stream(input.system().stream().clone())
+            drasi_contracts::QueryInputOrigin::Stream(input.system().stream().clone())
         });
     Ok(InputProgress {
         graph: super::producer_progress::GraphInputProgress::for_query(input, None)?,
@@ -1059,7 +1057,7 @@ impl ContinuousQueryTransformer {
                         .with_consumer_boundary(&input.envelope, self.source_progress.as_deref())?;
                     if let Some(source) = &prepared_input.source_id {
                         progress.input_origin =
-                            drasi_computation_contracts::QueryInputOrigin::Source(source.clone());
+                            drasi_contracts::QueryInputOrigin::Source(source.clone());
                     }
                     let saved = if let Some(checkpoint) = query.resources().checkpoint_store() {
                         progress

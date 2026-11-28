@@ -10,11 +10,11 @@ description = "DrasiLib example demonstrating config structs and dynamic compone
 
 [dependencies]
 drasi-core = { path = "../../../core" }
-drasi-computation-contracts = { path = "../../../components/computation-contracts" }
+drasi-contracts = { path = "../../../components/contracts" }
 drasi-host-sdk = { path = "../../../components/host-sdk" }
-drasi-computation-transformer-query = { path = "../../../components/computation-plugins/transformers/query" }
-drasi-computation-source-http = { path = "../../../components/computation-plugins/sources/http" }
-drasi-computation-sink-log = { path = "../../../components/computation-plugins/sinks/log" }
+drasi-transformer-query = { path = "../../../components/transformers/query" }
+drasi-source-http = { path = "../../../components/sources/http" }
+drasi-reaction-log = { path = "../../../components/reactions/log" }
 drasi-lib = { path = "../../../lib" }
 
 tokio = { version = "1.6", features = ["full"] }

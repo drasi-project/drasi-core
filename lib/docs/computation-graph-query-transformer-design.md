@@ -53,7 +53,7 @@ implemented capability with its own atomic-persistent profile, not missing query
 temporal-function support.
 
 For runnable registration and profile details, see the
-[query plugin guide](../../components/computation-plugins/transformers/query/README.md).
+[query plugin guide](../../components/transformers/query/README.md).
 
 ## Ownership and reuse
 
@@ -171,7 +171,7 @@ queue admission or a wall-clock sleep.
 Reusable non-query scheduled work is implemented. Request/replace/cancel,
 claim and explicit completion enlist in the requesting owner's actual
 transaction, never a competing session on the same database path.
-It shares `CommittedSchedule`/`FutureWakeup` in computation-contracts and preserves
+It shares `CommittedSchedule`/`FutureWakeup` in contracts and preserves
 query-common re-exports. Its standalone RocksDB process-restart cases qualify
 that contract; no-op memory and non-atomic bundles reject the capability.
 [CW-82](computation-graph-remaining-work.md#cw-82) owns the mixed query/non-query

@@ -48,8 +48,8 @@ fn endpoint(value: &str, port: &str) -> Endpoint {
 fn stream(value: &str) -> StreamId {
     StreamId::try_new(value).expect("stream")
 }
-fn scope() -> drasi_computation_plugin_sdk::Scope {
-    drasi_computation_plugin_sdk::Scope {
+fn scope() -> drasi_plugin_sdk::Scope {
+    drasi_plugin_sdk::Scope {
         instance_id: INSTANCE.into(),
         graph_id: ComponentBatch::GRAPH_ID.into(),
         generation: 1,
@@ -228,8 +228,8 @@ fn bootstrap_provider(
             configuration,
             Some(scope()),
             owner,
-            drasi_computation_plugin_sdk::BootstrapSession::new(
-                Some(drasi_computation_plugin_sdk::ServedSource {
+            drasi_plugin_sdk::BootstrapSession::new(
+                Some(drasi_plugin_sdk::ServedSource {
                     source: id("source"),
                     stream: stream("changes"),
                 }),
@@ -239,24 +239,20 @@ fn bootstrap_provider(
     }
     let owner = owner.context("a paired MySQL provider requires its query's progress owner")?;
     let (implementation, shared) = match bootstrap.metadata().implementation.name.as_ref() {
-        drasi_computation_bootstrap_mysql::MYSQL_BOOTSTRAP => {
-            (drasi_computation_source_mysql::MYSQL_TRANSACTIONS, false)
+        drasi_bootstrap_mysql::MYSQL_BOOTSTRAP => (drasi_source_mysql::MYSQL_TRANSACTIONS, false),
+        drasi_bootstrap_mysql::MYSQL_SHARED_TRANSACTION_BOOTSTRAP => {
+            (drasi_source_mysql::MYSQL_SHARED_TRANSACTIONS, true)
         }
-        drasi_computation_bootstrap_mysql::MYSQL_SHARED_TRANSACTION_BOOTSTRAP => (
-            drasi_computation_source_mysql::MYSQL_SHARED_TRANSACTIONS,
-            true,
-        ),
-        _ => (drasi_computation_source_mysql::MYSQL_SHARED_CHANGES, true),
+        _ => (drasi_source_mysql::MYSQL_SHARED_CHANGES, true),
     };
-    let plugin =
-        computation::NativePlugin::from_definition(drasi_computation_source_mysql::plugin()?)?;
+    let plugin = computation::NativePlugin::from_definition(drasi_source_mysql::plugin()?)?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
         .context("paired MySQL source factory")?;
     let mut mode = json!({"stream": "changes"});
-    if implementation == drasi_computation_source_mysql::MYSQL_SHARED_CHANGES {
+    if implementation == drasi_source_mysql::MYSQL_SHARED_CHANGES {
         mode["persistent"] = json!(owner.snapshot().persistent);
     }
     let progress = if shared {
@@ -296,9 +292,9 @@ fn source_key() -> SourceProgressKey {
 fn libraries(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
     if !dynamic {
         return [
-            drasi_computation_source_mysql::plugin()?,
-            drasi_computation_bootstrap_mysql::plugin()?,
-            drasi_computation_sink_storedproc_mysql::plugin()?,
+            drasi_source_mysql::plugin()?,
+            drasi_bootstrap_mysql::plugin()?,
+            drasi_reaction_storedproc_mysql::plugin()?,
         ]
         .into_iter()
         .map(NativePlugin::from_definition)
@@ -313,16 +309,20 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
             .context("native library directory")?
             .join("plugins"),
     };
-    ["source_mysql", "bootstrap_mysql", "sink_storedproc_mysql"]
-        .into_iter()
-        .map(|name| {
-            computation::load(directory.join(format!(
-                "{}drasi_computation_{name}{}",
-                std::env::consts::DLL_PREFIX,
-                std::env::consts::DLL_SUFFIX
-            )))
-        })
-        .collect()
+    [
+        "source_mysql",
+        "bootstrap_mysql",
+        "reaction_storedproc_mysql",
+    ]
+    .into_iter()
+    .map(|name| {
+        computation::load(directory.join(format!(
+            "{}drasi_{name}{}",
+            std::env::consts::DLL_PREFIX,
+            std::env::consts::DLL_SUFFIX
+        )))
+    })
+    .collect()
 }
 
 /// The committed result set of a plugin query and its output sequence.
@@ -390,7 +390,7 @@ fn query_plugin() -> Result<Arc<NativePlugin>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+    let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -459,7 +459,7 @@ async fn family(dynamic: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_source_mysql::MYSQL_SHARED_CHANGES
+                == drasi_source_mysql::MYSQL_SHARED_CHANGES
         })
         .context("native row source")?
         .clone();
@@ -468,7 +468,7 @@ async fn family(dynamic: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
+                == drasi_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
         })
         .context("native row bootstrap")?;
     let sink_factory = native[2]
@@ -476,7 +476,7 @@ async fn family(dynamic: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_sink_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
         .context("native procedure sink")?
         .clone();
@@ -873,22 +873,18 @@ async fn tracked_graph(
     let rows = matches!(mode, TrackedMode::SharedRows | TrackedMode::PositionalRows);
     let positional = matches!(mode, TrackedMode::PositionalRows);
     let source_name = match mode {
-        TrackedMode::SingleTransactions => drasi_computation_source_mysql::MYSQL_TRANSACTIONS,
-        TrackedMode::SharedTransactions => {
-            drasi_computation_source_mysql::MYSQL_SHARED_TRANSACTIONS
-        }
-        TrackedMode::SharedRows => drasi_computation_source_mysql::MYSQL_SHARED_CHANGES,
-        TrackedMode::PositionalRows => {
-            drasi_computation_source_mysql::MYSQL_SHARED_POSITIONAL_CHANGES
-        }
+        TrackedMode::SingleTransactions => drasi_source_mysql::MYSQL_TRANSACTIONS,
+        TrackedMode::SharedTransactions => drasi_source_mysql::MYSQL_SHARED_TRANSACTIONS,
+        TrackedMode::SharedRows => drasi_source_mysql::MYSQL_SHARED_CHANGES,
+        TrackedMode::PositionalRows => drasi_source_mysql::MYSQL_SHARED_POSITIONAL_CHANGES,
     };
     let bootstrap_name = match mode {
-        TrackedMode::SingleTransactions => drasi_computation_bootstrap_mysql::MYSQL_BOOTSTRAP,
+        TrackedMode::SingleTransactions => drasi_bootstrap_mysql::MYSQL_BOOTSTRAP,
         TrackedMode::SharedTransactions => {
-            drasi_computation_bootstrap_mysql::MYSQL_SHARED_TRANSACTION_BOOTSTRAP
+            drasi_bootstrap_mysql::MYSQL_SHARED_TRANSACTION_BOOTSTRAP
         }
         TrackedMode::SharedRows | TrackedMode::PositionalRows => {
-            drasi_computation_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
+            drasi_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
         }
     };
     let source_factory = native[0]
@@ -907,7 +903,7 @@ async fn tracked_graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_sink_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
         .context("native transaction result sink")?
         .clone();
@@ -1565,9 +1561,9 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
     }
     let native = libraries(dynamic)?;
     let source_name = if transactions {
-        drasi_computation_source_mysql::MYSQL_UNTRACKED_TRANSACTIONS
+        drasi_source_mysql::MYSQL_UNTRACKED_TRANSACTIONS
     } else {
-        drasi_computation_source_mysql::MYSQL_CHANGES
+        drasi_source_mysql::MYSQL_CHANGES
     };
     let source_factory = native[0]
         .factories()
@@ -1580,7 +1576,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_sink_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
         .context("native untracked output sink")?
         .clone();

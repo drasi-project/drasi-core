@@ -7,14 +7,14 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use anyhow::Result;
-use drasi_computation_plugin_sdk::{
-    configuration::{ConfigDefinition, ConfigOption},
-    ConfigType,
-};
 use drasi_host_sdk::management::{ConfigurationReferences, HostConfigurationResolver};
 use drasi_lib::computation::v1::{
     ConfigurationResolverResource, ConfigurationSchema, ConfigurationValue, ResourceHandle,
     ResourceId, ResourceRole,
+};
+use drasi_plugin_sdk::{
+    configuration::{ConfigDefinition, ConfigOption},
+    ConfigType,
 };
 use serde_json::json;
 

@@ -3,7 +3,7 @@
 
 //! An extension symbol alone is a malformed native family, never a legacy plugin.
 
-use drasi_computation_plugin_abi::{self as abi, bootstrap_coordination::*};
+use drasi_plugin_abi::{self as abi, bootstrap_coordination::*};
 
 #[no_mangle]
 pub extern "C" fn drasi_computation_plugin_bootstrap_coordination_v1(

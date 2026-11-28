@@ -18,7 +18,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
         "actual MSSQL sink did not export activation credentials"
     );
     ensure!(
-        factory.consumer_mode() == Some(drasi_computation_plugin_sdk::ConsumerMode::External),
+        factory.consumer_mode() == Some(drasi_plugin_sdk::ConsumerMode::External),
         "actual MSSQL sink is not an external consumer"
     );
     let config = json!({
@@ -41,8 +41,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
         "configuration did not round-trip"
     );
     drop(sink);
-    let calls =
-        drasi_computation_identity_test_fixture::drasi_test_identity_get_credentials_calls();
+    let calls = drasi_identity_test_fixture::drasi_test_identity_get_credentials_calls();
     ensure!(
         crate::sink_inputs::create_with_identity(
             factory,
@@ -55,7 +54,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
          provider-credential and token activation tests"
     );
     assert_eq!(
-        drasi_computation_identity_test_fixture::drasi_test_identity_get_credentials_calls(),
+        drasi_identity_test_fixture::drasi_test_identity_get_credentials_calls(),
         calls
     );
     Ok(())

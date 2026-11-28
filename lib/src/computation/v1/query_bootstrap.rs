@@ -23,9 +23,9 @@ use std::sync::Arc;
 use super::{ChangeEnvelope, StreamId};
 
 #[cfg(test)]
-pub(super) const BOOTSTRAP_STATE: &str = drasi_computation_contracts::BOOTSTRAP_STATE_CHECKPOINT;
+pub(super) const BOOTSTRAP_STATE: &str = drasi_contracts::BOOTSTRAP_STATE_CHECKPOINT;
 
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ComputationBootstrapSnapshot,
     MAX_BOOTSTRAP_STATE_BYTES,
 };
@@ -244,6 +244,6 @@ pub trait ComputationBootstrapProvider: Send + Sync {
 
 pub struct QueryBootstrapResource(pub Arc<dyn ComputationBootstrapProvider>);
 
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     QueryOptions, QueryPublicationMode, QueryRecoveryError, QueryRecoveryPolicy,
 };

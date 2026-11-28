@@ -12,13 +12,13 @@ workspace = true
 # Test dependencies and explicit native query-factory registration.
 drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-host-sdk.workspace = true
-drasi-computation-plugin-sdk.workspace = true
-drasi-computation-contracts.workspace = true
-drasi-computation-transformer-query = { path = "../components/computation-plugins/transformers/query" }
+drasi-plugin-sdk.workspace = true
+drasi-contracts.workspace = true
+drasi-transformer-query = { path = "../components/transformers/query" }
 drasi-core.workspace = true
 drasi-core-types.workspace = true
-drasi-computation-source-sqlite.workspace = true
-drasi-computation-bootstrap-sqlite.workspace = true
+drasi-source-sqlite.workspace = true
+drasi-bootstrap-sqlite.workspace = true
 drasi-index-rocksdb.workspace = true
 drasi-index-garnet.workspace = true
 drasi-config-store-redb.workspace = true

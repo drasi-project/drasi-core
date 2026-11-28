@@ -377,7 +377,7 @@ pub enum PollingWatcherError {
     StopRequested,
     InitializationClosed,
     SubmissionPending,
-    Submission(drasi_computation_contracts::workers::WorkerAlreadyOwned),
+    Submission(drasi_contracts::workers::WorkerAlreadyOwned),
     Runtime(tokio::runtime::TryCurrentError),
 }
 
@@ -441,49 +441,44 @@ impl OwnedPollingWatcher {
         let (ready, initialized) = tokio::sync::oneshot::channel();
         let config = self.inner.config.clone();
         let events = self.inner.events.clone();
-        drasi_computation_contracts::workers::spawn_owned_blocking_worker(
-            &self.inner.join,
-            move || {
-                let mut known = match scan_plugins(&config.plugins_dir) {
-                    Ok(files) => files,
-                    Err(error) => {
-                        let error = Arc::new(PollingWatcherError::Scan(error));
-                        let _ = ready.send(Err(error.clone()));
-                        return Err(error);
-                    }
-                };
-                if ready.send(Ok(())).is_err() {
-                    return Ok(());
+        drasi_contracts::workers::spawn_owned_blocking_worker(&self.inner.join, move || {
+            let mut known = match scan_plugins(&config.plugins_dir) {
+                Ok(files) => files,
+                Err(error) => {
+                    let error = Arc::new(PollingWatcherError::Scan(error));
+                    let _ = ready.send(Err(error.clone()));
+                    return Err(error);
                 }
-                let interval = config.debounce.max(Duration::from_millis(1));
-                loop {
-                    match stopping.recv_timeout(interval) {
-                        Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                            return Ok(())
-                        }
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                    }
-                    let current = scan_plugins(&config.plugins_dir)
-                        .map_err(|e| Arc::new(PollingWatcherError::Scan(e)))?;
-                    for (path, metadata) in &current {
-                        let event = match known.get(path) {
-                            None => Some(PluginFileEvent::Added(path.clone())),
-                            Some(old) if old != metadata => {
-                                Some(PluginFileEvent::Changed(path.clone()))
-                            }
-                            _ => None,
-                        };
-                        if let Some(event) = event {
-                            let _ = events.send(event);
-                        }
-                    }
-                    for path in known.keys().filter(|path| !current.contains_key(*path)) {
-                        let _ = events.send(PluginFileEvent::Removed(path.clone()));
-                    }
-                    known = current;
+            };
+            if ready.send(Ok(())).is_err() {
+                return Ok(());
+            }
+            let interval = config.debounce.max(Duration::from_millis(1));
+            loop {
+                match stopping.recv_timeout(interval) {
+                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 }
-            },
-        )
+                let current = scan_plugins(&config.plugins_dir)
+                    .map_err(|e| Arc::new(PollingWatcherError::Scan(e)))?;
+                for (path, metadata) in &current {
+                    let event = match known.get(path) {
+                        None => Some(PluginFileEvent::Added(path.clone())),
+                        Some(old) if old != metadata => {
+                            Some(PluginFileEvent::Changed(path.clone()))
+                        }
+                        _ => None,
+                    };
+                    if let Some(event) = event {
+                        let _ = events.send(event);
+                    }
+                }
+                for path in known.keys().filter(|path| !current.contains_key(*path)) {
+                    let _ = events.send(PluginFileEvent::Removed(path.clone()));
+                }
+                known = current;
+            }
+        })
         .await
         .map_err(|error| Arc::new(PollingWatcherError::Submission(error)))?;
         waiter.submitted = true;

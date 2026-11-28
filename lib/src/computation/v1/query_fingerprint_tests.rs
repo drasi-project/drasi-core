@@ -117,8 +117,7 @@ mod tests {
     fn different_input_port_different_hash() {
         let a = base();
         let mut b = base();
-        b.inputs[0].port =
-            Some(drasi_computation_contracts::PortId::try_new("out").expect("fixture PortId"));
+        b.inputs[0].port = Some(drasi_contracts::PortId::try_new("out").expect("fixture PortId"));
         assert_ne!(compute_config_hash(&a), compute_config_hash(&b));
     }
 

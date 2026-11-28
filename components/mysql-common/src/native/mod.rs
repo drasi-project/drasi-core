@@ -4,7 +4,7 @@
 //! Native MySQL replication with directly owned network I/O.
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::SourceTransactionLimits;
+use drasi_contracts::SourceTransactionLimits;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -57,9 +57,9 @@ pub enum MySqlProgress {
 /// without replay keeps no progress of its own.
 pub fn description(
     progress: MySqlProgress,
-    descriptor: &drasi_computation_contracts::ComponentDescriptor,
-) -> drasi_computation_contracts::ComponentDescription {
-    use drasi_computation_contracts::{
+    descriptor: &drasi_contracts::ComponentDescriptor,
+) -> drasi_contracts::ComponentDescription {
+    use drasi_contracts::{
         ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
         ProgressPersistence,
     };
@@ -360,10 +360,7 @@ pub fn with_activation(
 
 /// Whether a table is read for a query declaring `labels`: a row's label is
 /// its table's name, and `None` reads every selected table.
-pub fn table_selected(
-    labels: Option<&drasi_computation_contracts::BootstrapLabels>,
-    table: &str,
-) -> bool {
+pub fn table_selected(labels: Option<&drasi_contracts::BootstrapLabels>, table: &str) -> bool {
     labels.is_none_or(|labels| labels.requests_node(table))
 }
 
@@ -371,7 +368,7 @@ pub fn table_selected(
 /// (which declares and implements them) and the bootstrap library (whose
 /// paired factories require them).
 pub mod coordination {
-    use drasi_computation_contracts::BootstrapProtocol;
+    use drasi_contracts::BootstrapProtocol;
 
     /// `drasi.mysql/transactions` with `startFrom: snapshot` and
     /// `drasi.mysql/coordinated-bootstrap`.

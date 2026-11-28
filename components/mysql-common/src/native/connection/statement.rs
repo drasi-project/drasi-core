@@ -248,13 +248,11 @@ mod tests {
         }.await;
         let cleanup = connection.close().await;
         match (result, cleanup) {
-            (Err(primary), Err(cleanup)) => {
-                Err(drasi_computation_contracts::OperationFailures::new(
-                    "MySQL prepared statement proof and cleanup failed",
-                    vec![primary, cleanup],
-                )
-                .into())
-            }
+            (Err(primary), Err(cleanup)) => Err(drasi_contracts::OperationFailures::new(
+                "MySQL prepared statement proof and cleanup failed",
+                vec![primary, cleanup],
+            )
+            .into()),
             (Err(error), _) | (_, Err(error)) => Err(error),
             _ => Ok(()),
         }

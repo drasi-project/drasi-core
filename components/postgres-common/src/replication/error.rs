@@ -3,12 +3,12 @@
 
 //! Typed failures for native PostgreSQL CDC. Each is permanent: retrying the
 //! same activation cannot succeed, so reconnection never retries them. The
-//! type is the shared [`drasi_computation_contracts::SourceFailure`].
+//! type is the shared [`drasi_contracts::SourceFailure`].
 
 /// The shared typed source failure, under its PostgreSQL name. Variants:
 /// `SchemaChanged`, `PositionUnavailable`, `Unsupported` and `StateInUse`
 /// (an owned replication slot is active).
-pub use drasi_computation_contracts::SourceFailure as PostgresCdcError;
+pub use drasi_contracts::SourceFailure as PostgresCdcError;
 
 /// The server's host name did not resolve. Name service outages are
 /// usually brief (a restarting pod behind a headless service returns

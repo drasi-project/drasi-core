@@ -124,17 +124,13 @@ mod tests {
         assert!(QueryResetMarker::next_generation(0, u64::MAX, None).is_err());
         assert_eq!(
             query_reset_key(
-                &drasi_computation_contracts::ComponentId::try_new(
-                    "00000000-0000-0000-0000-0000000002cd"
-                )
-                .expect("fixture UUID")
+                &drasi_contracts::ComponentId::try_new("00000000-0000-0000-0000-0000000002cd")
+                    .expect("fixture UUID")
             ),
             drasi_core::interface::OutputPartition::Metadata {
                 output: Box::new(drasi_core::interface::OutputPartition::Component(
-                    drasi_computation_contracts::ComponentId::try_new(
-                        "00000000-0000-0000-0000-0000000002cd"
-                    )
-                    .expect("fixture UUID")
+                    drasi_contracts::ComponentId::try_new("00000000-0000-0000-0000-0000000002cd")
+                        .expect("fixture UUID")
                 )),
                 key: "computation-reset-v1".to_owned(),
             }

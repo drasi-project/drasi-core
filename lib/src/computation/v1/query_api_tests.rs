@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComputationQueryLanguage, GraphProducerIdentity, GraphProducerProgress, OutputCursor,
     OutputEnvelope, OutputReplay, OutputSnapshot, PortId, QueryChangeCodec, QueryDescription,
     QueryExecutionSettings, QueryOutputMetadata, QueryRecoveryIdentity, StreamId, SystemMetadata,

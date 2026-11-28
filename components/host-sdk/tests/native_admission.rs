@@ -10,10 +10,10 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{self as sdk, abi};
 use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
 use drasi_host_sdk::computation::NativePlugin;
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::{self as sdk, abi};
 
 fn captured() -> &'static Mutex<Option<sdk::NativeAdmission>> {
     static HANDLE: OnceLock<Mutex<Option<sdk::NativeAdmission>>> = OnceLock::new();
@@ -42,9 +42,9 @@ impl sdk::Factory for Factory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -97,7 +97,7 @@ impl sdk::NativeComponent for Source {
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::json!({}))
     }
-    drasi_computation_plugin_sdk::passive_lifecycle!();
+    drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
 impl sdk::NativeSource for Source {

@@ -2196,14 +2196,12 @@ impl Pipe for QosPipe {
 /// durable exactly when the storage survives a process restart.
 pub fn storage_capabilities(
     durability: drasi_core::interface::StorageDurability,
-) -> drasi_computation_contracts::ResourceCapabilities {
+) -> drasi_contracts::ResourceCapabilities {
     use drasi_core::interface::FailureSurvival;
     match durability.process_restart {
-        FailureSurvival::Guaranteed => drasi_computation_contracts::ResourceCapabilities::DURABLE,
-        FailureSurvival::NotGuaranteed => {
-            drasi_computation_contracts::ResourceCapabilities::VOLATILE
-        }
-        FailureSurvival::Unknown => drasi_computation_contracts::ResourceCapabilities::UNDECLARED,
+        FailureSurvival::Guaranteed => drasi_contracts::ResourceCapabilities::DURABLE,
+        FailureSurvival::NotGuaranteed => drasi_contracts::ResourceCapabilities::VOLATILE,
+        FailureSurvival::Unknown => drasi_contracts::ResourceCapabilities::UNDECLARED,
     }
 }
 

@@ -10,13 +10,13 @@ use std::{
     },
 };
 
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::{
+    ComponentId, ConsumerProgressSet, ConsumerProgressSnapshot, SourceProgressSnapshot,
+};
+use drasi_plugin_sdk::{
     abi::{self, consumer_progress::*},
     consumer_progress::{self as wire, ProgressIdentity},
     transport::{self, Failure},
-};
-use drasi_lib::computation::v1::{
-    ComponentId, ConsumerProgressSet, ConsumerProgressSnapshot, SourceProgressSnapshot,
 };
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use tokio::sync::watch;
@@ -359,11 +359,11 @@ unsafe extern "C" fn wait(context: *mut c_void, out: *mut abi::OperationHandle) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::{
+    use drasi_lib::computation::v1::QuerySourceProgress;
+    use drasi_plugin_sdk::{
         transport::{take_reply, take_status, OperationFuture},
         NativeConsumerProgress,
     };
-    use drasi_lib::computation::v1::QuerySourceProgress;
     use futures_util::poll;
     use std::time::Duration;
 

@@ -70,17 +70,14 @@ async fn converge(core: &DrasiLib, phase: &str) -> Result<()> {
 }
 
 async fn managed_update_case() -> Result<()> {
-    let plugin = computation::load(library("drasi-computation-source-counter")?)?;
-    assert_eq!(
-        plugin.metadata().abi_version,
-        drasi_computation_plugin_abi::ABI_VERSION
-    );
+    let plugin = computation::load(library("drasi-source-counter")?)?;
+    assert_eq!(plugin.metadata().abi_version, drasi_plugin_abi::ABI_VERSION);
     let counter = plugin
         .factories()
         .first()
         .context("counter factory missing")?
         .clone();
-    let capture_plugin = computation::load(library("drasi-computation-sink-capture")?)?;
+    let capture_plugin = computation::load(library("drasi-reaction-capture")?)?;
     let capture = capture_plugin
         .factories()
         .first()

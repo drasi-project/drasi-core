@@ -297,19 +297,19 @@ mod output_bootstrap;
 pub use output_bootstrap::OutputBootstrapProvider;
 mod output_catalogue;
 mod state_transfer;
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     check_bootstrap_edge, relayed_completion, BootstrapAcceptance, BootstrapCompletionKind,
     BootstrapCoordination, BootstrapInputDescription, BootstrapOutputDescription,
     BootstrapProtocol, ElementIdentity, ElementNamespace, ServedNamespace,
 };
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     check_dependency, check_edge, delivery_failure_class, ComponentCapabilities,
     ComponentDescription, DeliveryFailure, DeliveryFailureClass, DependencyCapabilities,
     DependencyRequirement, DurabilityRequirement, Incompatibility, InputDelivery, InputDescription,
     OutputDescription, OutputIdentity, OutputRelation, PermanentFailurePolicy, PortDescription,
     ProgressPersistence, ReplayAbility, ResourceCapabilities, ResourceDurability,
 };
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     IndependentStateProvider, OutputCapability, OutputCursor, OutputEndpoint, OutputFollow,
     OutputFollowHub, OutputFollowLimits, OutputPortReaders, OutputReadError, OutputReaders,
     OutputReplay, OutputSnapshot, OutputSnapshotFollow, ReplayProvider, SnapshotFollowProvider,

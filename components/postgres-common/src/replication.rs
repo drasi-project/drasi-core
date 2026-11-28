@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentId, SourceProgressKey, SourceProgressSnapshot, SourceTransactionError,
     SourceTransactionLimits, StreamId,
 };

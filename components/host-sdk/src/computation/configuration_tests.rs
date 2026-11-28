@@ -8,9 +8,9 @@ struct ConfigurationFactory(TestFactory);
 impl sdk::Factory for ConfigurationFactory {
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         sdk::Factory::metadata(&self.0)

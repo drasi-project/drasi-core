@@ -9,13 +9,13 @@ use std::{
     },
 };
 
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::{BinaryEnvelopeCodec, PipeError, SourceAdmission};
+use drasi_plugin_sdk::{
     abi,
     admission::{AdmissionError, AdmitRequest, ReceiptRequest, MAX_OUTSTANDING_REQUESTS},
     transport::{self, Failure},
     wire,
 };
-use drasi_lib::computation::v1::{BinaryEnvelopeCodec, PipeError, SourceAdmission};
 
 const REQUEST_LIMIT: usize = MAX_OUTSTANDING_REQUESTS;
 
@@ -195,7 +195,7 @@ async fn apply(
     use abi::services::admission::*;
     match code {
         abi::telemetry::ADMIT => {
-            let frame = drasi_computation_plugin_sdk::telemetry_transport::decode_request(input)?;
+            let frame = drasi_plugin_sdk::telemetry_transport::decode_request(input)?;
             let request: AdmitRequest<'_> = wire::decode(&frame.payload)?;
             let message = drasi_lib::computation::v1::EnvelopeMessage::new(
                 codec
@@ -285,8 +285,8 @@ async fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::transport::{take_status, OperationFuture};
     use drasi_lib::computation::v1::GraphChangeCodec;
+    use drasi_plugin_sdk::transport::{take_status, OperationFuture};
 
     #[test]
     fn unpolled_requests_are_bounded_and_cancellation_releases_capacity() {

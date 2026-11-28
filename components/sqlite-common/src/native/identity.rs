@@ -14,7 +14,7 @@
 //! is refused with [`SourceFailure::SchemaChanged`].
 
 use anyhow::Result;
-use drasi_computation_contracts::SourceFailure;
+use drasi_contracts::SourceFailure;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -97,7 +97,7 @@ fn describe(keys: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_contracts::source_failure;
+    use drasi_contracts::source_failure;
 
     fn identity(tables: &[(&str, &[&str])]) -> CaptureIdentity {
         CaptureIdentity::new(

@@ -330,18 +330,15 @@ impl PersistentStockroom {
         let progress = Arc::new(QuerySourceProgress::new(GRAPH, component_id(757))?);
         // ANCHOR: sqlite-plugins
         let mut factories = FactoryRegistry::standard();
-        NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+        NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
-        NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)?
+        NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
         let source_factory = factories
-            .get_by_name(drasi_computation_source_sqlite::SQLITE_REPLAY, Some("1"))?
+            .get_by_name(drasi_source_sqlite::SQLITE_REPLAY, Some("1"))?
             .clone();
         let bootstrap_factory = factories
-            .get_by_name(
-                drasi_computation_bootstrap_sqlite::COORDINATED_BOOTSTRAP,
-                Some("1"),
-            )?
+            .get_by_name(drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP, Some("1"))?
             .clone();
         // ANCHOR_END: sqlite-plugins
         // ANCHOR: sqlite-source

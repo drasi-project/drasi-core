@@ -871,7 +871,7 @@ struct Rows {
 }
 
 impl Rows {
-    async fn snapshot(&self) -> Result<drasi_computation_contracts::QueryResultSnapshot> {
+    async fn snapshot(&self) -> Result<drasi_contracts::QueryResultSnapshot> {
         self.catalog.snapshot(&self.query, DEADLINE).await
     }
 }

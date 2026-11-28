@@ -49,8 +49,8 @@ use handlebars::{Handlebars, Template};
 use serde_json::{Map, Value};
 use std::cell::RefCell;
 
-use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
-use drasi_computation_contracts::ComponentId;
+use drasi_contracts::exchange::{QueryResult, ResultDiff};
+use drasi_contracts::ComponentId;
 use drasi_reaction_common::OperationType;
 
 /// The outcome of resolving an inbound diff into a render context.

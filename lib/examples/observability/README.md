@@ -107,7 +107,7 @@ http           http-transform           http-query          http-output
 ```
 
 The statically registered
-[production arithmetic transformer](../../../components/computation-plugins/transformers/arithmetic/README.md)
+[production arithmetic transformer](../../../components/transformers/arithmetic/README.md)
 multiplies the integer `value` property by two: the startup input value `7`
 becomes `14` before evaluation. Inserts, updates and deletes use the existing
 HTTP workload. No extra source, database, demo inspector or exporter is added.

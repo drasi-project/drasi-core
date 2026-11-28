@@ -10,7 +10,7 @@ pub fn query_factory() -> Arc<dyn ComponentFactory> {
     FACTORY
         .get_or_init(|| {
             let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-                drasi_computation_transformer_query::plugin().expect("native query definition"),
+                drasi_transformer_query::plugin().expect("native query definition"),
             )
             .expect("native query ABI");
             plugin

@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! SSE template selection and wire rendering of the legacy SSE reaction. The
-//! native SSE sink renders through `drasi-computation-template-common`.
+//! native SSE sink renders through `drasi-template-common`.
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
-use drasi_computation_contracts::ComponentId;
+use drasi_contracts::exchange::{QueryResult, ResultDiff};
+use drasi_contracts::ComponentId;
 use handlebars::Handlebars;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};

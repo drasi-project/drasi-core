@@ -4,8 +4,8 @@
 //! Runtime-only collection settings. These never install logging, a recorder,
 //! an exporter, or a global context adapter, and are not part of graph snapshots.
 
-pub use drasi_computation_contracts::telemetry::facade::*;
-pub use drasi_computation_contracts::telemetry::*;
+pub use drasi_contracts::telemetry::facade::*;
+pub use drasi_contracts::telemetry::*;
 
 use std::{
     collections::BTreeMap,
@@ -163,11 +163,7 @@ pub struct GraphTelemetry {
     native_spans: Option<super::NativeSpanCollector>,
     plugin_limits: TelemetryLimits,
     handled_branch: Option<Arc<HandledBranchTracker>>,
-    owners: Arc<
-        Mutex<
-            BTreeMap<drasi_computation_contracts::ComponentId, Arc<super::ComponentObservations>>,
-        >,
-    >,
+    owners: Arc<Mutex<BTreeMap<drasi_contracts::ComponentId, Arc<super::ComponentObservations>>>>,
     component_names: Arc<Mutex<ComponentNames>>,
 }
 
@@ -175,8 +171,8 @@ pub struct GraphTelemetry {
 /// the components and queue edges already warned about a failed registration.
 #[derive(Debug, Default)]
 struct ComponentNames {
-    current: BTreeMap<drasi_computation_contracts::ComponentId, (String, Option<metrics::Gauge>)>,
-    warned: std::collections::BTreeSet<drasi_computation_contracts::ComponentId>,
+    current: BTreeMap<drasi_contracts::ComponentId, (String, Option<metrics::Gauge>)>,
+    warned: std::collections::BTreeSet<drasi_contracts::ComponentId>,
     warned_edges: std::collections::BTreeSet<(String, String, String)>,
 }
 
@@ -219,9 +215,9 @@ impl GraphTelemetry {
         &self,
         components: impl IntoIterator<
             Item = (
-                drasi_computation_contracts::ComponentId,
-                drasi_computation_contracts::ComponentRole,
-                drasi_computation_contracts::ComponentSemanticKind,
+                drasi_contracts::ComponentId,
+                drasi_contracts::ComponentRole,
+                drasi_contracts::ComponentSemanticKind,
                 String,
             ),
         >,
@@ -334,7 +330,7 @@ impl GraphTelemetry {
         generation: u64,
         logging: Option<super::ComponentLogRuntime>,
     ) -> Result<(Arc<super::ComponentObservations>, PluginTelemetry)> {
-        use drasi_computation_contracts::ComponentId;
+        use drasi_contracts::ComponentId;
         // A separate stable namespace identifies resource telemetry, not graph nodes.
         let namespace = ComponentId::from_uuid(uuid::Uuid::from_u128(
             0x4995fdd4_34d3_4adb_b9c9_14484e4d6e20,
@@ -342,8 +338,8 @@ impl GraphTelemetry {
         let scope = TelemetryScope::graph(instance, graph)?.component(
             ComponentId::derive_owned(&namespace, resource)
                 .map_err(|error| TelemetryError::Invalid(error.to_string()))?,
-            drasi_computation_contracts::ComponentRole::Service,
-            drasi_computation_contracts::ComponentSemanticKind::Service,
+            drasi_contracts::ComponentRole::Service,
+            drasi_contracts::ComponentSemanticKind::Service,
         );
         let mut config = self.clone();
         config.owners = Arc::new(Mutex::new(BTreeMap::new()));
@@ -407,9 +403,9 @@ impl GraphTelemetry {
 
     pub(crate) fn observations(
         &self,
-        id: drasi_computation_contracts::ComponentId,
-        role: drasi_computation_contracts::ComponentRole,
-        kind: drasi_computation_contracts::ComponentSemanticKind,
+        id: drasi_contracts::ComponentId,
+        role: drasi_contracts::ComponentRole,
+        kind: drasi_contracts::ComponentSemanticKind,
         generation: u64,
     ) -> Result<Arc<super::ComponentObservations>> {
         let mut owners = self.owners.lock().map_err(|_| TelemetryError::Poisoned)?;
@@ -477,9 +473,9 @@ impl GraphTelemetry {
 
     pub(crate) fn component(
         &self,
-        id: drasi_computation_contracts::ComponentId,
-        role: drasi_computation_contracts::ComponentRole,
-        kind: drasi_computation_contracts::ComponentSemanticKind,
+        id: drasi_contracts::ComponentId,
+        role: drasi_contracts::ComponentRole,
+        kind: drasi_contracts::ComponentSemanticKind,
     ) -> Self {
         Self {
             scope: self

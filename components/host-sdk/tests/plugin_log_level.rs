@@ -10,7 +10,7 @@
 mod hooks;
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{InputBinding, OutputEndpoint};
+use drasi_contracts::{InputBinding, OutputEndpoint};
 use drasi_core::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
 use drasi_host_sdk::computation::{self, NativePlugin};
 use drasi_lib::computation::v1::*;
@@ -107,7 +107,7 @@ fn input(sequence: u64) -> Result<InputEnvelope> {
 async fn a_loaded_library_follows_host_level_changes_after_load() -> Result<()> {
     log::set_logger(&HostLogger).expect("test host logger");
     log::set_max_level(log::LevelFilter::Warn);
-    let plugin = library("drasi-computation-sink-log")?;
+    let plugin = library("drasi-reaction-log")?;
     let factory = &plugin.factories()[0];
     let inputs = if factory.metadata().capabilities.binds_inputs {
         vec![InputBinding {

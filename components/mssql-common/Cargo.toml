@@ -31,15 +31,15 @@ workspace = true
 default = ["native-tls"]
 native-tls = ["tiberius/native-tls"]
 rustls = ["tiberius/rustls"]
-sql = ["dep:drasi-reaction-common", "dep:drasi-computation-template-common", "dep:handlebars"]
+sql = ["dep:drasi-reaction-common", "dep:drasi-template-common", "dep:handlebars"]
 test-support = []
 
 [dependencies]
 drasi-core-types.workspace = true
-drasi-computation-contracts = { workspace = true }
-drasi-computation-plugin-sdk = { workspace = true }
+drasi-contracts = { workspace = true }
+drasi-plugin-sdk = { workspace = true }
 drasi-reaction-common = { workspace = true, optional = true }
-drasi-computation-template-common = { workspace = true, optional = true }
+drasi-template-common = { workspace = true, optional = true }
 tiberius = { version = "0.13", default-features = false, features = ["tds73", "chrono", "rust_decimal"] }
 tokio = { version = "1.0", features = ["net", "rt", "sync", "time", "macros"] }
 tokio-util = { version = "0.7", features = ["compat"] }

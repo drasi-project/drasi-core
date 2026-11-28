@@ -4,7 +4,7 @@
 //! A command template compiled once and rendered many times.
 //!
 //! A [`CommandTemplate`] is compiled once (at component construction) by the
-//! shared native template engine (`drasi-computation-template-common`) under
+//! shared native template engine (`drasi-template-common`) under
 //! its parameter-only rule: strict rendering, the shared helper set, and
 //! `{{param …}}` as the only way to emit a value, bound as `@P1…@Pn`. It also
 //! enforces the SQL Server parameter limit for one command, so a command that
@@ -14,7 +14,7 @@
 //! The legacy reaction keeps [`super::render_command`].
 
 use anyhow::Result;
-use drasi_computation_template_common::{ParameterTemplate, Placeholder};
+use drasi_template_common::{ParameterTemplate, Placeholder};
 use serde_json::Value;
 
 /// SQL Server accepts at most 2 100 parameters in one RPC request. Tiberius

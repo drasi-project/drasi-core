@@ -531,7 +531,7 @@ fn consumer_progress_input_policy_cannot_be_exported_without_its_required_bindin
         fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
             Some(self.policy.clone())
         }
-        drasi_computation_plugin_sdk::passive_lifecycle!();
+        drasi_plugin_sdk::passive_lifecycle!();
     }
     #[async_trait]
     impl sdk::NativeSource for Source {
@@ -546,9 +546,9 @@ fn consumer_progress_input_policy_cannot_be_exported_without_its_required_bindin
         }
         fn describe(
             &self,
-            _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-        ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-            Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+            _request: &drasi_plugin_sdk::wire::DescribeRequest,
+        ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+            Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
         }
         fn metadata(&self) -> sdk::FactoryMetadata {
             let mut metadata = fixture::Factory(ComponentRole::Source, false).metadata();
@@ -987,7 +987,7 @@ async fn standalone_transaction_capable_factories_keep_volatile_handling_separat
 mod graph_fanout {
     use super::*;
     use anyhow::Context;
-    use drasi_computation_contracts::exchange::ResultDiff;
+    use drasi_contracts::exchange::ResultDiff;
     use std::collections::BTreeMap;
     use tokio::sync::mpsc;
 

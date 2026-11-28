@@ -252,6 +252,6 @@ This crate depends on drasi-lib and the plugins via relative paths:
 
 - `drasi-lib` - Core library, including the application bootstrap provider
 - `drasi-host-sdk` - Registers statically linked plugins
-- `drasi-computation-source-http` - HTTP source plugin
-- `drasi-computation-sink-log` - Log sink plugin
-- `drasi-computation-transformer-query` - Continuous query plugin
+- `drasi-source-http` - HTTP source plugin
+- `drasi-reaction-log` - Log sink plugin
+- `drasi-transformer-query` - Continuous query plugin

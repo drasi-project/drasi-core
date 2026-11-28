@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use drasi_computation_contracts::{
+use drasi_contracts::{
     decode_bounded_messagepack, InputPositionComparator, InputPositionPolicy,
     MAX_SOURCE_POSITION_BYTES,
 };
-use drasi_computation_plugin_sdk::{
+use drasi_plugin_sdk::{
     abi::{self, consumer_progress::InputPositionPolicyV1},
     input_position::decode_key,
     transport::{take_reply, Failure},
@@ -76,10 +76,8 @@ pub(super) unsafe fn from_borrowed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_contracts::SourceProgressKey;
-    use drasi_computation_plugin_sdk::{
-        consumer_progress::encode, input_position::encode_key, transport,
-    };
+    use drasi_contracts::SourceProgressKey;
+    use drasi_plugin_sdk::{consumer_progress::encode, input_position::encode_key, transport};
     use std::{
         ffi::c_void,
         sync::atomic::{AtomicUsize, Ordering},

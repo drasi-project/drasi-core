@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Build `drasi-computation-transformer-view --features dynamic-plugin` first.
+//! Build `drasi-transformer-view --features dynamic-plugin` first.
 //! This test loads the real library; it has no Rust dependency on the view crate.
 //! The view runs on the shared stateful-transformer runtime; with an in-memory
 //! index provider it uses the runtime's volatile profile.
@@ -10,21 +10,21 @@
 mod hooks;
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentId, ElementImage, GraphChangeCodec, GraphProducerProgress, InputEnvelope,
     OutputCursor, OutputProgress, OutputReadError, OutputSnapshot, PortId, SnapshotProvider,
     StreamId,
 };
-use drasi_computation_plugin_sdk::Scope;
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::computation::{self, NativeComponentProxy, NativeFactory, NativePlugin};
 use drasi_lib::computation::v1::{ComputationComponent, Transformer};
+use drasi_plugin_sdk::Scope;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-const PACKAGE: &str = "drasi-computation-transformer-view";
+const PACKAGE: &str = "drasi-transformer-view";
 const FACTORY: &str = "drasi.standard/view";
 const VIEW_ID: &str = "f178dc35-4d59-52b1-bf05-c7168dd497a1";
 

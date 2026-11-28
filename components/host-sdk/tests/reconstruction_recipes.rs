@@ -52,32 +52,29 @@ impl MemorySecrets {
 
 struct MemorySecretsFactory(MemorySecrets);
 
-impl drasi_computation_plugin_sdk::SecretStoreFactory for MemorySecretsFactory {
-    fn metadata(&self) -> drasi_computation_plugin_sdk::ProviderFactoryMetadata {
-        drasi_computation_plugin_sdk::ProviderFactoryMetadata::new(
+impl drasi_plugin_sdk::SecretStoreFactory for MemorySecretsFactory {
+    fn metadata(&self) -> drasi_plugin_sdk::ProviderFactoryMetadata {
+        drasi_plugin_sdk::ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new("test/memory-secrets", "1").expect("identity"),
-            drasi_computation_plugin_sdk::ProviderCategory::SecretStore,
+            drasi_plugin_sdk::ProviderCategory::SecretStore,
             1,
-            &drasi_computation_plugin_sdk::ConfigDefinition::try_new([]).expect("configuration"),
+            &drasi_plugin_sdk::ConfigDefinition::try_new([]).expect("configuration"),
         )
     }
     fn create(
         &self,
-        _: &drasi_computation_plugin_sdk::ProviderCreateRequest,
-    ) -> Result<Arc<dyn drasi_computation_plugin_sdk::SecretStore>> {
+        _: &drasi_plugin_sdk::ProviderCreateRequest,
+    ) -> Result<Arc<dyn drasi_plugin_sdk::SecretStore>> {
         Ok(Arc::new(MemorySecretsFactory(self.0.clone())))
     }
 }
 
 #[async_trait]
-impl drasi_computation_plugin_sdk::SecretStore for MemorySecretsFactory {
+impl drasi_plugin_sdk::SecretStore for MemorySecretsFactory {
     async fn get_secret(
         &self,
         name: &str,
-    ) -> std::result::Result<
-        drasi_computation_plugin_sdk::SecretValue,
-        drasi_computation_plugin_sdk::ProviderError,
-    > {
+    ) -> std::result::Result<drasi_plugin_sdk::SecretValue, drasi_plugin_sdk::ProviderError> {
         let value = self
             .0
              .0
@@ -85,10 +82,8 @@ impl drasi_computation_plugin_sdk::SecretStore for MemorySecretsFactory {
             .expect("test secrets")
             .get(name)
             .cloned()
-            .ok_or_else(|| {
-                drasi_computation_plugin_sdk::ProviderError::not_found("no such test secret")
-            })?;
-        drasi_computation_plugin_sdk::SecretValue::new(value)
+            .ok_or_else(|| drasi_plugin_sdk::ProviderError::not_found("no such test secret"))?;
+        drasi_plugin_sdk::SecretValue::new(value)
     }
 }
 
@@ -97,12 +92,12 @@ async fn host_resources(secrets: MemorySecrets) -> Result<HostManagementResource
     let mut registry = PluginRegistry::new();
     registry.register_computation_plugin(
         drasi_host_sdk::computation::NativePlugin::from_definition(
-            drasi_computation_plugin_sdk::PluginDefinition::new_with_providers(
+            drasi_plugin_sdk::PluginDefinition::new_with_providers(
                 "reconstruction-secrets",
                 "1",
-                vec![drasi_computation_plugin_sdk::ProviderFactory::SecretStore(
-                    Arc::new(MemorySecretsFactory(secrets)),
-                )],
+                vec![drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(
+                    MemorySecretsFactory(secrets),
+                ))],
             )?,
         )?,
     )?;

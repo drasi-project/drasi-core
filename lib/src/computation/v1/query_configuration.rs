@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use crate::config::AssignedQueryConfig as QueryConfig;
-use drasi_computation_contracts::QueryConfigurationSource;
-pub use drasi_computation_contracts::QueryExecutionSettings;
+use drasi_contracts::QueryConfigurationSource;
+pub use drasi_contracts::QueryExecutionSettings;
 use drasi_core::middleware::MiddlewareTypeRegistry;
 
 pub struct QueryMiddlewareResource(pub Arc<MiddlewareTypeRegistry>);
@@ -50,7 +50,7 @@ impl QueryConfigurationSource for QueryConfig {
 pub(crate) fn bootstrap_labels(
     execution: &QueryExecutionSettings,
     definition: &super::ContinuousQueryDefinition,
-) -> anyhow::Result<Option<drasi_computation_contracts::BootstrapLabels>> {
+) -> anyhow::Result<Option<drasi_contracts::BootstrapLabels>> {
     if !execution.middleware.is_empty()
         || execution
             .inputs
@@ -88,7 +88,7 @@ pub(crate) fn bootstrap_labels(
                 .flat_map(|input| input.relations.clone()),
         )
         .filter(|label| !synthetic.contains(label.as_str()));
-    Ok(Some(drasi_computation_contracts::BootstrapLabels::new(
+    Ok(Some(drasi_contracts::BootstrapLabels::new(
         nodes, relations,
     )?))
 }
@@ -147,13 +147,12 @@ mod tests {
     fn bootstrap_labels_are_the_querys_source_labels() -> anyhow::Result<()> {
         let definition =
             definition("MATCH (p:Person)-[:KNOWS]->(f:Person), (o:Order) RETURN p, f, o");
-        let mut input = drasi_computation_contracts::QueryInputConfig::new(
-            super::super::ComponentId::generate(),
-        );
+        let mut input =
+            drasi_contracts::QueryInputConfig::new(super::super::ComponentId::generate());
         input.nodes = vec!["Customer".into()];
         let execution = QueryExecutionSettings {
             inputs: vec![input],
-            joins: vec![drasi_computation_contracts::QueryJoinConfig {
+            joins: vec![drasi_contracts::QueryJoinConfig {
                 id: "KNOWS".into(),
                 keys: Vec::new(),
             }],
@@ -191,9 +190,8 @@ mod tests {
     #[test]
     fn label_mapping_middleware_leaves_bootstrap_unrestricted() -> anyhow::Result<()> {
         let definition = definition("MATCH (p:Projected) RETURN p");
-        let mut input = drasi_computation_contracts::QueryInputConfig::new(
-            super::super::ComponentId::generate(),
-        );
+        let mut input =
+            drasi_contracts::QueryInputConfig::new(super::super::ComponentId::generate());
         input.pipeline = vec!["rename".into()];
         let execution = QueryExecutionSettings {
             inputs: vec![input],

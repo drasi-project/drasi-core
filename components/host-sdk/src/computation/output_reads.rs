@@ -13,16 +13,16 @@ mod transfer;
 use anyhow::Context as _;
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_computation_plugin_abi::{self as abi, output_reads as ext};
-use drasi_computation_plugin_sdk::wire::StateReadMode;
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::*;
+use drasi_plugin_abi::{self as abi, output_reads as ext};
+use drasi_plugin_sdk::wire::StateReadMode;
+use drasi_plugin_sdk::{
     metadata::FactoryMetadata,
     output_reads::{Outcome, WireCursor, WireQueryHead},
     transport::{
         checked_table, take_status, Failure, OperationCancellation, OperationFuture, ReceivedBytes,
     },
 };
-use drasi_lib::computation::v1::*;
 use serde::Deserialize;
 use std::result::Result;
 use std::sync::{
@@ -32,7 +32,7 @@ use std::sync::{
 use tokio::sync::watch;
 #[cfg(test)]
 use {
-    drasi_computation_plugin_sdk::output_reads::{WireQueryView, WireReplay, WireSnapshot},
+    drasi_plugin_sdk::output_reads::{WireQueryView, WireReplay, WireSnapshot},
     std::collections::HashSet,
 };
 
@@ -246,16 +246,15 @@ impl StateProjector for NativeProjector {
     }
 
     async fn project(&self, batch: ChangeEnvelope) -> Result<ChangeEnvelope, OutputReadError> {
-        drasi_computation_contracts::validate_state_batch(&batch, &self.1)?;
+        drasi_contracts::validate_state_batch(&batch, &self.1)?;
         let input = self.0.codec.encode(&batch).map_err(invalid)?;
         if input.len() > ext::MAX_READ_BYTES {
             return Err(invalid("state projection input exceeds native page bound"));
         }
         let bytes = self.0.read(ext::operation::PROJECT_BATCH, &input).await?;
-        let frame: drasi_computation_plugin_sdk::output_reads::WireFrame<'_> =
-            self.0.outcome(&bytes)?;
+        let frame: drasi_plugin_sdk::output_reads::WireFrame<'_> = self.0.outcome(&bytes)?;
         let batch = self.0.envelope(&frame.envelope)?;
-        drasi_computation_contracts::validate_state_batch(&batch, self.0.schema.descriptor())?;
+        drasi_contracts::validate_state_batch(&batch, self.0.schema.descriptor())?;
         Ok(batch)
     }
 }
@@ -318,7 +317,7 @@ impl Context {
 
     fn record(
         &self,
-        wire: &drasi_computation_plugin_sdk::output_reads::WireRecord<'_>,
+        wire: &drasi_plugin_sdk::output_reads::WireRecord<'_>,
     ) -> Result<Record, OutputReadError> {
         if wire.image != 0 {
             return Err(invalid(
@@ -445,15 +444,13 @@ impl ReplayProvider for NativeReplayProvider {
 
 struct NativeQueryProvider {
     reader: Reader,
-    description: RwLock<drasi_computation_contracts::QueryDescription>,
+    description: RwLock<drasi_contracts::QueryDescription>,
     observations: bool,
     recovery_views: bool,
 }
 
 impl NativeQueryProvider {
-    fn current_description(
-        &self,
-    ) -> Result<drasi_computation_contracts::QueryDescription, OutputReadError> {
+    fn current_description(&self) -> Result<drasi_contracts::QueryDescription, OutputReadError> {
         self.description
             .read()
             .map(|description| description.clone())
@@ -510,7 +507,7 @@ impl NativeQueryProvider {
     fn view_from(
         &self,
         bytes: &[u8],
-    ) -> Result<(OutputCursor, drasi_computation_contracts::QueryOutputView), OutputReadError> {
+    ) -> Result<(OutputCursor, drasi_contracts::QueryOutputView), OutputReadError> {
         let wire: WireQueryView<'_> = self.reader.outcome(bytes)?;
         let snapshot = self.reader.snapshot_wire(wire.snapshot)?;
         let after = wire.retained.after.clone().into_cursor()?;
@@ -524,7 +521,7 @@ impl NativeQueryProvider {
         replay: OutputReplay,
         generation: u64,
         config_hash: u64,
-    ) -> Result<(OutputCursor, drasi_computation_contracts::QueryOutputView), OutputReadError> {
+    ) -> Result<(OutputCursor, drasi_contracts::QueryOutputView), OutputReadError> {
         self.validate_cursor(snapshot.cursor())?;
         let producer = snapshot.cursor().producer();
         let description = self.current_description()?;
@@ -537,7 +534,7 @@ impl NativeQueryProvider {
             ));
         }
         self.validate_replay(&replay, generation)?;
-        let view = drasi_computation_contracts::QueryOutputView {
+        let view = drasi_contracts::QueryOutputView {
             snapshot: QueryResultSnapshot {
                 projector: ResultNodeProjector::try_new(
                     snapshot.dataset(),
@@ -557,8 +554,8 @@ impl NativeQueryProvider {
 }
 
 #[async_trait]
-impl drasi_computation_contracts::QueryViewProvider for NativeQueryProvider {
-    fn description(&self) -> drasi_computation_contracts::QueryDescription {
+impl drasi_contracts::QueryViewProvider for NativeQueryProvider {
+    fn description(&self) -> drasi_contracts::QueryDescription {
         self.description
             .read()
             .expect("native query description poisoned")
@@ -573,17 +570,15 @@ impl drasi_computation_contracts::QueryViewProvider for NativeQueryProvider {
         self.recovery_views
     }
 
-    fn recovery_reader(
-        self: Arc<Self>,
-    ) -> Option<Arc<dyn drasi_computation_contracts::QueryRecoveryReader>> {
+    fn recovery_reader(self: Arc<Self>) -> Option<Arc<dyn drasi_contracts::QueryRecoveryReader>> {
         self.recovery_views
             .then_some(self)
-            .map(|reader| reader as Arc<dyn drasi_computation_contracts::QueryRecoveryReader>)
+            .map(|reader| reader as Arc<dyn drasi_contracts::QueryRecoveryReader>)
     }
 
     async fn query_recovery_observation(
         &self,
-    ) -> Result<drasi_computation_contracts::QueryOutputObservation, OutputReadError> {
+    ) -> Result<drasi_contracts::QueryOutputObservation, OutputReadError> {
         self.require_recovery()?;
         self.read_observation(ext::operation::QUERY_RECOVERY_OBSERVATION)
             .await
@@ -591,14 +586,14 @@ impl drasi_computation_contracts::QueryViewProvider for NativeQueryProvider {
 
     async fn query_recovery_view(
         &self,
-    ) -> Result<(OutputCursor, drasi_computation_contracts::QueryOutputView), OutputReadError> {
+    ) -> Result<(OutputCursor, drasi_contracts::QueryOutputView), OutputReadError> {
         self.require_recovery()?;
         self.read_view(ext::operation::QUERY_RECOVERY_VIEW).await
     }
 
     async fn query_observation(
         &self,
-    ) -> Result<drasi_computation_contracts::QueryOutputObservation, OutputReadError> {
+    ) -> Result<drasi_contracts::QueryOutputObservation, OutputReadError> {
         if !self.observations {
             return Err(invalid("query observations were not negotiated"));
         }
@@ -632,7 +627,7 @@ impl drasi_computation_contracts::QueryViewProvider for NativeQueryProvider {
 
     async fn query_view(
         &self,
-    ) -> Result<(OutputCursor, drasi_computation_contracts::QueryOutputView), OutputReadError> {
+    ) -> Result<(OutputCursor, drasi_contracts::QueryOutputView), OutputReadError> {
         self.read_view(ext::operation::QUERY_VIEW).await
     }
 
@@ -675,7 +670,7 @@ impl NativeOutputReads {
         component: &Arc<RemoteComponent>,
         descriptor: &ComponentDescriptor,
         metadata: &FactoryMetadata,
-        queries: &std::collections::BTreeMap<PortId, drasi_computation_contracts::QueryDescription>,
+        queries: &std::collections::BTreeMap<PortId, drasi_contracts::QueryDescription>,
         state_reads: &std::collections::BTreeMap<PortId, StateReadMode>,
         schemas: &[Arc<Schema>],
         codec: &Arc<BinaryEnvelopeCodec>,
@@ -808,10 +803,7 @@ impl NativeOutputReads {
 
     pub(super) fn refresh_queries(
         &self,
-        descriptions: &std::collections::BTreeMap<
-            PortId,
-            drasi_computation_contracts::QueryDescription,
-        >,
+        descriptions: &std::collections::BTreeMap<PortId, drasi_contracts::QueryDescription>,
         data: ComponentUpdateData,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -883,7 +875,7 @@ impl NativeOutputReads {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::{
+    use drasi_plugin_sdk::{
         output_reads::{WireFrame, WireRecord},
         transport::export_operation,
         wire,
@@ -1000,7 +992,7 @@ mod tests {
             reader,
             observations: false,
             recovery_views: false,
-            description: RwLock::new(drasi_computation_contracts::QueryDescription {
+            description: RwLock::new(drasi_contracts::QueryDescription {
                 graph_id: "graph".into(),
                 query: "MATCH (n) RETURN n".into(),
                 language: ComputationQueryLanguage::Cypher,
@@ -1148,7 +1140,7 @@ mod tests {
 
     fn element_record(name: &str) -> Record {
         use drasi_core::models::{ElementMetadata, ElementReference};
-        GraphChangeCodec::element_record(&drasi_computation_contracts::ElementImage::Node {
+        GraphChangeCodec::element_record(&drasi_contracts::ElementImage::Node {
             metadata: ElementMetadata {
                 reference: ElementReference::new("s", name),
                 labels: Arc::from(Vec::<Arc<str>>::new()),

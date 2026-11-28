@@ -1140,9 +1140,7 @@ mod query_input_tests {
                 drasi_core_types::ComponentName::try_new("floor-comfort")
                     .expect("fixture component name"),
             ),
-            port: Some(
-                drasi_computation_contracts::PortId::try_new("out").expect("fixture PortId"),
-            ),
+            port: Some(drasi_contracts::PortId::try_new("out").expect("fixture PortId")),
             nodes: vec!["FloorComfort".into()],
             relations: vec!["PART_OF".into()],
             pipeline: vec!["decode".into()],
@@ -1193,9 +1191,7 @@ mod query_input_tests {
                 drasi_core_types::ComponentName::try_new("floor-comfort")
                     .expect("fixture component name")
             )
-            .with_port(
-                drasi_computation_contracts::PortId::try_new("out").expect("fixture PortId")
-            )
+            .with_port(drasi_contracts::PortId::try_new("out").expect("fixture PortId"))
         );
     }
 
@@ -1255,9 +1251,7 @@ mod query_input_tests {
             QueryInputConfig::by_name(
                 drasi_core_types::ComponentName::try_new("a").expect("fixture component name"),
             )
-            .with_port(
-                drasi_computation_contracts::PortId::try_new("out").expect("fixture PortId"),
-            ),
+            .with_port(drasi_contracts::PortId::try_new("out").expect("fixture PortId")),
         );
         assert!(config.validate_declarations().is_err(), "duplicate input");
         config.inputs.pop();
@@ -1268,7 +1262,7 @@ mod query_input_tests {
         );
 
         assert!(
-            drasi_computation_contracts::PortId::try_new("two words").is_err(),
+            drasi_contracts::PortId::try_new("two words").is_err(),
             "malformed port"
         );
 

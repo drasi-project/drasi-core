@@ -6,7 +6,7 @@ use super::{
     ReactionSubscriptionMetrics, ReactionSubscriptions, TelemetryError, TelemetryScope,
     TELEMETRY_TARGET,
 };
-use drasi_computation_contracts::{ComponentRole, ComponentSemanticKind, ImplementationIdentity};
+use drasi_contracts::{ComponentRole, ComponentSemanticKind, ImplementationIdentity};
 use metrics::{Counter, Gauge, Histogram};
 use std::{
     cell::RefCell,
@@ -301,7 +301,7 @@ impl ComponentObservations {
                             operation,
                             ObservedOperation::Reaction | ObservedOperation::ReactionBatch
                         ) && config.scope().and_then(TelemetryScope::semantic_kind)
-                            == Some(drasi_computation_contracts::ComponentSemanticKind::Reaction)))
+                            == Some(drasi_contracts::ComponentSemanticKind::Reaction)))
             }) {
                 let labels = vec![("operation".into(), operation.label().into())];
                 let duration = |outcome: &str| {
@@ -343,16 +343,15 @@ impl ComponentObservations {
                     .zip(["transformed", "accepted", "handled"])
             {
                 let role = config.scope().and_then(TelemetryScope::role);
-                let supported =
-                    match completion {
-                        "transformed" => matches!(role, Some(ComponentRole::Transformer)),
-                        "handled" => role == Some(ComponentRole::Sink)
+                let supported = match completion {
+                    "transformed" => matches!(role, Some(ComponentRole::Transformer)),
+                    "handled" => {
+                        role == Some(ComponentRole::Sink)
                             || config.scope().and_then(TelemetryScope::semantic_kind)
-                                == Some(
-                                    drasi_computation_contracts::ComponentSemanticKind::Reaction,
-                                ),
-                        _ => role == Some(ComponentRole::Sink),
-                    };
+                                == Some(drasi_contracts::ComponentSemanticKind::Reaction)
+                    }
+                    _ => role == Some(ComponentRole::Sink),
+                };
                 if supported {
                     *handle = counter(
                         "drasi.component.inputs_processed",
@@ -368,7 +367,7 @@ impl ComponentObservations {
             }
             up = config.register("drasi.component.up", vec![])?.gauge()?;
             if config.scope().and_then(TelemetryScope::semantic_kind)
-                == Some(drasi_computation_contracts::ComponentSemanticKind::Source)
+                == Some(drasi_contracts::ComponentSemanticKind::Source)
             {
                 for (handle, phase) in dispatched.iter_mut().zip(["steady", "bootstrap"]) {
                     *handle = counter(
@@ -445,7 +444,7 @@ impl ComponentObservations {
         if !self.config.policy().metrics_enabled()
             || self.query.get().is_some()
             || self.config.scope().and_then(TelemetryScope::semantic_kind)
-                != Some(drasi_computation_contracts::ComponentSemanticKind::Query)
+                != Some(drasi_contracts::ComponentSemanticKind::Query)
         {
             return Ok(());
         }
@@ -1375,7 +1374,7 @@ fn operation_span(
                 result_change_count = Empty,
                 completion = fields.completion, publication_mode = fields.publication_mode,
                 queue_id = fields.queue_id, handling_outcome = fields.handling_outcome,
-                query_id = scope.filter(|scope| scope.semantic_kind() == Some(drasi_computation_contracts::ComponentSemanticKind::Query)).and_then(TelemetryScope::component_id).map(|id| id.as_str()),
+                query_id = scope.filter(|scope| scope.semantic_kind() == Some(drasi_contracts::ComponentSemanticKind::Query)).and_then(TelemetryScope::component_id).map(|id| id.as_str()),
                 target_count = fields.target_count.map(trace_count),
                 work_kind = fields.work_kind,
                 source_count = fields.source_count.map(trace_count),
@@ -1433,7 +1432,7 @@ fn operation_span(
 mod tests {
     use super::*;
     use crate::observability::{TelemetryOptions, TelemetryProfile, TelemetrySettings};
-    use drasi_computation_contracts::ComponentSemanticKind;
+    use drasi_contracts::ComponentSemanticKind;
 
     #[test]
     fn confirmation_span_names_follow_component_identity() {

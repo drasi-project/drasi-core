@@ -17,7 +17,7 @@ use crate::native::{
     MySqlConnectionConfig, MySqlTlsMode,
 };
 use anyhow::{Context, Result};
-use drasi_computation_contracts::lifecycle::CancellationToken;
+use drasi_contracts::lifecycle::CancellationToken;
 use std::{
     collections::BTreeSet,
     num::{NonZeroU32, NonZeroU64},

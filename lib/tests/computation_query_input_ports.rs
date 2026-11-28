@@ -701,7 +701,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             )
             .from_input_port_by_name(
                 drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
-                drasi_computation_contracts::PortId::try_new("audit").expect("fixture PortId"),
+                drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
             .build()
             .expect("valid query"),
@@ -712,7 +712,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             )
             .from_input_port_by_name(
                 drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
-                drasi_computation_contracts::PortId::try_new("audit").expect("fixture PortId"),
+                drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
             .build()
             .expect("valid query"),
@@ -723,7 +723,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             )
             .from_input_port_by_name(
                 drasi_core_types::ComponentName::try_new("native").expect("fixture component name"),
-                drasi_computation_contracts::PortId::try_new("data").expect("fixture PortId"),
+                drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
             )
             .with_result_label("DataItem")
             .build()
@@ -913,7 +913,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                 .from_input_port_by_name(
                     drasi_core_types::ComponentName::try_new("native")
                         .expect("fixture component name"),
-                    drasi_computation_contracts::PortId::try_new("data").expect("fixture PortId"),
+                    drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
                 )
                 .build()
                 .expect("valid query"),
@@ -971,19 +971,19 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         for (config, needle) in [
             (
                 query(drasi_core_types::ComponentName::try_new("unknown").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name"), drasi_computation_contracts::PortId::try_new("missing").expect("fixture PortId"))
+                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name"), drasi_contracts::PortId::try_new("missing").expect("fixture PortId"))
                     .build().expect("valid query"),
                 r#"no Output port PortId("missing") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
                 query(drasi_core_types::ComponentName::try_new("source-input").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name"), drasi_computation_contracts::PortId::try_new("in").expect("fixture PortId"))
+                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("native").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
                     .build().expect("valid query"),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
                 query(drasi_core_types::ComponentName::try_new("wrong-direction").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), drasi_computation_contracts::PortId::try_new("in").expect("fixture PortId"))
+                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
                     .build().expect("valid query"),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("out"), PortId("snapshot")])"#,
             ),

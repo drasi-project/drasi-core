@@ -1440,17 +1440,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
 
 [[package]]
-name = "drasi-computation-bootstrap-http"
+name = "drasi-bootstrap-http"
 version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum 0.7.9",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core-types",
  "drasi-http-common",
+ "drasi-plugin-sdk",
  "futures",
  "serde",
  "serde_json",
@@ -1459,16 +1459,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-computation-bootstrap-mssql"
+name = "drasi-bootstrap-mssql"
 version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core-types",
  "drasi-mssql-common",
+ "drasi-plugin-sdk",
  "futures-util",
  "serde",
  "serde_json",
@@ -1476,16 +1476,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-computation-bootstrap-mysql"
+name = "drasi-bootstrap-mysql"
 version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
  "bytes",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core-types",
  "drasi-mysql-common",
+ "drasi-plugin-sdk",
  "futures-util",
  "log",
  "serde",
@@ -1494,15 +1494,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-computation-bootstrap-postgres"
+name = "drasi-bootstrap-postgres"
 version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
  "bytes",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core-types",
+ "drasi-plugin-sdk",
  "drasi-postgres-common",
  "futures",
  "log",
@@ -1513,16 +1513,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-computation-bootstrap-sqlite"
+name = "drasi-bootstrap-sqlite"
 version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
  "bincode",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core-types",
+ "drasi-plugin-sdk",
  "drasi-sqlite-common",
  "futures",
  "log",
@@ -1534,22 +1534,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-computation-bridge-common"
+name = "drasi-bridge-common"
 version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-sink-bridge",
- "drasi-computation-source-bridge",
+ "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
  "drasi-host-sdk",
  "drasi-index-rocksdb",
  "drasi-lib",
+ "drasi-plugin-sdk",
+ "drasi-reaction-bridge",
+ "drasi-source-bridge",
  "futures-util",
  "rmp-serde",
  "rustls",
@@ -1565,7 +1565,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-computation-contracts"
+name = "drasi-config-store-redb"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chacha20poly1305",
+ "drasi-lib",
+ "log",
+ "redb",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid 1.29.0",
+]
+
+[[package]]
+name = "drasi-contracts"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1596,682 +1613,6 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "uuid 1.29.0",
-]
-
-[[package]]
-name = "drasi-computation-identity-test-fixture"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-middleware-common"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-middleware",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-network-common"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "axum 0.7.9",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-grpc-common",
- "drasi-http-common",
- "futures-util",
- "hyper",
- "hyper-util",
- "log",
- "prost-types",
- "rcgen",
- "reqwest 0.12.28",
- "rustls",
- "rustls-pemfile",
- "serde",
- "serde_json",
- "subtle",
- "thiserror 2.0.20",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "tonic",
- "tower 0.4.13",
-]
-
-[[package]]
-name = "drasi-computation-plugin-abi"
-version = "0.11.3"
-
-[[package]]
-name = "drasi-computation-plugin-sdk"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "drasi-computation-contracts",
- "drasi-computation-plugin-abi",
- "drasi-core",
- "drasi-core-types",
- "futures-core",
- "futures-util",
- "imbl",
- "log",
- "metrics",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
- "rmp-serde",
- "serde",
- "serde_bytes",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-core",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "uuid 1.29.0",
-]
-
-[[package]]
-name = "drasi-computation-secret-store-file"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-sink-bridge"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-bridge-common",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-sink-capture"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-sink-grpc"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-computation-template-common",
- "drasi-core-types",
- "drasi-grpc-common",
- "drasi-reaction-common",
- "rcgen",
- "reqwest 0.12.28",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "tonic",
-]
-
-[[package]]
-name = "drasi-computation-sink-http"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum 0.7.9",
- "bytes",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-computation-template-common",
- "drasi-core-types",
- "drasi-http-common",
- "drasi-lib",
- "futures-util",
- "rcgen",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "drasi-computation-sink-log"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-template-common",
- "drasi-core-types",
- "log",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-sink-profiler"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "log",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "drasi-computation-sink-sse"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "axum 0.7.9",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-computation-template-common",
- "drasi-core-types",
- "drasi-reaction-common",
- "futures-util",
- "rcgen",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "drasi-computation-sink-storedproc-mssql"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-storedproc-common",
- "drasi-core-types",
- "drasi-mssql-common",
- "drasi-reaction-common",
- "futures-util",
- "log",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tiberius",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-sink-storedproc-mysql"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-storedproc-common",
- "drasi-core-types",
- "drasi-mysql-common",
- "drasi-reaction-common",
- "log",
- "mysql_common",
- "serde",
- "serde_json",
- "testcontainers",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-sink-storedproc-postgres"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-storedproc-common",
- "drasi-computation-template-common",
- "drasi-postgres-common",
- "drasi-reaction-common",
- "log",
- "native-tls",
- "openssl",
- "postgres-native-tls",
- "serde",
- "serde_json",
- "testcontainers",
- "tokio",
- "tokio-postgres",
-]
-
-[[package]]
-name = "drasi-computation-source-bridge"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-bridge-common",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "futures-util",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-source-counter"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-source-grpc"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-grpc-common",
- "futures-util",
- "prost 0.14.4",
- "rcgen",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
-]
-
-[[package]]
-name = "drasi-computation-source-http"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum 0.7.9",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-http-common",
- "http-body-util",
- "rcgen",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "drasi-computation-source-mock"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "futures",
- "ordered-float",
- "rand 0.8.8",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-source-mssql"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-mssql-common",
- "log",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-source-mysql"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "drasi-computation-bootstrap-mysql",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-transformer-query",
- "drasi-core",
- "drasi-core-types",
- "drasi-host-sdk",
- "drasi-index-rocksdb",
- "drasi-lib",
- "drasi-mysql-common",
- "futures-util",
- "log",
- "mysql_common",
- "serde",
- "serde_json",
- "shared-tests",
- "tempfile",
- "testcontainers",
- "testcontainers-modules",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-source-otel"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum 0.7.9",
- "bytes",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "flate2",
- "ordered-float",
- "prost 0.14.4",
- "prost-build",
- "protoc-bin-vendored",
- "rcgen",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tokio",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
-]
-
-[[package]]
-name = "drasi-computation-source-postgres"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-computation-bootstrap-postgres",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-sink-storedproc-postgres",
- "drasi-computation-transformer-query",
- "drasi-core",
- "drasi-core-types",
- "drasi-host-sdk",
- "drasi-index-rocksdb",
- "drasi-lib",
- "drasi-postgres-common",
- "futures",
- "log",
- "native-tls",
- "rcgen",
- "serde",
- "serde_json",
- "tempfile",
- "testcontainers",
- "tokio",
- "tokio-postgres",
- "uuid 1.29.0",
-]
-
-[[package]]
-name = "drasi-computation-source-sqlite"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-sqlite-common",
- "futures",
- "rcgen",
- "reqwest 0.12.28",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid 1.29.0",
-]
-
-[[package]]
-name = "drasi-computation-storedproc-common"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-reaction-common",
- "log",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.20",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-template-common"
-version = "0.11.3"
-dependencies = [
- "drasi-computation-contracts",
- "handlebars 5.1.2",
- "serde_json",
- "thiserror 2.0.20",
-]
-
-[[package]]
-name = "drasi-computation-transformer-arithmetic"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "drasi-computation-transformer-geometry"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "geo",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-transformer-middleware"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-middleware-common",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "imbl",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-transformer-optimization"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "good_lp",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-transformer-policy"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "regorus",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-transformer-query"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core",
- "drasi-middleware",
- "drasi-query-common",
- "imbl",
- "log",
- "ordered-float",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-computation-transformer-view"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-middleware-common",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-config-store-redb"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chacha20poly1305",
- "drasi-lib",
- "log",
- "redb",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
  "uuid 1.29.0",
 ]
 
@@ -2366,7 +1707,7 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "chrono",
- "drasi-computation-contracts",
+ "drasi-contracts",
  "drasi-core-types",
  "drasi-reaction-common",
  "handlebars 5.1.2",
@@ -2395,37 +1736,37 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
- "drasi-computation-bootstrap-http",
- "drasi-computation-bootstrap-mssql",
- "drasi-computation-bootstrap-mysql",
- "drasi-computation-bootstrap-postgres",
- "drasi-computation-bootstrap-sqlite",
- "drasi-computation-contracts",
- "drasi-computation-identity-test-fixture",
- "drasi-computation-network-common",
- "drasi-computation-plugin-abi",
- "drasi-computation-plugin-sdk",
- "drasi-computation-secret-store-file",
- "drasi-computation-sink-grpc",
- "drasi-computation-sink-http",
- "drasi-computation-sink-sse",
- "drasi-computation-sink-storedproc-mssql",
- "drasi-computation-sink-storedproc-mysql",
- "drasi-computation-source-grpc",
- "drasi-computation-source-http",
- "drasi-computation-source-mssql",
- "drasi-computation-source-mysql",
- "drasi-computation-source-otel",
- "drasi-computation-source-postgres",
- "drasi-computation-source-sqlite",
- "drasi-computation-transformer-query",
+ "drasi-bootstrap-http",
+ "drasi-bootstrap-mssql",
+ "drasi-bootstrap-mysql",
+ "drasi-bootstrap-postgres",
+ "drasi-bootstrap-sqlite",
  "drasi-config-store-redb",
+ "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
  "drasi-grpc-common",
+ "drasi-identity-test-fixture",
  "drasi-index-rocksdb",
  "drasi-lib",
+ "drasi-network-common",
+ "drasi-plugin-abi",
+ "drasi-plugin-sdk",
  "drasi-query-common",
+ "drasi-reaction-grpc",
+ "drasi-reaction-http",
+ "drasi-reaction-sse",
+ "drasi-reaction-storedproc-mssql",
+ "drasi-reaction-storedproc-mysql",
+ "drasi-secret-store-file",
+ "drasi-source-grpc",
+ "drasi-source-http",
+ "drasi-source-mssql",
+ "drasi-source-mysql",
+ "drasi-source-otel",
+ "drasi-source-postgres",
+ "drasi-source-sqlite",
+ "drasi-transformer-query",
  "futures-util",
  "imbl",
  "indexmap 2.14.2",
@@ -2473,7 +1814,7 @@ dependencies = [
  "axum 0.7.9",
  "base64 0.22.1",
  "chrono",
- "drasi-computation-contracts",
+ "drasi-contracts",
  "drasi-core-types",
  "drasi-mapping-common",
  "drasi-reaction-common",
@@ -2500,6 +1841,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-identity-test-fixture"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-plugin-sdk",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-index-garnet"
 version = "0.3.7"
 dependencies = [
@@ -2510,9 +1863,9 @@ dependencies = [
  "bit-set",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core",
+ "drasi-plugin-sdk",
  "drasi-query-ast",
  "fnv",
  "futures",
@@ -2542,10 +1895,10 @@ dependencies = [
  "bit-set",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
+ "drasi-plugin-sdk",
  "drasi-query-ast",
  "drasi-query-cypher",
  "fastmurmur3",
@@ -2573,16 +1926,16 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
- "drasi-computation-bridge-common",
- "drasi-computation-plugin-sdk",
- "drasi-computation-sink-bridge",
- "drasi-computation-source-bridge",
+ "drasi-bridge-common",
  "drasi-config-store-redb",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-reaction-bridge",
+ "drasi-source-bridge",
  "libc",
  "serde",
  "serde_json",
@@ -2602,8 +1955,7 @@ dependencies = [
  "bincode",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-transformer-query",
+ "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
  "drasi-functions-cypher",
@@ -2614,6 +1966,7 @@ dependencies = [
  "drasi-query-common",
  "drasi-query-cypher",
  "drasi-query-gql",
+ "drasi-transformer-query",
  "equivalent",
  "futures",
  "imbl",
@@ -2679,6 +2032,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-middleware-common"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-mssql-common"
 version = "0.2.11"
 dependencies = [
@@ -2686,11 +2052,11 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-template-common",
+ "drasi-contracts",
  "drasi-core-types",
+ "drasi-plugin-sdk",
  "drasi-reaction-common",
+ "drasi-template-common",
  "futures-util",
  "handlebars 5.1.2",
  "hex",
@@ -2715,12 +2081,12 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-storedproc-common",
- "drasi-computation-template-common",
+ "drasi-contracts",
  "drasi-core-types",
+ "drasi-plugin-sdk",
  "drasi-reaction-common",
+ "drasi-storedproc-common",
+ "drasi-template-common",
  "encoding_rs",
  "futures-util",
  "handlebars 5.1.2",
@@ -2744,6 +2110,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-network-common"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "axum 0.7.9",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-grpc-common",
+ "drasi-http-common",
+ "drasi-plugin-sdk",
+ "futures-util",
+ "hyper",
+ "hyper-util",
+ "log",
+ "prost-types",
+ "rcgen",
+ "reqwest 0.12.28",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "subtle",
+ "thiserror 2.0.20",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tonic",
+ "tower 0.4.13",
+]
+
+[[package]]
+name = "drasi-plugin-abi"
+version = "0.11.3"
+
+[[package]]
+name = "drasi-plugin-sdk"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-core-types",
+ "drasi-plugin-abi",
+ "futures-core",
+ "futures-util",
+ "imbl",
+ "log",
+ "metrics",
+ "opentelemetry 0.33.1",
+ "opentelemetry_sdk 0.33.1",
+ "rmp-serde",
+ "serde",
+ "serde_bytes",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-core",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "uuid 1.29.0",
+]
+
+[[package]]
 name = "drasi-postgres-common"
 version = "0.1.2"
 dependencies = [
@@ -2753,11 +2186,11 @@ dependencies = [
  "byteorder",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-storedproc-common",
+ "drasi-contracts",
  "drasi-core-types",
+ "drasi-plugin-sdk",
  "drasi-reaction-common",
+ "drasi-storedproc-common",
  "handlebars 5.1.2",
  "hmac 0.12.1",
  "log",
@@ -2796,7 +2229,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
+ "drasi-contracts",
  "drasi-core",
  "drasi-functions-cypher",
  "drasi-functions-gql",
@@ -2834,15 +2267,444 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-reaction-bridge"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-bridge-common",
+ "drasi-contracts",
+ "drasi-plugin-sdk",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-reaction-capture"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-reaction-common"
 version = "0.11.3"
 dependencies = [
  "anyhow",
  "chrono",
- "drasi-computation-contracts",
+ "drasi-contracts",
  "handlebars 5.1.2",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "drasi-reaction-grpc"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-grpc-common",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "drasi-reaction-common",
+ "drasi-template-common",
+ "rcgen",
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+]
+
+[[package]]
+name = "drasi-reaction-http"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum 0.7.9",
+ "bytes",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-http-common",
+ "drasi-lib",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "drasi-template-common",
+ "futures-util",
+ "rcgen",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "drasi-reaction-log"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "drasi-template-common",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-reaction-profiler"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "drasi-reaction-sse"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "axum 0.7.9",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "drasi-reaction-common",
+ "drasi-template-common",
+ "futures-util",
+ "rcgen",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "drasi-reaction-storedproc-mssql"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-mssql-common",
+ "drasi-plugin-sdk",
+ "drasi-reaction-common",
+ "drasi-storedproc-common",
+ "futures-util",
+ "log",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tiberius",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-reaction-storedproc-mysql"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-mysql-common",
+ "drasi-plugin-sdk",
+ "drasi-reaction-common",
+ "drasi-storedproc-common",
+ "log",
+ "mysql_common",
+ "serde",
+ "serde_json",
+ "testcontainers",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-reaction-storedproc-postgres"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-plugin-sdk",
+ "drasi-postgres-common",
+ "drasi-reaction-common",
+ "drasi-storedproc-common",
+ "drasi-template-common",
+ "log",
+ "native-tls",
+ "openssl",
+ "postgres-native-tls",
+ "serde",
+ "serde_json",
+ "testcontainers",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
+name = "drasi-secret-store-file"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-plugin-sdk",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-source-bridge"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-bridge-common",
+ "drasi-contracts",
+ "drasi-plugin-sdk",
+ "futures-util",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-source-counter"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-source-grpc"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-grpc-common",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "futures-util",
+ "prost 0.14.4",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
+name = "drasi-source-http"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum 0.7.9",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-http-common",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "http-body-util",
+ "rcgen",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "drasi-source-mock"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "futures",
+ "ordered-float",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-source-mssql"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-mssql-common",
+ "drasi-plugin-sdk",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-source-mysql"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "drasi-bootstrap-mysql",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-core-types",
+ "drasi-host-sdk",
+ "drasi-index-rocksdb",
+ "drasi-lib",
+ "drasi-mysql-common",
+ "drasi-plugin-sdk",
+ "drasi-transformer-query",
+ "futures-util",
+ "log",
+ "mysql_common",
+ "serde",
+ "serde_json",
+ "shared-tests",
+ "tempfile",
+ "testcontainers",
+ "testcontainers-modules",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-source-otel"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum 0.7.9",
+ "bytes",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "flate2",
+ "ordered-float",
+ "prost 0.14.4",
+ "prost-build",
+ "protoc-bin-vendored",
+ "rcgen",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
+name = "drasi-source-postgres"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-bootstrap-postgres",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-core-types",
+ "drasi-host-sdk",
+ "drasi-index-rocksdb",
+ "drasi-lib",
+ "drasi-plugin-sdk",
+ "drasi-postgres-common",
+ "drasi-reaction-storedproc-postgres",
+ "drasi-transformer-query",
+ "futures",
+ "log",
+ "native-tls",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "testcontainers",
+ "tokio",
+ "tokio-postgres",
+ "uuid 1.29.0",
+]
+
+[[package]]
+name = "drasi-source-sqlite"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "drasi-sqlite-common",
+ "futures",
+ "rcgen",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid 1.29.0",
 ]
 
 [[package]]
@@ -2856,7 +2718,7 @@ dependencies = [
  "bincode",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
+ "drasi-contracts",
  "drasi-core-types",
  "log",
  "rusqlite",
@@ -2864,6 +2726,144 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid 1.29.0",
+]
+
+[[package]]
+name = "drasi-storedproc-common"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-reaction-common",
+ "log",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.20",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-template-common"
+version = "0.11.3"
+dependencies = [
+ "drasi-contracts",
+ "handlebars 5.1.2",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "drasi-transformer-arithmetic"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "drasi-transformer-geometry"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "geo",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-transformer-middleware"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-middleware-common",
+ "drasi-plugin-sdk",
+ "imbl",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-transformer-optimization"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "good_lp",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-transformer-policy"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "regorus",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-transformer-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-query-common",
+ "imbl",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-transformer-view"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-middleware-common",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -4441,18 +4441,18 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "drasi-computation-bootstrap-sqlite",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-computation-source-sqlite",
- "drasi-computation-transformer-query",
+ "drasi-bootstrap-sqlite",
  "drasi-config-store-redb",
+ "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
  "drasi-host-sdk",
  "drasi-index-garnet",
  "drasi-index-rocksdb",
  "drasi-lib",
+ "drasi-plugin-sdk",
+ "drasi-source-sqlite",
+ "drasi-transformer-query",
  "futures",
  "reqwest 0.12.28",
  "rmp-serde",
@@ -9271,7 +9271,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "drasi-computation-plugin-abi",
+ "drasi-plugin-abi",
  "oci-client",
  "oci-spec 0.8.4",
  "proc-macro2",

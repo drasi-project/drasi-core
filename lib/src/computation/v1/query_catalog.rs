@@ -892,7 +892,7 @@ impl QueryResultsCatalog {
         &self,
         id: &ComponentId,
         timeout: Duration,
-    ) -> anyhow::Result<drasi_computation_contracts::QueryOutputView> {
+    ) -> anyhow::Result<drasi_contracts::QueryOutputView> {
         tokio::time::timeout(timeout, async {
             let entry = self.ready(id, timeout).await?;
             let view = entry.output.view().await?;
@@ -942,7 +942,7 @@ impl QueryResultsCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_contracts::{QueryDescription, QueryOutputView, QueryViewProvider};
+    use drasi_contracts::{QueryDescription, QueryOutputView, QueryViewProvider};
     use std::num::NonZeroUsize;
     use std::sync::atomic::{AtomicBool, Ordering};
 

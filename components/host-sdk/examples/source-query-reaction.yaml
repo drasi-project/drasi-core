@@ -543,7 +543,7 @@ topology:
           required: []
         kind: Bootstrap
       plugin_identity:
-        id: drasi-computation-source-counter
+        id: drasi-source-counter
         version: 0.11.3
     role: Source
     completion: null
@@ -1075,7 +1075,7 @@ topology:
             required: []
           kind: Bootstrap
         plugin_identity:
-          id: drasi-computation-source-counter
+          id: drasi-source-counter
           version: 0.11.3
       role: Source
       completion: null
@@ -1083,7 +1083,7 @@ topology:
         name: drasi.standard/volatile-counter
         version: '1'
         plugin:
-          id: drasi-computation-source-counter
+          id: drasi-source-counter
           version: 0.11.3
       configuration_version: 1
       configuration:
@@ -1269,7 +1269,7 @@ topology:
         requirements:
           required: []
       plugin_identity:
-        id: drasi-computation-sink-log
+        id: drasi-reaction-log
         version: 0.11.3
     role: Sink
     completion: Handled
@@ -1454,7 +1454,7 @@ topology:
           requirements:
             required: []
         plugin_identity:
-          id: drasi-computation-sink-log
+          id: drasi-reaction-log
           version: 0.11.3
       role: Sink
       completion: Handled
@@ -1462,7 +1462,7 @@ topology:
         name: drasi.standard/log
         version: '1'
         plugin:
-          id: drasi-computation-sink-log
+          id: drasi-reaction-log
           version: 0.11.3
       configuration_version: 1
       configuration:

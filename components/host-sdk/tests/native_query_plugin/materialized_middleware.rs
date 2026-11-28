@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_plugin_sdk::Scope;
 use drasi_core::computation::InMemoryComputationProvider;
 use drasi_lib::DrasiLib;
+use drasi_plugin_sdk::Scope;
 use tokio::sync::mpsc;
 
 struct Feed(ComponentDescriptor, mpsc::Receiver<InputEnvelope>);
@@ -150,7 +150,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         )?)
         .await?;
     let mapper_library = computation::load(library().with_file_name(format!(
-        "{}drasi_computation_transformer_middleware{}",
+        "{}drasi_transformer_middleware{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     )))?;

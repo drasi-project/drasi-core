@@ -51,7 +51,7 @@ pub(super) struct InstanceSlot {
     pub(super) generation: ComponentGeneration,
     /// The constructed instance's declared description, captured when the
     /// instance is installed so edge checks never contend with its lease.
-    description: Mutex<Option<drasi_computation_contracts::ComponentDescription>>,
+    description: Mutex<Option<drasi_contracts::ComponentDescription>>,
     value: Mutex<Option<Instance>>,
     configuration: Mutex<super::CapturedComponentConfiguration>,
     metadata_changes: super::registry::MetadataChanges,
@@ -279,9 +279,7 @@ impl InstanceSlot {
 
     /// The constructed instance's declared description; `None` before
     /// construction.
-    pub(super) fn description(
-        &self,
-    ) -> GraphResult<Option<drasi_computation_contracts::ComponentDescription>> {
+    pub(super) fn description(&self) -> GraphResult<Option<drasi_contracts::ComponentDescription>> {
         Ok(self
             .description
             .lock()
@@ -289,7 +287,7 @@ impl InstanceSlot {
             .clone())
     }
 
-    fn set_description(&self, description: drasi_computation_contracts::ComponentDescription) {
+    fn set_description(&self, description: drasi_contracts::ComponentDescription) {
         *self
             .description
             .lock()
@@ -487,7 +485,7 @@ impl InstanceLease {
             }) {
                 if !descriptor.state_port_for(output.id()).is_some_and(|state| {
                     description.bootstrap_output(state.id()).completion
-                        == drasi_computation_contracts::BootstrapCompletionKind::Relayed
+                        == drasi_contracts::BootstrapCompletionKind::Relayed
                 }) {
                     continue;
                 }
@@ -2798,7 +2796,7 @@ fn declared_description(
     node: &super::NodeSnapshot,
     factory: &dyn super::ComponentFactory,
     context: &super::ConstructionContext,
-) -> GraphResult<drasi_computation_contracts::ComponentDescription> {
+) -> GraphResult<drasi_contracts::ComponentDescription> {
     let id = node.descriptor.id();
     let declared = factory
         .describe(context)
@@ -2813,17 +2811,18 @@ fn declared_description(
             component: id.clone(),
             phase: FailurePhase::Creation,
             context: "factory declaration".into(),
-            source: drasi_computation_contracts::Incompatibility::InvalidDescription(reason),
+            source: drasi_contracts::Incompatibility::InvalidDescription(reason),
         })?;
     for (dependency, resources) in context.dependency_capabilities() {
         for resource in resources {
-            drasi_computation_contracts::check_dependency(&declared, &dependency, resource)
-                .map_err(|source| GraphError::Incompatible {
+            drasi_contracts::check_dependency(&declared, &dependency, resource).map_err(
+                |source| GraphError::Incompatible {
                     component: id.clone(),
                     phase: FailurePhase::Binding,
                     context: format!("resource bound to dependency '{dependency}'"),
                     source,
-                })?;
+                },
+            )?;
         }
     }
     Ok(declared)
@@ -2853,7 +2852,7 @@ pub(super) fn check_edge_compatibility(
     }
     if let Some(lane) = super::state_lane::StateLane::resolve(graph, edge, &producer, &consumer)? {
         let offered = if lane.reader.is_some() {
-            drasi_computation_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT
+            drasi_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT
         } else {
             producer.bootstrap_output(&lane.output.port)
         };
@@ -2865,7 +2864,7 @@ pub(super) fn check_edge_compatibility(
     }
     let output = producer.output(&edge.definition.from.port);
     let input = consumer.input(&edge.definition.to.port);
-    drasi_computation_contracts::check_edge(output, &edge.capabilities, input).map_err(|source| {
+    drasi_contracts::check_edge(output, &edge.capabilities, input).map_err(|source| {
         GraphError::Incompatible {
             component: edge.definition.to.component.clone(),
             phase: FailurePhase::Binding,
@@ -2904,7 +2903,7 @@ fn is_bootstrap_port(graph: &ComputationGraph, endpoint: &super::Endpoint) -> bo
 fn neighbour_description(
     graph: &ComputationGraph,
     id: &ComponentId,
-) -> Option<drasi_computation_contracts::ComponentDescription> {
+) -> Option<drasi_contracts::ComponentDescription> {
     let index = *graph.ids.get(id)?;
     graph.components[index].description().ok().flatten()
 }
@@ -2916,8 +2915,8 @@ fn relayed_completion_of(
     graph: &ComputationGraph,
     relay: &ComponentId,
     visited: &mut BTreeSet<ComponentId>,
-) -> Option<drasi_computation_contracts::BootstrapCompletionKind> {
-    use drasi_computation_contracts::BootstrapCompletionKind;
+) -> Option<drasi_contracts::BootstrapCompletionKind> {
+    use drasi_contracts::BootstrapCompletionKind;
     if !visited.insert(relay.clone()) {
         return Some(BootstrapCompletionKind::Undeclared);
     }
@@ -2937,7 +2936,7 @@ fn relayed_completion_of(
         }
         upstream.push(completion);
     }
-    Some(drasi_computation_contracts::relayed_completion(upstream))
+    Some(drasi_contracts::relayed_completion(upstream))
 }
 
 /// Check a bootstrap edge: the provider's declared output (a relay resolved
@@ -2948,10 +2947,10 @@ fn relayed_completion_of(
 fn check_bootstrap_edge_compatibility(
     graph: &ComputationGraph,
     edge: &EdgeSnapshot,
-    mut output: drasi_computation_contracts::BootstrapOutputDescription,
-    consumer: &drasi_computation_contracts::ComponentDescription,
+    mut output: drasi_contracts::BootstrapOutputDescription,
+    consumer: &drasi_contracts::ComponentDescription,
 ) -> GraphResult<()> {
-    use drasi_computation_contracts::{BootstrapCompletionKind, Incompatibility};
+    use drasi_contracts::{BootstrapCompletionKind, Incompatibility};
     let mut unresolved = false;
     if output.completion == BootstrapCompletionKind::Relayed {
         let mut visited = BTreeSet::new();
@@ -2980,14 +2979,10 @@ fn check_bootstrap_edge_compatibility(
         .filter(|id| *id != consumer_id)
         .and_then(|id| neighbour_description(graph, id));
     let served = match (&served_id, &served_description) {
-        (None, _) => drasi_computation_contracts::ServedNamespace::Unavailable,
-        (Some(id), _) if id == consumer_id => {
-            drasi_computation_contracts::ServedNamespace::Source(consumer)
-        }
-        (Some(_), Some(description)) => {
-            drasi_computation_contracts::ServedNamespace::Source(description)
-        }
-        (Some(_), None) => drasi_computation_contracts::ServedNamespace::Pending,
+        (None, _) => drasi_contracts::ServedNamespace::Unavailable,
+        (Some(id), _) if id == consumer_id => drasi_contracts::ServedNamespace::Source(consumer),
+        (Some(_), Some(description)) => drasi_contracts::ServedNamespace::Source(description),
+        (Some(_), None) => drasi_contracts::ServedNamespace::Pending,
     };
     let incompatible = |source: Incompatibility, context: String| GraphError::Incompatible {
         component: edge.definition.to.component.clone(),
@@ -2995,8 +2990,7 @@ fn check_bootstrap_edge_compatibility(
         context,
         source,
     };
-    let checked =
-        drasi_computation_contracts::check_bootstrap_edge(&output, consumer, input, served);
+    let checked = drasi_contracts::check_bootstrap_edge(&output, consumer, input, served);
     let checked = match (unresolved, checked) {
         (true, Err(Incompatibility::BootstrapCompletion { .. })) => Ok(()),
         (_, checked) => checked,
@@ -3104,16 +3098,16 @@ pub(super) fn is_edge_incompatibility(failure: &ComponentFailure) -> bool {
         && matches!(
             failure.cause.underlying(),
             GraphError::Incompatible {
-                source: drasi_computation_contracts::Incompatibility::ProducerIdentity { .. }
-                    | drasi_computation_contracts::Incompatibility::Replay { .. }
-                    | drasi_computation_contracts::Incompatibility::InitialStateUnavailable
-                    | drasi_computation_contracts::Incompatibility::SharedInputCutUnavailable
-                    | drasi_computation_contracts::Incompatibility::StateTransferUnavailable
-                    | drasi_computation_contracts::Incompatibility::BootstrapPairing { .. }
-                    | drasi_computation_contracts::Incompatibility::BootstrapCoordinationRequired { .. }
-                    | drasi_computation_contracts::Incompatibility::BootstrapNamespace
-                    | drasi_computation_contracts::Incompatibility::BootstrapCompletion { .. }
-                    | drasi_computation_contracts::Incompatibility::BootstrapIdentity { .. },
+                source: drasi_contracts::Incompatibility::ProducerIdentity { .. }
+                    | drasi_contracts::Incompatibility::Replay { .. }
+                    | drasi_contracts::Incompatibility::InitialStateUnavailable
+                    | drasi_contracts::Incompatibility::SharedInputCutUnavailable
+                    | drasi_contracts::Incompatibility::StateTransferUnavailable
+                    | drasi_contracts::Incompatibility::BootstrapPairing { .. }
+                    | drasi_contracts::Incompatibility::BootstrapCoordinationRequired { .. }
+                    | drasi_contracts::Incompatibility::BootstrapNamespace
+                    | drasi_contracts::Incompatibility::BootstrapCompletion { .. }
+                    | drasi_contracts::Incompatibility::BootstrapIdentity { .. },
                 ..
             }
         )
@@ -3345,7 +3339,7 @@ fn install_pipe(
                 },
                 input_port: edge.definition.to.port.clone(),
                 local: graph.nodes[graph.ids[&edge.definition.from.component]].role
-                    == drasi_computation_contracts::ComponentRole::BootstrapProvider,
+                    == drasi_contracts::ComponentRole::BootstrapProvider,
             },
             (outgoing.sender, incoming.receiver),
             None,
@@ -4937,10 +4931,7 @@ impl Operations {
             .observations(
                 node.descriptor.id().clone(),
                 node.role,
-                drasi_computation_contracts::ComponentSemanticKind::for_component(
-                    node.role,
-                    &node.descriptor,
-                ),
+                drasi_contracts::ComponentSemanticKind::for_component(node.role, &node.descriptor),
                 generation.0,
             )
             .map_err(|error| component_error(&node, "bind operation telemetry", error.into()))?;
@@ -4993,7 +4984,7 @@ impl Operations {
                 telemetry: graph.observability.telemetry.component(
                     node.descriptor.id().clone(),
                     node.role,
-                    drasi_computation_contracts::ComponentSemanticKind::for_component(
+                    drasi_contracts::ComponentSemanticKind::for_component(
                         node.role,
                         &node.descriptor,
                     ),
@@ -5084,10 +5075,7 @@ impl Operations {
             .component(
                 node.descriptor.id().clone(),
                 node.role,
-                drasi_computation_contracts::ComponentSemanticKind::for_component(
-                    node.role,
-                    &node.descriptor,
-                ),
+                drasi_contracts::ComponentSemanticKind::for_component(node.role, &node.descriptor),
             ),
             generation.0,
         )
@@ -5112,7 +5100,7 @@ impl Operations {
                     .component(
                         node.descriptor.id().clone(),
                         node.role,
-                        drasi_computation_contracts::ComponentSemanticKind::for_component(
+                        drasi_contracts::ComponentSemanticKind::for_component(
                             node.role,
                             &node.descriptor,
                         ),
@@ -5320,7 +5308,7 @@ impl Operations {
                                 context: "the constructed instance's description differs from \
                                           its factory's declaration"
                                     .into(),
-                                source: drasi_computation_contracts::Incompatibility::InstanceDescription,
+                                source: drasi_contracts::Incompatibility::InstanceDescription,
                             });
                         }
                         lease.slot.set_description(declared);

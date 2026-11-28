@@ -8,7 +8,7 @@ use std::sync::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentId, PortId, SourceProgressKey, SourceProgressProvider, SourceProgressSnapshot,
     SourceProgressUpdates, SourceProgressView, StreamId, BOOTSTRAP_COMPLETE_CHECKPOINT,
     MAX_SOURCE_POSITION_BYTES,
@@ -35,19 +35,18 @@ fn producer_key(stream: &StreamId) -> CheckpointKey {
 async fn read_producer(
     store: &dyn CheckpointStore,
     stream: &StreamId,
-) -> Result<Option<drasi_computation_contracts::GraphProducerIdentity>> {
+) -> Result<Option<drasi_contracts::GraphProducerIdentity>> {
     store
         .read_checkpoint(&producer_key(stream))
         .await?
         .map(|saved| {
             anyhow::ensure!(saved.sequence == 1, "invalid input producer version");
-            let producer: drasi_computation_contracts::GraphProducerIdentity =
-                serde_json::from_slice(
-                    saved
-                        .source_position
-                        .as_deref()
-                        .context("missing input producer identity")?,
-                )?;
+            let producer: drasi_contracts::GraphProducerIdentity = serde_json::from_slice(
+                saved
+                    .source_position
+                    .as_deref()
+                    .context("missing input producer identity")?,
+            )?;
             producer.validate()?;
             Ok(producer)
         })
@@ -614,8 +613,8 @@ impl Draft {
     pub(super) async fn prepare_input(
         &self,
         resources: &ComputationIndexes,
-        input: drasi_computation_contracts::InputEnvelope,
-    ) -> Result<drasi_computation_plugin_sdk::processing::InputProgressDecision> {
+        input: drasi_contracts::InputEnvelope,
+    ) -> Result<drasi_plugin_sdk::processing::InputProgressDecision> {
         self.epoch.ensure_current()?;
         anyhow::ensure!(
             !self.progress.has_deferred()?,
@@ -641,19 +640,19 @@ impl Draft {
     pub(super) async fn validate_input(
         &self,
         resources: &ComputationIndexes,
-        input: drasi_computation_contracts::InputEnvelope,
-    ) -> Result<drasi_computation_plugin_sdk::processing::InputProgressDecision> {
+        input: drasi_contracts::InputEnvelope,
+    ) -> Result<drasi_plugin_sdk::processing::InputProgressDecision> {
         Ok(self.resolve_input(resources, &input).await?.2)
     }
 
     async fn resolve_input(
         &self,
         resources: &ComputationIndexes,
-        input: &drasi_computation_contracts::InputEnvelope,
+        input: &drasi_contracts::InputEnvelope,
     ) -> Result<(
         GraphInputProgress,
         Option<SourceCheckpoint>,
-        drasi_computation_plugin_sdk::processing::InputProgressDecision,
+        drasi_plugin_sdk::processing::InputProgressDecision,
     )> {
         self.epoch.ensure_current()?;
         anyhow::ensure!(
@@ -680,7 +679,7 @@ impl Draft {
         Ok((
             progress,
             saved,
-            drasi_computation_plugin_sdk::processing::InputProgressDecision {
+            drasi_plugin_sdk::processing::InputProgressDecision {
                 duplicate,
                 source_id,
             },
@@ -729,7 +728,7 @@ impl Draft {
     pub(super) async fn bind_producer(
         &self,
         resources: &ComputationIndexes,
-        producer: drasi_computation_contracts::GraphProducerIdentity,
+        producer: drasi_contracts::GraphProducerIdentity,
         key: SourceProgressKey,
     ) -> Result<()> {
         self.epoch.ensure_current()?;
@@ -858,7 +857,7 @@ impl Draft {
             );
             Self::insert(&mut snapshot, input, checkpoint)?;
         }
-        drasi_computation_plugin_sdk::progress::encode_snapshot(&snapshot)?;
+        drasi_plugin_sdk::progress::encode_snapshot(&snapshot)?;
         let mut state = self
             .state
             .lock()
@@ -892,7 +891,7 @@ impl Draft {
             );
         }
         snapshot.checkpoints.insert(key, checkpoint);
-        drasi_computation_plugin_sdk::progress::encode_snapshot(snapshot)?;
+        drasi_plugin_sdk::progress::encode_snapshot(snapshot)?;
         Ok(())
     }
 
@@ -964,7 +963,7 @@ impl Draft {
         snapshot
             .transport_sequences
             .insert(stream.clone(), sequence);
-        drasi_computation_plugin_sdk::progress::encode_snapshot(&snapshot)?;
+        drasi_plugin_sdk::progress::encode_snapshot(&snapshot)?;
         self.checkpoint_store(resources)?
             .stage_checkpoint(&self.progress.transport_key(&stream)?, sequence, None)
             .await?;

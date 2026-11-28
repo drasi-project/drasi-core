@@ -4,15 +4,13 @@
 //! Static and dynamically loaded SQLite source/bootstrap qualification.
 
 use anyhow::{Context, Result};
-use drasi_computation_source_sqlite::{
-    SqliteConfig, SqliteOutput, SqliteReplayConfig, TableKeyConfig,
-};
 use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
 use drasi_host_sdk::computation::{self, NativePlugin};
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig, TableKeyConfig};
 use serde_json::{json, Value};
 use std::{
     net::TcpListener,
@@ -181,13 +179,13 @@ struct Plugins {
 fn plugins(dynamic: bool) -> Result<Plugins> {
     let plugins = if dynamic {
         Plugins {
-            source: load("drasi-computation-source-sqlite")?,
-            bootstrap: load("drasi-computation-bootstrap-sqlite")?,
+            source: load("drasi-source-sqlite")?,
+            bootstrap: load("drasi-bootstrap-sqlite")?,
         }
     } else {
         Plugins {
-            source: NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?,
-            bootstrap: NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)?,
+            source: NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?,
+            bootstrap: NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)?,
         }
     };
     anyhow::ensure!(
@@ -211,7 +209,7 @@ fn query_plugin() -> Result<Arc<NativePlugin>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+    let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -290,8 +288,7 @@ async fn ordinary_graph(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_computation_source_sqlite::SQLITE_CHANGES
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
         })
         .context("SQLite changes factory")?;
     let mut config = settings(path);
@@ -317,12 +314,12 @@ async fn ordinary_graph(
                 "maxTables":8,"maxBytes":1048576,
                 "maxDurationMs":5000,"outputCapacity":2,"shutdownTimeoutMs":5000,
             }),
-            Some(drasi_computation_plugin_sdk::Scope {
+            Some(drasi_plugin_sdk::Scope {
                 instance_id: INSTANCE.into(), graph_id: ComponentBatch::GRAPH_ID.into(), generation: 1,
             }),
             None,
-            drasi_computation_plugin_sdk::BootstrapSession::new(
-                Some(drasi_computation_plugin_sdk::ServedSource {
+            drasi_plugin_sdk::BootstrapSession::new(
+                Some(drasi_plugin_sdk::ServedSource {
                     source: id("source"),
                     stream: StreamId::try_new("sqlite/out")?,
                 }),
@@ -336,7 +333,7 @@ async fn ordinary_graph(
                 "stream": format!("{name}/out"), "outboxCapacity": 32,
                 "volatile": true, "bootstrap": true,
             }),
-            drasi_computation_plugin_sdk::Scope {
+            drasi_plugin_sdk::Scope {
                 instance_id: INSTANCE.into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
@@ -452,8 +449,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .factories()
             .iter()
             .find(|f| {
-                f.metadata().implementation.name.as_ref()
-                    == drasi_computation_source_sqlite::SQLITE_CHANGES
+                f.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
             })
             .context("SQLite changes factory")?
             .clone();
@@ -865,9 +861,9 @@ async fn transaction_graph(
         })
         .collect::<Result<Vec<_>>>()?;
     let kind = match mode {
-        TransactionMode::Shared => drasi_computation_source_sqlite::SQLITE_SHARED,
-        TransactionMode::Replay => drasi_computation_source_sqlite::SQLITE_REPLAY,
-        TransactionMode::Volatile => drasi_computation_source_sqlite::SQLITE_TRANSACTIONS,
+        TransactionMode::Shared => drasi_source_sqlite::SQLITE_SHARED,
+        TransactionMode::Replay => drasi_source_sqlite::SQLITE_REPLAY,
+        TransactionMode::Volatile => drasi_source_sqlite::SQLITE_TRANSACTIONS,
     };
     let factory = plugins
         .source
@@ -959,7 +955,7 @@ async fn transaction_graph(
                     "maxDurationMs": config.transactions.max_duration_ms,
                 },
             }),
-            drasi_computation_plugin_sdk::Scope {
+            drasi_plugin_sdk::Scope {
                 instance_id: INSTANCE.into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
@@ -1193,8 +1189,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_computation_source_sqlite::SQLITE_SHARED
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_SHARED
         })
         .context("SQLite shared factory")?;
     let mut config = settings(path);
@@ -1214,7 +1209,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     let mut source = factory.create_component_with_consumer_progress(
         id("source"),
         flat(&config, None, false),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: INSTANCE.into(),
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 1,
@@ -1235,7 +1230,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     let mut retry = factory.create_component_with_consumer_progress(
         id("source"),
         flat(&config, None, false),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: INSTANCE.into(),
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 2,
@@ -1256,8 +1251,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_computation_source_sqlite::SQLITE_CHANGES
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
         })
         .context("SQLite changes factory")?;
     let mut reuse = changes.create_component(id("source"), flat(&settings(path), None, false))?;
@@ -1282,7 +1276,7 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_computation_source_sqlite::SQLITE_CHANGES
+                    == drasi_source_sqlite::SQLITE_CHANGES
             })
             .context("SQLite changes factory")?;
         let error = match factory.create_component(id("source"), json!({"stream":"sqlite/out"})) {
@@ -1613,7 +1607,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == drasi_computation_source_sqlite::SQLITE_CHANGES
+                    == drasi_source_sqlite::SQLITE_CHANGES
             })
             .context("SQLite changes factory")?;
         let mut source =
@@ -1698,12 +1692,12 @@ async fn rest_cleanup_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 async fn native_schema_reader_lifecycle() -> Result<()> {
-    use drasi_computation_plugin_sdk::{NativeComponent, NativeSource};
+    use drasi_plugin_sdk::{NativeComponent, NativeSource};
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("source.db");
     rusqlite::Connection::open(&path)?
         .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
-    let mut source = drasi_computation_source_sqlite::SqliteSource::new(
+    let mut source = drasi_source_sqlite::SqliteSource::new(
         id("source"),
         StreamId::try_new("sqlite/out")?,
         settings(&path),
@@ -1809,11 +1803,11 @@ fn factory_modes_are_explicit_and_constructors_do_not_open_sqlite() -> Result<()
         for factory in plugins.source.factories() {
             let name = factory.metadata().implementation.name.as_ref();
             let mut config = settings(&path);
-            if name != drasi_computation_source_sqlite::SQLITE_CHANGES {
+            if name != drasi_source_sqlite::SQLITE_CHANGES {
                 config.output = SqliteOutput::Transactions;
             }
-            if name == drasi_computation_source_sqlite::SQLITE_REPLAY
-                || name == drasi_computation_source_sqlite::SQLITE_SHARED
+            if name == drasi_source_sqlite::SQLITE_REPLAY
+                || name == drasi_source_sqlite::SQLITE_SHARED
             {
                 config.replay = Some(SqliteReplayConfig {
                     max_transactions: size(4),

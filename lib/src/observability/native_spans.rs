@@ -6,7 +6,7 @@ use super::{
     RootSpanDecision, RootSpanRequest, TelemetryDiagnostics, TelemetryError, TelemetryLimits,
     TelemetryLoss, TelemetryLossSnapshot, TelemetrySubmission,
 };
-use drasi_computation_contracts::workers::{
+use drasi_contracts::workers::{
     join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCleanupError, WorkerCompletion,
 };
 use std::{
@@ -412,7 +412,7 @@ mod tests {
         encode_telemetry, PluginRootSampling, TelemetryAttribute, TelemetryScope,
         TelemetrySpanStatus, TraceContextV1,
     };
-    use drasi_computation_contracts::{ComponentRole, ComponentSemanticKind};
+    use drasi_contracts::{ComponentRole, ComponentSemanticKind};
 
     #[derive(Debug)]
     struct Processor {

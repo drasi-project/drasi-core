@@ -226,7 +226,7 @@ pub(super) fn scan_batches(
                     let Some(frame) = scan.next().await.transpose()? else {
                         return Ok(None);
                     };
-                    drasi_computation_contracts::validate_state_batch(&frame, &schema)?;
+                    drasi_contracts::validate_state_batch(&frame, &schema)?;
                     let count = frame.changes().operations().len();
                     let rows =
                         (0..count).map(move |index| match &frame.changes().operations()[index] {

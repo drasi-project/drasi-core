@@ -9,11 +9,11 @@ description = "DrasiLib OpenTelemetry source getting-started example"
 
 [dependencies]
 drasi-host-sdk = { path = "../../../components/host-sdk" }
-drasi-computation-transformer-query = { path = "../../../components/computation-plugins/transformers/query" }
+drasi-transformer-query = { path = "../../../components/transformers/query" }
 anyhow = "1.0"
 drasi-lib = { path = "../../../lib" }
-drasi-computation-source-otel = { path = "../../../components/computation-plugins/sources/otel" }
-drasi-computation-sink-log = { path = "../../../components/computation-plugins/sinks/log" }
+drasi-source-otel = { path = "../../../components/sources/otel" }
+drasi-reaction-log = { path = "../../../components/reactions/log" }
 serde_json = "1.0"
 log = "0.4"
 tokio = { version = "1", features = ["full"] }

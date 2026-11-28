@@ -20,12 +20,12 @@ use std::{
 };
 
 use async_trait::async_trait;
-use drasi_computation_contracts::ImplementationIdentity;
-use drasi_computation_plugin_sdk::{
+use drasi_contracts::ImplementationIdentity;
+use drasi_core::computation::ComputationIndexProvider;
+use drasi_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, IndexProviderFactory, IndexProviderRequest,
     PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
 };
-use drasi_core::computation::ComputationIndexProvider;
 use serde_json::Value;
 
 use super::RocksDbComputationProvider;
@@ -217,7 +217,7 @@ impl IndexProviderFactory for RocksDbIndexFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::{ProviderCreateRequest, ProviderScope};
+    use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope};
     use serde_json::json;
 
     fn request(configuration: Value, root: Option<PathBuf>) -> IndexProviderRequest {

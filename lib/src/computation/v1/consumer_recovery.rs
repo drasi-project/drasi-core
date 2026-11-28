@@ -21,7 +21,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use drasi_computation_contracts::{OutputReadError, QueryRecoveryHead, QueryRecoveryReader};
+use drasi_contracts::{OutputReadError, QueryRecoveryHead, QueryRecoveryReader};
 use tokio::sync::Mutex;
 
 use super::{

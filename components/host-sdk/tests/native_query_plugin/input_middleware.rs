@@ -54,7 +54,7 @@ async fn relabels_scope_and_aliases() -> Result<()> {
         )?;
         native.initialize(&crate::hooks::initialize_ctx()).await?;
         let source = if alias {
-            drasi_computation_contracts::query_source_component_id(
+            drasi_contracts::query_source_component_id(
                 &component_id()?,
                 &ComponentId::try_new(SOURCE_ID)?,
             )?

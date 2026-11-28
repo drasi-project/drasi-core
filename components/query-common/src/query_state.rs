@@ -20,13 +20,13 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ChangeEnvelope, ComponentId, GraphProducerIdentity, GraphProducerProgress, OutputEnvelope,
     OutputFollowHub, OutputFollowLimits, QueryChangeCodec, QueryRecoveryIdentity, Record, RecordId,
     ResultNodeProjector, StreamId,
 };
 
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     QueryHistoryError, QueryRecoveryHead, QueryRecoveryView, QueryResultSnapshot,
 };
 
@@ -544,24 +544,22 @@ impl QueryResults {
 }
 
 #[async_trait::async_trait]
-impl drasi_computation_contracts::QueryRecoveryReader for QueryResults {
-    async fn recovery_head(
-        &self,
-    ) -> Result<QueryRecoveryHead, drasi_computation_contracts::OutputReadError> {
+impl drasi_contracts::QueryRecoveryReader for QueryResults {
+    async fn recovery_head(&self) -> Result<QueryRecoveryHead, drasi_contracts::OutputReadError> {
         self.recovery_head().map_err(Into::into)
     }
 
     async fn recovery_view(
         &self,
         after: Option<u64>,
-    ) -> Result<QueryRecoveryView, drasi_computation_contracts::OutputReadError> {
+    ) -> Result<QueryRecoveryView, drasi_contracts::OutputReadError> {
         self.recovery_view(after).map_err(Into::into)
     }
 
     async fn wait_recovery(
         &self,
         after: Option<&QueryRecoveryHead>,
-    ) -> Result<QueryRecoveryHead, drasi_computation_contracts::OutputReadError> {
+    ) -> Result<QueryRecoveryHead, drasi_contracts::OutputReadError> {
         loop {
             let changed = self.changed();
             tokio::pin!(changed);

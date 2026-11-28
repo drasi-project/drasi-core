@@ -8,17 +8,17 @@ use super::{
 };
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_computation_plugin_abi::{self as abi, bootstrap::*};
-use drasi_computation_plugin_sdk::{
-    bootstrap::{self as wire, BootstrapFactoryMetadata, StateBytes},
-    transport::{checked_table, take_reply, take_status, OperationFuture, ReceivedBytes},
-    BootstrapCreateRequest, BootstrapLabels, BootstrapOutputDescription, BootstrapSession,
-    CreateRequest, Scope,
-};
 use drasi_lib::computation::v1::{
     BinaryEnvelopeCodec, BootstrapPreparation, BootstrapRetirement, BootstrapState,
     BootstrapWatermark, ChangeEnvelope, ComponentId, ComputationBootstrapProvider,
     ComputationBootstrapSnapshot, QuerySourceProgress,
+};
+use drasi_plugin_abi::{self as abi, bootstrap::*};
+use drasi_plugin_sdk::{
+    bootstrap::{self as wire, BootstrapFactoryMetadata, StateBytes},
+    transport::{checked_table, take_reply, take_status, OperationFuture, ReceivedBytes},
+    BootstrapCreateRequest, BootstrapLabels, BootstrapOutputDescription, BootstrapSession,
+    CreateRequest, Scope,
 };
 use serde::de::DeserializeOwned;
 use std::{
@@ -392,9 +392,9 @@ impl Remote {
             .compare_exchange(IDLE, CALLING, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|state| {
                 if state == RETIRED {
-                    drasi_computation_plugin_sdk::transport::Failure::closed()
+                    drasi_plugin_sdk::transport::Failure::closed()
                 } else {
-                    drasi_computation_plugin_sdk::transport::Failure::new(
+                    drasi_plugin_sdk::transport::Failure::new(
                         abi::status::BUSY,
                         "native bootstrap host operation already active",
                     )
@@ -748,7 +748,7 @@ struct SnapshotStream {
 }
 impl SnapshotStream {
     fn decode(&self, bytes: ReceivedBytes) -> anyhow::Result<Option<ChangeEnvelope>> {
-        let bytes: Option<StateBytes> = drasi_computation_plugin_sdk::wire::decode(&bytes)?;
+        let bytes: Option<StateBytes> = drasi_plugin_sdk::wire::decode(&bytes)?;
         bytes
             .map(|bytes| self.codec.decode(&bytes).map_err(anyhow::Error::from))
             .transpose()
@@ -763,7 +763,7 @@ impl Stream for SnapshotStream {
         if self.generation != self.remote.current_snapshot.load(Ordering::Acquire) {
             self.ended = true;
             return Poll::Ready(Some(Err(
-                drasi_computation_plugin_sdk::transport::Failure::closed().into(),
+                drasi_plugin_sdk::transport::Failure::closed().into()
             )));
         }
         if self.operation.is_none() {

@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::GraphChangeBatch;
-use drasi_computation_sink_sse::SSE_SINK;
+use drasi_contracts::GraphChangeBatch;
 use drasi_host_sdk::computation::{NativeOutputSnapshotsResource, OutputSelector};
+use drasi_reaction_sse::SSE_SINK;
 use std::collections::BTreeMap;
 
 async fn roundtrip(statically_linked: bool) -> Result<()> {
@@ -17,7 +17,7 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
         "corsAllowedOrigins": ["*"],
     });
     let mut sink = if statically_linked {
-        let plugin = NativePlugin::from_definition(drasi_computation_sink_sse::plugin()?)?;
+        let plugin = NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?;
         network_component(
             &plugin.factories()[0],
             ComponentId::try_new(NETWORK_SINK_ID)?,
@@ -153,8 +153,7 @@ async fn native_sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup(
         });
         let mut sink = if linked {
             network_component(
-                &NativePlugin::from_definition(drasi_computation_sink_sse::plugin()?)?.factories()
-                    [0],
+                &NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?.factories()[0],
                 ComponentId::try_new(NETWORK_SINK_ID)?,
                 config,
             )?
@@ -305,12 +304,12 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         let source_port = free_port()?;
         let sse_port = free_port()?;
         let source_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_computation_source_http::plugin()?)?
+            NativePlugin::from_definition(drasi_source_http::plugin()?)?
         } else {
             plugin(HTTP_SOURCE)?
         };
         let sse_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_computation_sink_sse::plugin()?)?
+            NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
             plugin(SSE_SINK)?
         };
@@ -690,12 +689,12 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         let (facilities_port, rooms_port, ui_port, mirror_port) =
             (free_port()?, free_port()?, free_port()?, free_port()?);
         let source_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_computation_source_http::plugin()?)?
+            NativePlugin::from_definition(drasi_source_http::plugin()?)?
         } else {
             plugin(HTTP_SOURCE)?
         };
         let sink_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_computation_sink_sse::plugin()?)?
+            NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
             plugin(SSE_SINK)?
         };

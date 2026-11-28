@@ -8,7 +8,7 @@ use super::{
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentId, ConsumerProgressView, InputPositionComparator, InputPositionPolicy, SourceFailure,
     SourceProgressKey, SourceProgressSnapshot, SourceProgressView, SourceTransaction,
     SourceTransactionCodec, SourceTransactionLimits, StreamId, MAX_CONSUMER_PROGRESS_MEMBERS,
@@ -556,7 +556,7 @@ impl Journal {
 
     fn member_positions(
         &self,
-        snapshot: &drasi_computation_contracts::ConsumerProgressSnapshot,
+        snapshot: &drasi_contracts::ConsumerProgressSnapshot,
     ) -> Result<BTreeMap<ComponentId, u64>> {
         let Generations::Group(generations) = &self.generations else {
             anyhow::bail!("native SQLite journal has no consumer group");
@@ -576,7 +576,7 @@ impl Journal {
     fn bind_members(
         &mut self,
         connection: &Connection,
-        snapshot: &drasi_computation_contracts::ConsumerProgressSnapshot,
+        snapshot: &drasi_contracts::ConsumerProgressSnapshot,
         coordinated: bool,
     ) -> Result<()> {
         let positions = self.member_positions(snapshot)?;

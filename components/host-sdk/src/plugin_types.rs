@@ -27,9 +27,9 @@ pub enum PluginCategory {
     IndexProvider,
 }
 
-impl From<drasi_computation_plugin_sdk::ProviderCategory> for PluginCategory {
-    fn from(category: drasi_computation_plugin_sdk::ProviderCategory) -> Self {
-        use drasi_computation_plugin_sdk::ProviderCategory;
+impl From<drasi_plugin_sdk::ProviderCategory> for PluginCategory {
+    fn from(category: drasi_plugin_sdk::ProviderCategory) -> Self {
+        use drasi_plugin_sdk::ProviderCategory;
         match category {
             ProviderCategory::SecretStore => Self::SecretStore,
             ProviderCategory::Identity => Self::IdentityProvider,

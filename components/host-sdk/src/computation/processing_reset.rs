@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::BOOTSTRAP_STATE_CHECKPOINT;
+use drasi_contracts::BOOTSTRAP_STATE_CHECKPOINT;
 use drasi_core::computation::ComputationIndexes;
 use drasi_core::interface::{CheckpointStore, SourceCheckpoint};
 use drasi_core_types::{CheckpointKey, ComponentId, OutputPartition};
@@ -73,15 +73,13 @@ async fn write_non_atomic_marker(
 pub(super) async fn non_atomic_info(
     resources: &ComputationIndexes,
     component: &ComponentId,
-) -> Result<Option<drasi_computation_plugin_sdk::processing::ProcessingResetInfo>> {
+) -> Result<Option<drasi_plugin_sdk::processing::ProcessingResetInfo>> {
     Ok(non_atomic_marker(resources, component)
         .await?
-        .map(
-            |marker| drasi_computation_plugin_sdk::processing::ProcessingResetInfo {
-                generation: marker.state.generation,
-                in_progress: marker.state.in_progress,
-            },
-        ))
+        .map(|marker| drasi_plugin_sdk::processing::ProcessingResetInfo {
+            generation: marker.state.generation,
+            in_progress: marker.state.in_progress,
+        }))
 }
 
 pub(super) async fn begin_non_atomic(
@@ -187,7 +185,7 @@ pub(super) async fn finish_non_atomic(
     if marker.preserve_bootstrap {
         let bootstrap = store
             .read_checkpoint(&CheckpointKey::Metadata(
-                drasi_computation_contracts::BOOTSTRAP_COMPLETE_CHECKPOINT.into(),
+                drasi_contracts::BOOTSTRAP_COMPLETE_CHECKPOINT.into(),
             ))
             .await?
             .context("reset bootstrap has not completed")?;

@@ -11,7 +11,7 @@ use crate::computation::{
     category_role, role_category, IdentityResource, ProviderCategory, ProviderCreateRequest,
     ProviderEntry, ProviderProxy, ProviderRegistry, ProviderScope, SecretStoreResolver,
 };
-use drasi_computation_plugin_sdk::IndexProviderRequest;
+use drasi_plugin_sdk::IndexProviderRequest;
 
 /// The reserved resolver host instance configuration may reference for
 /// environment values (`env:NAME`, `env-json:NAME`).

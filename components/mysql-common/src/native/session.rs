@@ -7,7 +7,7 @@ use super::{
     MySqlConnectionConfig,
 };
 use anyhow::{Context, Result};
-use drasi_computation_contracts::OperationFailures;
+use drasi_contracts::OperationFailures;
 use std::{collections::BTreeSet, time::Duration};
 
 #[cfg(test)]

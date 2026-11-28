@@ -3,11 +3,11 @@
 
 use super::*;
 use anyhow::{Context, Result};
-use drasi_computation_plugin_sdk::{self as sdk, Factory};
 use drasi_core::interface::{FailureMode, StorageDurability};
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
+use drasi_plugin_sdk::{self as sdk, Factory};
 use futures_util::poll;
 use std::{
     num::{NonZeroU64, NonZeroUsize},
@@ -119,7 +119,7 @@ fn sqlite_replay_factory() -> Result<Arc<NativeFactory>> {
             .join("debug/plugins")
         });
     let path = directory.join(format!(
-        "{}drasi_computation_source_sqlite{}",
+        "{}drasi_source_sqlite{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ));
@@ -132,8 +132,7 @@ fn sqlite_replay_factory() -> Result<Arc<NativeFactory>> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_computation_source_sqlite::SQLITE_REPLAY
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY
         })
         .cloned()
         .context("missing replaying SQLite source factory")
@@ -533,9 +532,9 @@ impl Factory for ProbeFactory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -593,9 +592,9 @@ impl Factory for ProbeFactory {
         };
         let reader = match mode.as_str() {
             "ignored" => None,
-            "substituted" => Some(drasi_computation_contracts::SourceProgressView::new(
-                Arc::new(progress.reader()),
-            )),
+            "substituted" => Some(drasi_contracts::SourceProgressView::new(Arc::new(
+                progress.reader(),
+            ))),
             _ => Some(progress.reader()),
         };
         *captured().lock().unwrap() = Some(progress);
@@ -610,7 +609,7 @@ impl Factory for ProbeFactory {
 }
 struct Probe {
     descriptor: ComponentDescriptor,
-    reader: Option<drasi_computation_contracts::SourceProgressView>,
+    reader: Option<drasi_contracts::SourceProgressView>,
     mode: String,
     started: bool,
 }
@@ -624,8 +623,8 @@ impl sdk::NativeComponent for Probe {
     }
     async fn start(
         &mut self,
-        _ctx: &mut drasi_computation_plugin_sdk::lifecycle::StartContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             self.started = true;
             Ok(())
@@ -635,8 +634,8 @@ impl sdk::NativeComponent for Probe {
     }
     async fn stop(
         &mut self,
-        _ctx: &drasi_computation_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &drasi_plugin_sdk::lifecycle::StopContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             self.started = false;
             Ok(())
@@ -646,32 +645,32 @@ impl sdk::NativeComponent for Probe {
     }
     async fn initialize(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn pause(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::PauseContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn resume(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn dispose(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
 }
 #[async_trait]
 impl sdk::NativeSource for Probe {
-    fn recovery_reader(&self) -> Option<drasi_computation_contracts::SourceProgressView> {
+    fn recovery_reader(&self) -> Option<drasi_contracts::SourceProgressView> {
         self.reader.clone()
     }
     fn replay_retention(&self) -> Option<(StorageDurability, ComponentId)> {

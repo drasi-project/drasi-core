@@ -94,10 +94,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     let config: HostConfig = serde_json::from_value(manifest)?;
     config.validate()?;
     let mut plugins = PluginRegistry::new();
-    for package in [
-        "drasi-computation-secret-store-file",
-        "drasi-computation-identity-test-fixture",
-    ] {
+    for package in ["drasi-secret-store-file", "drasi-identity-test-fixture"] {
         plugins.register_computation_plugin(drasi_host_sdk::computation::load(staged(package))?)?;
     }
     let resources = provider_resources(
@@ -133,7 +130,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         .await?;
     let credentials = identity
         .get::<drasi_host_sdk::computation::IdentityResource>()?
-        .request(drasi_computation_plugin_sdk::CredentialRequest::new())
+        .request(drasi_plugin_sdk::CredentialRequest::new())
         .await?;
     assert_eq!(
         credentials.try_into_auth_pair()?,

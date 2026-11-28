@@ -60,7 +60,7 @@ references or construction-time input bindings rather than inventing values.
 Native libraries remain process-pinned: reconstructing a component is not
 hot-swapping its library.
 
-See the [native SDK guide](../computation-plugin-sdk/README.md) for plugin hooks,
+See the [native SDK guide](../plugin-sdk/README.md) for plugin hooks,
 capability declarations, and update request types.
 
 ## Provider plugins: secret stores, identity providers and index providers
@@ -173,7 +173,7 @@ one `consumer` dependency, an `IndexBackend` resource whose handle contains
 External completion and transactional state/completion are distinct persisted
 modes; neither upgrades acceptance-only sinks or promises external exactly-once
 effects. Ordinary factories require no delivery resource and acquire no ledger.
-See the [native consumer contract](../computation-plugin-sdk/README.md#optional-host-owned-consumer-completion)
+See the [native consumer contract](../plugin-sdk/README.md#optional-host-owned-consumer-completion)
 for lifecycle, storage, retry and handler restrictions.
 
 Managed construction uses a graph-owned `IndexBackend` recipe:
@@ -557,14 +557,14 @@ with `RedbConfigurationStore::initialize_if_absent`, builds the instance from
 that store, and runs it for the given number of seconds:
 
 ```sh
-for p in drasi-computation-source-counter drasi-computation-transformer-query drasi-computation-sink-log; do
+for p in drasi-source-counter drasi-transformer-query drasi-reaction-log; do
   cargo build --offline --lib -p $p --features $p/dynamic-plugin
 done
 cargo run --offline -p drasi-host-sdk --example yaml_pipeline -- \
   components/host-sdk/examples/source-query-reaction.yaml 8 \
-  target/debug/libdrasi_computation_source_counter.dylib \
-  target/debug/libdrasi_computation_transformer_query.dylib \
-  target/debug/libdrasi_computation_sink_log.dylib
+  target/debug/libdrasi_source_counter.dylib \
+  target/debug/libdrasi_transformer_query.dylib \
+  target/debug/libdrasi_reaction_log.dylib
 ```
 
 Use `.so` or `.dll` as appropriate. The log sink prints the query's results,
@@ -581,8 +581,8 @@ enabled. Each output is checked; 2,048 warmup events precede measurement.
 ```sh
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3
 cargo build --offline -p drasi-host-sdk --example native_fast_path --release
-cargo build --offline -p drasi-computation-transformer-arithmetic --features dynamic-plugin --release
-DRASI_NATIVE_ARITHMETIC_PLUGIN="$PWD/target/release/libdrasi_computation_transformer_arithmetic.dylib" \
+cargo build --offline -p drasi-transformer-arithmetic --features dynamic-plugin --release
+DRASI_NATIVE_ARITHMETIC_PLUGIN="$PWD/target/release/libdrasi_transformer_arithmetic.dylib" \
   target/release/examples/native_fast_path 300000 32
 ```
 
@@ -601,7 +601,7 @@ versions identical. The report retains binary/plugin hashes and every run; this
 small arithmetic workload is not a production capacity benchmark.
 
 The Drasi Host SDK is the host-side counterpart to the
-[plugin SDK](../computation-plugin-sdk/README.md). While the plugin SDK helps
+[plugin SDK](../plugin-sdk/README.md). While the plugin SDK helps
 authors **build** plugins, the Host SDK helps a host **load, validate and
 run** them.
 
@@ -649,7 +649,7 @@ Optional recovery-v1 source progress binds only an actual
 with the source's optional `admission` binding. The proxy retains the real local
 owner for recovery assertions while the plugin receives a bounded, revocable
 read-only capability. Progress support is an explicit capability, not a
-consequence of ABI compatibility. See the [native progress contract](../computation-plugin-sdk/README.md#optional-read-only-source-progress).
+consequence of ABI compatibility. See the [native progress contract](../plugin-sdk/README.md#optional-read-only-source-progress).
 
 Host unit tests also load a separately built, test-only SQLite replay plugin.
 `make build-test-plugins` builds it, or use
@@ -686,7 +686,7 @@ It does not choose an ordinary-query default. For ordinary builder/API queries,
 explicitly pass `plugin.query_factory()?` to `with_query_factory`, or register
 that selection with `register_query_factory`. Missing or ambiguous selection is
 an error, never a linked-reference fallback. See the
-[query plugin guide](../computation-plugins/transformers/query/README.md).
+[query plugin guide](../transformers/query/README.md).
 
 Native ABI 0.1 uses wire version 1: bounded MessagePack and bulk binary envelope
 buffers. Build native libraries and the host from matching sources; unknown
@@ -713,7 +713,7 @@ operations use separate callbacks rather than waiting behind mutable data calls.
 Step-scoped transaction requests are serviced inside the host's actual borrowed
 `TransactionContext`, through a revocable mailbox with no commit API. No Rust
 future, trait object, task-local, `Arc` or `Bytes` ownership crosses the C ABI.
-See the [native SDK](../computation-plugin-sdk/README.md) for authoring,
+See the [native SDK](../plugin-sdk/README.md) for authoring,
 ownership, optional read/recovery/resource capabilities and their limits.
 
 `PluginLoader::load_all` opens each candidate of a directory once, returns

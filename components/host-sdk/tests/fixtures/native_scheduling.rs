@@ -8,17 +8,17 @@ use std::{num::NonZeroUsize, sync::Arc};
 
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     emission_id, BinaryEnvelopeCodec, ChangeEnvelope, ComponentDescriptor, ComponentRole,
     GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, ImplementationIdentity,
     InputEnvelope, OutputEnvelope, OutputProgress, PipeRequirements, PortDescriptor, PortDirection,
     PortId, ScheduledRequest, StreamId, SystemMetadata, WakeupSource,
 };
-use drasi_computation_plugin_sdk as sdk;
 use drasi_core_types::{
     interface::OutboxPageLimits,
     models::{ElementValue, SourceChange},
 };
+use drasi_plugin_sdk as sdk;
 
 pub const IMPLEMENTATION: &str = "fixture/scheduled-delay";
 pub const COMPLETED: &str = "delay/completed";
@@ -59,9 +59,9 @@ impl sdk::Factory for Factory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {

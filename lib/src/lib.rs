@@ -30,16 +30,16 @@
 //!
 //! Sources, reactions, bootstrap providers, secret stores, identity providers
 //! and index providers are plugins. A plugin implements the traits in the
-//! [plugin SDK](https://docs.rs/drasi-computation-plugin-sdk), not this
+//! [plugin SDK](https://docs.rs/drasi-plugin-sdk), not this
 //! crate's graph-owning traits. Its shared messages and codecs come from
-//! [`drasi_computation_contracts`]; values come from `drasi-core-types`.
+//! [`drasi_contracts`]; values come from `drasi-core-types`.
 //! The Host SDK connects those plugin operations to this runtime. Do not pass
 //! Rust trait objects, resource owners or graph handles across a library boundary.
 //!
 //! The graph and shared-contract imports refer to the same types:
 //!
 //! ```
-//! use drasi_computation_contracts::ComponentId;
+//! use drasi_contracts::ComponentId;
 //! use drasi_lib::computation::v1::ComponentId as GraphComponentId;
 //!
 //! let id: GraphComponentId = ComponentId::generate();

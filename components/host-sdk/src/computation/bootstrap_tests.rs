@@ -44,7 +44,7 @@ fn provider(config: Value) -> Arc<NativeBootstrapProxy> {
             config,
             None,
             None,
-            drasi_computation_plugin_sdk::BootstrapSession::default(),
+            drasi_plugin_sdk::BootstrapSession::default(),
         )
         .unwrap()
 }
@@ -330,7 +330,7 @@ async fn native_bootstrap_non_ready_reprepares_without_stop_static_and_dynamic(
                     json!({"mode":mode,"count":2}),
                     None,
                     None,
-                    drasi_computation_plugin_sdk::BootstrapSession::default(),
+                    drasi_plugin_sdk::BootstrapSession::default(),
                 )?;
                 let before_reset = State::default();
                 let after_reset = State::default();
@@ -391,7 +391,7 @@ async fn native_bootstrap_non_ready_retry_preserves_snapshot_and_cancellation_gu
                 json!({"mode":mode}),
                 None,
                 None,
-                drasi_computation_plugin_sdk::BootstrapSession::default(),
+                drasi_plugin_sdk::BootstrapSession::default(),
             )?;
             assert_eq!(provider.prepare().await?, initial);
             assert_eq!(provider.prepare().await?, initial);
@@ -412,7 +412,7 @@ async fn native_bootstrap_non_ready_retry_preserves_snapshot_and_cancellation_gu
             json!({"mode":"refresh-once"}),
             None,
             None,
-            drasi_computation_plugin_sdk::BootstrapSession::default(),
+            drasi_plugin_sdk::BootstrapSession::default(),
         )?;
         assert_eq!(
             provider.prepare().await?,
@@ -452,7 +452,7 @@ async fn native_bootstrap_non_ready_query_reset_reprepares_static_and_dynamic() 
                 json!({"mode":mode, "count":2, "durability":StorageDurability::VOLATILE}),
                 None,
                 None,
-                drasi_computation_plugin_sdk::BootstrapSession::default(),
+                drasi_plugin_sdk::BootstrapSession::default(),
             )?;
             let mut query = volatile_query(owner.clone(), bootstrap, "auto_reset")?;
             query
@@ -504,7 +504,7 @@ async fn native_bootstrap_progress_requires_actual_owner_and_stable_reader() -> 
             json!({}),
             Some(scope()),
             None,
-            drasi_computation_plugin_sdk::BootstrapSession::default()
+            drasi_plugin_sdk::BootstrapSession::default()
         )
         .is_err());
     let owner = progress();
@@ -514,7 +514,7 @@ async fn native_bootstrap_progress_requires_actual_owner_and_stable_reader() -> 
             json!({"mode":"forge-reader"}),
             Some(scope()),
             Some(owner.clone()),
-            drasi_computation_plugin_sdk::BootstrapSession::default(),
+            drasi_plugin_sdk::BootstrapSession::default(),
         )
         .is_err());
     let changed = factory.create_provider(
@@ -522,7 +522,7 @@ async fn native_bootstrap_progress_requires_actual_owner_and_stable_reader() -> 
         json!({"mode":"change-reader"}),
         Some(scope()),
         Some(owner.clone()),
-        drasi_computation_plugin_sdk::BootstrapSession::default(),
+        drasi_plugin_sdk::BootstrapSession::default(),
     )?;
     assert!(changed
         .prepare()
@@ -537,7 +537,7 @@ async fn native_bootstrap_progress_requires_actual_owner_and_stable_reader() -> 
         json!({}),
         Some(scope()),
         Some(owner.clone()),
-        drasi_computation_plugin_sdk::BootstrapSession::default(),
+        drasi_plugin_sdk::BootstrapSession::default(),
     )?;
     assert!(Arc::ptr_eq(bootstrap.source_progress().unwrap(), &owner));
     let error = match volatile_query(progress(), bootstrap, "strict") {
@@ -635,7 +635,7 @@ async fn native_bootstrap_real_library_commits_snapshot_and_recovers_without_res
             json!({"count":count, "durability":StorageDurability::LOCAL_PROCESS_RESTART}),
             Some(scope()),
             Some(owner.clone()),
-            drasi_computation_plugin_sdk::BootstrapSession::default(),
+            drasi_plugin_sdk::BootstrapSession::default(),
         )?;
         let mut query = persisted_query(directory.path(), owner.clone(), bootstrap).await?;
         query
@@ -681,7 +681,7 @@ async fn native_bootstrap_real_library_preserves_initialization_intent_after_can
             json!({"mode":mode, "durability":StorageDurability::LOCAL_PROCESS_RESTART}),
             Some(scope()),
             Some(owner.clone()),
-            drasi_computation_plugin_sdk::BootstrapSession::default(),
+            drasi_plugin_sdk::BootstrapSession::default(),
         )?;
         let mut query = persisted_query(directory.path(), owner.clone(), bootstrap.clone()).await?;
         if mode == "pending" {

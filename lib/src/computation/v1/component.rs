@@ -20,8 +20,8 @@ use async_trait::async_trait;
 
 use super::{ApplyError, Assessment, ComponentDescriptor, PortId};
 
-pub use drasi_computation_contracts::telemetry::ExecutionContext;
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::telemetry::ExecutionContext;
+pub use drasi_contracts::{
     ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, EnvelopeMessage, InputEnvelope,
     OutputEnvelope, SinkBatching, SinkCompletion, SnapshotConsumer, SourceSchemaReader,
     WakeupSource,
@@ -57,7 +57,7 @@ pub trait ComputationComponent: Send + Sync {
     /// This instance's declared capabilities and requirements, compared by
     /// the graph when it binds the instance's edges and resources. Undeclared
     /// facts satisfy no requirement; they are never assumed.
-    fn description(&self) -> drasi_computation_contracts::ComponentDescription;
+    fn description(&self) -> drasi_contracts::ComponentDescription;
     /// Captured at construction, activation and reconfiguration, never per envelope.
     /// Unknown is not a recovery guarantee. Implementations must identify their
     /// actual admission, processing and publication boundary.

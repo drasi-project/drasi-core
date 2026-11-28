@@ -172,7 +172,7 @@ fn query_envelopes_preserve_order_aggregation_flags_and_legacy_projection() {
     let metadata = QueryOutputMetadata {
         query_id: drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
             .expect("fixture UUID"),
-        input_origin: Some(drasi_computation_contracts::QueryInputOrigin::Source(
+        input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
         )),
@@ -316,7 +316,7 @@ fn direct_network_row_projection_matches_the_existing_result_json_contract() {
                     "00000000-0000-0000-0000-00000000002e",
                 )
                 .expect("fixture UUID"),
-                input_origin: Some(drasi_computation_contracts::QueryInputOrigin::Source(
+                input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
                     drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                         .expect("fixture UUID"),
                 )),

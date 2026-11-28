@@ -175,7 +175,7 @@ async fn shared_journal_replays_for_every_consumer_multi_thread() -> Result<()> 
 /// volatile consumer set at binding, before the source opens SQLite.
 async fn volatile_consumer_progress() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let factory = source_factory(drasi_computation_source_sqlite::SQLITE_SHARED)?;
+    let factory = source_factory(drasi_source_sqlite::SQLITE_SHARED)?;
     let mut settings = config(directory.path(), port()?);
     for rest in ["restApi", "restPort", "authToken", "sqlApi"] {
         settings

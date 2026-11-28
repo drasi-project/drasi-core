@@ -3,7 +3,7 @@
 
 use super::{binlog::Position, source};
 use anyhow::Result;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentId, ConsumerProgressSnapshot, ConsumerProgressUpdates, ConsumerProgressView,
     InputPositionComparator, SourceProgressSnapshot, MAX_CONSUMER_PROGRESS_MEMBERS,
 };

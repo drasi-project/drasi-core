@@ -5,8 +5,8 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk as sdk;
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk as sdk;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -63,9 +63,9 @@ impl sdk::Factory for Factory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let (role, ports, snapshot_inputs) = match self.0 {
@@ -178,7 +178,7 @@ impl sdk::NativeComponent for Sink {
     fn configuration(&self) -> anyhow::Result<Value> {
         Ok(json!({"snapshots": self.snapshots, "handled": self.handled}))
     }
-    drasi_computation_plugin_sdk::passive_lifecycle!();
+    drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
 impl sdk::NativeSink for Sink {

@@ -7,7 +7,6 @@
 //! directly with `next()` into a real continuous query plugin instance.
 
 use anyhow::{Context, Result};
-use drasi_computation_plugin_sdk::Scope;
 use drasi_core::computation::ComputationIndexProvider;
 use drasi_host_sdk::computation::{
     NativeComponentProxy, NativeFactory, NativePlugin, NativeServices,
@@ -16,6 +15,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::Scope;
 use serde_json::{json, Value};
 use std::{
     num::{NonZeroU64, NonZeroUsize},
@@ -62,7 +62,7 @@ fn free_port() -> Result<u16> {
 
 /// The statically linked standard SQLite source factory of `kind`.
 fn factory(kind: &str) -> Result<Arc<NativeFactory>> {
-    NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+    NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == kind)
@@ -101,7 +101,7 @@ fn progress() -> Arc<QuerySourceProgress> {
 }
 /// The statically linked continuous query plugin's indexed query factory.
 fn query_factory() -> Result<Arc<NativeFactory>> {
-    NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?
+    NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
@@ -141,16 +141,15 @@ async fn source(
     configuration: Value,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<NativeComponentProxy> {
-    let mut source = factory(drasi_computation_source_sqlite::SQLITE_REPLAY)?
-        .create_component_with_services(
-            id(SOURCE_ID),
-            configuration,
-            scope(),
-            NativeServices {
-                source_progress: Some(progress),
-                ..Default::default()
-            },
-        )?;
+    let mut source = factory(drasi_source_sqlite::SQLITE_REPLAY)?.create_component_with_services(
+        id(SOURCE_ID),
+        configuration,
+        scope(),
+        NativeServices {
+            source_progress: Some(progress),
+            ..Default::default()
+        },
+    )?;
     source.initialize(&hooks::initialize_ctx()).await?;
     Ok(source)
 }
@@ -432,7 +431,7 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
                         .context("configuration object")?
                         .remove(journal);
                 }
-                let mut second = factory(drasi_computation_source_sqlite::SQLITE_TRANSACTIONS)?
+                let mut second = factory(drasi_source_sqlite::SQLITE_TRANSACTIONS)?
                     .create_component(id(SOURCE_ID), settings)?;
                 second.initialize(&hooks::initialize_ctx()).await?;
                 second

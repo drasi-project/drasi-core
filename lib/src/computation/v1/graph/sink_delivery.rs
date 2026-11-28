@@ -23,7 +23,7 @@ use std::{
 };
 
 use chrono::Utc;
-use drasi_computation_contracts::{delivery_failure_class, PermanentFailurePolicy};
+use drasi_contracts::{delivery_failure_class, PermanentFailurePolicy};
 
 use super::{
     controller::update, registry::MetadataChanges, ComponentGeneration, ComponentId,
@@ -86,7 +86,7 @@ pub(super) fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
 
 /// The permanent-failure policy a sink declared in its description.
 pub(super) fn permanent_policy(
-    description: Option<drasi_computation_contracts::ComponentDescription>,
+    description: Option<drasi_contracts::ComponentDescription>,
 ) -> PermanentFailurePolicy {
     description
         .map(|description| description.component.on_permanent_failure)
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn unclassified_errors_retry_and_only_activation_damage_fails_the_node() {
-        use drasi_computation_contracts::DeliveryFailure;
+        use drasi_contracts::DeliveryFailure;
         assert_eq!(classify(&anyhow::anyhow!("io")), FailureAction::Retry(None));
         assert_eq!(
             classify(&DeliveryFailure::permanent(anyhow::anyhow!("rejected")).into()),

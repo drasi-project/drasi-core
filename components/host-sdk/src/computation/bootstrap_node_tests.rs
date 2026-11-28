@@ -21,7 +21,7 @@ pub(crate) fn query_plugin() -> Arc<NativePlugin> {
     PLUGIN
         .get_or_init(|| {
             NativePlugin::from_definition(
-                drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+                drasi_transformer_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
         })
@@ -350,7 +350,7 @@ fn provider_nodes_validate_their_progress_dependencies() -> anyhow::Result<()> {
     assert_eq!(specification.descriptor.ports().len(), 1);
     assert_eq!(
         specification.descriptor.ports()[0].kind(),
-        drasi_computation_contracts::PortKind::Bootstrap
+        drasi_contracts::PortKind::Bootstrap
     );
     assert!(node.validate(&specification).is_err());
     specification.dependencies.insert(

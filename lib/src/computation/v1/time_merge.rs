@@ -881,7 +881,7 @@ impl Transformer for SourceTimeMergeTransformer {
         progress.validate_durability(self.transaction.is_some())?;
         let producer = GraphProducerProgress::from_envelope(&envelope)?
             .map(|progress| progress.identity().clone());
-        drasi_computation_contracts::encode_bounded_messagepack(
+        drasi_contracts::encode_bounded_messagepack(
             &(&progress.key, &producer),
             MAX_SOURCE_IDENTITY_BYTES,
         )?;

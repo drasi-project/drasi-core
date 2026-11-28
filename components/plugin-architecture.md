@@ -20,7 +20,7 @@ Drasi has **one execution engine, ComputationGraph**, and two plugin families:
 
 | Family | Purpose | Authoring interface |
 |---|---|---|
-| Native computation | Sources, transformers, sinks and services with explicit ports and envelopes; optional bootstrap and handled-consumer services | `drasi-computation-plugin-sdk` |
+| Native computation | Sources, transformers, sinks and services with explicit ports and envelopes; optional bootstrap and handled-consumer services | `drasi-plugin-sdk` |
 | Ordinary Source/Reaction compatibility | Existing source, reaction, bootstrap, identity-provider and secret-store integrations | `drasi-plugin-sdk` and the corresponding public `drasi-lib` traits |
 
 Both families execute through the instance graph. The older APIs are adapters,
@@ -120,9 +120,9 @@ Paths below are relative to the Core repository unless noted otherwise.
 | Package | Location | Responsibility |
 |---|---|---|
 | `drasi-core-types` | `core-types/` | Shared values and provider descriptions, without an evaluator |
-| `drasi-computation-contracts` | `components/computation-contracts/` | Native messages, identities, schemas, codecs and worker primitives |
-| `drasi-computation-plugin-abi` | `components/computation-plugin-abi/` | Versioned C-compatible native tables and extension entry points |
-| `drasi-computation-plugin-sdk` | `components/computation-plugin-sdk/` | Plugin-side native traits, factories, exports and operation handling |
+| `drasi-contracts` | `components/contracts/` | Native messages, identities, schemas, codecs and worker primitives |
+| `drasi-plugin-abi` | `components/plugin-abi/` | Versioned C-compatible native tables and extension entry points |
+| `drasi-plugin-sdk` | `components/plugin-sdk/` | Plugin-side native traits, factories, exports and operation handling |
 | `drasi-host-sdk` | `components/host-sdk/` | Loading both families and adapting their operations to host-owned services |
 | `drasi-plugin-sdk` | `components/plugin-sdk/` | Existing Source/Reaction-family descriptors, exports and callbacks |
 | `drasi-ffi-primitives` | `components/ffi-primitives/` | Dependency-free C-compatible types and declarative macros |
@@ -160,9 +160,9 @@ not another graph processing role. Handled-consumer factories use the consumer
 extension. An interface being available in the SDK does not prove that every
 connector supports it.
 
-Start with the [native SDK guide](computation-plugin-sdk/README.md), the
-[independent component layout](computation-plugins/README.md), and the
-[network contract and limits](computation-plugins/NETWORK.md).
+Start with the [native SDK guide](plugin-sdk/README.md), the
+[independent component layout](PLUGINS.md), and the
+[network contract and limits](network-common/NETWORK.md).
 
 ### Source Plugins
 
@@ -197,7 +197,7 @@ only, linked in process through the same plugin definition). The Host turns a
 provider into a resource of role `SecretStore`, `Identity` or `IndexBackend`,
 named by kind in `secretStore`, `identity` and `indexes` recipes. Request and
 reply payloads are bounded named MessagePack defined per category
-(`computation-plugin-abi/src/{secret_store,identity}.rs`). The ordinary
+(`plugin-abi/src/{secret_store,identity}.rs`). The ordinary
 descriptor family still loads its own identity-provider and secret-store
 plugins until it is removed. State stores and WAL implementations are supplied
 by the host and statically linked.
@@ -358,7 +358,7 @@ transaction owner controls commit/rollback. Managed consumer/bootstrap retiremen
 holds the verified existing owner through a configuration decision; successful
 stop alone is not proof that all pending output was handled.
 Explicit loss authorization does not delete processing data or bypass failed
-cleanup. Detailed service contracts live in the [native SDK guide](computation-plugin-sdk/README.md).
+cleanup. Detailed service contracts live in the [native SDK guide](plugin-sdk/README.md).
 
 ## Runtime Model
 
@@ -414,7 +414,7 @@ returns `()`. It wires base services independently of optional developer hooks.
 `initialize`, `start`, `stop`, `dispose`, `pause_processing`, and
 `resume_processing` are no-argument async `Result<()>` hooks with no-op defaults.
 Native authors use `NativeComponent` and the role interfaces from the
-[native SDK](computation-plugin-sdk/README.md), not ordinary bases or vtables.
+[native SDK](plugin-sdk/README.md), not ordinary bases or vtables.
 Its six hooks (`initialize`, `start`, `pause`, `resume`, `stop`, `dispose`) are
 required and take typed contexts carrying the operation ID, cooperative deadline
 and cancellation token; passive components opt in with `passive_lifecycle!`.
@@ -486,7 +486,7 @@ Use the shared owned-worker helpers: register before spawning, retain handles
 through cancelled waits/timeouts, and await cleanup before replacement. The
 helpers do not discover arbitrary private threads. An abort request or a dropped
 future is not proof that all effects stopped. See
-[worker primitives](computation-contracts/src/workers.rs) and
+[worker primitives](contracts/src/workers.rs) and
 [the runtime ownership guide](../lib/AGENTS.md).
 
 ## Logging and Tracing
@@ -536,8 +536,8 @@ Implement `NativeComponent` plus the processing trait, then a configuration-only
 `Factory`. Register executable schemas and factories in `PluginDefinition`.
 Gate `export_computation_plugin!` behind `dynamic-plugin`. Include the actual
 configuration persistence hook, not a placeholder success response.
-The [counter](computation-plugins/sources/counter/src/lib.rs) and
-[SSE sink](computation-plugins/sinks/sse/src/lib.rs) are concrete examples.
+The [counter](sources/counter/src/lib.rs) and
+[SSE sink](reactions/sse/src/lib.rs) are concrete examples.
 
 ### Creating a New Source Plugin
 
@@ -567,7 +567,7 @@ Ordinary descriptors provide their configuration schema through the existing
 JSON schema callbacks. Server merges these into its API schema separately from
 native discovery. Do not advertise unsupported choices without their actual
 restriction: for example, native gRPC currently permits only `batchSize=1`.
-See [configuration descriptions](computation-plugin-sdk/README.md#configuration-descriptions).
+See [configuration descriptions](plugin-sdk/README.md#configuration-descriptions).
 
 ## Build System
 
@@ -600,8 +600,8 @@ registered in its native assembly path.
 Build one existing native plugin independently:
 
 ```sh
-cargo build --lib -p drasi-computation-sink-sse \
-  --features drasi-computation-sink-sse/dynamic-plugin
+cargo build --lib -p drasi-reaction-sse \
+  --features drasi-reaction-sse/dynamic-plugin
 ```
 
 For a matching Server checkout, run from **Server**:
@@ -623,7 +623,7 @@ Use the smallest checks covering the changed component, then real-library tests:
 
 ```sh
 # Core: selected plugin's Rust behavior
-cargo test -p drasi-computation-sink-sse
+cargo test -p drasi-reaction-sse
 
 # Core: build the required libraries and exercise native network boundaries
 make test-native-network

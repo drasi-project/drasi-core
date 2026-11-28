@@ -82,7 +82,7 @@ async fn query(
     recovery: QueryRecoveryPolicy,
 ) -> Result<Query> {
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
         .factories()
@@ -105,7 +105,7 @@ async fn query(
                 QueryRecoveryPolicy::AutoReset => "auto_reset",
             },
         }),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: graph.into(),
             graph_id: graph.into(),
             generation: 1,
@@ -213,7 +213,7 @@ async fn native_query_rejects_unqualified_garnet_without_touching_storage() -> R
     let result = async {
         let provider = Arc::new(GarnetComputationProvider::new(redis.url(), false));
         let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-            drasi_computation_transformer_query::plugin()?,
+            drasi_transformer_query::plugin()?,
         )?;
         let factory = plugin
             .factories()
@@ -227,7 +227,7 @@ async fn native_query_rejects_unqualified_garnet_without_touching_storage() -> R
         let mut query = factory.create_component_with_processing(
             query_id.clone(),
             serde_json::json!({"query":"MATCH (n:Item) RETURN n.name AS name"}),
-            drasi_computation_plugin_sdk::Scope {
+            drasi_plugin_sdk::Scope {
                 instance_id: "native-garnet-capabilities".into(),
                 graph_id: "native-garnet-capabilities".into(),
                 generation: 1,

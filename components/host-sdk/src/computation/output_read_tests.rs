@@ -7,10 +7,10 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_computation_contracts::ElementImage;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk as sdk;
+use drasi_contracts::ElementImage;
 use drasi_core::models::{ElementMetadata, ElementReference};
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk as sdk;
 use serde_json::json;
 use std::result::Result;
 use std::{
@@ -379,7 +379,7 @@ impl sdk::NativeComponent for Node {
             _ => readers,
         }
     }
-    drasi_computation_plugin_sdk::passive_lifecycle!();
+    drasi_plugin_sdk::passive_lifecycle!();
 }
 
 #[async_trait]
@@ -433,9 +433,9 @@ impl sdk::Factory for Factory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let ports = if self.transformer() {

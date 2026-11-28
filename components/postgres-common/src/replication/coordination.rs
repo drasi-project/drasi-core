@@ -6,7 +6,7 @@
 //! (whose paired factories require them). The graph refuses a paired
 //! provider on a source that does not declare the same protocol.
 
-use drasi_computation_contracts::BootstrapProtocol;
+use drasi_contracts::BootstrapProtocol;
 
 /// `drasi/postgres-transactions` with `coordinatedSnapshot: true` and
 /// `drasi.postgres/coordinated-bootstrap`.

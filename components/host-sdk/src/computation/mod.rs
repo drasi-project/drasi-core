@@ -45,22 +45,18 @@ pub use bootstrap_coordination::{NativeSourceBootstrapProgress, NativeSourceBoot
 pub use bootstrap_node::NativeBootstrapNodeFactory;
 pub use consumer::{NativeConsumerProxy, NativeConsumerResource};
 /// Native computation ABI version this host loads.
-pub use drasi_computation_plugin_abi::ABI_VERSION;
-pub use drasi_computation_plugin_sdk::bootstrap::BootstrapFactoryMetadata;
-pub use drasi_computation_plugin_sdk::configuration::{
+pub use drasi_plugin_abi::ABI_VERSION;
+pub use drasi_plugin_sdk::bootstrap::BootstrapFactoryMetadata;
+pub use drasi_plugin_sdk::configuration::{
     configuration_json_schema, ConfigDetails, ConfigFieldDetails,
 };
-pub use drasi_computation_plugin_sdk::info::{
-    BuildInfo, FactoryPresentation, PluginInfo, Presentation,
-};
-pub use drasi_computation_plugin_sdk::metadata::{
+pub use drasi_plugin_sdk::info::{BuildInfo, FactoryPresentation, PluginInfo, Presentation};
+pub use drasi_plugin_sdk::metadata::{
     Capabilities, ConfigField, ConfigSchema, ConfigType, FactoryMetadata, PluginMetadata,
     ProviderCategory, ProviderFactoryMetadata,
 };
-pub use drasi_computation_plugin_sdk::providers::{
-    IndexProviderRequest, ProviderCreateRequest, ProviderScope,
-};
-pub use drasi_computation_plugin_sdk::transport::Failure as NativeFailure;
+pub use drasi_plugin_sdk::providers::{IndexProviderRequest, ProviderCreateRequest, ProviderScope};
+pub use drasi_plugin_sdk::transport::Failure as NativeFailure;
 pub use factory::runtime_configuration_schema;
 pub use factory::{NativeFactory, NativeServices};
 pub use identity::{IdentityResource, MAX_CREDENTIAL_REQUESTS};
@@ -81,7 +77,7 @@ pub(crate) use query::select_query_factory;
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct NativeConsumerFactoryMetadata {
     pub implementation: drasi_lib::computation::v1::ImplementationIdentity,
-    pub mode: drasi_computation_plugin_sdk::ConsumerMode,
+    pub mode: drasi_plugin_sdk::ConsumerMode,
 }
 
 #[cfg(test)]

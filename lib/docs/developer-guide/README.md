@@ -324,12 +324,12 @@ Stockroom implements a small native source and sink directly in Rust.
 they need not be separately loaded libraries. Each `DrasiLib` owns one graph.
 
 Stockroom runs its queries through the continuous query plugin
-(`drasi-computation-transformer-query`), loaded statically with
+(`drasi-transformer-query`), loaded statically with
 `NativePlugin::from_definition`; `DrasiLib` has no built-in query runtime.
 Ordinary Source/Query/Reaction applications explicitly register the plugin's
 query factory with `with_query_factory`, `register_query_factory` or pipeline
 `query_factory`.
-The [query plugin guide](../../../components/computation-plugins/transformers/query/README.md)
+The [query plugin guide](../../../components/transformers/query/README.md)
 shows both static plugin registration and dynamic loading. Both paths reuse
 the same Core evaluator and shared query implementation.
 
@@ -1517,7 +1517,7 @@ and connections, not an HTTP server implementation.
 From your `drasi-core` checkout, build just those two native libraries:
 
 ```sh
-cargo build --locked -p drasi-computation-source-http -p drasi-computation-sink-sse --features dynamic-plugin
+cargo build --locked -p drasi-source-http -p drasi-reaction-sse --features dynamic-plugin
 ```
 
 Return to your copied Stockroom project and run:
@@ -1605,7 +1605,7 @@ been introduced.
 The native HTTP sink supplies the outgoing integration. Build it from `drasi-core`:
 
 ```sh
-cargo build --locked -p drasi-computation-sink-http --features dynamic-plugin
+cargo build --locked -p drasi-reaction-http --features dynamic-plugin
 ```
 
 For a local observation endpoint, run the included receiver from your copied
@@ -1720,7 +1720,7 @@ callback mark a change they cannot read as permanent and leave output errors
 transient ([Chapter 4](#4-maintain-an-application-view)). The HTTP sink treats
 connection failures, timeouts and 5xx, 408, 409, 425 and 429 responses as
 transient and other error statuses as permanent; see its
-[delivery-failure reference](../../../components/computation-plugins/sinks/http/CONFIGURATION.md#delivery-failures).
+[delivery-failure reference](../../../components/reactions/http/CONFIGURATION.md#delivery-failures).
 A retried input may already be partly delivered, so make destination writes
 idempotent; Chapter 12 shows how.
 
@@ -1946,7 +1946,7 @@ permanent-failure policy, as described in
 edge when it binds, so changing what a component guarantees means replacing the
 component (Chapter 17). A factory's `describe` method must return
 the same description as the components it creates (Chapter 15). The
-[description module](../../../components/computation-contracts/src/description.rs)
+[description module](../../../components/contracts/src/description.rs)
 documents every field.
 
 #### Chain maintained outputs
@@ -2197,7 +2197,7 @@ Use an event mapper for
 reshaping each event. If you need a *maintained* derived dataset (retracting
 outputs that stop matching a filter, or re-keying outputs), that is a different,
 stateful component: the
-[view transformer](../../../components/computation-plugins/transformers/view/README.md).
+[view transformer](../../../components/transformers/view/README.md).
 Its `drasi.standard/view` factory reconstructs complete images, applies a
 pipeline of declared stateless middleware (decoder, map, parse_json, promote,
 relabel) and remembers the exact outputs to retract. Configure
@@ -2229,11 +2229,11 @@ and each is configured like the HTTP and SSE plugins earlier in this chapter:
 
 | Transformer | Factory | Maintains |
 |---|---|---|
-| [Arithmetic](../../../components/computation-plugins/transformers/arithmetic/README.md) | `drasi.standard/arithmetic` | A calculated value, `(value + add) * multiply`, for each input record |
-| [Policy](../../../components/computation-plugins/transformers/policy/README.md) | `drasi.standard/policy` | One decision record per input element, evaluated by your Rego policy |
-| [Optimization](../../../components/computation-plugins/transformers/optimization/README.md) | `drasi.standard/optimization` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
-| [Geometry](../../../components/computation-plugins/transformers/geometry/README.md) | `drasi.standard/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
-| [View](../../../components/computation-plugins/transformers/view/README.md) | `drasi.standard/view` | A retractable projection of its input, described above |
+| [Arithmetic](../../../components/transformers/arithmetic/README.md) | `drasi.standard/arithmetic` | A calculated value, `(value + add) * multiply`, for each input record |
+| [Policy](../../../components/transformers/policy/README.md) | `drasi.standard/policy` | One decision record per input element, evaluated by your Rego policy |
+| [Optimization](../../../components/transformers/optimization/README.md) | `drasi.standard/optimization` | Solution, status and scenario rows of a linear or mixed-integer model, re-solved when its input data changes |
+| [Geometry](../../../components/transformers/geometry/README.md) | `drasi.standard/geometry` | One relation record for each pair of shapes that satisfies a configured spatial relation |
+| [View](../../../components/transformers/view/README.md) | `drasi.standard/view` | A retractable projection of its input, described above |
 
 Use a query when the calculation is a pattern over graph data, and one of
 these when it is a decision, a model or a geometric relation over the current
@@ -2280,7 +2280,7 @@ checkpoints; memory/no-op and non-atomic bundles reject this capability.
 Keys are bounded to 256 bytes, payloads to 64 KiB, outstanding requests to 4,096,
 and encoded scheduling state to 1 MiB. A committed completion does not make
 external delivery exactly once. The
-[SDK scheduling guide](../../../components/computation-plugin-sdk/README.md)
+[SDK scheduling guide](../../../components/plugin-sdk/README.md)
 and [real delayed-emission fixture](../../../components/host-sdk/tests/fixtures/native_scheduling.rs)
 show the complete service contract. Query temporal functions already use the
 shared committed wakeup policy; they do not require this optional capability.
@@ -3356,7 +3356,7 @@ A host sets up telemetry in six steps:
    instances may share them.
 
 Components built with the
-[native plugin SDK](../../../components/computation-plugin-sdk/README.md),
+[native plugin SDK](../../../components/plugin-sdk/README.md),
 whether loaded from a library or registered through the Host SDK, record their
 internal spans separately. To export those too, wrap your batch span processor
 in `OpenTelemetrySpanProcessor::new(processor, sampler)`. Register a clone with
@@ -3432,7 +3432,7 @@ A graph that ingests telemetry can receive the telemetry it exports. Mark
 exported records with the attribute `SOURCE_ORIGIN_ATTRIBUTE`
 (`"drasi.source.origin"`) set to `SOURCE_ORIGIN_DERIVED` (`"derived"`), both in
 `drasi_lib::sources`, and drop marked records at the ingesting source. The
-[native OpenTelemetry source](../../../components/computation-plugins/sources/otel/CONFIGURATION.md)
+[native OpenTelemetry source](../../../components/sources/otel/CONFIGURATION.md)
 drops them by default (`rejectDerived`).
 
 #### Expose metadata without exposing secrets
@@ -3584,7 +3584,7 @@ flowchart LR
 
 This is the whole pipeline, not a query backend substituted into an otherwise
 volatile source. The SQLite source is the standard
-[SQLite source plugin](../../../components/computation-plugins/sources/sqlite/README.md),
+[SQLite source plugin](../../../components/sources/sqlite/README.md),
 linked into the application and registered with the instance. It captures the
 committed changes made through its own connection, and its authenticated REST
 API is the way to write to that connection. The file synchronization step reads
@@ -3599,18 +3599,15 @@ with the instance's factory registry:
 <!-- excerpt: stockroom/src/persistence.rs#sqlite-plugins -->
 ```rust
 let mut factories = FactoryRegistry::standard();
-NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
     .register_factories(&mut factories)?;
-NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)?
+NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)?
     .register_factories(&mut factories)?;
 let source_factory = factories
-    .get_by_name(drasi_computation_source_sqlite::SQLITE_REPLAY, Some("1"))?
+    .get_by_name(drasi_source_sqlite::SQLITE_REPLAY, Some("1"))?
     .clone();
 let bootstrap_factory = factories
-    .get_by_name(
-        drasi_computation_bootstrap_sqlite::COORDINATED_BOOTSTRAP,
-        Some("1"),
-    )?
+    .get_by_name(drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP, Some("1"))?
     .clone();
 ```
 
@@ -4103,7 +4100,7 @@ element identities it serves, and the kinds of completion the consumer accepts.
 A mismatch leaves that edge unbound and the consumer reporting a binding failure
 until either side changes or the edge is removed; the graph change itself is
 accepted and the rest of the graph keeps running. The
-[native bootstrap provider standard](../../../components/computation-plugins/bootstrappers/NATIVE-BOOTSTRAP-PROVIDER-GUIDE.md#binding-checks)
+[native bootstrap provider standard](../../../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md#binding-checks)
 lists the checks.
 
 `BootstrapProviderComponent` turns a `ComputationBootstrapProvider`, the
@@ -4532,9 +4529,9 @@ a substitute for transaction-preserving processing.
 Stockroom's lesson keeps its single-owner `drasi.sqlite/replay-transactions`
 source. Shared modes have their own source identities and recovery records; do
 not reopen single-owner state as shared state.
-See the [PostgreSQL](../../../components/computation-plugins/sources/postgres/DESIGN.md#cursors-and-feedback),
-[MySQL](../../../components/computation-plugins/sources/mysql/DESIGN.md#cursors-and-binding) and
-[SQLite](../../../components/computation-plugins/sources/sqlite/DESIGN.md#ordering-checkpoints-and-recovery)
+See the [PostgreSQL](../../../components/sources/postgres/DESIGN.md#cursors-and-feedback),
+[MySQL](../../../components/sources/mysql/DESIGN.md#cursors-and-binding) and
+[SQLite](../../../components/sources/sqlite/DESIGN.md#ordering-checkpoints-and-recovery)
 contracts for retention and enrollment rules.
 
 #### Pair separately loaded SQLite components
@@ -4991,7 +4988,7 @@ same progress store:
 ```rust
 async fn recoverable_consumer(
     inner: Box<dyn EnvelopeSink>,
-    results: Arc<dyn drasi_computation_contracts::QueryRecoveryReader>,
+    results: Arc<dyn drasi_contracts::QueryRecoveryReader>,
     indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
 ) -> anyhow::Result<(QueryReplayTransformer, CheckpointedSink)> {
     ensure!(
@@ -6015,15 +6012,15 @@ graph as resources:
 | `identity` | `IdentityProvider::get_credentials(&CredentialRequest)` returns `Credentials` | `Identity` role; supplies credentials to components that declare them |
 
 Use a published provider, such as the file secret store
-(`drasi-computation-secret-store-file`, kind `drasi.file/secret-store`), or
-implement one with `drasi-computation-plugin-sdk` and link it into the
+(`drasi-secret-store-file`, kind `drasi.file/secret-store`), or
+implement one with `drasi-plugin-sdk` and link it into the
 application. An identity provider receives a `CredentialRequest`, whose
 properties can identify the destination `hostname`, `port`, `scope` or
 `audience`. Validate that destination before returning its credential:
 
 <!-- illustration: identity-provider -->
 ```rust
-use drasi_computation_plugin_sdk::{
+use drasi_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, CredentialRequest, Credentials, IdentityProvider,
     IdentityProviderFactory, PluginDefinition, ProviderCategory, ProviderCreateRequest,
     ProviderError, ProviderFactory, ProviderFactoryMetadata,
@@ -6098,8 +6095,8 @@ password, a token with an optional expiry, or a certificate and key. A
 contain secret material. `Debug` redacts credentials, secret values and
 provider configuration.
 
-These examples require `drasi-computation-plugin-sdk` and
-`drasi-computation-secret-store-file`. The starter's development dependencies
+These examples require `drasi-plugin-sdk` and
+`drasi-secret-store-file`. The starter's development dependencies
 compile-check them.
 
 Register the plugins statically, construct named provider instances, and give
@@ -6107,7 +6104,7 @@ the resulting resolver to the managed host:
 
 <!-- illustration: provider-instances -->
 ```rust
-use drasi_computation_secret_store_file::FILE_SECRET_STORE;
+use drasi_secret_store_file::FILE_SECRET_STORE;
 use drasi_host_sdk::{
     computation::NativePlugin,
     management::{HostManagementResources, ProviderSelector},
@@ -6116,7 +6113,7 @@ use drasi_host_sdk::{
 
 let mut registry = PluginRegistry::new();
 registry.register_computation_plugin(NativePlugin::from_definition(
-    drasi_computation_secret_store_file::plugin()?,
+    drasi_secret_store_file::plugin()?,
 )?)?;
 registry.register_computation_plugin(NativePlugin::from_definition(
     warehouse_identity_plugin()?,
@@ -6220,7 +6217,7 @@ refreshes an expiring token through the service instead:
 
 <!-- illustration: credential-request -->
 ```rust
-let request = drasi_computation_plugin_sdk::CredentialRequest::new()
+let request = drasi_plugin_sdk::CredentialRequest::new()
     .with("hostname", "warehouse.internal")
     .with("scope", "inventory.read");
 let (username, token) = service.request(request).await?.try_into_auth_pair()?;
@@ -6646,7 +6643,7 @@ later means replacing that set; shared PostgreSQL keeps its source stopped
 while such a query takes its snapshot.
 
 See the [Host coordination contract](../../../components/host-sdk/README.md#native-source-bootstrap-coordination),
-the [paired SQLite factories](../../../components/computation-plugins/bootstrappers/sqlite/README.md#source-paired-snapshots)
+the [paired SQLite factories](../../../components/bootstrappers/sqlite/README.md#source-paired-snapshots)
 and the loaded factory metadata. These bindings serve Host SDK and Server
 deployments; they are not Stockroom lessons or a general database-access API.
 
@@ -6730,11 +6727,7 @@ pub(super) async fn add_webhook(
     directory: &Path,
     url: &str,
 ) -> anyhow::Result<()> {
-    let factory = load_factory(
-        directory,
-        "drasi_computation_sink_http",
-        "drasi.network/http-sink",
-    )?;
+    let factory = load_factory(directory, "drasi_reaction_http", "drasi.network/http-sink")?;
     let query_id = core
         .component_by_name(&ComponentName::try_new("low-stock")?)?
         .id()
@@ -7203,9 +7196,9 @@ runs its components in a graph. Use these libraries for distinct purposes:
 | Library | Responsibility |
 |---|---|
 | `drasi-lib` | Own the in-process graph, resources, and runtime lifecycle |
-| `drasi-computation-contracts` | Share envelope, schema, codec, and service messages |
+| `drasi-contracts` | Share envelope, schema, codec, and service messages |
 | `drasi-core-types` | Share graph and result values without the evaluator |
-| `drasi-computation-plugin-sdk` | Implement native components and their factories, and export them |
+| `drasi-plugin-sdk` | Implement native components and their factories, and export them |
 | `drasi-host-sdk` | Verify and load native libraries, and connect their operations to graph-owned interfaces |
 
 A plugin takes its data types from the contracts and core types rather than
@@ -7234,7 +7227,7 @@ components of [Chapter 7](#follow-an-object-from-creation-to-disposal), called
 in the same order and with the same meaning. The plugin SDK differs in these
 places:
 
-| In-process component (`drasi-lib`) | Native plugin (`drasi-computation-plugin-sdk`) |
+| In-process component (`drasi-lib`) | Native plugin (`drasi-plugin-sdk`) |
 |---|---|
 | Hooks return `anyhow::Result<()>` | Hooks return `LifecycleResult`. Classify a failure with `LifecycleError::retryable`, `terminal`, `unsupported` or `cancelled`; a plain `anyhow::Error` becomes a terminal failure |
 | `start(&StartContext)` | `start(&mut StartContext)`. The context carries activation credentials when the factory declares them, and `activation_scope()` creates an owner for the activation's workers |
@@ -7339,7 +7332,7 @@ Other optional behavior, such as transaction participation, retained output,
 output readers and instance management, is declared with `Capabilities` flags,
 and a component returns the matching handler exactly when its factory declares
 the flag. The
-[native SDK guide](../../../components/computation-plugin-sdk/README.md#host-services)
+[native SDK guide](../../../components/plugin-sdk/README.md#host-services)
 describes each service, flag and refused combination.
 
 #### Export and version the library
@@ -7374,12 +7367,12 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-family = "computation"
-abi-version = "…" # the value of drasi_computation_plugin_abi::ABI_VERSION
+abi-version = "…" # the value of drasi_plugin_abi::ABI_VERSION
 kind = "source-example"
 ```
 
 Set `abi-version` to the value of `ABI_VERSION` in
-[`drasi-computation-plugin-abi`](../../../components/computation-plugin-abi/src/lib.rs),
+[`drasi-plugin-abi`](../../../components/plugin-abi/src/lib.rs),
 never to the package version. The export macro embeds the same value in the
 binary, so build and registry tools can identify a library's ABI without
 loading it. Until the ABI reaches 1.0, a host loads only a library whose ABI
@@ -7390,15 +7383,15 @@ extension tables, and a host rejects a malformed extension rather than falling
 back to another interface.
 
 Write diagnostics through the `log` facade, which the SDK re-exports as
-`drasi_computation_plugin_sdk::log`. A loaded library forwards its records to
+`drasi_plugin_sdk::log`. A loaded library forwards its records to
 the host's logger; a statically linked plugin shares the host's facade. A
 component must not install its own logger, tracing subscriber or exporter.
 
-The [native SDK guide](../../../components/computation-plugin-sdk/README.md)
+The [native SDK guide](../../../components/plugin-sdk/README.md)
 contains export and factory examples, and the
-[source](../../../components/computation-plugins/sources/NATIVE-SOURCE-GUIDE.md),
-[sink](../../../components/computation-plugins/sinks/NATIVE-SINK-GUIDE.md) and
-[transformer](../../../components/computation-plugins/transformers/NATIVE-TRANSFORMER-GUIDE.md)
+[source](../../../components/sources/SOURCE-GUIDE.md),
+[sink](../../../components/reactions/REACTION-GUIDE.md) and
+[transformer](../../../components/transformers/TRANSFORMER-GUIDE.md)
 standards state what a production component must do. Exact ABI layouts and
 signatures belong to those references, not to the application data model.
 
@@ -7435,7 +7428,7 @@ The graph supplies a provider's served source and the requesting query's labels
 from the graph relation, never from configuration. Without a graph edge,
 `NativeBootstrapFactory::create_query_provider` builds an unpaired provider that
 one query can use as an attached provider object. The
-[bootstrap provider standard](../../../components/computation-plugins/bootstrappers/NATIVE-BOOTSTRAP-PROVIDER-GUIDE.md)
+[bootstrap provider standard](../../../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
 defines each declaration and binding check.
 
 #### Keep background work owned
@@ -7444,7 +7437,7 @@ The graph already owns component processing tasks. Add auxiliary workers only
 when a component needs them, such as a listener or a blocking I/O operation
 with its own lifetime.
 
-**Native plugin code:** use the worker helpers in `drasi-computation-contracts`,
+**Native plugin code:** use the worker helpers in `drasi-contracts`,
 not a dependency on the embedding runtime. They acquire a vacant owner slot
 before spawning work:
 
@@ -7454,7 +7447,7 @@ async fn start_owned(
     slot: &tokio::sync::RwLock<Option<tokio::task::JoinHandle<()>>>,
     stop: tokio::sync::oneshot::Receiver<()>,
 ) -> anyhow::Result<()> {
-    drasi_computation_contracts::workers::spawn_owned_worker(slot, async move {
+    drasi_contracts::workers::spawn_owned_worker(slot, async move {
         // Ends when the owner sends the stop signal or drops its sender.
         let _ = stop.await;
     })
@@ -7463,7 +7456,7 @@ async fn start_owned(
 }
 ```
 
-This example requires `drasi-computation-contracts` and Tokio. The starter's
+This example requires `drasi-contracts` and Tokio. The starter's
 development dependencies compile-check this native-plugin fragment; its
 application code need not acquire another runtime. Its owner must signal the
 worker and await a join. `spawn_owned_blocking_worker` applies the same
@@ -7490,14 +7483,14 @@ or Stop then Start, begins a fresh activation. A panic in a worker started by
 worker is joined.
 
 For workers that live exactly as long as one activation, the plugin SDK's
-`ActivationScope` (in `drasi_computation_plugin_sdk::lifecycle`) does this
+`ActivationScope` (in `drasi_plugin_sdk::lifecycle`) does this
 bookkeeping. Create it in `start` with `context.activation_scope()`, keep it in
 the component, and spawn each worker through its `spawn` method:
 
 - Each worker that reads, admits or emits on its own takes a `PauseGate` from
   `gate()` and calls `wait_running().await` wherever it holds no open unit of
   work. The call returns `false` once the activation stops, and the worker then
-  exits. `PauseGate` is defined in `drasi_computation_contracts::pause`; the
+  exits. `PauseGate` is defined in `drasi_contracts::pause`; the
   SDK's `lifecycle` module re-exports it.
 - A path that admits work without being a worker, such as a request handler,
   watches `pause_requests()` and refuses new work while a pause is requested.
@@ -7707,7 +7700,7 @@ error, not a request to choose a hidden fallback.
 The plugin SDK's conformance kit drives a source or sink factory through the
 lifecycle scenarios that every production native component must pass. Enable
 the SDK's `test-support` feature in the plugin's development dependencies and
-build a suite from `drasi_computation_plugin_sdk::testing`:
+build a suite from `drasi_plugin_sdk::testing`:
 
 - `SourceConformance::new(&factory, id)` tests a source. Its `SourceProbe`
   offers one event through the source's external interface (`offer`).
@@ -7742,17 +7735,17 @@ The kit constructs components without host services, so it exercises a
 factory's standalone path. Test services, the external system, security
 boundaries and every recovery claim separately. There is no kit for
 transformers; the
-[transformer standard](../../../components/computation-plugins/transformers/NATIVE-TRANSFORMER-GUIDE.md#tests)
+[transformer standard](../../../components/transformers/TRANSFORMER-GUIDE.md#tests)
 lists what each transformer's tests cover. The
-[source](../../../components/computation-plugins/sources/NATIVE-SOURCE-GUIDE.md#tests)
-and [sink](../../../components/computation-plugins/sinks/NATIVE-SINK-GUIDE.md#tests)
+[source](../../../components/sources/SOURCE-GUIDE.md#tests)
+and [sink](../../../components/reactions/REACTION-GUIDE.md#tests)
 standards show complete suites.
 
 #### Available native integrations
 
 Each native component family is its own crate and library; build and load only
 the libraries a graph uses. The
-[component catalogue](../../../components/computation-plugins/README.md) lists
+[component catalogue](../../../components/PLUGINS.md) lists
 every crate and its build command. A crate's `plugin()` definition can also be
 linked statically with `drasi_host_sdk::computation::NativePlugin::from_definition`,
 which validates it like a loaded library. Choose a factory by its identity and
@@ -7761,7 +7754,7 @@ supported mode, not by package name alone.
 Every native sink accepts standard graph changes from any source, transformer
 or query bound to it, without a query projection, and refuses scheduling
 controls and recovery frames
-([sink input contract](../../../components/computation-plugins/SINKS.md)).
+([sink input contract](../../../components/reactions/REACTION-INPUT.md)).
 A reaction written against drasi-lib's ordinary `Reaction` interface instead
 receives only query output, converted to query results. Every native sink also
 accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
@@ -7772,25 +7765,25 @@ accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
 
 | Source | Factories | Captures | Completion or recovery boundary |
 |---|---|---|---|
-| [HTTP](../../../components/computation-plugins/sources/http/README.md) | `drasi.network/http-source` | Graph changes posted to its event and webhook routes | Accepted into a bounded volatile queue. With its admission bound to a persistent QoS channel, each event is committed before the response: at least once, or idempotently per client session and sequence. A batch reports its committed prefix |
-| [gRPC](../../../components/computation-plugins/sources/grpc/README.md) | `drasi.network/grpc-source` | `SourceService` calls and streams, and `AdmissionService` client sessions | As for the HTTP source |
-| [OpenTelemetry](../../../components/computation-plugins/sources/otel/README.md) | `drasi.network/otel-source` | OTLP metrics, spans and logs, projected into a bounded service graph | Accepted into a volatile queue; no replay or bootstrap |
-| [SQLite](../../../components/computation-plugins/sources/sqlite/README.md) | `drasi.sqlite/{changes, transactions, replay-transactions, shared-transactions}` | Writes through the source's own REST API or Rust handle, as row changes or whole transactions | `changes` and `transactions` are volatile; the other two replay a source-owned journal to one persistent query or a fixed set of consumers |
-| [PostgreSQL](../../../components/computation-plugins/sources/postgres/README.md) | `drasi/postgres-transactions`, `drasi.postgres/{changes, shared-changes, shared-transactions}` | Logical replication, as row changes or whole commits | One query or a fixed set of queries; whole-commit factories need atomic persistent queries |
-| [MySQL](../../../components/computation-plugins/sources/mysql/README.md) | `drasi.mysql/{changes, untracked-transactions, transactions, shared-transactions, shared-changes, positional-changes, shared-positional-changes}` | The row-based binary log, as row changes, whole transactions or positional `@N` rows | `transactions` and `shared-transactions` need durable progress, and the shared row factories need it only with `persistent: true`; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
-| [SQL Server](../../../components/computation-plugins/sources/mssql/README.md) | `drasi.mssql/changes` | Change data capture tables, as row changes | A fixed set of consumers; its progress is as durable as the bound consumer progress |
-| [Counter](../../../components/computation-plugins/sources/counter/README.md) | `drasi.standard/volatile-counter` | A finite example sequence | Volatile; reconstruction resets its position |
-| [Bridge](../../../components/computation-plugins/sources/bridge/README.md) | `drasi.bridge/source` | Data sent by another instance's bridge sink | Volatile acceptance or durable receiver admission; a statically linked factory only |
+| [HTTP](../../../components/sources/http/README.md) | `drasi.network/http-source` | Graph changes posted to its event and webhook routes | Accepted into a bounded volatile queue. With its admission bound to a persistent QoS channel, each event is committed before the response: at least once, or idempotently per client session and sequence. A batch reports its committed prefix |
+| [gRPC](../../../components/sources/grpc/README.md) | `drasi.network/grpc-source` | `SourceService` calls and streams, and `AdmissionService` client sessions | As for the HTTP source |
+| [OpenTelemetry](../../../components/sources/otel/README.md) | `drasi.network/otel-source` | OTLP metrics, spans and logs, projected into a bounded service graph | Accepted into a volatile queue; no replay or bootstrap |
+| [SQLite](../../../components/sources/sqlite/README.md) | `drasi.sqlite/{changes, transactions, replay-transactions, shared-transactions}` | Writes through the source's own REST API or Rust handle, as row changes or whole transactions | `changes` and `transactions` are volatile; the other two replay a source-owned journal to one persistent query or a fixed set of consumers |
+| [PostgreSQL](../../../components/sources/postgres/README.md) | `drasi/postgres-transactions`, `drasi.postgres/{changes, shared-changes, shared-transactions}` | Logical replication, as row changes or whole commits | One query or a fixed set of queries; whole-commit factories need atomic persistent queries |
+| [MySQL](../../../components/sources/mysql/README.md) | `drasi.mysql/{changes, untracked-transactions, transactions, shared-transactions, shared-changes, positional-changes, shared-positional-changes}` | The row-based binary log, as row changes, whole transactions or positional `@N` rows | `transactions` and `shared-transactions` need durable progress, and the shared row factories need it only with `persistent: true`; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
+| [SQL Server](../../../components/sources/mssql/README.md) | `drasi.mssql/changes` | Change data capture tables, as row changes | A fixed set of consumers; its progress is as durable as the bound consumer progress |
+| [Counter](../../../components/sources/counter/README.md) | `drasi.standard/volatile-counter` | A finite example sequence | Volatile; reconstruction resets its position |
+| [Bridge](../../../components/sources/bridge/README.md) | `drasi.bridge/source` | Data sent by another instance's bridge sink | Volatile acceptance or durable receiver admission; a statically linked factory only |
 
 **Bootstrap providers**
 
 | Provider crate | Standalone snapshot | Paired with its source |
 |---|---|---|
-| [HTTP](../../../components/computation-plugins/bootstrappers/http/README.md) | `drasi.network/http-bootstrap`: REST responses mapped to elements, for an HTTP or gRPC source or a query | — |
-| [PostgreSQL](../../../components/computation-plugins/bootstrappers/postgres/README.md) | `drasi.postgres/snapshot` | `drasi.postgres/{coordinated-bootstrap, coordinated-row-bootstrap, shared-row-bootstrap, shared-transaction-bootstrap}` |
-| [MySQL](../../../components/computation-plugins/bootstrappers/mysql/README.md) | `drasi.mysql/snapshot` | `drasi.mysql/{coordinated-bootstrap, shared-transaction-bootstrap, shared-row-bootstrap}` |
-| [SQL Server](../../../components/computation-plugins/bootstrappers/mssql/README.md) | `drasi.mssql/snapshot` | `drasi.mssql/bootstrap` |
-| [SQLite](../../../components/computation-plugins/bootstrappers/sqlite/README.md) | `drasi.sqlite/file-bootstrap` | `drasi.sqlite/{coordinated-bootstrap, shared-bootstrap}` |
+| [HTTP](../../../components/bootstrappers/http/README.md) | `drasi.network/http-bootstrap`: REST responses mapped to elements, for an HTTP or gRPC source or a query | — |
+| [PostgreSQL](../../../components/bootstrappers/postgres/README.md) | `drasi.postgres/snapshot` | `drasi.postgres/{coordinated-bootstrap, coordinated-row-bootstrap, shared-row-bootstrap, shared-transaction-bootstrap}` |
+| [MySQL](../../../components/bootstrappers/mysql/README.md) | `drasi.mysql/snapshot` | `drasi.mysql/{coordinated-bootstrap, shared-transaction-bootstrap, shared-row-bootstrap}` |
+| [SQL Server](../../../components/bootstrappers/mssql/README.md) | `drasi.mssql/snapshot` | `drasi.mssql/bootstrap` |
+| [SQLite](../../../components/bootstrappers/sqlite/README.md) | `drasi.sqlite/file-bootstrap` | `drasi.sqlite/{coordinated-bootstrap, shared-bootstrap}` |
 
 A standalone snapshot carries no handover position, so it is gap-free only while
 writers are quiet. Use a paired provider when initial data must hand over to
@@ -7803,28 +7796,28 @@ to the source it pairs with
 
 | Transformer | Factory | Use | Recovery |
 |---|---|---|---|
-| [Query](../../../components/computation-plugins/transformers/query/README.md) | `drasi.query/indexed` | Cypher and GQL continuous queries, selected as in [Load trusted code at the host](#load-trusted-code-at-the-host) | Volatile with an in-memory index. With a persistent index, it commits indexes, results and retained output together by default, and replays unconfirmed output after a restart |
-| [Middleware](../../../components/computation-plugins/transformers/middleware/README.md) | `drasi.standard/middleware` | `decoder`, `map`, `parse_json`, `promote` and `relabel` steps | Stateless; its current state is its input's, transformed on read |
-| [Stateful middleware](../../../components/computation-plugins/transformers/middleware/README.md#stateful-middleware) | `drasi.standard/stateful-middleware` | The same steps, maintaining the transformed current state | The query's recovery: volatile in memory, or with a persistent index it commits state and retained output together and replays unconfirmed output after a restart |
-| [View](../../../components/computation-plugins/transformers/view/README.md) | `drasi.standard/view` | A maintained projection that retracts outputs that stop matching | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, output associations and retained output together and replays unconfirmed output after a restart |
-| [Policy](../../../components/computation-plugins/transformers/policy/README.md) | `drasi.standard/policy` | One Rego decision record per input element | Volatile, with memory-backed snapshots |
-| [Optimization](../../../components/computation-plugins/transformers/optimization/README.md) | `drasi.standard/optimization` | A mixed-integer or linear model, re-solved in the background as inputs change | Volatile |
-| [Geometry](../../../components/computation-plugins/transformers/geometry/README.md) | `drasi.standard/geometry` | Planar spatial relations between record sets | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
-| [Arithmetic](../../../components/computation-plugins/transformers/arithmetic/README.md) | `drasi.standard/arithmetic` | An example numeric transformation | Volatile; can join the host's transaction |
+| [Query](../../../components/transformers/query/README.md) | `drasi.query/indexed` | Cypher and GQL continuous queries, selected as in [Load trusted code at the host](#load-trusted-code-at-the-host) | Volatile with an in-memory index. With a persistent index, it commits indexes, results and retained output together by default, and replays unconfirmed output after a restart |
+| [Middleware](../../../components/transformers/middleware/README.md) | `drasi.standard/middleware` | `decoder`, `map`, `parse_json`, `promote` and `relabel` steps | Stateless; its current state is its input's, transformed on read |
+| [Stateful middleware](../../../components/transformers/middleware/README.md#stateful-middleware) | `drasi.standard/stateful-middleware` | The same steps, maintaining the transformed current state | The query's recovery: volatile in memory, or with a persistent index it commits state and retained output together and replays unconfirmed output after a restart |
+| [View](../../../components/transformers/view/README.md) | `drasi.standard/view` | A maintained projection that retracts outputs that stop matching | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, output associations and retained output together and replays unconfirmed output after a restart |
+| [Policy](../../../components/transformers/policy/README.md) | `drasi.standard/policy` | One Rego decision record per input element | Volatile, with memory-backed snapshots |
+| [Optimization](../../../components/transformers/optimization/README.md) | `drasi.standard/optimization` | A mixed-integer or linear model, re-solved in the background as inputs change | Volatile |
+| [Geometry](../../../components/transformers/geometry/README.md) | `drasi.standard/geometry` | Planar spatial relations between record sets | The query's recovery: volatile in memory, or with a persistent index it commits its inputs, memberships, records and retained output together and replays unconfirmed output after a restart |
+| [Arithmetic](../../../components/transformers/arithmetic/README.md) | `drasi.standard/arithmetic` | An example numeric transformation | Volatile; can join the host's transaction |
 
 **Sinks**
 
 | Sink | Factories | Delivers | Completion |
 |---|---|---|---|
-| [HTTP](../../../components/computation-plugins/sinks/http/README.md) | `drasi.network/http-sink` | One request per change, or per batch, shaped by optional templates | `Handled` when the destination returns a configured success status. The sink retries a retryable failure up to `maxRetries` more times (default 3) before reporting it to the graph, and sends a stable `x-drasi-delivery-id` |
+| [HTTP](../../../components/reactions/http/README.md) | `drasi.network/http-sink` | One request per change, or per batch, shaped by optional templates | `Handled` when the destination returns a configured success status. The sink retries a retryable failure up to `maxRetries` more times (default 3) before reporting it to the graph, and sends a stable `x-drasi-delivery-id` |
 | | `drasi.network/http-delivery` | Batches to an endpoint that confirms each one | A `DeliveryRunner` consumer, complete only on an exact `200` that echoes the batch identity |
-| [gRPC](../../../components/computation-plugins/sinks/grpc/README.md) | `drasi.network/grpc-sink` | Ordered changes to `drasi.v1.ChangeService/ProcessChanges` | `Handled` when the receiver returns `success=true` with an exact `items_processed` count |
-| [SSE](../../../components/computation-plugins/sinks/sse/README.md) | `drasi.network/sse-sink` | Server-Sent Events for browsers, plus `GET /snapshot/:alias` | `Accepted` into a volatile broadcast; clients receive only what is sent while they are connected |
-| [Log](../../../components/computation-plugins/sinks/log/README.md) | `drasi.standard/log` | One line per change to the host's logger, stdout or stderr | `Handled` after the lines are emitted |
-| [Capture](../../../components/computation-plugins/sinks/capture/README.md) | `drasi.standard/capture` | One JSON envelope per line in a file | `Handled` after write and flush, not fsync; replay can append duplicates |
-| [Profiler](../../../components/computation-plugins/sinks/profiler/README.md) | `drasi.standard/profiler` | Latency statistics from query profiling metadata, as log records | `Handled` |
-| Stored procedures: [PostgreSQL](../../../components/computation-plugins/sinks/storedproc-postgres/README.md), [MySQL](../../../components/computation-plugins/sinks/storedproc-mysql/README.md), [SQL Server](../../../components/computation-plugins/sinks/storedproc-mssql/README.md) | `drasi.{postgres,mysql,mssql}/storedproc` | One parameter-bound procedure call per change | A `DeliveryRunner` consumer. Each call commits with the sink's cursor row in one transaction, so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
-| [Bridge](../../../components/computation-plugins/sinks/bridge/README.md) | `drasi.bridge/sink` | Data to another instance's bridge source | Volatile acceptance or durable receiver admission; a statically linked factory only |
+| [gRPC](../../../components/reactions/grpc/README.md) | `drasi.network/grpc-sink` | Ordered changes to `drasi.v1.ChangeService/ProcessChanges` | `Handled` when the receiver returns `success=true` with an exact `items_processed` count |
+| [SSE](../../../components/reactions/sse/README.md) | `drasi.network/sse-sink` | Server-Sent Events for browsers, plus `GET /snapshot/:alias` | `Accepted` into a volatile broadcast; clients receive only what is sent while they are connected |
+| [Log](../../../components/reactions/log/README.md) | `drasi.standard/log` | One line per change to the host's logger, stdout or stderr | `Handled` after the lines are emitted |
+| [Capture](../../../components/reactions/capture/README.md) | `drasi.standard/capture` | One JSON envelope per line in a file | `Handled` after write and flush, not fsync; replay can append duplicates |
+| [Profiler](../../../components/reactions/profiler/README.md) | `drasi.standard/profiler` | Latency statistics from query profiling metadata, as log records | `Handled` |
+| Stored procedures: [PostgreSQL](../../../components/reactions/storedproc-postgres/README.md), [MySQL](../../../components/reactions/storedproc-mysql/README.md), [SQL Server](../../../components/reactions/storedproc-mssql/README.md) | `drasi.{postgres,mysql,mssql}/storedproc` | One parameter-bound procedure call per change | A `DeliveryRunner` consumer. Each call commits with the sink's cursor row in one transaction, so a replay does not repeat it; a procedure that commits or rolls back on its own is refused. Under `skip`, an undeliverable operation is recorded in a dead-letter table |
+| [Bridge](../../../components/reactions/bridge/README.md) | `drasi.bridge/sink` | Data to another instance's bridge source | Volatile acceptance or durable receiver admission; a statically linked factory only |
 | [Application callback or channel](../../../lib/src/application/reaction.rs) | In-process only | Changes to a callback or channel in the embedding application | Callback completion or bounded channel acceptance |
 
 Registering a factory does not qualify it. Selected MySQL and SQLite factories
@@ -7833,14 +7826,14 @@ on both Tokio runtime flavors. The PostgreSQL source, bootstrap and procedure
 libraries have a live container suite that runs them statically linked and as
 built libraries. The SQL Server libraries are verified only by unit tests and
 database-free host checks, and are not qualified against a real server
-([status](../../../components/computation-plugins/sources/mssql/README.md#qualification)).
+([status](../../../components/sources/mssql/README.md#qualification)).
 
 | Database | Required setup |
 |---|---|
-| [SQLite](../../../components/computation-plugins/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. Replaying factories need a persistent query or a fixed set of consumers; paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
-| [PostgreSQL](../../../components/computation-plugins/sources/postgres/CONFIGURATION.md#server-prerequisites) | PostgreSQL 13 or later (15 for coordinated snapshots), `wal_level = logical`, a publication of inserts, updates and deletes without truncate, keyed tables, and a replication slot that the source creates or an operator provides |
-| [MySQL](../../../components/computation-plugins/sources/mysql/CONFIGURATION.md#server-prerequisites) | MySQL 8.0.20 or later (5.7.9 for positional factories), row-based binary logging with full row images, and binary-log retention that covers the slowest consumer; MariaDB is not supported |
-| [SQL Server](../../../components/computation-plugins/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Coordinated snapshots also need an administrator-provisioned barrier table and `ALLOW_SNAPSHOT_ISOLATION ON` |
+| [SQLite](../../../components/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. Replaying factories need a persistent query or a fixed set of consumers; paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
+| [PostgreSQL](../../../components/sources/postgres/CONFIGURATION.md#server-prerequisites) | PostgreSQL 13 or later (15 for coordinated snapshots), `wal_level = logical`, a publication of inserts, updates and deletes without truncate, keyed tables, and a replication slot that the source creates or an operator provides |
+| [MySQL](../../../components/sources/mysql/CONFIGURATION.md#server-prerequisites) | MySQL 8.0.20 or later (5.7.9 for positional factories), row-based binary logging with full row images, and binary-log retention that covers the slowest consumer; MariaDB is not supported |
+| [SQL Server](../../../components/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Coordinated snapshots also need an administrator-provisioned barrier table and `ALLOW_SNAPSHOT_ISOLATION ON` |
 
 Stockroom uses the SQLite source through its Rust handle in Part III. A
 separately loaded SQLite source accepts writes only through its own REST API;
@@ -7995,7 +7988,7 @@ whole-owned-instance termination; it may complete process cleanup while
 leaving prior commit/effect outcomes unknown.
 
 The [instance-host guide](../../../components/instance-host/README.md) and
-[bridge guide](../../../components/computation-plugins/common/bridge/README.md)
+[bridge guide](../../../components/bridge-common/README.md)
 provide manifest fields, resource recipes, and exact cut protocols.
 
 #### Exercise the process boundary
@@ -8004,7 +7997,7 @@ The repository includes a two-process fixture that uses the same host and
 bridge components. From the `drasi-core` root on Linux or macOS:
 
 ```sh
-cargo build --locked --lib -p drasi-computation-source-counter -p drasi-computation-transformer-arithmetic -p drasi-computation-sink-capture --features dynamic-plugin
+cargo build --locked --lib -p drasi-source-counter -p drasi-transformer-arithmetic -p drasi-reaction-capture --features dynamic-plugin
 DRASI_NATIVE_PLUGIN_DIR="$PWD/target/debug" cargo test --locked -p drasi-instance-host --test processes real_bidirectional_native_data_drains_through_native_cuts_before_process_exit -- --exact --test-threads=1
 ```
 
@@ -8089,7 +8082,7 @@ action.
 | Receipt | A record of a particular accepted or completed operation at a named boundary |
 | Lease | A retained right or reservation with an explicit lifetime, such as a bounded output reader or a storage-operation reservation |
 | QoS channel | One retained channel with named subscribers, independent cursors, and explicit delivery/retention policy |
-| Native plugin | A library of components built with `drasi-computation-plugin-sdk` and loaded by a host from a dynamic library, or linked statically; trusted in-process code, not a sandbox |
+| Native plugin | A library of components built with `drasi-plugin-sdk` and loaded by a host from a dynamic library, or linked statically; trusted in-process code, not a sandbox |
 | Host (native) | The application that loads native libraries through `drasi-host-sdk` and runs their components in its graph |
 | Host service | A graph-owned capability, such as committed progress or QoS admission, that a native factory declares once in `Capabilities::services` and receives at construction in `ServiceBindings` |
 | Quiescent / durable provider | A bootstrap provider that only streams records, consistent while writers are quiet / one whose completion hands over to a saved source position and state |
@@ -8144,14 +8137,14 @@ The book supplies the application path; the reference supplies the catalog.
 | Observe committed query progress | `DrasiLib::get_query_progress_metrics`; [progress measurements](#follow-pressure-and-progress); [Drasi Server telemetry](#configure-drasi-server-telemetry) |
 | Understand internal data representation and flow | [Internal data design](../computation-graph-data-design.md): records, standard schemas, transport, query transformations, persistence and replay |
 | Handle public failures | `DrasiError`, `error::OperationFailures`, `GraphError`, lifecycle reports |
-| Author and export a native plugin | `NativeComponent`, `NativeSource`, `NativeTransformer`, `NativeSink`, `NativeService`, `Factory`, `PluginDefinition`, `export_computation_plugin!`; [native authoring](#author-native-dynamic-components) and the [native SDK guide](../../../components/computation-plugin-sdk/README.md) |
+| Author and export a native plugin | `NativeComponent`, `NativeSource`, `NativeTransformer`, `NativeSink`, `NativeService`, `Factory`, `PluginDefinition`, `export_computation_plugin!`; [native authoring](#author-native-dynamic-components) and the [native SDK guide](../../../components/plugin-sdk/README.md) |
 | Declare native host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
 | Serve bootstrap data from a plugin | `BootstrapFactory`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`; [plugin bootstrap providers](#serve-bootstrap-data-from-a-plugin) |
-| Own native plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_computation_contracts::workers`; [owned workers](#keep-background-work-owned) |
+| Own native plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::workers`; [owned workers](#keep-background-work-owned) |
 | Load native libraries | `drasi_host_sdk::computation::load`, `NativePlugin`, `NativeFactory::specification`; [network.rs](stockroom/src/network.rs) and [Host SDK](../../../components/host-sdk/README.md#native-computationgraph-plugins) |
-| Test a native plugin | `drasi_computation_plugin_sdk::testing` (`SourceConformance`, `SinkConformance`), `drasi_host_sdk::computation::conformance::LoadedTarget`; [conformance kit](#test-a-plugin-with-the-conformance-kit) |
-| Choose a native integration | [Native component catalogue](../../../components/computation-plugins/README.md); [integration tables](#available-native-integrations) |
-| Host independent processes | [Instance host](../../../components/instance-host/README.md) and [bridges](../../../components/computation-plugins/common/bridge/README.md) |
+| Test a native plugin | `drasi_plugin_sdk::testing` (`SourceConformance`, `SinkConformance`), `drasi_host_sdk::computation::conformance::LoadedTarget`; [conformance kit](#test-a-plugin-with-the-conformance-kit) |
+| Choose a native integration | [Native component catalogue](../../../components/PLUGINS.md); [integration tables](#available-native-integrations) |
+| Host independent processes | [Instance host](../../../components/instance-host/README.md) and [bridges](../../../components/bridge-common/README.md) |
 | Change the library implementation | [Maintainer's guide](../computation-graph-maintainers-guide.md) |
 
 For book maintenance, `python3 lib/docs/developer-guide/check_book.py --test --network`

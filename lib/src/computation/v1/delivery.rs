@@ -26,14 +26,12 @@ use super::{
 const METADATA_KEY: &str = "computation:delivery:v1";
 const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 
-use drasi_computation_contracts::delivery::{
-    batch_identity, bounded_identifier, delivery_item, operation_id,
-};
-pub use drasi_computation_contracts::{
+use drasi_contracts::delivery::{batch_identity, bounded_identifier, delivery_item, operation_id};
+pub use drasi_contracts::{
     DeliveryBatch, DeliveryBatchIdentity, DeliveryHandler, DeliveryId, DeliveryItem,
     DeliveryPosition, DeliveryScope,
 };
-use drasi_computation_contracts::{DeliveryFailure, DeliveryFailureClass};
+use drasi_contracts::{DeliveryFailure, DeliveryFailureClass};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,7 +58,7 @@ impl DeliveryOptions {
 /// Use only the borrowed context for mutable business state: no external effects,
 /// nested transactions, independent writes, workers, or commit-sensitive mutable
 /// fields on the handler. Atomicity is per operation, not the entire input batch.
-/// Failures are classified with [`drasi_computation_contracts::DeliveryFailure`]
+/// Failures are classified with [`drasi_contracts::DeliveryFailure`]
 /// and retried by the graph, never by the runner.
 #[async_trait]
 pub trait TransactionalDeliveryHandler: Send + Sync {
@@ -106,8 +104,7 @@ enum DeliveryAttempt {
 
 /// Whether a handler settled its failed operation as skipped.
 fn settled_skip(error: &anyhow::Error) -> bool {
-    drasi_computation_contracts::delivery_failure_class(error)
-        == Some(DeliveryFailureClass::Skipped)
+    drasi_contracts::delivery_failure_class(error) == Some(DeliveryFailureClass::Skipped)
 }
 
 #[derive(Debug, thiserror::Error)]

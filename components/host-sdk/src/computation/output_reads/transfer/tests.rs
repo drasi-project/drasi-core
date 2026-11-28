@@ -3,7 +3,7 @@
 
 use super::super::tests::{producer, reader};
 use super::*;
-use drasi_computation_plugin_sdk::output_reads::WireRecord;
+use drasi_plugin_sdk::output_reads::WireRecord;
 use std::borrow::Cow;
 
 fn fixture(count: u64) -> (Reader, Content) {
@@ -27,7 +27,7 @@ fn fixture(count: u64) -> (Reader, Content) {
 }
 
 fn record(id: &str) -> Record {
-    use drasi_computation_contracts::ElementImage;
+    use drasi_contracts::ElementImage;
     use drasi_core::models::{ElementMetadata, ElementReference};
     GraphChangeCodec::element_record(&ElementImage::Node {
         metadata: ElementMetadata {

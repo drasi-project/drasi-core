@@ -27,7 +27,7 @@ use crate::computation::v1::{
     Transformer,
 };
 
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     port_format_name, ImplementationIdentity, InputBinding, PluginIdentity, PortFormatAlternative,
     PortFormatCatalogue, PortPrimaries, PORT_FORMATS_KEY,
 };
@@ -190,7 +190,7 @@ pub struct ConfigurationField {
     pub value_type: ConfigurationType,
     pub required: bool,
     pub secret: bool,
-    pub constraint: Option<drasi_computation_contracts::ConfigurationConstraint>,
+    pub constraint: Option<drasi_contracts::ConfigurationConstraint>,
 }
 
 impl ConfigurationField {
@@ -317,7 +317,7 @@ fn validate_value(
     path: &str,
     value: &ConfigurationValue,
     secret: bool,
-    position: &drasi_computation_contracts::ConfigurationPosition<'_>,
+    position: &drasi_contracts::ConfigurationPosition<'_>,
     declarations: &BTreeMap<ResourceId, ResourceRole>,
     resources: &BTreeMap<ResourceId, ResourceHandle>,
 ) -> GraphResult<()> {
@@ -422,7 +422,7 @@ fn validate_value(
 fn resolve_value<'a>(
     value: &'a ConfigurationValue,
     expected: Option<&'a str>,
-    position: &'a drasi_computation_contracts::ConfigurationPosition<'a>,
+    position: &'a drasi_contracts::ConfigurationPosition<'a>,
     resources: &'a BTreeMap<ResourceId, ResourceHandle>,
 ) -> std::pin::Pin<
     Box<
@@ -450,9 +450,7 @@ fn resolve_value<'a>(
         // A resolver that classifies its failure (for example a secret that
         // does not exist) keeps that class.
         let classify = |error: anyhow::Error| {
-            use drasi_computation_contracts::lifecycle::{
-                lifecycle_error_kind, LifecycleErrorKind,
-            };
+            use drasi_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
             match lifecycle_error_kind(&error) {
                 Some(LifecycleErrorKind::Terminal | LifecycleErrorKind::Unsupported) => {
                     ComponentCreationError::terminal(error)
@@ -568,7 +566,7 @@ pub struct ResourceHandle {
     value: Arc<dyn Any + Send + Sync>,
     cleanup: Option<Arc<dyn ResourceCleanup>>,
     identity: Option<Arc<dyn ResourceIdentity>>,
-    capabilities: drasi_computation_contracts::ResourceCapabilities,
+    capabilities: drasi_contracts::ResourceCapabilities,
     telemetry_owner: Option<Arc<crate::observability::ComponentObservations>>,
 }
 
@@ -637,7 +635,7 @@ pub(crate) struct WeakResourceHandle {
     value: std::sync::Weak<dyn Any + Send + Sync>,
     cleanup: Option<std::sync::Weak<dyn ResourceCleanup>>,
     identity: Option<std::sync::Weak<dyn ResourceIdentity>>,
-    capabilities: drasi_computation_contracts::ResourceCapabilities,
+    capabilities: drasi_contracts::ResourceCapabilities,
     telemetry_owner: Option<std::sync::Weak<crate::observability::ComponentObservations>>,
 }
 
@@ -689,7 +687,7 @@ impl ResourceHandle {
             value,
             cleanup: None,
             identity: None,
-            capabilities: drasi_computation_contracts::ResourceCapabilities::UNDECLARED,
+            capabilities: drasi_contracts::ResourceCapabilities::UNDECLARED,
             telemetry_owner: None,
         }
     }
@@ -698,13 +696,13 @@ impl ResourceHandle {
     /// capabilities satisfy no component requirement.
     pub fn with_capabilities(
         mut self,
-        capabilities: drasi_computation_contracts::ResourceCapabilities,
+        capabilities: drasi_contracts::ResourceCapabilities,
     ) -> Self {
         self.capabilities = capabilities;
         self
     }
 
-    pub fn capabilities(&self) -> drasi_computation_contracts::ResourceCapabilities {
+    pub fn capabilities(&self) -> drasi_contracts::ResourceCapabilities {
         self.capabilities
     }
 
@@ -978,7 +976,7 @@ pub trait ComponentFactory: Send + Sync {
     fn describe(
         &self,
         context: &ConstructionContext,
-    ) -> anyhow::Result<drasi_computation_contracts::ComponentDescription>;
+    ) -> anyhow::Result<drasi_contracts::ComponentDescription>;
     /// Additional pure definition validation, after generic schema/dependency checks.
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()>;
     fn validate_resources(
@@ -1175,7 +1173,7 @@ impl ConstructionContext {
             TelemetryScope::graph(self.instance_id.clone(), self.graph_id.clone())?.component(
                 self.component_id.clone(),
                 self.specification.role,
-                drasi_computation_contracts::ComponentSemanticKind::for_component(
+                drasi_contracts::ComponentSemanticKind::for_component(
                     self.specification.role,
                     &self.specification.descriptor,
                 ),
@@ -1249,7 +1247,7 @@ impl ConstructionContext {
 
     /// The declared capabilities of the resources bound to each dependency of
     /// this specification, as [`ComponentFactory::describe`] sees them.
-    pub fn dependency_capabilities(&self) -> drasi_computation_contracts::DependencyCapabilities {
+    pub fn dependency_capabilities(&self) -> drasi_contracts::DependencyCapabilities {
         dependency_capabilities(&self.specification, &self.resources)
     }
 
@@ -1441,7 +1439,7 @@ pub(super) fn is_bootstrap_port(
 pub(crate) fn dependency_capabilities(
     specification: &ComponentSpecification,
     resources: &BTreeMap<ResourceId, ResourceHandle>,
-) -> drasi_computation_contracts::DependencyCapabilities {
+) -> drasi_contracts::DependencyCapabilities {
     specification
         .dependencies
         .iter()

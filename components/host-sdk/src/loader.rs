@@ -28,13 +28,12 @@ use libloading::Library;
 pub const COMPUTATION_ABI_FAMILY: &str = "computation";
 
 /// The plugin ABI version this host implements.
-pub const PLUGIN_ABI_VERSION: &str = drasi_computation_plugin_abi::ABI_VERSION;
+pub const PLUGIN_ABI_VERSION: &str = drasi_plugin_abi::ABI_VERSION;
 
 /// Whether this host loads a plugin declaring this ABI family and version.
 /// Registry resolution, artifact validation and binary loading share this rule.
 pub fn supported_plugin_abi(family: &str, abi_version: &str) -> bool {
-    family == COMPUTATION_ABI_FAMILY
-        && drasi_computation_plugin_abi::accepts_abi_version(abi_version)
+    family == COMPUTATION_ABI_FAMILY && drasi_plugin_abi::accepts_abi_version(abi_version)
 }
 
 /// Configuration for the plugin loader.
@@ -47,7 +46,7 @@ pub struct PluginLoaderConfig {
     /// For the common "discover every plugin" case, use
     /// [`default_plugin_file_patterns`] (or the [`DEFAULT_PLUGIN_FILE_PATTERNS`]
     /// constant). Supply a narrower list only to deliberately load a subset,
-    /// e.g. `vec!["libdrasi_computation_source_*".to_string()]`.
+    /// e.g. `vec!["libdrasi_source_*".to_string()]`.
     pub file_patterns: Vec<String>,
 }
 
@@ -347,7 +346,7 @@ pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
                     .as_ref()
                     .and_then(|build| build.core_version.clone())
                     .unwrap_or_default(),
-                target_triple: drasi_computation_plugin_sdk::metadata::TARGET.to_owned(),
+                target_triple: drasi_plugin_sdk::metadata::TARGET.to_owned(),
                 git_commit: build
                     .as_ref()
                     .map(|build| build.git_commit.clone())

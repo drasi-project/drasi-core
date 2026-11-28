@@ -11,7 +11,7 @@ use super::{
 use crate::keys::quote_identifier;
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     workers::{join_owned_worker_gracefully, spawn_owned_worker, WorkerCompletion},
     *,
 };

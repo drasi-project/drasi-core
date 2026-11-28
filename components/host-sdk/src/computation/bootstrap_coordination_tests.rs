@@ -3,11 +3,11 @@
 
 use super::*;
 use crate::computation::NativePlugin;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ConsumerProgressUpdates, ConsumerProgressView, SourceProgressUpdates, SourceProgressView,
 };
-use drasi_computation_plugin_sdk::{self as sdk, Factory};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::{self as sdk, Factory};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -127,10 +127,10 @@ impl sdk::Factory for SourceFactory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
         Ok(
-            drasi_computation_plugin_sdk::ComponentDescription::undeclared().with_coordination(
+            drasi_plugin_sdk::ComponentDescription::undeclared().with_coordination(
                 sdk::BootstrapCoordination {
                     protocol: protocol(),
                     required: true,
@@ -195,8 +195,8 @@ impl sdk::NativeComponent for LiveSource {
     }
     async fn start(
         &mut self,
-        _ctx: &mut drasi_computation_plugin_sdk::lifecycle::StartContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             if self.lifecycle.block_start.load(Ordering::SeqCst) {
                 self.lifecycle.release_start.notified().await;
@@ -212,8 +212,8 @@ impl sdk::NativeComponent for LiveSource {
     }
     async fn stop(
         &mut self,
-        _ctx: &drasi_computation_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &drasi_plugin_sdk::lifecycle::StopContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             if self.lifecycle.block_stop.load(Ordering::SeqCst) {
                 self.lifecycle.release_stop.notified().await;
@@ -229,26 +229,26 @@ impl sdk::NativeComponent for LiveSource {
     }
     async fn initialize(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn pause(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::PauseContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn resume(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn dispose(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
 }
@@ -343,16 +343,14 @@ impl sdk::DurableBootstrapProvider for Provider {
     }
     async fn prepare(
         &self,
-        _: Option<&dyn drasi_computation_contracts::BootstrapState>,
-    ) -> anyhow::Result<drasi_computation_contracts::BootstrapPreparation> {
-        Ok(drasi_computation_contracts::BootstrapPreparation::Ready)
+        _: Option<&dyn drasi_contracts::BootstrapState>,
+    ) -> anyhow::Result<drasi_contracts::BootstrapPreparation> {
+        Ok(drasi_contracts::BootstrapPreparation::Ready)
     }
     fn has_pending_snapshot(&self) -> anyhow::Result<bool> {
         Ok(false)
     }
-    async fn complete_snapshot(
-        &self,
-    ) -> anyhow::Result<Vec<drasi_computation_contracts::BootstrapWatermark>> {
+    async fn complete_snapshot(&self) -> anyhow::Result<Vec<drasi_contracts::BootstrapWatermark>> {
         Ok(Vec::new())
     }
     fn completion_state(&self) -> anyhow::Result<Option<bytes::Bytes>> {
@@ -371,7 +369,7 @@ impl sdk::DurableBootstrapProvider for Provider {
     }
     async fn snapshot(
         &self,
-        _: Option<&dyn drasi_computation_contracts::BootstrapState>,
+        _: Option<&dyn drasi_contracts::BootstrapState>,
     ) -> anyhow::Result<ComputationBootstrapSnapshot> {
         self.0.snapshot()?;
         Ok(ComputationBootstrapSnapshot {
@@ -599,7 +597,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
                 json!({}),
                 Some(scope(0)),
                 Some(query.clone()),
-                drasi_computation_plugin_sdk::BootstrapSession::default(),
+                drasi_plugin_sdk::BootstrapSession::default(),
             )
             .is_err());
         assert!(paired_factory

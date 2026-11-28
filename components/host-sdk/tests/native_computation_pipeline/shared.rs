@@ -434,7 +434,7 @@ async fn consumer_state(
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_consumers_resume_partial_fanout_with_shared_and_separate_journals() -> Result<()> {
-    use drasi_computation_plugin_sdk::{ConsumerMode, Scope};
+    use drasi_plugin_sdk::{ConsumerMode, Scope};
     let producer = plugin()?;
     let consumer = consumer_plugin()?;
     for shared in [false, true] {

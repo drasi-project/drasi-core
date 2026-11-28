@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk::Scope;
 use drasi_host_sdk::computation::NativeBootstrapProxy;
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk::Scope;
 use futures_util::{StreamExt, TryStreamExt};
 use std::{collections::BTreeMap, net::TcpListener};
 
@@ -36,9 +36,9 @@ fn configuration(path: &Path) -> Value {
 }
 
 /// What connecting the snapshot to the source's bootstrap input supplies.
-fn session() -> drasi_computation_plugin_sdk::BootstrapSession {
-    drasi_computation_plugin_sdk::BootstrapSession::new(
-        Some(drasi_computation_plugin_sdk::ServedSource {
+fn session() -> drasi_plugin_sdk::BootstrapSession {
+    drasi_plugin_sdk::BootstrapSession::new(
+        Some(drasi_plugin_sdk::ServedSource {
             source: id("source"),
             stream: StreamId::try_new("source/out").expect("stream"),
         }),
@@ -226,10 +226,10 @@ async fn sqlite_bootstrap_binary_preserves_errors_cancellation_and_stream_genera
 /// with the instance.
 fn source_factories() -> Result<(FactoryRegistry, Arc<dyn ComponentFactory>)> {
     let mut factories = FactoryRegistry::standard();
-    NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+    NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
         .register_factories(&mut factories)?;
     let factory = factories
-        .get_by_name(drasi_computation_source_sqlite::SQLITE_CHANGES, Some("1"))?
+        .get_by_name(drasi_source_sqlite::SQLITE_CHANGES, Some("1"))?
         .clone();
     Ok((factories, factory))
 }

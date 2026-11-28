@@ -248,8 +248,8 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
 }
 
 async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()> {
-    use drasi_computation_plugin_sdk::Scope;
     use drasi_core::interface::FailureMode;
+    use drasi_plugin_sdk::Scope;
 
     let plugin = shared::consumer_plugin()?;
     let factory = plugin

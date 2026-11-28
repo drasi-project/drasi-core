@@ -14,13 +14,13 @@
 
 pub use crate::component_events::*;
 
-pub use drasi_computation_contracts::exchange::{
+pub use drasi_contracts::exchange::{
     ControlOperation, SourceControl, SourceEvent, SourceEventParts, SourceEventWrapper,
 };
 
 pub use crate::query_results::QuerySubscriptionResponse;
 
-pub use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
+pub use drasi_contracts::exchange::{QueryResult, ResultDiff};
 
 #[cfg(test)]
 mod tests {

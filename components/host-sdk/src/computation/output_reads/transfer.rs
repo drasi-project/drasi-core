@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_plugin_sdk::output_reads::{
+use drasi_plugin_sdk::output_reads::{
     WireReadMetadata, WireReadPage, WireReplayMetadata, WireSnapshotMetadata,
 };
 #[cfg(test)]

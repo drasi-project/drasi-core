@@ -239,7 +239,7 @@ async fn query(path: &Path) -> Result<Query> {
 async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
     let provider = lib_integration_tests::rocksdb_indexes(path);
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
         .factories()
@@ -259,7 +259,7 @@ async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
             // AutoReset rebuilds from the bound bootstrap provider.
             "bootstrap": options.recovery == QueryRecoveryPolicy::AutoReset,
         }),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: "query-graph".into(),
             graph_id: "query-graph".into(),
             generation: 1,

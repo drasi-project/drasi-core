@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::Result;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentId, ConsumerProgressSnapshot, ConsumerProgressUpdates, ConsumerProgressView,
     SourceProgressKey, SourceProgressSnapshot, SourceProgressUpdates, SourceProgressView,
 };
@@ -92,7 +92,7 @@ impl Updates {
 /// snapshot, advancing `sequence` past the owner's last transport sequence.
 pub async fn prepare_single(
     reader: SourceProgressView,
-    stream: &drasi_computation_contracts::StreamId,
+    stream: &drasi_contracts::StreamId,
     sequence: &std::sync::atomic::AtomicU64,
 ) -> Result<(Reader, Observed)> {
     // The factory declares that this progress must be durable; the graph
@@ -115,7 +115,7 @@ pub async fn prepare_single(
 pub async fn prepare_group(
     reader: ConsumerProgressView,
     members: Option<&[ComponentId]>,
-    stream: &drasi_computation_contracts::StreamId,
+    stream: &drasi_contracts::StreamId,
     sequence: &std::sync::atomic::AtomicU64,
 ) -> Result<(Reader, Observed)> {
     let snapshot = reader.wait_ready().await?;

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::{QueryRecoveryHead, QueryRecoveryReader, QueryRecoveryView};
+use drasi_contracts::{QueryRecoveryHead, QueryRecoveryReader, QueryRecoveryView};
 use drasi_core::{
     computation::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
     interface::{IndexError, StorageDurability},

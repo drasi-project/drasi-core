@@ -76,18 +76,17 @@ fn resource(name: &str) -> Result<ResourceId> {
 
 /// The `QueryConfig` authoring factory of the continuous query plugin.
 fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
-    NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?.query_factory()
+    NativePlugin::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
 }
 
 fn arithmetic_factory() -> Result<Arc<NativeFactory>> {
-    let plugin =
-        NativePlugin::from_definition(drasi_computation_transformer_arithmetic::plugin()?)?;
+    let plugin = NativePlugin::from_definition(drasi_transformer_arithmetic::plugin()?)?;
     plugin
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_transformer_arithmetic::ARITHMETIC
+                == drasi_transformer_arithmetic::ARITHMETIC
         })
         .cloned()
         .context("demo arithmetic transformer factory")
@@ -224,9 +223,9 @@ async fn run(
     let settings = config.settings()?;
     let source = config.source();
     let source_plugin = NativePlugin::from_definition(if source == "postgres" {
-        drasi_computation_source_postgres::plugin()?
+        drasi_source_postgres::plugin()?
     } else {
-        drasi_computation_source_http::plugin()?
+        drasi_source_http::plugin()?
     })?;
     let source_factory = source_plugin
         .factories()
@@ -234,7 +233,7 @@ async fn run(
         .find(|factory| {
             source == "http"
                 || factory.metadata().implementation.name.as_ref()
-                    == drasi_computation_source_postgres::POSTGRES_ROWS
+                    == drasi_source_postgres::POSTGRES_ROWS
         })
         .context("demo source factory")?
         .clone();

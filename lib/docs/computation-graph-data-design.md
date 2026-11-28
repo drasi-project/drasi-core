@@ -179,7 +179,7 @@ Sources: [port contracts][ports], [schemas and checked records][records].
 ## 3. Records, change sets and envelopes
 
 The source and sink exchange the same checked data structure. The envelope,
-schema and record types are defined in `drasi-computation-contracts` and
+schema and record types are defined in `drasi-contracts` and
 re-exported through `drasi_lib::computation::v1`.
 
 ### 3.1 The nested structure
@@ -1295,7 +1295,7 @@ and ordinary API presentation:
 | Recovery progress | `SourceCheckpoint`, `SourceProgressSnapshot`, `ConsumerCheckpoint`, `DeliveryProgress` | Distinct input, output and completed-consumer positions |
 
 Model types are in `drasi-core-types`; shared envelope types/codecs are in
-`drasi-computation-contracts`, re-exported through `drasi_lib::computation::v1`.
+`drasi-contracts`, re-exported through `drasi_lib::computation::v1`.
 Query execution, pipes and state ownership reside in DrasiLib and Core.
 
 The ordinary source/result adapters also use private typed-change intermediates.
@@ -2363,7 +2363,7 @@ maintained views in [section 6.1](#61-each-side-has-its-own-data-contract):
   configured processing failures remain errors.
 - `Future` changes pass through unmapped so scheduling is preserved.
 
-The [maintained view transformer](../../components/computation-plugins/transformers/view/README.md)
+The [maintained view transformer](../../components/transformers/view/README.md)
 retains full input images and actual output associations to retract filtered
 rows, delete one-to-many children and remove old mapped identities. It applies
 its declared stateless middleware to reconstructed complete images, not historical events. It is not
@@ -2487,7 +2487,7 @@ or plugin-authoring structure.
 |---|---|
 | Element identity, metadata, properties and mutations | [Element][elements], [ElementValue][element-values], [SourceChange][source-changes] |
 | Source/query exchange wrappers | [exchange.rs][exchange] |
-| Native graph notifications | [network wire](../../components/computation-plugins/common/network/src/wire.rs) |
+| Native graph notifications | [network wire](../../components/network-common/src/wire.rs) |
 | Schema, record images and ordered changes | [data.rs][records] |
 | Envelope metadata, derivation and context | [envelope.rs][envelopes] |
 | Standard payload codecs | [graph_codec.rs][graph-codec], [element_image.rs][element-image], [element_patch.rs][element-patch], [result_node.rs][result-node], [query_codec.rs][query-codec], [source_transaction.rs][source-transactions] |
@@ -2510,19 +2510,19 @@ or plugin-authoring structure.
 [elements]: ../../core-types/src/models/element.rs
 [element-values]: ../../core-types/src/models/element_value.rs
 [source-changes]: ../../core-types/src/models/source_change.rs
-[exchange]: ../../components/computation-contracts/src/exchange.rs
-[records]: ../../components/computation-contracts/src/data.rs
-[envelopes]: ../../components/computation-contracts/src/envelope.rs
-[graph-codec]: ../../components/computation-contracts/src/graph_codec.rs
-[query-codec]: ../../components/computation-contracts/src/query_codec.rs
-[element-image]: ../../components/computation-contracts/src/element_image.rs
-[element-patch]: ../../components/computation-contracts/src/element_patch.rs
-[result-node]: ../../components/computation-contracts/src/graph_codec/result_node.rs
+[exchange]: ../../components/contracts/src/exchange.rs
+[records]: ../../components/contracts/src/data.rs
+[envelopes]: ../../components/contracts/src/envelope.rs
+[graph-codec]: ../../components/contracts/src/graph_codec.rs
+[query-codec]: ../../components/contracts/src/query_codec.rs
+[element-image]: ../../components/contracts/src/element_image.rs
+[element-patch]: ../../components/contracts/src/element_patch.rs
+[result-node]: ../../components/contracts/src/graph_codec/result_node.rs
 [data-value]: ../../core-types/src/data_value.rs
-[source-transactions]: ../../components/computation-contracts/src/source_transaction.rs
-[json-codec]: ../../components/computation-contracts/src/codec.rs
-[binary-codec]: ../../components/computation-contracts/src/binary_codec.rs
-[ports]: ../../components/computation-contracts/src/ports.rs
+[source-transactions]: ../../components/contracts/src/source_transaction.rs
+[json-codec]: ../../components/contracts/src/codec.rs
+[binary-codec]: ../../components/contracts/src/binary_codec.rs
+[ports]: ../../components/contracts/src/ports.rs
 [component-dataflow]: ../src/computation/v1/component.rs
 [graph-routing]: ../src/computation/v1/graph.rs
 [pipes]: ../src/computation/v1/pipe.rs
@@ -2533,17 +2533,17 @@ or plugin-authoring structure.
 [retained-pipe]: ../src/computation/v1/retained_pipe.rs
 [qos]: ../src/computation/v1/qos_pipe.rs
 [admission]: ../src/computation/v1/qos_pipe/ingress.rs
-[admission-data]: ../../components/computation-contracts/src/admission_messages.rs
+[admission-data]: ../../components/contracts/src/admission_messages.rs
 [time-merge]: ../src/computation/v1/time_merge.rs
 [middleware]: ../src/computation/v1/middleware.rs
-[query]: ../../components/computation-plugins/transformers/query/src/indexed.rs
+[query]: ../../components/transformers/query/src/indexed.rs
 [query-adapter]: ../../core/src/computation/query_adapter.rs
 [evaluator]: ../../core/src/query/evaluator.rs
 [transaction-results]: ../../core/src/query/transaction_projection.rs
 [element-index]: ../../core-types/src/interface/element_index.rs
 [result-index]: ../../core-types/src/interface/result_index.rs
 [scheduling]: ../src/computation/v1/query_scheduling.rs
-[bootstrap-data]: ../../components/computation-contracts/src/bootstrap.rs
+[bootstrap-data]: ../../components/contracts/src/bootstrap.rs
 [query-bootstrap]: ../src/computation/v1/query_bootstrap.rs
 [query-recovery]: ../src/computation/v1/query_recovery.rs
 [query-state]: ../../components/query-common/src/query_state.rs
@@ -2556,13 +2556,13 @@ or plugin-authoring structure.
 [shared-storage]: ../src/computation/v1/shared_storage.rs
 [transaction-transformer]: ../src/computation/v1/transaction_transformer.rs
 [durability]: ../../core-types/src/interface/durability.rs
-[producer-progress]: ../../components/computation-contracts/src/producer_identity.rs
+[producer-progress]: ../../components/contracts/src/producer_identity.rs
 [input-progress]: ../src/computation/v1/producer_progress.rs
-[query-identity]: ../../components/computation-contracts/src/query_identity.rs
+[query-identity]: ../../components/contracts/src/query_identity.rs
 [source-progress]: ../src/computation/v1/source_progress.rs
-[position-policy]: ../../components/computation-contracts/src/input_position.rs
+[position-policy]: ../../components/contracts/src/input_position.rs
 [consumer-progress]: ../src/computation/v1/consumer_progress.rs
 [source-admission]: ../src/computation/v1/qos_pipe/ingress.rs
 [query-delivery]: ../src/computation/v1/query_delivery.rs
-[output-identity]: ../../components/computation-contracts/src/output_identity.rs
+[output-identity]: ../../components/contracts/src/output_identity.rs
 [delivery-runner]: ../src/computation/v1/delivery.rs

@@ -59,7 +59,7 @@ help:
 # Features to enable for clippy linting.
 # We avoid --all-features because bundled-jq triggers a flaky jq source build.
 # The jq feature (system libjq) covers the same Rust code.
-CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-computation-transformer-query/middleware-jq
+CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-transformer-query/middleware-jq
 
 clippy:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)"
@@ -72,17 +72,17 @@ clippy-fix:
 # Plugins are copied to target/debug/plugins/ to match xtask build-plugins layout.
 PLUGIN_TARGET_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 PLUGIN_OUT_DIR := $(PLUGIN_TARGET_DIR)/debug/plugins
-NATIVE_MYSQL_PACKAGES := drasi-computation-source-mysql \
-                        drasi-computation-bootstrap-mysql \
-                        drasi-computation-sink-storedproc-mysql
-NATIVE_MSSQL_PACKAGES := drasi-computation-source-mssql \
-                        drasi-computation-bootstrap-mssql \
-                        drasi-computation-sink-storedproc-mssql
-NATIVE_SQLITE_PACKAGES := drasi-computation-bootstrap-sqlite drasi-computation-source-sqlite
+NATIVE_MYSQL_PACKAGES := drasi-source-mysql \
+                        drasi-bootstrap-mysql \
+                        drasi-reaction-storedproc-mysql
+NATIVE_MSSQL_PACKAGES := drasi-source-mssql \
+                        drasi-bootstrap-mssql \
+                        drasi-reaction-storedproc-mssql
+NATIVE_SQLITE_PACKAGES := drasi-bootstrap-sqlite drasi-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
 
 test:
-	cargo test --locked -p drasi-core-types -p drasi-computation-contracts -p drasi-computation-plugin-abi -p drasi-computation-plugin-sdk --lib
+	cargo test --locked -p drasi-core-types -p drasi-contracts -p drasi-plugin-abi -p drasi-plugin-sdk --lib
 	$(MAKE) build-test-plugins
 	cargo test --locked --workspace --exclude drasi-host-sdk --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
@@ -121,13 +121,13 @@ check-native-dependencies:
 	python3 ci/check_native_dependencies.py
 
 build-native-context-fixtures:
-	cargo build -p drasi-computation-plugin-sdk --example execution_context_fixture --example execution_context_base_fixture --features otel-context --locked
+	cargo build -p drasi-plugin-sdk --example execution_context_fixture --example execution_context_base_fixture --features otel-context --locked
 
 test-native-context: build-native-context-fixtures
 	cargo test -p drasi-host-sdk --features otel-context --test native_execution_context --locked -- --test-threads=1
 
 build-native-telemetry-fixtures: build-native-context-fixtures
-	cargo build -p drasi-computation-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
+	cargo build -p drasi-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
 
 test-native-telemetry: build-native-telemetry-fixtures test-native-query-observability
 	cargo test -p drasi-host-sdk --features otel-context --test native_telemetry --test native_execution_context --test native_handled_branch_latency --locked -- --test-threads=1
@@ -171,7 +171,7 @@ test-native-mssql: build-test-plugins
 	cargo test --locked -p drasi-host-sdk --test native_mssql_components -- --include-ignored --test-threads=1
 
 test-native-network: build-test-plugins
-	cargo test --locked -p drasi-computation-network-common -p drasi-computation-sink-sse -p drasi-computation-source-otel
+	cargo test --locked -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel
 	cargo test --locked -p drasi-host-sdk --test native_network_loopback --test native_network_wire --test native_otel_loopback
 
 test-native-mysql: build-test-plugins

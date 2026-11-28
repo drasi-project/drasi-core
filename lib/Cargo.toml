@@ -39,7 +39,7 @@ default = []
 
 # Per-query clocks and awaited processing frontiers for managed-query tests.
 test-support = []
-otel-context = ["drasi-computation-contracts/otel-context"]
+otel-context = ["drasi-contracts/otel-context"]
 
 [lib]
 name = "drasi_lib"
@@ -59,7 +59,7 @@ name = "stockroom_native_persistent"
 
 [dependencies]
 drasi-core-types = { workspace = true }
-drasi-computation-contracts = { workspace = true }
+drasi-contracts = { workspace = true }
 drasi-query-common = { workspace = true }
 drasi-core = { workspace = true }
 drasi-query-ast.workspace = true
@@ -101,7 +101,7 @@ tempfile = "3.8"
 
 [dev-dependencies]
 drasi-functions-cypher.workspace = true
-drasi-computation-contracts = { workspace = true, features = ["test-support"] }
+drasi-contracts = { workspace = true, features = ["test-support"] }
 # Testing utilities
 mockall = "0.12"
 tokio-test = "0.4"
@@ -114,7 +114,7 @@ drasi-index-rocksdb = { path = "../components/indexes/rocksdb" }
 drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json", "promote", "relabel", "unwind"] }
 # Integration tests run queries through the query plugin, loaded statically.
 drasi-host-sdk = { workspace = true }
-drasi-computation-transformer-query = { path = "../components/computation-plugins/transformers/query" }
+drasi-transformer-query = { path = "../components/transformers/query" }
 
 # Additional testing dependencies
 ordered-float = "3.7"

@@ -12,7 +12,7 @@
 mod hooks;
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{InputBinding, OutputEndpoint};
+use drasi_contracts::{InputBinding, OutputEndpoint};
 use drasi_core::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
 use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
 use drasi_lib::computation::v1::*;
@@ -139,7 +139,7 @@ fn input(sequence: u64) -> Result<InputEnvelope> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn loaded_log_sink_default_output_reaches_the_host_logger() -> Result<()> {
-    let plugin = library("drasi-computation-sink-log")?;
+    let plugin = library("drasi-reaction-log")?;
     let mut sink = create(
         &plugin,
         json!({"outputs": {"items": {"component": SOURCE_ID, "port": "out"}}}),
@@ -160,7 +160,7 @@ async fn loaded_log_sink_default_output_reaches_the_host_logger() -> Result<()> 
 
 #[tokio::test(flavor = "current_thread")]
 async fn loaded_profiler_reports_reach_the_host_logger() -> Result<()> {
-    let plugin = library("drasi-computation-sink-profiler")?;
+    let plugin = library("drasi-reaction-profiler")?;
     let mut sink = create(&plugin, json!({"reportIntervalSecs": 1}))?;
     sink.initialize(&hooks::initialize_ctx()).await?;
     sink.start(&hooks::start_ctx()).await?;

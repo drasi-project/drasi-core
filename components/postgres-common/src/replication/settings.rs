@@ -264,7 +264,7 @@ impl PostgresTransactionConfig {
     /// Binds a managed configuration to its owner. Required before any
     /// connection for `managed` ownership; a no-op for `external`.
     pub fn resolve(&mut self, graph: &str, source: &ComponentId) -> Result<()> {
-        drasi_computation_contracts::validate_identifier("graph", graph)?;
+        drasi_contracts::validate_identifier("graph", graph)?;
         if self.slot_ownership == SlotOwnership::Managed {
             self.runtime.identity = Some(SlotIdentity::derive(graph, source));
         }

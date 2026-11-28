@@ -22,7 +22,7 @@
 //! These contexts are DrasiLib's own; the native host proxy translates them
 //! into native plugin operations.
 
-pub use drasi_computation_contracts::lifecycle::{
+pub use drasi_contracts::lifecycle::{
     lifecycle_error_kind, nothing_to_do, unsupported, ApplyError, Assessment, CancellationToken,
     DisposeReason, LifecycleError, LifecycleErrorKind, LifecycleResult, OperationScope,
     StateIntent, StopMode, UpdateBoundary,

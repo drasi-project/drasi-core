@@ -2,11 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_plugin_sdk as sdk;
-use drasi_computation_plugin_sdk::{
-    query_telemetry::QueryTelemetry, query_transport::QueryBeginReply,
-};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk as sdk;
+use drasi_plugin_sdk::{query_telemetry::QueryTelemetry, query_transport::QueryBeginReply};
 use std::task::Poll;
 
 unsafe extern "C" fn unused(
@@ -32,7 +30,7 @@ fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
             reserved: 0,
             begin: Some(unused),
             begin_consumer: Some(unused),
-            with_scope: Some(drasi_computation_plugin_sdk::telemetry_bridge::with_scope),
+            with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_scope),
         },
         PluginTelemetryV4 {
             header: abi::Header::new::<PluginTelemetryV4>(),
@@ -40,7 +38,7 @@ fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
             capabilities: CONTEXT | QUERY_OBSERVATIONS,
             reserved: 0,
             supports_factory: Some(supports_factory),
-            with_scope: Some(drasi_computation_plugin_sdk::telemetry_bridge::with_query_scope),
+            with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_query_scope),
         },
     )
 }

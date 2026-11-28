@@ -12,7 +12,7 @@ readme = "README.md"
 default = []
 adaptive = ["dep:tokio"]
 reaction = [
-    "dep:drasi-computation-contracts", "dep:drasi-reaction-common", "dep:reqwest",
+    "dep:drasi-contracts", "dep:drasi-reaction-common", "dep:reqwest",
     "dep:handlebars-reaction", "dep:utoipa", "dep:tokio",
     "drasi-core-types/openapi",
 ]
@@ -29,7 +29,7 @@ webhook = [
 [dependencies]
 drasi-core-types = { workspace = true }
 drasi-mapping-common = { workspace = true, optional = true }
-drasi-computation-contracts = { workspace = true, optional = true }
+drasi-contracts = { workspace = true, optional = true }
 drasi-reaction-common = { workspace = true, optional = true }
 utoipa = { workspace = true, optional = true }
 anyhow = "1"

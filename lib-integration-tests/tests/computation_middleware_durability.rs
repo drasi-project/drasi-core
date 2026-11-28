@@ -118,7 +118,7 @@ async fn persistent_query_named(
     output_stream: StreamId,
 ) -> Result<Query> {
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
         .factories()
@@ -132,7 +132,7 @@ async fn persistent_query_named(
             "stream": output_stream.as_str(),
             "outboxCapacity": 8,
         }),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: "middleware-durability".into(),
             graph_id: "middleware-durability".into(),
             generation: 1,
@@ -206,7 +206,7 @@ async fn persistent_query_must_not_silently_accept_volatile_stateful_middleware(
     let directory = tempfile::tempdir()?;
     let mut middleware = MiddlewareTransformer::new(
         definition()?,
-        drasi_computation_transformer_query::default_middleware_registry(),
+        drasi_transformer_query::default_middleware_registry(),
     )?;
     middleware.start(&lifecycle_contexts::start()).await?;
     let mut query = persistent_query(directory.path()).await?;
@@ -235,7 +235,7 @@ async fn persistent_query_must_not_silently_accept_volatile_stateful_middleware(
         .await
     {
         Ok(view) => assert!(view.snapshot.rows.is_empty()),
-        Err(drasi_computation_contracts::OutputReadError::NotReady(_)) => {}
+        Err(drasi_contracts::OutputReadError::NotReady(_)) => {}
         Err(error) => return Err(error.into()),
     }
     middleware.stop(&lifecycle_contexts::stop()).await?;
@@ -245,7 +245,7 @@ async fn persistent_query_must_not_silently_accept_volatile_stateful_middleware(
 
 #[tokio::test]
 async fn durable_unwind_reconstruction_recovers_state_and_unconfirmed_delivery() -> Result<()> {
-    let registry = drasi_computation_transformer_query::default_middleware_registry();
+    let registry = drasi_transformer_query::default_middleware_registry();
     for raw_metadata in [false, true] {
         for delivered_before_restart in [false, true] {
             let directory = tempfile::tempdir()?;
@@ -320,7 +320,7 @@ async fn full_middleware_retention_preserves_input_for_retry_after_durable_confi
     let directory = tempfile::tempdir()?;
     let mut middleware = durable_middleware(
         &directory.path().join("middleware"),
-        drasi_computation_transformer_query::default_middleware_registry(),
+        drasi_transformer_query::default_middleware_registry(),
         1,
     )
     .await?;
@@ -357,7 +357,7 @@ async fn middleware_recovery_crash_worker() -> Result<()> {
     let raw_metadata = std::env::var("DRASI_MIDDLEWARE_CRASH_RAW")? == "true";
     let mut middleware = durable_middleware(
         &root.join("middleware"),
-        drasi_computation_transformer_query::default_middleware_registry(),
+        drasi_transformer_query::default_middleware_registry(),
         8,
     )
     .await?;

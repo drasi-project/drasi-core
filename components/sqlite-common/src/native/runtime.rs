@@ -10,8 +10,8 @@ use super::{
 };
 use anyhow::{Context, Result};
 #[cfg(feature = "rest")]
-use drasi_computation_contracts::workers::spawn_owned_worker;
-use drasi_computation_contracts::{
+use drasi_contracts::workers::spawn_owned_worker;
+use drasi_contracts::{
     lifecycle::{CancellationToken, StopMode},
     pause::PauseControl,
     workers::{
@@ -508,7 +508,7 @@ impl Drop for SqliteRuntime {
 mod tests {
     use super::*;
     use crate::native::SqliteOutput;
-    use drasi_computation_contracts::SourceTransactionLimits;
+    use drasi_contracts::SourceTransactionLimits;
     use std::num::{NonZeroU64, NonZeroUsize};
 
     #[tokio::test(flavor = "current_thread")]

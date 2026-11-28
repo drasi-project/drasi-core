@@ -53,9 +53,9 @@ fn endpoint(value: &str, port: &str) -> Endpoint {
 fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
     if !dynamic {
         return [
-            drasi_computation_source_mssql::plugin()?,
-            drasi_computation_bootstrap_mssql::plugin()?,
-            drasi_computation_sink_storedproc_mssql::plugin()?,
+            drasi_source_mssql::plugin()?,
+            drasi_bootstrap_mssql::plugin()?,
+            drasi_reaction_storedproc_mssql::plugin()?,
         ]
         .into_iter()
         .map(NativePlugin::from_definition)
@@ -70,16 +70,20 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
             .context("native library directory")?
             .join("plugins"),
     };
-    ["source_mssql", "bootstrap_mssql", "sink_storedproc_mssql"]
-        .into_iter()
-        .map(|name| {
-            computation::load(directory.join(format!(
-                "{}drasi_computation_{name}{}",
-                std::env::consts::DLL_PREFIX,
-                std::env::consts::DLL_SUFFIX
-            )))
-        })
-        .collect()
+    [
+        "source_mssql",
+        "bootstrap_mssql",
+        "reaction_storedproc_mssql",
+    ]
+    .into_iter()
+    .map(|name| {
+        computation::load(directory.join(format!(
+            "{}drasi_{name}{}",
+            std::env::consts::DLL_PREFIX,
+            std::env::consts::DLL_SUFFIX
+        )))
+    })
+    .collect()
 }
 
 /// Flat native sink settings for the fixture's application login, merged
@@ -110,7 +114,7 @@ fn bootstrap_provider(
     bootstrap: &computation::NativeBootstrapFactory,
     query: ComponentId,
     configuration: Value,
-    scope: drasi_computation_plugin_sdk::Scope,
+    scope: drasi_plugin_sdk::Scope,
     owner: Option<Arc<QuerySourceProgress>>,
 ) -> Result<Arc<computation::NativeBootstrapProxy>> {
     if !bootstrap.requires_source_bootstrap() {
@@ -119,8 +123,8 @@ fn bootstrap_provider(
             configuration,
             Some(scope),
             owner,
-            drasi_computation_plugin_sdk::BootstrapSession::new(
-                Some(drasi_computation_plugin_sdk::ServedSource {
+            drasi_plugin_sdk::BootstrapSession::new(
+                Some(drasi_plugin_sdk::ServedSource {
                     source: id("items"),
                     stream: stream("items"),
                 }),
@@ -135,8 +139,7 @@ fn bootstrap_provider(
         object.remove("labels");
         object.insert("stream".into(), json!(stream("items")));
     }
-    let plugin =
-        computation::NativePlugin::from_definition(drasi_computation_source_mssql::plugin()?)?;
+    let plugin = computation::NativePlugin::from_definition(drasi_source_mssql::plugin()?)?;
     let coordinator = plugin.factories()[0].create_source_bootstrap(
         id("items"),
         source,
@@ -218,7 +221,7 @@ async fn create_sink(
         .create_consumer_with_inputs(
             id,
             configuration,
-            drasi_computation_plugin_sdk::Scope {
+            drasi_plugin_sdk::Scope {
                 instance_id: "native-mssql".into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
@@ -286,7 +289,7 @@ fn query_plugin() -> Result<Arc<NativePlugin>> {
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+    let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -361,7 +364,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
             bootstrap_factory,
             id(name),
             provider_config(&db.settings(), json!({"labels":["Items"]})),
-            drasi_computation_plugin_sdk::Scope {
+            drasi_plugin_sdk::Scope {
                 instance_id: "native-mssql".into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
@@ -382,7 +385,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
                 "stream": stream(name), "outboxCapacity": 32,
                 "volatile": true, "bootstrap": true,
             }),
-            drasi_computation_plugin_sdk::Scope {
+            drasi_plugin_sdk::Scope {
                 instance_id: "native-mssql".into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,

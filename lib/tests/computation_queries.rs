@@ -1231,7 +1231,7 @@ impl Transformer for GraphRelay {
 }
 
 async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: bool) {
-    use drasi_computation_contracts::exchange::{SourceEvent, SourceEventWrapper};
+    use drasi_contracts::exchange::{SourceEvent, SourceEventWrapper};
 
     let stale_delete = SourceChange::Delete {
         metadata: ElementMetadata {
@@ -1478,7 +1478,7 @@ async fn scheduled_result_times_and_provenance() {
         QueryChangeCodec::metadata(&output[0])
             .expect("metadata")
             .input_origin,
-        Some(drasi_computation_contracts::QueryInputOrigin::Scheduled(
+        Some(drasi_contracts::QueryInputOrigin::Scheduled(
             ElementReference::new("people", "one")
         ))
     );

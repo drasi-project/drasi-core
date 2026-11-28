@@ -43,7 +43,7 @@ pub(super) fn connect(
 ) -> anyhow::Result<ComponentBatchBuilder> {
     for (package, implementation, name, id, configuration) in [
         (
-            "drasi_computation_source_http",
+            "drasi_source_http",
             "drasi.network/http-source",
             "inventory",
             component_id(758),
@@ -54,7 +54,7 @@ pub(super) fn connect(
             }),
         ),
         (
-            "drasi_computation_sink_sse",
+            "drasi_reaction_sse",
             "drasi.network/sse-sink",
             "notifications",
             component_id(765),
@@ -84,11 +84,7 @@ pub(super) async fn add_webhook(
     directory: &Path,
     url: &str,
 ) -> anyhow::Result<()> {
-    let factory = load_factory(
-        directory,
-        "drasi_computation_sink_http",
-        "drasi.network/http-sink",
-    )?;
+    let factory = load_factory(directory, "drasi_reaction_http", "drasi.network/http-sink")?;
     let query_id = core
         .component_by_name(&ComponentName::try_new("low-stock")?)?
         .id()

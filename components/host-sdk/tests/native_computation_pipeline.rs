@@ -64,11 +64,11 @@ fn workspace() -> PathBuf {
 }
 fn plugin_package(name: &str) -> &'static str {
     match name {
-        COUNTER => "drasi-computation-source-counter",
-        MIDDLEWARE => "drasi-computation-transformer-middleware",
-        CAPTURE => "drasi-computation-sink-capture",
-        ARITHMETIC => "drasi-computation-transformer-arithmetic",
-        "drasi.sqlite/file-bootstrap" => "drasi-computation-bootstrap-sqlite",
+        COUNTER => "drasi-source-counter",
+        MIDDLEWARE => "drasi-transformer-middleware",
+        CAPTURE => "drasi-reaction-capture",
+        ARITHMETIC => "drasi-transformer-arithmetic",
+        "drasi.sqlite/file-bootstrap" => "drasi-bootstrap-sqlite",
         _ => panic!("unknown test factory {name}"),
     }
 }
@@ -128,7 +128,7 @@ fn query_plugin() -> Arc<NativePlugin> {
     PLUGIN
         .get_or_init(|| {
             NativePlugin::from_definition(
-                drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+                drasi_transformer_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
         })
@@ -656,17 +656,14 @@ async fn loader_and_registry_execute_native_factories() -> Result<()> {
     assert_eq!(
         qualified_id,
         format!(
-            "computation:drasi-computation-source-counter@{}",
+            "computation:drasi-source-counter@{}",
             shared.metadata().plugin.version
         )
     );
     let summary = scan_plugin_metadata(&path).context("native metadata-only scan")?;
     assert_eq!(summary.plugin_id, qualified_id);
     assert_eq!(summary.abi_family, "computation");
-    assert_eq!(
-        summary.abi_version,
-        drasi_computation_plugin_abi::ABI_VERSION
-    );
+    assert_eq!(summary.abi_version, drasi_plugin_abi::ABI_VERSION);
     assert_eq!(summary.version, shared.metadata().plugin.version.as_ref());
 
     // Restrict discovery to the existing build artifact: copying a process-pinned
@@ -867,11 +864,11 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
     let plugin = plugin()?;
     assert_eq!(
         plugin[0].metadata().plugin.id.as_ref(),
-        "drasi-computation-source-counter"
+        "drasi-source-counter"
     );
     assert!(plugin
         .iter()
-        .all(|plugin| plugin.metadata().abi_version == drasi_computation_plugin_abi::ABI_VERSION));
+        .all(|plugin| plugin.metadata().abi_version == drasi_plugin_abi::ABI_VERSION));
     assert_eq!(plugin.len(), 4);
     assert!(plugin.iter().all(|plugin| !plugin.factories().is_empty()));
     let source = factory(&plugin, COUNTER)?;
@@ -992,7 +989,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
             .context("provenance")?
             .id
             .as_ref(),
-        "drasi-computation-source-counter"
+        "drasi-source-counter"
     );
     let mut bindings = TopologyBindings::default();
     for plugin in &plugin {

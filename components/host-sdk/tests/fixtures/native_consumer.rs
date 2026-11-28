@@ -4,9 +4,9 @@
 //! Test-only completion handlers; not production plugin registration.
 
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{self as sdk, Factory as _};
 use drasi_core::models::ElementValue;
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::{self as sdk, Factory as _};
 use std::sync::Mutex;
 
 pub struct Factory(pub sdk::ConsumerMode);
@@ -145,9 +145,9 @@ impl Handler {
                     // Permanent, so the graph stalls the consumer with the
                     // operation prefix committed instead of retrying in
                     // place; only a later activation delivers the input.
-                    Ok(_) => Err(drasi_computation_contracts::DeliveryFailure::permanent(
-                        anyhow::anyhow!("fixture one-shot second operation failure"),
-                    )
+                    Ok(_) => Err(drasi_contracts::DeliveryFailure::permanent(anyhow::anyhow!(
+                        "fixture one-shot second operation failure"
+                    ))
                     .into()),
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
                     Err(error) => Err(error.into()),
@@ -158,21 +158,17 @@ impl Handler {
                     std::fs::write(path, b"failed")?;
                 }
                 // The destination rejects this operation every time.
-                Err(
-                    drasi_computation_contracts::DeliveryFailure::permanent(anyhow::anyhow!(
-                        "fixture second operation failed"
-                    ))
-                    .into(),
-                )
+                Err(drasi_contracts::DeliveryFailure::permanent(anyhow::anyhow!(
+                    "fixture second operation failed"
+                ))
+                .into())
             }
             // The destination rejects this operation and the consumer
             // records the skip with its own progress.
-            "skip-second" if operation == 1 => Err(
-                drasi_computation_contracts::DeliveryFailure::skipped(anyhow::anyhow!(
-                    "fixture second operation skipped"
-                ))
-                .into(),
-            ),
+            "skip-second" if operation == 1 => Err(drasi_contracts::DeliveryFailure::skipped(
+                anyhow::anyhow!("fixture second operation skipped"),
+            )
+            .into()),
             "pending" => {
                 if let Some(path) = self.configuration["signal"].as_str() {
                     std::fs::write(path, b"entered")?;
@@ -194,8 +190,8 @@ impl sdk::NativeComponent for Handler {
     }
     async fn start(
         &mut self,
-        _ctx: &mut drasi_computation_plugin_sdk::lifecycle::StartContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             if let Some(path) = self.configuration["path"].as_str() {
                 let connection = rusqlite::Connection::open(path)?;
@@ -215,8 +211,8 @@ impl sdk::NativeComponent for Handler {
     }
     async fn stop(
         &mut self,
-        _ctx: &drasi_computation_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &drasi_plugin_sdk::lifecycle::StopContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             *self
                 .connection
@@ -229,26 +225,26 @@ impl sdk::NativeComponent for Handler {
     }
     async fn initialize(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn pause(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::PauseContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn resume(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn dispose(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
 }
@@ -263,7 +259,7 @@ impl std::error::Error for Retry {}
 
 #[async_trait]
 impl DeliveryHandler for Handler {
-    fn delivery_guarantee(&self) -> drasi_computation_contracts::DeliveryGuarantee {
+    fn delivery_guarantee(&self) -> drasi_contracts::DeliveryGuarantee {
         serde_json::from_value(self.configuration["deliveryGuarantee"].clone()).unwrap_or_default()
     }
     async fn handle(&mut self, item: DeliveryItem<'_>) -> anyhow::Result<()> {
@@ -286,7 +282,7 @@ impl DeliveryHandler for Handler {
         transaction.commit()?;
         self.attempts += 1;
         if self.mode() == "retry-once" && self.attempts == 1 {
-            return Err(drasi_computation_contracts::DeliveryFailure::transient(Retry).into());
+            return Err(drasi_contracts::DeliveryFailure::transient(Retry).into());
         }
         Ok(())
     }

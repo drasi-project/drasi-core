@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The continuous query plugin (`drasi-computation-transformer-query`),
+//! The continuous query plugin (`drasi-transformer-query`),
 //! loaded statically, for tests that run queries.
 
 #![allow(dead_code)]
@@ -21,7 +21,7 @@ fn plugin() -> &'static Arc<NativePlugin> {
     static PLUGIN: OnceLock<Arc<NativePlugin>> = OnceLock::new();
     PLUGIN.get_or_init(|| {
         NativePlugin::from_definition(
-            drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+            drasi_transformer_query::plugin().expect("query plugin definition"),
         )
         .expect("query plugin ABI")
     })

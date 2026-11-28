@@ -678,18 +678,18 @@ foundation coverage is not whole-system qualification.
 
 ## 9. Where the implementation lives
 
-Shared data definitions and codecs live in `drasi-computation-contracts`; runtime
+Shared data definitions and codecs live in `drasi-contracts`; runtime
 implementations remain in `drasi-lib`. The runtime re-exports the same data types
 through `drasi_lib::computation::v1`; plugins import the lightweight package directly.
 
 | Subject | Source |
 |---|---|
-| Schema/record/change validation; envelopes | [data.rs](../../components/computation-contracts/src/data.rs), [envelope.rs](../../components/computation-contracts/src/envelope.rs) |
-| Ports, requirements, capability checks | [ports.rs](../../components/computation-contracts/src/ports.rs) |
+| Schema/record/change validation; envelopes | [data.rs](../../components/contracts/src/data.rs), [envelope.rs](../../components/contracts/src/envelope.rs) |
+| Ports, requirements, capability checks | [ports.rs](../../components/contracts/src/ports.rs) |
 | Send/receive, receipts, acknowledgement contracts | [pipe.rs](../src/computation/v1/pipe.rs) |
 | Providers/control; bounded and broadcast | [bounded_pipe.rs](../src/computation/v1/bounded_pipe.rs), [broadcast_pipe.rs](../src/computation/v1/broadcast_pipe.rs) |
 | Ranked inputs and ordinary pipeline assembly | [ranked_pipe.rs](../src/computation/v1/ranked_pipe.rs), [pipeline.rs](../src/computation/v1/pipeline.rs) |
 | Single-consumer history and storage | [retained_pipe.rs](../src/computation/v1/retained_pipe.rs), [retained_store.rs](../src/computation/v1/retained_store.rs) |
 | Shared subscriber history | [qos_pipe.rs](../src/computation/v1/qos_pipe.rs) |
-| Storage/plugin encoding; standard data schemas | [codec.rs](../../components/computation-contracts/src/codec.rs), [binary_codec.rs](../../components/computation-contracts/src/binary_codec.rs), [graph_codec.rs](../../components/computation-contracts/src/graph_codec.rs), [query_codec.rs](../../components/computation-contracts/src/query_codec.rs) |
+| Storage/plugin encoding; standard data schemas | [codec.rs](../../components/contracts/src/codec.rs), [binary_codec.rs](../../components/contracts/src/binary_codec.rs), [graph_codec.rs](../../components/contracts/src/graph_codec.rs), [query_codec.rs](../../components/contracts/src/query_codec.rs) |
 | Graph checks, routing, and binding lifecycle | [graph.rs](../src/computation/v1/graph.rs), [controller.rs](../src/computation/v1/graph/controller.rs), [topology.rs](../src/computation/v1/graph/topology.rs) |

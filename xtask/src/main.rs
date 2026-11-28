@@ -62,7 +62,7 @@ struct DiscoveryResult {
     build_batches: Vec<Vec<String>>,
     target_directory: PathBuf,
     workspace_root: PathBuf,
-    /// `drasi-computation-plugin-sdk` package version; `None` when no plugin
+    /// `drasi-plugin-sdk` package version; `None` when no plugin
     /// is discovered.
     sdk_version: Option<String>,
     core_version: String,
@@ -211,7 +211,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
     let sdk_version = metadata
         .packages
         .iter()
-        .find(|p| p.name == "drasi-computation-plugin-sdk")
+        .find(|p| p.name == "drasi-plugin-sdk")
         .map(|p| p.version.clone());
     let core_version = metadata
         .packages
@@ -239,7 +239,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
         })
         .collect();
     if sdk_version.is_none() && !plugins.is_empty() {
-        eprintln!("Computation plugins require drasi-computation-plugin-sdk in the Cargo dependency graph");
+        eprintln!("Computation plugins require drasi-plugin-sdk in the Cargo dependency graph");
         std::process::exit(1);
     }
     let plugin_names: BTreeSet<_> = plugins
@@ -584,7 +584,7 @@ const COMPUTATION_ABI_FAMILY: &str = "computation";
 /// must carry exactly one plugin ABI marker with a valid semantic version; any
 /// other binary is an unsupported plugin ABI.
 fn plugin_binary_abi_version(binary: &[u8]) -> Result<&str, String> {
-    let version = drasi_computation_plugin_abi::read_abi_version_marker(binary)
+    let version = drasi_plugin_abi::read_abi_version_marker(binary)
         .map_err(|error| format!("unsupported plugin ABI: {error}"))?;
     semver::Version::parse(version)
         .map_err(|error| format!("invalid plugin ABI version {version:?}: {error}"))?;
@@ -1846,8 +1846,8 @@ mod tests {
             ("drasi-host-sdk", "native_storedproc_crash"),
             ("drasi-host-sdk", "native_postgres_http_bootstrap"),
             ("drasi-host-sdk", "native_paired_crash"),
-            ("drasi-computation-source-postgres", "native_transactions"),
-            ("drasi-computation-source-mysql", "native_live"),
+            ("drasi-source-postgres", "native_transactions"),
+            ("drasi-source-mysql", "native_live"),
             ("lib-integration-tests", "computation_garnet_recovery"),
         ] {
             assert!(
@@ -2581,14 +2581,14 @@ exit 2
 
     fn artifact_metadata() -> PluginArtifactMetadata {
         PluginArtifactMetadata {
-            name: "drasi-computation-source-counter".to_string(),
+            name: "drasi-source-counter".to_string(),
             kind: "counter".to_string(),
             plugin_type: "computation".to_string(),
             version: "0.1.0".to_string(),
             sdk_version: "0.11.3".to_string(),
             abi_family: COMPUTATION_ABI_FAMILY.to_string(),
             abi_version: "0.1.0".to_string(),
-            filename: Some("libdrasi_computation_source_counter.dylib".to_string()),
+            filename: Some("libdrasi_source_counter.dylib".to_string()),
             core_version: "0.5.10".to_string(),
             lib_version: "0.9.3".to_string(),
             target_triple: "aarch64-apple-darwin".to_string(),
@@ -2610,7 +2610,7 @@ exit 2
         assert_eq!(annotations["io.drasi.plugin.lib-version"], "0.9.3");
         assert_eq!(
             annotations["io.drasi.plugin.filename"],
-            "libdrasi_computation_source_counter.dylib"
+            "libdrasi_source_counter.dylib"
         );
         let json = serde_json::to_value(&metadata).expect("artifact metadata JSON");
         assert_eq!(json["sdk_version"], "0.11.3");
@@ -2659,8 +2659,8 @@ exit 2
         assert!(built_plugin_abi_version("0.1.0", b"binary without a marker").is_err());
         // The marker emitted by the plugin SDK is what this tool reads.
         assert_eq!(
-            plugin_binary_abi_version(&drasi_computation_plugin_abi::ABI_VERSION_MARKER),
-            Ok(drasi_computation_plugin_abi::ABI_VERSION)
+            plugin_binary_abi_version(&drasi_plugin_abi::ABI_VERSION_MARKER),
+            Ok(drasi_plugin_abi::ABI_VERSION)
         );
     }
 
@@ -2711,7 +2711,7 @@ exit 2
                     .expect("metadata object")
                     .remove("abi_version");
             }
-            let stem = "libdrasi_computation_source_counter";
+            let stem = "libdrasi_source_counter";
             fs::write(
                 dir.join(format!("{stem}.metadata.json")),
                 serde_json::to_vec(&json).expect("metadata bytes"),
@@ -2723,15 +2723,12 @@ exit 2
                     .expect("metadata object")
                     .remove("abi_version");
                 fs::write(
-                    dir.join("libdrasi_computation_source_undeclared.metadata.json"),
+                    dir.join("libdrasi_source_undeclared.metadata.json"),
                     serde_json::to_vec(&json).expect("undeclared metadata bytes"),
                 )
                 .expect("write undeclared metadata");
-                fs::write(
-                    dir.join("libdrasi_computation_source_undeclared.dylib"),
-                    binary,
-                )
-                .expect("write undeclared binary");
+                fs::write(dir.join("libdrasi_source_undeclared.dylib"), binary)
+                    .expect("write undeclared binary");
             }
             let valid = scenario.starts_with("valid");
             for dry_run in [false, true] {

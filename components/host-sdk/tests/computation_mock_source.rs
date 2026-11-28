@@ -10,22 +10,20 @@
 #![cfg(feature = "test-support")]
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::lifecycle::{
-    DisposeReason, LifecycleErrorKind, StateIntent, StopMode,
-};
-use drasi_computation_plugin_sdk::lifecycle::UpdateBoundary;
-use drasi_computation_plugin_sdk::testing::{contexts::scope, SourceConformance};
-use drasi_computation_plugin_sdk::{BootstrapSession, Scope, ServedSource};
+use drasi_contracts::lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode};
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_host_sdk::computation::{self, conformance::LoadedTarget, NativePlugin};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::lifecycle::UpdateBoundary;
+use drasi_plugin_sdk::testing::{contexts::scope, SourceConformance};
+use drasi_plugin_sdk::{BootstrapSession, Scope, ServedSource};
 use futures_util::TryStreamExt;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-const PACKAGE: &str = "drasi-computation-source-mock";
+const PACKAGE: &str = "drasi-source-mock";
 const MOCK: &str = "drasi.standard/mock";
 const MOCK_BOOTSTRAP: &str = "drasi.standard/mock-bootstrap";
 const SOURCE_ID: &str = "00000000-0000-4000-8000-0000000000d1";

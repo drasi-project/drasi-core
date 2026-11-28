@@ -683,7 +683,7 @@ impl ManagementResourceResolver for HostManagementResources {
                         &provider,
                         &dependencies,
                     )?;
-                    drasi_computation_plugin_sdk::CredentialRequest {
+                    drasi_plugin_sdk::CredentialRequest {
                         properties: context,
                     }
                     .validate()?;
@@ -1367,7 +1367,7 @@ mod tests {
     /// checkpoints durably.
     #[tokio::test(flavor = "current_thread")]
     async fn progress_recipes_create_distinct_owners_with_their_index_durability() -> Result<()> {
-        use drasi_computation_contracts::ResourceCapabilities;
+        use drasi_contracts::ResourceCapabilities;
         let resolver = HostManagementResources::new(
             &crate::PluginRegistry::new(),
             Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),

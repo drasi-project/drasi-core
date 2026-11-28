@@ -158,10 +158,7 @@ const SCOPED_CRATES: &[(&str, &str)] = &[
     ("drasi_lib", "lib"),
     ("drasi_core", "core"),
     ("drasi_core_types", "core-types"),
-    (
-        "drasi_computation_contracts",
-        "components/computation-contracts",
-    ),
+    ("drasi_contracts", "components/contracts"),
     ("drasi_query_common", "components/query-common"),
 ];
 
@@ -2021,11 +2018,11 @@ mod tests {
                     ("id", "ComponentId"),
                     (
                         "source_transactions",
-                        "Option < drasi_computation_contracts :: SourceTransactionLimits >",
+                        "Option < drasi_contracts :: SourceTransactionLimits >",
                     ),
                     ("bootstrap_provider", "Option < ComponentId >"),
                 ],
-                "Vec < drasi_computation_contracts :: QueryInputConfig >",
+                "Vec < drasi_contracts :: QueryInputConfig >",
             ),
         ] {
             let owner = &model.definitions[&format!("drasi_lib::{name}")];
@@ -2587,7 +2584,7 @@ mod tests {
             (
                 "drasi_lib::config::schema::ResolvedQueryConfig",
                 "inputs",
-                "drasi_computation_contracts::query_configuration::QueryInputConfig",
+                "drasi_contracts::query_configuration::QueryInputConfig",
                 "0..*",
             ),
             (
@@ -2656,7 +2653,7 @@ mod tests {
             report.warnings
         );
         for name in [
-            "drasi_computation_contracts::graph_codec::GraphControl",
+            "drasi_contracts::graph_codec::GraphControl",
             "drasi_lib::computation::v1::control::Endpoint",
             "drasi_lib::computation::v1::qos_pipe::Endpoint",
         ] {

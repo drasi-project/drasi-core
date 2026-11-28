@@ -12,9 +12,9 @@ anyhow = "1"
 async-trait = "0.1"
 drasi-core = { workspace = true }
 drasi-host-sdk = { path = "../host-sdk" }
-drasi-computation-bridge-common = { workspace = true }
-drasi-computation-source-bridge = { workspace = true }
-drasi-computation-sink-bridge = { workspace = true }
+drasi-bridge-common = { workspace = true }
+drasi-source-bridge = { workspace = true }
+drasi-reaction-bridge = { workspace = true }
 drasi-lib = { workspace = true }
 drasi-index-rocksdb = { workspace = true }
 drasi-config-store-redb = { workspace = true }
@@ -27,7 +27,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
-drasi-computation-plugin-sdk = { workspace = true }
+drasi-plugin-sdk = { workspace = true }
 tempfile = "3"
 
 [[example]]

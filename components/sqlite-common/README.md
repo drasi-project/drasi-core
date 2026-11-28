@@ -74,7 +74,7 @@ finish (native plugin) or rolls it back (host-linked source).
 the source opens, including snapshot connections. `journal::erase_owned` drops
 a source's own journal tables in one transaction, idempotently.
 
-The native features use `drasi-computation-contracts` and the caller's Tokio
+The native features use `drasi-contracts` and the caller's Tokio
 runtime. They do not create a Drasi graph or depend on `drasi-lib`, the query
 evaluator/parsers or a plugin SDK. Source/query resource identity, progress
 binding and lifecycle policy remain the responsibility of each host binding.

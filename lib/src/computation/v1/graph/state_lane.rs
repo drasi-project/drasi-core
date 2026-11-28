@@ -102,8 +102,8 @@ impl StateLane {
     pub(super) fn resolve(
         runtime: &ComputationGraph,
         edge: &EdgeSnapshot,
-        producer: &drasi_computation_contracts::ComponentDescription,
-        consumer: &drasi_computation_contracts::ComponentDescription,
+        producer: &drasi_contracts::ComponentDescription,
+        consumer: &drasi_contracts::ComponentDescription,
     ) -> GraphResult<Option<Self>> {
         let graph = &runtime.snapshot;
         let requested = edge
@@ -138,7 +138,7 @@ impl StateLane {
                         "initial state for {}:{}",
                         edge.definition.to.component, edge.definition.to.port
                     ),
-                    source: drasi_computation_contracts::Incompatibility::SharedInputCutUnavailable,
+                    source: drasi_contracts::Incompatibility::SharedInputCutUnavailable,
                 });
             }
         }
@@ -154,7 +154,7 @@ impl StateLane {
         let target = &edge.definition.to;
         let relayed_seed = lane.as_ref().is_some_and(|lane| {
             producer.bootstrap_output(&lane.output.port).completion
-                == drasi_computation_contracts::BootstrapCompletionKind::Relayed
+                == drasi_contracts::BootstrapCompletionKind::Relayed
                 && Self::has_seed(graph, &source.component)
         });
         if !relayed_seed && has_cut_reader(runtime, source) {
@@ -173,7 +173,7 @@ impl StateLane {
         }
         let missing_provider = lane.as_ref().is_some_and(|lane| {
             producer.bootstrap_output(&lane.output.port).completion
-                == drasi_computation_contracts::BootstrapCompletionKind::Relayed
+                == drasi_contracts::BootstrapCompletionKind::Relayed
                 && !Self::has_seed(graph, &lane.output.component)
         });
         if missing_provider || (requested == Some(true) && lane.is_none()) {
@@ -187,7 +187,7 @@ impl StateLane {
                     edge.definition.from.component,
                     edge.definition.from.port
                 ),
-                source: drasi_computation_contracts::Incompatibility::InitialStateUnavailable,
+                source: drasi_contracts::Incompatibility::InitialStateUnavailable,
             });
         }
         if let (Some(lane), StateTransfer::TemporaryFile { max_file_bytes }) =
@@ -208,7 +208,7 @@ impl StateLane {
                         "no executable schema for file transfer from {}:{}",
                         source.component, source.port
                     ),
-                    source: drasi_computation_contracts::Incompatibility::StateTransferUnavailable,
+                    source: drasi_contracts::Incompatibility::StateTransferUnavailable,
                 })?;
             lane.file = Some((max_file_bytes, schema));
         }

@@ -494,7 +494,7 @@ async fn ordinary_native_queries_transfer_large_results_and_retained_history() -
         tokio::try_join!(send, consume)?;
         let rows = core.get_query_results_by_name(&component_name()?).await?;
         assert_eq!(rows.len(), BATCHES * ROWS_PER_BATCH);
-        assert!(rows.len() > drasi_computation_plugin_abi::output_reads::MAX_SNAPSHOT_RECORDS);
+        assert!(rows.len() > drasi_plugin_abi::output_reads::MAX_SNAPSHOT_RECORDS);
         let mut ids = std::collections::BTreeSet::new();
         let mut bytes = 0;
         for row in rows {
@@ -507,7 +507,7 @@ async fn ordinary_native_queries_transfer_large_results_and_retained_history() -
             ids.into_iter().collect::<Vec<_>>(),
             (0..u64::try_from(BATCHES * ROWS_PER_BATCH)?).collect::<Vec<_>>()
         );
-        assert!(bytes > drasi_computation_plugin_abi::output_reads::MAX_READ_BYTES);
+        assert!(bytes > drasi_plugin_abi::output_reads::MAX_READ_BYTES);
         let query = core
             .query_manager()
             .get_query_instance_by_name(&component_name()?)

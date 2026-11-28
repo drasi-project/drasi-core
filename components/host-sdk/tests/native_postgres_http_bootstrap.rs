@@ -67,7 +67,7 @@ async fn rows(results: &Arc<dyn SnapshotProvider>) -> Result<Vec<Value>> {
 
 /// The statically linked continuous query plugin's indexed query factory.
 fn query_factory() -> Result<Arc<computation::NativeFactory>> {
-    NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?
+    NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
@@ -267,10 +267,10 @@ impl EnvelopeSink for Output {
 fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
     if !dynamic {
         return [
-            drasi_computation_source_postgres::plugin()?,
-            drasi_computation_bootstrap_postgres::plugin()?,
-            drasi_computation_source_http::plugin()?,
-            drasi_computation_bootstrap_http::plugin()?,
+            drasi_source_postgres::plugin()?,
+            drasi_bootstrap_postgres::plugin()?,
+            drasi_source_http::plugin()?,
+            drasi_bootstrap_http::plugin()?,
         ]
         .into_iter()
         .map(NativePlugin::from_definition)
@@ -298,7 +298,7 @@ fn load_plugin(name: &str) -> Result<Arc<NativePlugin>> {
             .join("plugins"),
     };
     computation::load(directory.join(format!(
-        "{}drasi_computation_{name}{}",
+        "{}drasi_{name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
     )))
@@ -351,7 +351,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
             .await
     });
     let result = async {
-        let scope = drasi_computation_plugin_sdk::Scope {
+        let scope = drasi_plugin_sdk::Scope {
             instance_id: INSTANCE.into(), graph_id: ComponentBatch::GRAPH_ID.into(), generation: 1,
         };
         let pg_factory = native[1].bootstrap_factories().iter()
@@ -382,8 +382,8 @@ async fn exercise(dynamic: bool) -> Result<()> {
                         "id":"{{item.id}}","labels":["stock_prices"],
                         "properties":{"symbol":"{{item.symbol}}","price":"{{item.price}}"}}}]}}],
                     "maxRetries":0,"timeoutSeconds":20}
-            }), Some(scope), None, drasi_computation_plugin_sdk::BootstrapSession::new(
-                Some(drasi_computation_plugin_sdk::ServedSource {
+            }), Some(scope), None, drasi_plugin_sdk::BootstrapSession::new(
+                Some(drasi_plugin_sdk::ServedSource {
                     source: id("price-feed"),
                     stream: stream("price-feed"),
                 }),
@@ -629,14 +629,14 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         let plugin = if dynamic {
             load_plugin("bootstrap_postgres")?
         } else {
-            NativePlugin::from_definition(drasi_computation_bootstrap_postgres::plugin()?)?
+            NativePlugin::from_definition(drasi_bootstrap_postgres::plugin()?)?
         };
         let factory = plugin
             .bootstrap_factories()
             .iter()
             .find(|f| {
                 f.metadata().implementation.name.as_ref()
-                    == drasi_computation_bootstrap_postgres::POSTGRES_SNAPSHOT
+                    == drasi_bootstrap_postgres::POSTGRES_SNAPSHOT
             })
             .context("standalone PostgreSQL bootstrap")?
             .clone();

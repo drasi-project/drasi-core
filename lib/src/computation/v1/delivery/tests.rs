@@ -152,12 +152,10 @@ impl DeliveryHandler for Handler {
         let ordinal = item.operation.ordinal();
         self.attempts.push((ordinal, item.id.to_string()));
         if self.skip == Some(ordinal) {
-            return Err(
-                drasi_computation_contracts::DeliveryFailure::skipped(anyhow::anyhow!(
-                    "destination rejected the operation; skip recorded"
-                ))
-                .into(),
-            );
+            return Err(drasi_contracts::DeliveryFailure::skipped(anyhow::anyhow!(
+                "destination rejected the operation; skip recorded"
+            ))
+            .into());
         }
         if self.fail == Some(ordinal) {
             if self.fail_once {
@@ -197,8 +195,8 @@ async fn settled_skips_advance_the_ledger_once_and_report_a_permanent_failure() 
     };
     let error = delivery.deliver(&batch, &mut handler).await.unwrap_err();
     assert_eq!(
-        drasi_computation_contracts::delivery_failure_class(&error),
-        Some(drasi_computation_contracts::DeliveryFailureClass::Permanent)
+        drasi_contracts::delivery_failure_class(&error),
+        Some(drasi_contracts::DeliveryFailureClass::Permanent)
     );
     assert!(matches!(
         error
@@ -227,7 +225,7 @@ async fn settled_skips_advance_the_ledger_once_and_report_a_permanent_failure() 
 }
 
 fn query_output(generation: u64, sequence: u64) -> InputEnvelope {
-    use drasi_computation_contracts::{
+    use drasi_contracts::{
         QueryChangeCodec, QueryOutputMetadata, QueryRecoveryIdentity, ResultNodeProjector,
         SystemMetadata,
     };

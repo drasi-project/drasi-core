@@ -7,7 +7,7 @@
 //! Each operation of an input runs in its own MySQL transaction that commits
 //! the procedure effect together with the operation's destination cursor row,
 //! through the protocol shared by every stored-procedure sink
-//! (`drasi_computation_storedproc_common::driver`) over a [`MySqlSession`].
+//! (`drasi_storedproc_common::driver`) over a [`MySqlSession`].
 //! One activation-owned session carries every operation; a session that may
 //! still run an unfinished command is retired with the session KILL proof
 //! before any replacement runs.
@@ -22,13 +22,13 @@ use super::{
 };
 use crate::storedproc;
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{
+use drasi_contracts::{
     lifecycle::{CancellationToken, StopMode},
     ComponentDescriptor, ComponentId, DeliveryBatch, DeliveryGuarantee, DeliveryItem,
     DeliveryScope, EnvelopeCodec, GraphChangeBatch, GraphChangeCodec, InputBinding, InputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, SinkOutputs,
 };
-use drasi_computation_storedproc_common::{
+use drasi_storedproc_common::{
     driver::{Delivery, Session},
     OperationContext, Position,
 };
@@ -90,7 +90,7 @@ impl MySqlStoredProcSink {
         let outputs = SinkOutputs::from_inputs(inputs, &config.outputs)?;
         config.validate_outputs(&outputs)?;
         let commands = Commands::compile(&config)?;
-        let owner = drasi_computation_storedproc_common::owner(scope.graph(), id.as_str());
+        let owner = drasi_storedproc_common::owner(scope.graph(), id.as_str());
         let table = config.progress()?;
         log::debug!(
             "MySQL stored-procedure sink {id} owns cursor rows with owner {owner} in {}",
@@ -379,13 +379,11 @@ impl MySqlStoredProcSink {
         if item.position.epoch().is_some() && !self.delivery_guarantee().is_at_least_once() {
             // Internal invariant guard only: the graph refuses this pairing when
             // it binds the edge.
-            return Err(
-                drasi_computation_contracts::Incompatibility::ProducerIdentity {
-                    required: DeliveryGuarantee::ExactlyOnce,
-                    identity: drasi_computation_contracts::OutputIdentity::Volatile,
-                }
-                .into(),
-            );
+            return Err(drasi_contracts::Incompatibility::ProducerIdentity {
+                required: DeliveryGuarantee::ExactlyOnce,
+                identity: drasi_contracts::OutputIdentity::Volatile,
+            }
+            .into());
         }
         let position = Position::from_item(&item)?;
         let Self {
@@ -422,7 +420,7 @@ impl MySqlStoredProcSink {
     }
 
     /// Classifies a delivery error the way the protocol does.
-    pub fn classify(error: &anyhow::Error) -> drasi_computation_storedproc_common::ErrorClass {
+    pub fn classify(error: &anyhow::Error) -> drasi_storedproc_common::ErrorClass {
         MySqlSession::classify(error)
     }
 }
@@ -442,7 +440,7 @@ impl Drop for MySqlStoredProcSink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_contracts::{OutputEndpoint, StreamId};
+    use drasi_contracts::{OutputEndpoint, StreamId};
     use drasi_core_types::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     };
@@ -496,12 +494,11 @@ mod tests {
     }
 
     fn input(stream: &str) -> Result<InputEnvelope> {
-        let producer: drasi_computation_contracts::GraphProducerIdentity =
-            serde_json::from_value(json!({
-                "construction_scope": "instance", "graph_id": "graph",
-                "component_id": OUTPUT_COMPONENT_ID, "stream": stream,
-                "incarnation": "c218b0c6-8803-48df-aa4c-d5350f0e6453", "persistent": true
-            }))?;
+        let producer: drasi_contracts::GraphProducerIdentity = serde_json::from_value(json!({
+            "construction_scope": "instance", "graph_id": "graph",
+            "component_id": OUTPUT_COMPONENT_ID, "stream": stream,
+            "incarnation": "c218b0c6-8803-48df-aa4c-d5350f0e6453", "persistent": true
+        }))?;
         let mut envelope = GraphChangeCodec::encode_changes(
             &[
                 SourceChange::Insert {
@@ -519,7 +516,7 @@ mod tests {
             3,
             None,
         )?;
-        drasi_computation_contracts::GraphProducerProgress::annotate(&mut envelope, &producer, 3)?;
+        drasi_contracts::GraphProducerProgress::annotate(&mut envelope, &producer, 3)?;
         Ok(InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
@@ -581,7 +578,7 @@ mod tests {
             .all(Result::is_err));
         assert_eq!(
             sink.owner(),
-            drasi_computation_storedproc_common::owner("graph", SINK_ID)
+            drasi_storedproc_common::owner("graph", SINK_ID)
         );
         Ok(())
     }

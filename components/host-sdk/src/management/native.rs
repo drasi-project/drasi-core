@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::{ResourceCapabilities, ResourceDurability};
+use drasi_contracts::{ResourceCapabilities, ResourceDurability};
 
 /// Exact progress resources for one producer's required consumer boundary.
 #[derive(Debug, Clone, Serialize, Deserialize)]

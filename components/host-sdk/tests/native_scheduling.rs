@@ -18,7 +18,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::PhysicalClock;
+use drasi_contracts::PhysicalClock;
 use drasi_core::{
     computation::{
         ComputationIndexProvider, ComputationIndexes, ComputationResource, ComputationTransaction,
@@ -133,7 +133,7 @@ async fn create(
     let mut component = factory(loaded)?.create_component_with_processing_resource(
         component_id()?,
         json!({"delay_ms":1000, "fail_input":fail_input, "fail_due":fail_due}),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: GRAPH.into(),
             graph_id: GRAPH.into(),
             generation: 1,

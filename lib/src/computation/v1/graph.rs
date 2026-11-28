@@ -87,7 +87,7 @@ pub enum GraphError {
         phase: super::FailurePhase,
         context: String,
         #[source]
-        source: drasi_computation_contracts::Incompatibility,
+        source: drasi_contracts::Incompatibility,
     },
     #[error("component {component} validation failed: {source}")]
     Validation {
@@ -393,7 +393,7 @@ pub enum GraphState {
     CleanupRequired,
 }
 
-pub use drasi_computation_contracts::ComponentRole;
+pub use drasi_contracts::ComponentRole;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct Endpoint {
@@ -541,7 +541,7 @@ enum Component {
 impl Component {
     /// A constructed component's own declared description; `None` for a
     /// component that is not constructed yet.
-    pub(super) fn description(&self) -> Option<drasi_computation_contracts::ComponentDescription> {
+    pub(super) fn description(&self) -> Option<drasi_contracts::ComponentDescription> {
         match self {
             Self::Source(component) => Some(component.description()),
             Self::Transformer(component) => Some(component.description()),
@@ -2325,7 +2325,7 @@ impl ComputationGraph {
                 (
                     node.descriptor.id().clone(),
                     node.role,
-                    drasi_computation_contracts::ComponentSemanticKind::for_component(
+                    drasi_contracts::ComponentSemanticKind::for_component(
                         node.role,
                         &node.descriptor,
                     ),
@@ -3972,7 +3972,7 @@ fn validate_emissions(
 /// big-endian sequence bytes. Opaque caller IDs are also accepted; callers retain
 /// their uniqueness obligation. The runtime checks authoritative (stream, sequence)
 /// with bounded per-port state, not an unbounded global logical-ID deduplication set.
-pub use drasi_computation_contracts::emission_id;
+pub use drasi_contracts::emission_id;
 
 #[cfg(test)]
 mod work_budget_tests {

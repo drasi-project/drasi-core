@@ -3,7 +3,7 @@
 
 use super::*;
 use anyhow::Context;
-use drasi_computation_contracts::{SourceProgressKey, SourceProgressView};
+use drasi_contracts::{SourceProgressKey, SourceProgressView};
 use std::time::Duration;
 
 #[test]
@@ -348,14 +348,14 @@ async fn native_indexed_processing_bootstrap_state_uses_its_actual_atomic_owner(
     );
     assert!(state.write(Vec::new().into()).await.is_err());
     assert!(state
-        .write(vec![0; drasi_computation_contracts::MAX_BOOTSTRAP_STATE_BYTES + 1].into())
+        .write(vec![0; drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES + 1].into())
         .await
         .is_err());
     let service = unsafe { sdk::NativeProcessing::from_borrowed(&binding.table())? };
     service
         .run(|context| async move {
             let stored = context
-                .read_checkpoint(drasi_computation_contracts::BOOTSTRAP_STATE_CHECKPOINT)
+                .read_checkpoint(drasi_contracts::BOOTSTRAP_STATE_CHECKPOINT)
                 .await?
                 .expect("actual owner metadata");
             assert_eq!(stored.sequence, 1);
@@ -374,7 +374,7 @@ async fn native_indexed_processing_bootstrap_state_uses_its_actual_atomic_owner(
         .run(|context| async move {
             context
                 .stage_checkpoint(
-                    drasi_computation_contracts::BOOTSTRAP_STATE_CHECKPOINT,
+                    drasi_contracts::BOOTSTRAP_STATE_CHECKPOINT,
                     2,
                     Some(b"bad-version"),
                 )
@@ -635,8 +635,7 @@ async fn native_indexed_processing_progress_rejects_reserved_writes_and_oversize
                         .await
                         .is_err());
                 } else {
-                    let position =
-                        vec![0; drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES + 1];
+                    let position = vec![0; drasi_contracts::MAX_SOURCE_POSITION_BYTES + 1];
                     assert!(context
                         .stage_input_checkpoint(
                             &StreamId::try_new("source/out")?,

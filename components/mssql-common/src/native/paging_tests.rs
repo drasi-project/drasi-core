@@ -10,7 +10,7 @@ use crate::native::{
     StartPosition,
 };
 use chrono::{FixedOffset, TimeZone};
-use drasi_computation_contracts::{source_failure, SourceFailure};
+use drasi_contracts::{source_failure, SourceFailure};
 use drasi_core_types::models::{Element, ElementValue, SourceChange};
 
 fn settings(rows: usize) -> NativeSettings {

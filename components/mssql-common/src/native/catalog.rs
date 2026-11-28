@@ -359,7 +359,7 @@ pub async fn describe_schema(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use drasi_computation_contracts::source_failure;
+    use drasi_contracts::source_failure;
 
     pub(crate) fn raw(name: &str, type_name: &str) -> RawColumn {
         RawColumn {
@@ -456,7 +456,7 @@ pub(crate) mod tests {
             build_table(&settings(), &capture("Items", 7, "c"), keyless.clone()).unwrap_err();
         assert!(matches!(
             source_failure(&error),
-            Some(drasi_computation_contracts::SourceFailure::Unsupported(_))
+            Some(drasi_contracts::SourceFailure::Unsupported(_))
         ));
         let mut explicit = settings();
         explicit.table_keys = vec![super::super::settings::TableKey {
@@ -493,7 +493,7 @@ pub(crate) mod tests {
         let error = select_captures(&explicit, &doubled).unwrap_err();
         assert!(matches!(
             source_failure(&error),
-            Some(drasi_computation_contracts::SourceFailure::SchemaChanged(_))
+            Some(drasi_contracts::SourceFailure::SchemaChanged(_))
         ));
         let mut doubled_other = captures.clone();
         doubled_other.push(capture("Other", 9, "dbo_Other_v2"));

@@ -4,11 +4,11 @@
 use super::proxy::{native_operation_cause, RemoteComponent};
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_computation_plugin_abi::{self as abi, source_schema::*};
-use drasi_computation_plugin_sdk::transport::{
+use drasi_lib::computation::v1::{decode_bounded_messagepack, ComponentRole, SourceSchemaReader};
+use drasi_plugin_abi::{self as abi, source_schema::*};
+use drasi_plugin_sdk::transport::{
     take_reply, take_status, Failure, OperationCancellation, OperationFuture,
 };
-use drasi_lib::computation::v1::{decode_bounded_messagepack, ComponentRole, SourceSchemaReader};
 use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::watch;
 

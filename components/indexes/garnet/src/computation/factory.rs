@@ -17,12 +17,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use drasi_computation_contracts::ImplementationIdentity;
-use drasi_computation_plugin_sdk::{
+use drasi_contracts::ImplementationIdentity;
+use drasi_core::{computation::ComputationIndexProvider, interface::StorageDurability};
+use drasi_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, IndexProviderFactory, IndexProviderRequest,
     PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
 };
-use drasi_core::{computation::ComputationIndexProvider, interface::StorageDurability};
 use serde_json::Value;
 
 use super::GarnetComputationProvider;
@@ -126,7 +126,7 @@ impl IndexProviderFactory for GarnetIndexFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::{ProviderCreateRequest, ProviderScope};
+    use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope};
     use serde_json::json;
 
     fn request(configuration: Value) -> IndexProviderRequest {

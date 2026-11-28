@@ -30,7 +30,7 @@ async fn main() -> anyhow::Result<()> {
     const INSTANCE: &str = "native-runtime-example";
     // The continuous query plugin, loaded statically.
     let query_factory = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?
     .query_factory()?;
     let drasi = DrasiLib::builder()

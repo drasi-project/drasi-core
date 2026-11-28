@@ -140,7 +140,7 @@ impl InputProgress {
             .with_transport(input);
         anyhow::ensure!(
             progress.position.as_ref().is_none_or(|position| {
-                position.len() <= drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES
+                position.len() <= drasi_contracts::MAX_SOURCE_POSITION_BYTES
             }),
             "volatile input position exceeds the source cursor limit"
         );

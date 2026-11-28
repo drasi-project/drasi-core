@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     QueryOutputObservation, QueryOutputView, QueryRecoveryHead, QueryRecoveryReader,
     QueryRecoveryView, QueryViewProvider,
 };
-use drasi_computation_plugin_sdk::output_reads::WireQueryObservation;
+use drasi_plugin_sdk::output_reads::WireQueryObservation;
 
 impl NativeQueryProvider {
     pub(super) fn require_recovery(&self) -> Result<(), OutputReadError> {

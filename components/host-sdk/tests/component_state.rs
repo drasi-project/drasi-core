@@ -11,11 +11,11 @@ mod hooks;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{self as sdk};
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_host_sdk::computation::{NativeComponentProxy, NativePlugin, NativeServices};
 use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::{self as sdk};
 use std::{
     path::Path,
     sync::{Arc, Mutex},

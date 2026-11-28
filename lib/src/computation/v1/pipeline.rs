@@ -189,14 +189,8 @@ impl ComputationPipelineBuilder {
     ) -> DesiredRelationship {
         DesiredRelationship {
             definition: EdgeDefinition::new(
-                endpoint(
-                    provider.clone(),
-                    drasi_computation_contracts::BOOTSTRAP_OUTPUT_PORT,
-                ),
-                endpoint(
-                    query.clone(),
-                    drasi_computation_contracts::BOOTSTRAP_INPUT_PORT,
-                ),
+                endpoint(provider.clone(), drasi_contracts::BOOTSTRAP_OUTPUT_PORT),
+                endpoint(query.clone(), drasi_contracts::BOOTSTRAP_INPUT_PORT),
             ),
             policy: RelationshipPolicy {
                 activation: ActivationCoupling::RequiresRunning,
@@ -675,9 +669,9 @@ impl ComputationPipelineBuilder {
                 ));
             }
             let accepts_bootstrap = descriptor.ports().iter().any(|port| {
-                port.kind() == drasi_computation_contracts::PortKind::Bootstrap
+                port.kind() == drasi_contracts::PortKind::Bootstrap
                     && port.direction() == PortDirection::Input
-                    && port.id().as_str() == drasi_computation_contracts::BOOTSTRAP_INPUT_PORT
+                    && port.id().as_str() == drasi_contracts::BOOTSTRAP_INPUT_PORT
             });
             let local = config
                 .bootstrap_provider

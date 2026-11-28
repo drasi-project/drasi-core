@@ -600,7 +600,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-computation-contracts"
+name = "drasi-contracts"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -629,138 +629,6 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "uuid",
-]
-
-[[package]]
-name = "drasi-computation-network-common"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-http-common",
- "futures-util",
- "hyper",
- "hyper-util",
- "log",
- "rustls",
- "rustls-pemfile",
- "serde",
- "serde_json",
- "subtle",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "tower 0.4.13",
-]
-
-[[package]]
-name = "drasi-computation-plugin-abi"
-version = "0.11.3"
-
-[[package]]
-name = "drasi-computation-plugin-sdk"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "drasi-computation-contracts",
- "drasi-computation-plugin-abi",
- "drasi-core",
- "drasi-core-types",
- "futures-core",
- "futures-util",
- "imbl",
- "log",
- "metrics",
- "rmp-serde",
- "serde",
- "serde_bytes",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-core",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
-name = "drasi-computation-source-http"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "drasi-computation-contracts",
- "drasi-computation-network-common",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-http-common",
- "http-body-util",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "drasi-computation-source-postgres"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "drasi-postgres-common",
- "futures",
- "log",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "drasi-computation-transformer-arithmetic"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core-types",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "drasi-computation-transformer-query"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
- "drasi-core",
- "drasi-middleware",
- "drasi-query-common",
- "imbl",
- "log",
- "ordered-float",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -848,12 +716,12 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-abi",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
  "drasi-lib",
+ "drasi-plugin-abi",
+ "drasi-plugin-sdk",
  "drasi-query-common",
  "futures-util",
  "imbl",
@@ -908,7 +776,7 @@ dependencies = [
  "bincode",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
+ "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
  "drasi-query-ast",
@@ -967,6 +835,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-network-common"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-http-common",
+ "drasi-plugin-sdk",
+ "futures-util",
+ "hyper",
+ "hyper-util",
+ "log",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tower 0.4.13",
+]
+
+[[package]]
+name = "drasi-plugin-abi"
+version = "0.11.3"
+
+[[package]]
+name = "drasi-plugin-sdk"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-core-types",
+ "drasi-plugin-abi",
+ "futures-core",
+ "futures-util",
+ "imbl",
+ "log",
+ "metrics",
+ "rmp-serde",
+ "serde",
+ "serde_bytes",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-core",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "drasi-postgres-common"
 version = "0.1.2"
 dependencies = [
@@ -975,9 +901,9 @@ dependencies = [
  "byteorder",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
- "drasi-computation-plugin-sdk",
+ "drasi-contracts",
  "drasi-core-types",
+ "drasi-plugin-sdk",
  "hmac 0.12.1",
  "log",
  "md5",
@@ -1014,7 +940,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
- "drasi-computation-contracts",
+ "drasi-contracts",
  "drasi-core",
  "drasi-functions-cypher",
  "drasi-functions-gql",
@@ -1052,20 +978,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-source-http"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-http-common",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "drasi-source-postgres"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "drasi-postgres-common",
+ "futures",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "drasi-source-traces-example"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum",
- "drasi-computation-source-http",
- "drasi-computation-source-postgres",
- "drasi-computation-transformer-arithmetic",
- "drasi-computation-transformer-query",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-http-common",
  "drasi-lib",
+ "drasi-source-http",
+ "drasi-source-postgres",
+ "drasi-transformer-arithmetic",
+ "drasi-transformer-query",
  "metrics-exporter-prometheus",
  "opentelemetry 0.33.1",
  "opentelemetry-otlp",
@@ -1076,6 +1041,41 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "drasi-transformer-arithmetic"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-contracts",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "drasi-transformer-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-query-common",
+ "imbl",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

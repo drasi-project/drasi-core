@@ -363,9 +363,7 @@ async fn exercise(
 
 /// The continuous query plugin, loaded statically.
 fn query_plugin() -> Result<Arc<drasi_host_sdk::computation::NativePlugin>> {
-    drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
-    )
+    drasi_host_sdk::computation::NativePlugin::from_definition(drasi_transformer_query::plugin()?)
 }
 
 async fn ordinary(options: &Options) -> Result<Value> {

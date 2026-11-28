@@ -58,7 +58,7 @@ unsafe extern "C" fn malformed_info() -> *const abi::info::PluginInfoV1 {
 }
 unsafe extern "C" fn undeclared_info() -> *const abi::info::PluginInfoV1 {
     let mut implementation = ImplementationIdentity::try_new("test/undeclared", "1").unwrap();
-    implementation.plugin = Some(drasi_computation_contracts::PluginIdentity {
+    implementation.plugin = Some(drasi_contracts::PluginIdentity {
         id: "test/info".into(),
         version: "1".into(),
     });

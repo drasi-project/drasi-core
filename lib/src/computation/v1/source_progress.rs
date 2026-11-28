@@ -25,7 +25,7 @@ use tokio::sync::watch;
 
 const MAX_INPUT_POSITION_BINDINGS: usize = 4096;
 
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     SourceProgressKey, SourceProgressProvider, SourceProgressSnapshot, SourceProgressUpdates,
     SourceProgressView,
 };
@@ -444,7 +444,7 @@ impl QuerySourceProgress {
             anyhow::anyhow!("producer omitted its required input replay position")
         })?;
         anyhow::ensure!(
-            position.len() <= drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES,
+            position.len() <= drasi_contracts::MAX_SOURCE_POSITION_BYTES,
             "input replay position exceeds the source cursor limit"
         );
         let published;

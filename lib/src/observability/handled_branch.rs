@@ -6,7 +6,7 @@ use super::{
     HandledBranchKey, HandledBranchOutput, HandledBranchTracker, HandledBranchUnavailable,
     TelemetryError,
 };
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ChangeEnvelope, GraphProducerProgress, QueryChangeCodec, QueryRecoveryIdentity,
 };
 use metrics::Histogram;
@@ -146,7 +146,7 @@ impl GraphTelemetry {
             };
             if let Some(inherited) = context.handled_output() {
                 if self.scope().and_then(super::TelemetryScope::semantic_kind)
-                    != Some(drasi_computation_contracts::ComponentSemanticKind::Query)
+                    != Some(drasi_contracts::ComponentSemanticKind::Query)
                 {
                     anyhow::ensure!(
                         inherited == &output,

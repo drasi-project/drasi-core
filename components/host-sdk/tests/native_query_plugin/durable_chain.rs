@@ -299,17 +299,13 @@ impl Middle {
         match self {
             Self::Query => unreachable!("the query is created through its own factory"),
             Self::Middleware => (
-                "drasi_computation_transformer_middleware",
+                "drasi_transformer_middleware",
                 "drasi.standard/stateful-middleware",
                 relabel(),
             ),
-            Self::View => (
-                "drasi_computation_transformer_view",
-                "drasi.standard/view",
-                relabel(),
-            ),
+            Self::View => ("drasi_transformer_view", "drasi.standard/view", relabel()),
             Self::Geometry => (
-                "drasi_computation_transformer_geometry",
+                "drasi_transformer_geometry",
                 "drasi.standard/geometry",
                 intersect_total(),
             ),
@@ -461,7 +457,7 @@ async fn middle_rebuild_publishes_only_net_keyed_changes_even_when_the_differenc
                 PortId::try_new("out")?,
             ))?;
         let (initial, mut follow) = out
-            .snapshot_and_follow(drasi_computation_contracts::OutputFollowLimits {
+            .snapshot_and_follow(drasi_contracts::OutputFollowLimits {
                 max_envelopes: 1.try_into()?,
                 max_bytes: (1 << 20).try_into()?,
                 lifetime: Duration::from_secs(5),
@@ -561,7 +557,7 @@ async fn quiet_gap(input: BootstrapInput) -> Result<()> {
         let leaf_output = OutputEndpoint::new(leaf.id().clone(), PortId::try_new("out")?);
         let (initial, mut follow) = catalogue
             .resolve(&leaf_output)?
-            .snapshot_and_follow(drasi_computation_contracts::OutputFollowLimits {
+            .snapshot_and_follow(drasi_contracts::OutputFollowLimits {
                 max_envelopes: 1.try_into()?,
                 max_bytes: (1 << 20).try_into()?,
                 lifetime: Duration::from_secs(5),
@@ -667,7 +663,7 @@ async fn first_input(kind: Middle) -> Result<()> {
                 PortId::try_new("out")?,
             ))?;
         let (initial, mut follow) = leaf_output
-            .snapshot_and_follow(drasi_computation_contracts::OutputFollowLimits {
+            .snapshot_and_follow(drasi_contracts::OutputFollowLimits {
                 max_envelopes: 1.try_into()?,
                 max_bytes: (1 << 20).try_into()?,
                 lifetime: Duration::from_secs(5),
@@ -1199,7 +1195,7 @@ async fn stateful_in_the_middle(kind: Middle, input: BootstrapInput) -> Result<(
         };
         let (initial, mut follow) = catalogue
             .resolve(&leaf_output)?
-            .snapshot_and_follow(drasi_computation_contracts::OutputFollowLimits {
+            .snapshot_and_follow(drasi_contracts::OutputFollowLimits {
                 max_envelopes: 1.try_into()?,
                 max_bytes: (1 << 20).try_into()?,
                 lifetime: Duration::from_secs(10),

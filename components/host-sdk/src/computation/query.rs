@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{CreateRequest, Scope, UpdateRequest};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::{CreateRequest, Scope, UpdateRequest};
 
 use super::{NativeFactory, NativePlugin};
 
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn query_update_planning_uses_the_plugin_factory_and_keeps_host_settings() -> anyhow::Result<()>
     {
-        let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+        let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let current = factory.specification_from_config(
             ComponentId::try_new("a6e2d3f0-21c4-4322-a751-9b76a553d83a")?,
@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn semantic_query_updates_distinguish_streaming_reset_and_bootstrap() -> anyhow::Result<()> {
-        let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+        let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let mut current = factory.specification_from_config(
             ComponentId::try_new("2bf52676-2c7d-4c33-aa78-a0765a72c020")?,
@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn raw_query_factory_directs_catalog_bindings_to_the_authoring_factory() -> anyhow::Result<()> {
-        let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+        let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
         let raw = plugin
             .factories()
             .iter()
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn registered_plugins_restore_native_query_authoring_recipes() -> anyhow::Result<()> {
-        let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+        let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
         let authoring = plugin.query_factory()?;
         let specification = authoring.specification_from_config(
             ComponentId::try_new("585170f0-3260-46db-afcd-fc33b43573b6")?,
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn query_selection_is_explicit_unambiguous_and_reuses_the_registered_factory(
     ) -> anyhow::Result<()> {
-        let plugin = NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?;
+        let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
         let first = plugin.query_factory()?;
         assert_eq!(
             first.descriptor().implementation.name.as_ref(),

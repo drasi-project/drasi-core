@@ -163,7 +163,7 @@ where
         if metadata.target() == PLUGIN_LOG_TARGET {
             return;
         }
-        let bound = drasi_computation_contracts::telemetry::ExecutionScope::current_component();
+        let bound = drasi_contracts::telemetry::ExecutionScope::current_component();
         let component_info = bound
             .as_ref()
             .and_then(|bound| {

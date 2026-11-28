@@ -503,7 +503,7 @@ impl MiddlewareTransformer {
 /// persistent producer progress in its (required durable) index provider;
 /// volatile middleware starts a new producer incarnation on every construction.
 fn middleware_description(
-    descriptor: &drasi_computation_contracts::ComponentDescriptor,
+    descriptor: &drasi_contracts::ComponentDescriptor,
     durable: bool,
 ) -> crate::computation::v1::ComponentDescription {
     use crate::computation::v1::{

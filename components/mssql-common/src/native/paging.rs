@@ -437,8 +437,8 @@ impl Poller {
 
 fn is_retention_move(error: &anyhow::Error) -> bool {
     matches!(
-        drasi_computation_contracts::source_failure(error),
-        Some(drasi_computation_contracts::SourceFailure::PositionUnavailable(_))
+        drasi_contracts::source_failure(error),
+        Some(drasi_contracts::SourceFailure::PositionUnavailable(_))
     )
 }
 

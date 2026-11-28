@@ -6,7 +6,7 @@
 //! stream `<component>/<port>`.
 
 use anyhow::Result;
-use drasi_computation_contracts::{ComponentId, InputBinding, OutputEndpoint, PortId, StreamId};
+use drasi_contracts::{ComponentId, InputBinding, OutputEndpoint, PortId, StreamId};
 use drasi_host_sdk::computation::{NativeComponentProxy, NativeFactory};
 use serde_json::Value;
 
@@ -66,14 +66,14 @@ pub async fn test_identity(
     configuration: Value,
 ) -> Result<std::sync::Arc<drasi_host_sdk::computation::IdentityResource>> {
     use drasi_host_sdk::computation::{IdentityResource, NativePlugin};
-    let plugin = NativePlugin::from_definition(drasi_computation_identity_test_fixture::plugin()?)?;
+    let plugin = NativePlugin::from_definition(drasi_identity_test_fixture::plugin()?)?;
     let factory = &plugin.provider_factories()[0];
     let provider = factory
-        .create(drasi_computation_plugin_sdk::ProviderCreateRequest {
+        .create(drasi_plugin_sdk::ProviderCreateRequest {
             implementation: factory.metadata().implementation.clone(),
             configuration_version: factory.metadata().configuration_version,
             configuration,
-            scope: drasi_computation_plugin_sdk::ProviderScope {
+            scope: drasi_plugin_sdk::ProviderScope {
                 instance: "test".into(),
                 graph: None,
                 resource: "identity".into(),

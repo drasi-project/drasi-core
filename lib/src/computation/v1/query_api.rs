@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{query_catalog::LocalQueryOutput, QueryChangeCodec, QueryResultsCatalog};
-use drasi_computation_contracts::{
+use drasi_contracts::{
     exchange::ResultDiff, ChangeEnvelope, ComponentId, OutputCursor, OutputReadError,
     QueryOutputObservation, QueryOutputView, QueryResultSnapshot, QueryViewProvider,
     ResultNodeProjector, StreamId, SystemMetadata,
@@ -58,9 +58,7 @@ impl QueryApi {
             .is_some())
     }
 
-    pub fn recovery_reader(
-        &self,
-    ) -> Option<Arc<dyn drasi_computation_contracts::QueryRecoveryReader>> {
+    pub fn recovery_reader(&self) -> Option<Arc<dyn drasi_contracts::QueryRecoveryReader>> {
         match self.output.as_ref() {
             QueryApiOutput::Local(output) => Some(Arc::new(output.results.clone())),
             QueryApiOutput::Native { reader, .. } => reader.clone().recovery_reader(),
@@ -240,7 +238,7 @@ impl QueryApi {
         progress: Option<Arc<super::QuerySourceProgress>>,
     ) -> anyhow::Result<Arc<Self>> {
         let description = reader.description();
-        drasi_computation_contracts::validate_identifier("query graph", &description.graph_id)?;
+        drasi_contracts::validate_identifier("query graph", &description.graph_id)?;
         description.execution.validate(None)?;
         anyhow::ensure!(
             progress.as_ref().is_none_or(|progress| {

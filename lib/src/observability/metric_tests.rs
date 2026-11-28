@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::{ComponentRole, ComponentSemanticKind};
+use drasi_contracts::{ComponentRole, ComponentSemanticKind};
 use drasi_core::computation::InMemoryComputationProvider;
 use std::{sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;

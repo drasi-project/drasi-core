@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{BinaryEnvelopeCodec, ChangeEnvelope, GraphProducerProgress};
+use drasi_contracts::{BinaryEnvelopeCodec, ChangeEnvelope, GraphProducerProgress};
 use drasi_core::computation::{
     ComputationIndexProvider, ComputationIndexes, ComputationTransaction,
 };

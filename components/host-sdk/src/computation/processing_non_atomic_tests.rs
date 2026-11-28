@@ -3,7 +3,7 @@
 
 use super::*;
 use anyhow::Context;
-use drasi_computation_contracts::{SourceProgressKey, SourceProgressView};
+use drasi_contracts::{SourceProgressKey, SourceProgressView};
 use drasi_query_common::{QueryPublicationCheckpoint, PENDING_QUERY_OUTPUT};
 
 #[tokio::test(flavor = "current_thread")]

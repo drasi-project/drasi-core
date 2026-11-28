@@ -49,7 +49,7 @@ deletes only the names in `removed_properties`; omitted properties stay unchange
   property deletes the children it selected, and a child item that loses fields
   removes them. A replacement or a changed label also cleans the previous children.
 
-The separate [stateful view transformer](../components/computation-plugins/transformers/view/README.md)
+The separate [stateful view transformer](../components/transformers/view/README.md)
 maintains a derived dataset, including retractions for filtered/removed outputs
 and changed keys. It reconstructs complete input images and reuses map/relabel
 processors while retaining actual output associations. It runs on the shared

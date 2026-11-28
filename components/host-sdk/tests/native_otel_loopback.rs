@@ -12,21 +12,21 @@
 mod hooks;
 
 use anyhow::{Context, Result};
-use drasi_computation_source_otel::proto::collector::metrics::v1::{
-    metrics_service_client::MetricsServiceClient, ExportMetricsServiceRequest,
-};
-use drasi_computation_source_otel::proto::collector::trace::v1::{
-    trace_service_client::TraceServiceClient, ExportTraceServiceRequest,
-};
-use drasi_computation_source_otel::proto::common::v1::{any_value, AnyValue, KeyValue};
-use drasi_computation_source_otel::proto::metrics::v1::{
-    metric, number_data_point, Gauge, Metric, NumberDataPoint, ResourceMetrics, ScopeMetrics,
-};
-use drasi_computation_source_otel::proto::resource::v1::Resource;
-use drasi_computation_source_otel::proto::trace::v1::{span, ResourceSpans, ScopeSpans, Span};
 use drasi_core::models::SourceChange;
 use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
 use drasi_lib::computation::v1::*;
+use drasi_source_otel::proto::collector::metrics::v1::{
+    metrics_service_client::MetricsServiceClient, ExportMetricsServiceRequest,
+};
+use drasi_source_otel::proto::collector::trace::v1::{
+    trace_service_client::TraceServiceClient, ExportTraceServiceRequest,
+};
+use drasi_source_otel::proto::common::v1::{any_value, AnyValue, KeyValue};
+use drasi_source_otel::proto::metrics::v1::{
+    metric, number_data_point, Gauge, Metric, NumberDataPoint, ResourceMetrics, ScopeMetrics,
+};
+use drasi_source_otel::proto::resource::v1::Resource;
+use drasi_source_otel::proto::trace::v1::{span, ResourceSpans, ScopeSpans, Span};
 use prost::Message;
 use serde_json::{json, Value};
 use std::{
@@ -37,7 +37,7 @@ use std::{
 
 const DEADLINE: Duration = Duration::from_secs(10);
 const OTEL_SOURCE: &str = "drasi.network/otel-source";
-const PACKAGE: &str = "drasi-computation-source-otel";
+const PACKAGE: &str = "drasi-source-otel";
 const SOURCE_ID: &str = "2f6c7a52-8d2e-5b0b-9a51-3c1e0f4b7d19";
 const TOKEN: &str = "0123456789abcdef-token";
 

@@ -146,7 +146,7 @@ type Query = drasi_host_sdk::computation::NativeComponentProxy;
 /// A volatile query from the continuous query plugin, driven directly.
 async fn producer(capacity: usize) -> Result<Query> {
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
         .factories()
@@ -161,7 +161,7 @@ async fn producer(capacity: usize) -> Result<Query> {
             "outboxCapacity": capacity,
             "volatile": true,
         }),
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: "consumer-contract".into(),
             graph_id: "consumer-contract".into(),
             generation: 1,
@@ -173,7 +173,7 @@ async fn producer(capacity: usize) -> Result<Query> {
     Ok(query)
 }
 
-fn results(query: &Query) -> Result<Arc<dyn drasi_computation_contracts::QueryRecoveryReader>> {
+fn results(query: &Query) -> Result<Arc<dyn drasi_contracts::QueryRecoveryReader>> {
     query
         .query_api()
         .context("query API")?

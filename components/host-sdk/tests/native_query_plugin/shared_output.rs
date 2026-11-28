@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 
 pub(super) async fn observation(
     query: &NativeComponentProxy,
-) -> Result<drasi_computation_contracts::QueryOutputObservation> {
+) -> Result<drasi_contracts::QueryOutputObservation> {
     query
         .output_readers()
         .ports()
@@ -286,7 +286,7 @@ async fn shared_query_definition_scopes_same_named_results_and_preserves_labels(
         assert_eq!(projection.projector().label(), "SelectedRow");
         assert_eq!(
             projection.projector().dataset(),
-            drasi_computation_contracts::output_identity::dataset_namespace(
+            drasi_contracts::output_identity::dataset_namespace(
                 instance,
                 "shared-graph",
                 &id,

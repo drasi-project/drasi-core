@@ -8,23 +8,21 @@ use axum::{
     http::{Method, Uri},
     routing::get,
 };
-use drasi_computation_plugin_sdk::Scope;
+use drasi_plugin_sdk::Scope;
 use futures_util::{StreamExt, TryStreamExt};
 
 pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<NativePlugin>> {
     if linked {
         return NativePlugin::from_definition(match kind {
-            HTTP_SOURCE => drasi_computation_source_http::plugin()?,
-            GRPC_SOURCE => drasi_computation_source_grpc::plugin()?,
-            HTTP_SINK => drasi_computation_sink_http::plugin()?,
-            GRPC_SINK => drasi_computation_sink_grpc::plugin()?,
-            drasi_computation_bootstrap_http::HTTP_BOOTSTRAP => {
-                drasi_computation_bootstrap_http::plugin()?
-            }
+            HTTP_SOURCE => drasi_source_http::plugin()?,
+            GRPC_SOURCE => drasi_source_grpc::plugin()?,
+            HTTP_SINK => drasi_reaction_http::plugin()?,
+            GRPC_SINK => drasi_reaction_grpc::plugin()?,
+            drasi_bootstrap_http::HTTP_BOOTSTRAP => drasi_bootstrap_http::plugin()?,
             _ => anyhow::bail!("unknown test family"),
         });
     }
-    if kind != drasi_computation_bootstrap_http::HTTP_BOOTSTRAP {
+    if kind != drasi_bootstrap_http::HTTP_BOOTSTRAP {
         return plugin(kind);
     }
     let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -39,7 +37,7 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<NativePlugin
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     computation::load(directory.join(format!(
-        "{}drasi_computation_bootstrap_http{}",
+        "{}drasi_bootstrap_http{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     )))
@@ -61,7 +59,7 @@ pub(super) fn family_component(
 #[tokio::test(flavor = "current_thread")]
 async fn incoming_http_trace_context_survives_requests_batches_and_native_transport() -> Result<()>
 {
-    use drasi_computation_plugin_sdk::telemetry::ExecutionContext;
+    use drasi_plugin_sdk::telemetry::ExecutionContext;
 
     for linked in [true, false] {
         let port = free_port()?;
@@ -409,9 +407,9 @@ async fn rest() -> Result<RestServer> {
 
 /// The served source a snapshot connected to the HTTP source's bootstrap
 /// input receives from that graph relation.
-fn served() -> drasi_computation_plugin_sdk::BootstrapSession {
-    drasi_computation_plugin_sdk::BootstrapSession::new(
-        Some(drasi_computation_plugin_sdk::ServedSource {
+fn served() -> drasi_plugin_sdk::BootstrapSession {
+    drasi_plugin_sdk::BootstrapSession::new(
+        Some(drasi_plugin_sdk::ServedSource {
             source: ComponentId::try_new(NETWORK_SOURCE_ID).expect("fixture source"),
             stream: drasi_lib::computation::v1::StreamId::try_new("source/out")
                 .expect("fixture stream"),
@@ -520,7 +518,7 @@ async fn native_http_bootstrap_oauth_pagination_retry_and_live_update_share_one_
     let server = rest().await?;
     for linked in [true, false] {
         server.state.truncate_first.store(1, Ordering::SeqCst);
-        let native = family_plugin(drasi_computation_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
+        let native = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
         assert!(native.factories().is_empty());
         let core = drasi_lib::DrasiLib::builder()
             .with_query_factory(crate::query_factory())
@@ -678,7 +676,7 @@ async fn native_http_bootstrap_bounds_and_cancelled_streams_never_report_partial
     std::env::set_var("NATIVE_HTTP_BOOTSTRAP_SECRET_TEST", "test-only-secret");
     let server = rest().await?;
     for linked in [true, false] {
-        let native = family_plugin(drasi_computation_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
+        let native = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
         for option in ["maxResponseBytes", "maxPages"] {
             let mut config = snapshot_config(server.address);
             if option == "maxPages" {

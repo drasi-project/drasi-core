@@ -24,7 +24,7 @@ async fn create(kind: &str, configuration: Value) -> Result<NativeComponentProxy
     Ok(source)
 }
 fn changes(output: OutputEnvelope, kind: &str) -> Result<Vec<SourceChange>> {
-    Ok(if kind == drasi_computation_source_sqlite::SQLITE_CHANGES {
+    Ok(if kind == drasi_source_sqlite::SQLITE_CHANGES {
         GraphChangeCodec::decode_changes(&output.envelope)?
     } else {
         SourceTransactionCodec::decode(&output.envelope, limits())?.into_changes()
@@ -37,8 +37,8 @@ fn client() -> Result<Client> {
 #[tokio::test(flavor = "current_thread")]
 async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> {
     for kind in [
-        drasi_computation_source_sqlite::SQLITE_CHANGES,
-        drasi_computation_source_sqlite::SQLITE_TRANSACTIONS,
+        drasi_source_sqlite::SQLITE_CHANGES,
+        drasi_source_sqlite::SQLITE_TRANSACTIONS,
     ] {
         let directory = tempfile::tempdir()?;
         rusqlite::Connection::open(directory.path().join("source.db"))?.execute_batch(
@@ -205,7 +205,7 @@ async fn rest_honors_configured_keys_and_table_filters() -> Result<()> {
     let mut settings = volatile(directory.path(), port);
     settings["tables"] = json!(["items"]);
     settings["tableKeys"] = json!([{"table": "items", "keyColumns": ["code"]}]);
-    let mut source = create(drasi_computation_source_sqlite::SQLITE_CHANGES, settings).await?;
+    let mut source = create(drasi_source_sqlite::SQLITE_CHANGES, settings).await?;
     source.start(&hooks::start_ctx()).await?;
     let result = async {
         let base = format!("http://127.0.0.1:{port}");
@@ -327,7 +327,7 @@ async fn rest_bind_failure_does_not_create_or_admit_sql_work() -> Result<()> {
     let port = occupied.local_addr()?.port();
     let path = directory.path().join("source.db");
     let mut source = create(
-        drasi_computation_source_sqlite::SQLITE_CHANGES,
+        drasi_source_sqlite::SQLITE_CHANGES,
         volatile(directory.path(), port),
     )
     .await?;

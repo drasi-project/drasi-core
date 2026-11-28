@@ -8,7 +8,7 @@
 //! it before these scenarios can run.
 
 use super::*;
-use drasi_computation_contracts::QueryOutputMetadata;
+use drasi_contracts::QueryOutputMetadata;
 use drasi_core::evaluation::{
     context::{QueryPartEvaluationContext, QueryVariables},
     variable_value::VariableValue,

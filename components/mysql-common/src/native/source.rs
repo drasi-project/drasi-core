@@ -31,7 +31,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     lifecycle::{CancellationToken, StopMode},
     pause::{PauseControl, PauseGate, PauseState},
     reconnect::BackoffPolicy,
@@ -414,7 +414,7 @@ impl MySqlSource {
                     SourceProgressKey::Source(id.clone()),
                     if rows {
                         Arc::new(rows::Positions)
-                            as Arc<dyn drasi_computation_contracts::InputPositionComparator>
+                            as Arc<dyn drasi_contracts::InputPositionComparator>
                     } else {
                         Arc::new(Positions)
                     },
@@ -1515,7 +1515,7 @@ impl MySqlSource {
 }
 
 impl MySqlSource {
-    pub fn schema_reader(&self) -> Arc<dyn drasi_computation_contracts::SourceSchemaReader> {
+    pub fn schema_reader(&self) -> Arc<dyn drasi_contracts::SourceSchemaReader> {
         self.schema.reader()
     }
     pub fn recovery_reader(&self) -> Option<SourceProgressView> {
@@ -1563,7 +1563,7 @@ pub fn checkpoint(
         .as_deref()
         .context("MySQL checkpoint has no cursor")?;
     anyhow::ensure!(
-        cursor.len() <= drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES,
+        cursor.len() <= drasi_contracts::MAX_SOURCE_POSITION_BYTES,
         "MySQL checkpoint cursor exceeds the supported position limit"
     );
     let position: Position = serde_json::from_slice(cursor)?;
@@ -1706,7 +1706,7 @@ struct Worker {
     row_admitted: u64,
     stream: StreamId,
     sequence: Arc<AtomicU64>,
-    limits: drasi_computation_contracts::SourceTransactionLimits,
+    limits: drasi_contracts::SourceTransactionLimits,
     generation: u64,
     confirmed: u64,
     /// Decoded envelopes not yet admitted by the host.

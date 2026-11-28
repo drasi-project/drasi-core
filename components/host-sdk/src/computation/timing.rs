@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_computation_plugin_abi::{self as abi, telemetry::*};
 use drasi_lib::observability::*;
+use drasi_plugin_abi::{self as abi, telemetry::*};
 use std::{ffi::c_void, sync::Arc};
 
 #[derive(Debug)]

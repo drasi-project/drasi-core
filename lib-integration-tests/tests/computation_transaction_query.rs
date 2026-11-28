@@ -46,7 +46,7 @@ async fn plugin_query(
     progress: Option<Arc<QuerySourceProgress>>,
 ) -> Result<Query> {
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
         .factories()
@@ -70,7 +70,7 @@ async fn plugin_query(
     let mut query = factory.create_component_with_processing_owner(
         id,
         configuration,
-        drasi_computation_plugin_sdk::Scope {
+        drasi_plugin_sdk::Scope {
             instance_id: graph.into(),
             graph_id: graph.into(),
             generation: 1,
@@ -84,10 +84,7 @@ async fn plugin_query(
 }
 
 /// The query's current results and retained output.
-async fn results(
-    query: &Query,
-    after: Option<u64>,
-) -> Result<drasi_computation_contracts::QueryRecoveryView> {
+async fn results(query: &Query, after: Option<u64>) -> Result<drasi_contracts::QueryRecoveryView> {
     Ok(query
         .query_api()
         .context("query API")?

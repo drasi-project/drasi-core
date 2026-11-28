@@ -115,7 +115,7 @@ async fn restart_contract(loaded: bool, flavor: &str) -> Result<()> {
     assert_eq!(state.head, Some(1));
     assert_eq!(state.outputs.len(), 1);
     assert_eq!(state.outputs[0].0, 1);
-    let codec = drasi_computation_plugin_sdk::wire::codec(&[GraphChangeCodec::schema()])?;
+    let codec = drasi_plugin_sdk::wire::codec(&[GraphChangeCodec::schema()])?;
     let committed = codec.decode(&state.outputs[0].1)?;
     let original = input("one", "request", 7, 1)?;
     let clock = Clock::new(10_000);

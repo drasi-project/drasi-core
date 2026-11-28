@@ -3,9 +3,9 @@
 
 #![allow(dead_code)]
 use anyhow::{Context, Result};
-use drasi_computation_plugin_sdk::{abi, transport, wire};
 use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
 use drasi_lib::{computation::v1::*, observability::*};
+use drasi_plugin_sdk::{abi, transport, wire};
 use std::{sync::Arc, time::Duration};
 
 mod fixtures;

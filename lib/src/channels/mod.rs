@@ -15,7 +15,7 @@
 //! Component status, source-event and query-result exchange types.
 //!
 //! These public types are distinct from graph envelopes and ports in
-//! [`crate::computation::v1`]; plugins use `drasi-computation-contracts`.
+//! [`crate::computation::v1`]; plugins use `drasi-contracts`.
 
 pub mod events;
 

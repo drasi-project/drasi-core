@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The MySQL [`Session`] of the shared stored-procedure delivery protocol
-//! (`drasi_computation_storedproc_common`).
+//! (`drasi_storedproc_common`).
 //!
 //! The protocol, its decisions and its failure rules live in the shared
 //! crate; this module supplies only MySQL SQL, the session KILL proof and
@@ -19,10 +19,10 @@ use super::session::{self, ConnectFailure, Endpoint, Live, Sessions};
 use crate::native::{catalog::field, MySqlServerError};
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-pub use drasi_computation_storedproc_common::cursor::{
+pub use drasi_storedproc_common::cursor::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, PROGRESS_FORMAT_VERSION,
 };
-use drasi_computation_storedproc_common::{
+use drasi_storedproc_common::{
     cursor::{valid_owner, CursorRow, Position},
     driver::{CommitError, Connector, ErrorClass, Session, TransactionEnded},
 };

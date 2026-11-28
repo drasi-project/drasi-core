@@ -266,7 +266,7 @@ pub fn start_snapshot(
     authentication: Authentication,
     source: String,
     labels: Vec<String>,
-    requested: Option<drasi_computation_contracts::BootstrapLabels>,
+    requested: Option<drasi_contracts::BootstrapLabels>,
     marker_prefix: Option<String>,
 ) -> Result<(Arc<SnapshotRun>, SnapshotRows)> {
     settings.validate()?;
@@ -298,7 +298,7 @@ pub fn start_snapshot(
 /// bound and the query's declared labels narrow it.
 struct TableSelection {
     configured: Vec<String>,
-    requested: Option<drasi_computation_contracts::BootstrapLabels>,
+    requested: Option<drasi_contracts::BootstrapLabels>,
 }
 
 impl TableSelection {
@@ -315,10 +315,7 @@ impl TableSelection {
 
 /// Whether a table is read for a query declaring `labels` (`None` reads
 /// every selected table).
-pub fn table_selected(
-    labels: Option<&drasi_computation_contracts::BootstrapLabels>,
-    table: &str,
-) -> bool {
+pub fn table_selected(labels: Option<&drasi_contracts::BootstrapLabels>, table: &str) -> bool {
     labels.is_none_or(|labels| labels.requests_node(table))
 }
 

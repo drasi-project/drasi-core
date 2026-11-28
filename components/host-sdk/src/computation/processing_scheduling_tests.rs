@@ -10,8 +10,7 @@ use std::{
 };
 
 use anyhow::Context;
-use drasi_computation_contracts::{PhysicalClock, PortId, ScheduledRequest, ScheduledWork};
-use drasi_computation_plugin_sdk as sdk;
+use drasi_contracts::{PhysicalClock, PortId, ScheduledRequest, ScheduledWork};
 use drasi_core::{
     computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
@@ -19,6 +18,7 @@ use drasi_core::{
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
+use drasi_plugin_sdk as sdk;
 use futures_util::FutureExt;
 use tokio::sync::oneshot;
 

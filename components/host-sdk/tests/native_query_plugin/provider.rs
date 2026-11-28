@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_plugin_sdk::Scope;
 use drasi_host_sdk::computation::{NativeBootstrapProxy, NativeBootstrapResource};
+use drasi_plugin_sdk::Scope;
 use std::path::Path;
 
 const INSTANCE: &str = "native-middleware-bootstrap";
@@ -13,7 +13,7 @@ mod middleware;
 
 pub(crate) fn bootstrap_library() -> PathBuf {
     library().with_file_name(format!(
-        "{}drasi_computation_bootstrap_sqlite{}",
+        "{}drasi_bootstrap_sqlite{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ))
@@ -33,9 +33,9 @@ pub(crate) fn create_database(path: &Path) -> Result<()> {
 pub(crate) fn provider_session(
     source: &str,
     stream: &str,
-) -> Result<drasi_computation_plugin_sdk::BootstrapSession> {
-    Ok(drasi_computation_plugin_sdk::BootstrapSession::new(
-        Some(drasi_computation_plugin_sdk::ServedSource {
+) -> Result<drasi_plugin_sdk::BootstrapSession> {
+    Ok(drasi_plugin_sdk::BootstrapSession::new(
+        Some(drasi_plugin_sdk::ServedSource {
             source: ComponentId::try_new(source)?,
             stream: StreamId::try_new(stream)?,
         }),

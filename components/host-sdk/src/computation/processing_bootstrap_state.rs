@@ -5,9 +5,7 @@ use super::{OperationGuard, State, MAX_OPERATIONS};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_computation_contracts::{
-    BootstrapState, BOOTSTRAP_STATE_CHECKPOINT, MAX_BOOTSTRAP_STATE_BYTES,
-};
+use drasi_contracts::{BootstrapState, BOOTSTRAP_STATE_CHECKPOINT, MAX_BOOTSTRAP_STATE_BYTES};
 use drasi_core::{computation::ComputationTransaction, interface::StorageDurability};
 use drasi_core_types::CheckpointKey;
 use std::sync::{Arc, Weak};

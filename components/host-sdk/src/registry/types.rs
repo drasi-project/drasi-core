@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn metadata_without_an_abi_is_inspectable_without_inventing_one() {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
-            "name": "drasi-computation-source-mock",
+            "name": "drasi-source-mock",
             "kind": "mock-source",
             "type": "computation",
             "version": "0.1.0",
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn metadata_keeps_package_and_abi_versions_separate() {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
-            "name": "drasi-computation-source-mock",
+            "name": "drasi-source-mock",
             "kind": "mock-source",
             "type": "computation",
             "version": "0.1.0",

@@ -4,7 +4,7 @@
 use super::SqliteHandle;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::SourceSchemaReader;
+use drasi_contracts::SourceSchemaReader;
 use drasi_core_types::schema::SourceSchema;
 use std::sync::{
     atomic::{AtomicBool, Ordering},

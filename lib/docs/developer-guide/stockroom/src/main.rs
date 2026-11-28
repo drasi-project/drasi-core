@@ -772,7 +772,7 @@ fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::computation::NativePlugi
         return Ok(plugin.clone());
     }
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }

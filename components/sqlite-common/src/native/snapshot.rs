@@ -5,7 +5,7 @@ use super::journal::Handover;
 use super::{journal, worker, SqliteConfig, SqliteConnectionOptions};
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     workers::{join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCompletion},
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
     SourceProgressKey, SourceProgressSnapshot, SourceProgressView, StreamId,
@@ -371,7 +371,7 @@ impl SqliteSnapshot {
     pub async fn snapshot_with_labels(
         &self,
         state: &dyn BootstrapState,
-        labels: Option<drasi_computation_contracts::BootstrapLabels>,
+        labels: Option<drasi_contracts::BootstrapLabels>,
     ) -> Result<SnapshotReader> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         let lease =

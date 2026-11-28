@@ -7,18 +7,18 @@
 //! management recipes turn its providers into graph resources.
 
 use super::loader::PluginOwner;
-use drasi_computation_plugin_abi::{
+use drasi_lib::computation::v1::{
+    ConfigurationResolver, ImplementationIdentity, ResourceCleanup, ResourceRole,
+};
+use drasi_plugin_abi::{
     self as abi,
     providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVTable},
 };
-use drasi_computation_plugin_sdk::{
+use drasi_plugin_sdk::{
     metadata::{ProviderCategory, ProviderFactoryMetadata},
     providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
     transport::{checked_table, take_reply, take_status, Failure, OperationFuture, ReceivedBytes},
     IndexProviderFactory, IndexProviderRequest,
-};
-use drasi_lib::computation::v1::{
-    ConfigurationResolver, ImplementationIdentity, ResourceCleanup, ResourceRole,
 };
 use std::{
     collections::BTreeMap,
@@ -82,7 +82,7 @@ pub(super) fn read_factories(
     identity: &drasi_lib::computation::v1::PluginIdentity,
 ) -> anyhow::Result<Vec<Arc<ProviderFactoryProxy>>> {
     let bytes = unsafe { take_reply(table.factories.expect("validated")(plugin.state()))? };
-    let metadata = drasi_computation_plugin_sdk::providers::decode_metadata(&bytes)?;
+    let metadata = drasi_plugin_sdk::providers::decode_metadata(&bytes)?;
     let mut identities = std::collections::BTreeSet::new();
     metadata
         .into_iter()
@@ -127,7 +127,7 @@ impl ProviderFactoryProxy {
     /// Pure plugin validation of a creation request. No I/O.
     pub fn validate(&self, request: &ProviderCreateRequest) -> anyhow::Result<()> {
         request.validate(&self.metadata)?;
-        let bytes = drasi_computation_plugin_sdk::providers::encode_create_request(request)?;
+        let bytes = drasi_plugin_sdk::providers::encode_create_request(request)?;
         unsafe {
             take_status(self.table.validate.expect("validated")(
                 self.plugin.state(),
@@ -168,7 +168,7 @@ impl ProviderFactoryProxy {
 impl ProviderFactoryProxy {
     /// The configuration-only constructor: no I/O.
     fn construct(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<ProviderOwner>> {
-        let bytes = drasi_computation_plugin_sdk::providers::encode_create_request(request)?;
+        let bytes = drasi_plugin_sdk::providers::encode_create_request(request)?;
         let mut handle = ProviderHandle::null();
         unsafe {
             take_status(self.table.create.expect("validated")(
@@ -231,7 +231,7 @@ pub(crate) fn retryable(failure: &Failure) -> bool {
 
 /// Mark an error terminal or retryable for graph resource construction.
 pub(crate) fn classify(error: anyhow::Error, retryable: bool) -> anyhow::Error {
-    use drasi_computation_contracts::lifecycle::LifecycleError;
+    use drasi_contracts::lifecycle::LifecycleError;
     if retryable {
         LifecycleError::retryable(error).into()
     } else {
@@ -565,7 +565,7 @@ fn secret_reference(key: &str) -> anyhow::Result<(bool, &str)> {
         "secret-json" => true,
         _ => anyhow::bail!("a secret store resolves only secret:NAME and secret-json:NAME"),
     };
-    drasi_computation_plugin_sdk::secret_store::validate_name(name)?;
+    drasi_plugin_sdk::secret_store::validate_name(name)?;
     Ok((json, name))
 }
 
@@ -601,7 +601,7 @@ impl ConfigurationResolver for SecretStoreResolver {
 
     async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
         let (json, name) = secret_reference(key)?;
-        let payload = drasi_computation_plugin_sdk::secret_store::encode_request(name)?;
+        let payload = drasi_plugin_sdk::secret_store::encode_request(name)?;
         let reply = self.provider.request(&payload).await.map_err(|failure| {
             log::debug!(
                 target: LOG_TARGET,
@@ -618,7 +618,7 @@ impl ConfigurationResolver for SecretStoreResolver {
                 retryable(&failure),
             )
         })?;
-        let value = drasi_computation_plugin_sdk::secret_store::decode_reply(&reply)?.into_inner();
+        let value = drasi_plugin_sdk::secret_store::decode_reply(&reply)?.into_inner();
         if json {
             serde_json::from_str(&value).map_err(|_| {
                 classify(

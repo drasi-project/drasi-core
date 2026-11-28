@@ -57,8 +57,6 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use drasi_computation_sink_log::LOG_SINK;
-use drasi_computation_source_http::HTTP_SOURCE;
 use drasi_core::computation::ComputationIndexProvider;
 use drasi_core::interface::FailureMode;
 use drasi_core::models::{
@@ -69,6 +67,8 @@ use drasi_host_sdk::computation::{
 };
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_reaction_log::LOG_SINK;
+use drasi_source_http::HTTP_SOURCE;
 use serde_json::json;
 use tokio::sync::RwLock;
 
@@ -151,15 +151,11 @@ async fn main() -> Result<()> {
     // =========================================================================
 
     let mut factories = FactoryRegistry::standard();
-    for plugin in [
-        drasi_computation_source_http::plugin()?,
-        drasi_computation_sink_log::plugin()?,
-    ] {
+    for plugin in [drasi_source_http::plugin()?, drasi_reaction_log::plugin()?] {
         NativePlugin::from_definition(plugin)?.register_factories(&mut factories)?;
     }
     let query_factory =
-        NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?
-            .query_factory()?;
+        NativePlugin::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?;
     let batch = components(&factories, query_factory.clone(), &indexes, &journal)?;
 
     // =========================================================================

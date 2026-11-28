@@ -4,7 +4,7 @@
 use super::{error::unsupported, Cursor, Table};
 use crate::{decoder::CdcOperation, value_to_string};
 use anyhow::{ensure, Context, Result};
-use drasi_computation_contracts::{ChangeOperation, GraphChangeCodec, StreamId};
+use drasi_contracts::{ChangeOperation, GraphChangeCodec, StreamId};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };

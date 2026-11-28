@@ -1,0 +1,50 @@
+[package]
+rust-version.workspace = true
+name = "drasi-reaction-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native ComputationGraph HTTP sink and batch-confirming HTTP delivery consumer"
+readme = "README.md"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+delivery-receiver = ["dep:drasi-lib"]
+
+[package.metadata.drasi-plugin]
+abi-family = "computation"
+abi-version = "0.1.0"
+kind = "sink-http"
+
+[dependencies]
+drasi-template-common = { workspace = true }
+drasi-plugin-sdk = { workspace = true }
+drasi-network-common = { workspace = true, features = ["http-sink"] }
+drasi-contracts = { workspace = true }
+drasi-http-common = { workspace = true, features = ["reaction"] }
+drasi-lib = { workspace = true, optional = true }
+anyhow = "1"
+bytes = "1"
+async-trait = "0.1"
+axum = "0.7"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+thiserror = "1"
+tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+
+[dev-dependencies]
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
+drasi-network-common = { workspace = true, features = ["http-sink", "listener"] }
+drasi-core-types = { workspace = true }
+rcgen = "0.13"
+tokio = { version = "1", features = ["net", "sync", "time", "rt", "rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

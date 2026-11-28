@@ -9,7 +9,7 @@ use super::{
     MySqlConfig, MySqlOutput,
 };
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{
+use drasi_contracts::{
     workers::{join_owned_worker_gracefully, spawn_owned_worker, WorkerCompletion},
     ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, OperationFailures, StreamId,
 };
@@ -107,10 +107,7 @@ impl StandaloneSnapshot {
     /// Narrow the selection to the tables whose label (the table name) the
     /// requesting query declares; `None` keeps the whole selection. The
     /// configured tables and `labels` remain the upper bound.
-    pub fn for_request(
-        mut self,
-        labels: Option<&drasi_computation_contracts::BootstrapLabels>,
-    ) -> Self {
+    pub fn for_request(mut self, labels: Option<&drasi_contracts::BootstrapLabels>) -> Self {
         self.selected
             .retain(|table| super::table_selected(labels, table));
         self

@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_plugin_sdk::Scope;
 use drasi_host_sdk::computation::{NativeComponentProxy, NativeFactory};
+use drasi_plugin_sdk::Scope;
 use std::path::Path;
 
 #[path = "archives.rs"]

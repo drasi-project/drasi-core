@@ -14,8 +14,8 @@ from check_native_dependencies import (
 class NativeDependencyTests(unittest.TestCase):
     def test_native_context_is_checked_without_workspace_feature_unification(self):
         selections = list(dependency_selections(["native-fixture"]))
-        self.assertIn(("drasi-computation-plugin-sdk", []), selections)
-        self.assertIn(("drasi-computation-plugin-sdk", ["otel-context"]), selections)
+        self.assertIn(("drasi-plugin-sdk", []), selections)
+        self.assertIn(("drasi-plugin-sdk", ["otel-context"]), selections)
         self.assertIn(("native-fixture", ["dynamic-plugin"]), selections)
 
     def test_model_and_ast_packages_are_not_the_engine(self):
@@ -27,7 +27,7 @@ class NativeDependencyTests(unittest.TestCase):
     def test_direct_and_transitive_engine_packages_are_rejected(self):
         self.assertEqual(
             forbidden_dependencies(
-                "drasi-computation-sink-sse v1\n"
+                "drasi-reaction-sse v1\n"
                 "drasi-lib v1 (/checkout/lib)\n"
                 "drasi-core v1 (*)\n"
                 "drasi-query-cypher v1\n"

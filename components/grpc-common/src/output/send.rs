@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::ComponentId;
+use drasi_contracts::ComponentId;
 use log::{debug, error, info, trace, warn};
 use rand::Rng;
 use tonic::transport::Channel;

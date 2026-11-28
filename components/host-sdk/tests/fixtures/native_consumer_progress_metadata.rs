@@ -5,7 +5,7 @@
 
 mod native_consumer_progress;
 
-use drasi_computation_plugin_sdk::{self as sdk, abi};
+use drasi_plugin_sdk::{self as sdk, abi};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     OnceLock,
@@ -21,7 +21,7 @@ fn export() -> &'static sdk::ExportedPlugin {
                 "fixture/malformed-consumer-progress",
                 "1",
                 native_consumer_progress::factories(),
-                vec![drasi_computation_contracts::GraphChangeCodec::schema()],
+                vec![drasi_contracts::GraphChangeCodec::schema()],
             )
             .expect("valid fixture definition"),
         )

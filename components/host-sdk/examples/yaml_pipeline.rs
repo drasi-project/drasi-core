@@ -13,9 +13,9 @@
 //! ```sh
 //! cargo run --offline -p drasi-host-sdk --example yaml_pipeline -- \
 //!   components/host-sdk/examples/source-query-reaction.yaml 8 \
-//!   target/debug/libdrasi_computation_source_counter.dylib \
-//!   target/debug/libdrasi_computation_transformer_query.dylib \
-//!   target/debug/libdrasi_computation_sink_log.dylib
+//!   target/debug/libdrasi_source_counter.dylib \
+//!   target/debug/libdrasi_transformer_query.dylib \
+//!   target/debug/libdrasi_reaction_log.dylib
 //! ```
 
 use std::{path::Path, sync::Arc, time::Duration};

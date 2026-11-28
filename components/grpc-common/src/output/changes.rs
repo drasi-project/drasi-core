@@ -21,9 +21,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{
-    ChangeNotification, ChangeRoute, GraphChangeKind, GraphElementKind,
-};
+use drasi_contracts::{ChangeNotification, ChangeRoute, GraphChangeKind, GraphElementKind};
 use drasi_reaction_common::OperationType;
 use prost::Message;
 use serde_json::Value;
@@ -142,8 +140,8 @@ pub fn build_proto_change(
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ChangeBatchKey {
     pub alias: String,
-    pub component: drasi_computation_contracts::ComponentId,
-    pub port: drasi_computation_contracts::PortId,
+    pub component: drasi_contracts::ComponentId,
+    pub port: drasi_contracts::PortId,
     metadata: Vec<(String, String)>,
 }
 
@@ -236,7 +234,7 @@ impl PendingChanges {
 mod tests {
     use super::*;
     use chrono::DateTime;
-    use drasi_computation_contracts::{
+    use drasi_contracts::{
         ComponentId, GraphChangeBatch, GraphChangeCodec, PortId, SinkOutput, SinkOutputs, StreamId,
     };
     use drasi_core_types::models::{
@@ -364,8 +362,7 @@ mod tests {
         pending.push(built[1].clone());
         assert!(pending.can_accept(&key));
         let mut other_port = key.clone();
-        other_port.port =
-            drasi_computation_contracts::PortId::try_new("errors").expect("fixture PortId");
+        other_port.port = drasi_contracts::PortId::try_new("errors").expect("fixture PortId");
         assert!(
             !pending.can_accept(&other_port),
             "a second port of one component is another output"

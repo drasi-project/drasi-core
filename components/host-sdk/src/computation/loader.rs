@@ -2,15 +2,15 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::Context;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk::{
-    metadata::{PluginMetadata, TARGET},
-    transport::{borrowed_bytes, checked_table, take_status},
-    wire,
-};
 use drasi_lib::computation::v1::{
     FactoryRegistry, RecordId, RecordImage, RecordValidationError, RecordValidator, Schema,
     SchemaDescriptor, TransactionalTransformerFactory,
+};
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk::{
+    metadata::{PluginMetadata, TARGET},
+    transport::{borrowed_bytes, checked_table, take_status},
+    wire,
 };
 use libloading::Library;
 use std::{path::Path, sync::Arc};
@@ -23,14 +23,14 @@ pub struct NativePlugin {
     bootstrap_factories: Vec<Arc<NativeBootstrapFactory>>,
     providers: Vec<Arc<super::ProviderFactoryProxy>>,
     index_providers: Vec<Arc<super::IndexProviderEntry>>,
-    info: Option<drasi_computation_plugin_sdk::PluginInfo>,
+    info: Option<drasi_plugin_sdk::PluginInfo>,
 }
 impl NativePlugin {
     /// Link an in-process SDK plugin through the same validated catalogue and
     /// operation tables used for a separately loaded native library. Index
     /// providers, which are static-only, are linked directly.
     pub fn from_definition(
-        mut definition: drasi_computation_plugin_sdk::PluginDefinition,
+        mut definition: drasi_plugin_sdk::PluginDefinition,
     ) -> anyhow::Result<Arc<Self>> {
         // Read before the split so index provider presentations are retained.
         let info = definition.info().clone();
@@ -53,7 +53,7 @@ impl NativePlugin {
                 .with_info(info)?,
             ));
         }
-        let exported = drasi_computation_plugin_sdk::ExportedPlugin::new(definition)?;
+        let exported = drasi_plugin_sdk::ExportedPlugin::new(definition)?;
         // Exported handles retain the definition; metadata is copied before the
         // temporary export backing is released. Statically linked code cannot unload.
         let plugin = unsafe {
@@ -89,7 +89,7 @@ impl NativePlugin {
 
     /// Adopt plugin information after checking it names only this plugin's
     /// declared factories.
-    fn with_info(mut self, info: drasi_computation_plugin_sdk::PluginInfo) -> anyhow::Result<Self> {
+    fn with_info(mut self, info: drasi_plugin_sdk::PluginInfo) -> anyhow::Result<Self> {
         let declared: Vec<_> = self
             .factories
             .iter()
@@ -116,22 +116,22 @@ impl NativePlugin {
     }
     /// Presentation and build provenance from the optional `info-v1`
     /// extension; `None` when the library does not export it.
-    pub fn info(&self) -> Option<&drasi_computation_plugin_sdk::PluginInfo> {
+    pub fn info(&self) -> Option<&drasi_plugin_sdk::PluginInfo> {
         self.info.as_ref()
     }
     /// The plugin's own presentation (display name, description, icon).
-    pub fn presentation(&self) -> Option<&drasi_computation_plugin_sdk::Presentation> {
+    pub fn presentation(&self) -> Option<&drasi_plugin_sdk::Presentation> {
         self.info.as_ref()?.presentation.as_ref()
     }
     /// The presentation declared for one of this plugin's factories.
     pub fn factory_presentation(
         &self,
         implementation: &drasi_lib::computation::v1::ImplementationIdentity,
-    ) -> Option<&drasi_computation_plugin_sdk::Presentation> {
+    ) -> Option<&drasi_plugin_sdk::Presentation> {
         self.info.as_ref()?.factory_presentation(implementation)
     }
     /// The library's build provenance (SDK and core versions, commit, time).
-    pub fn build_info(&self) -> Option<&drasi_computation_plugin_sdk::BuildInfo> {
+    pub fn build_info(&self) -> Option<&drasi_plugin_sdk::BuildInfo> {
         Some(&self.info.as_ref()?.build)
     }
     pub fn factories(&self) -> &[Arc<NativeFactory>] {
@@ -225,9 +225,7 @@ impl NativePlugin {
 
     unsafe fn from_exports(
         metadata: impl FnOnce() -> *const abi::Metadata,
-        entry: impl FnOnce(
-            *mut abi::PluginHandle,
-        ) -> Result<(), drasi_computation_plugin_sdk::transport::Failure>,
+        entry: impl FnOnce(*mut abi::PluginHandle) -> Result<(), drasi_plugin_sdk::transport::Failure>,
         extensions: Extensions,
     ) -> anyhow::Result<Arc<Self>> {
         let manifest = unsafe { read_metadata(metadata())? };
@@ -331,12 +329,10 @@ impl NativePlugin {
         }
         let mut bootstrap_factories = Vec::new();
         if let Some(extension) = bootstrap {
-            use drasi_computation_plugin_sdk::bootstrap;
+            use drasi_plugin_sdk::bootstrap;
             let bytes = unsafe {
-                drasi_computation_plugin_sdk::transport::take_reply(extension
-                    .factories
-                    .expect("validated")(
-                    plugin.raw.state
+                drasi_plugin_sdk::transport::take_reply(extension.factories.expect("validated")(
+                    plugin.raw.state,
                 ))?
             };
             let metadata: Vec<bootstrap::BootstrapFactoryMetadata> = bootstrap::decode(&bytes)?;
@@ -353,11 +349,10 @@ impl NativePlugin {
                 let index = u32::try_from(index)?;
                 let pairing = if let Some(extension) = coordination {
                     let response = unsafe {
-                        drasi_computation_plugin_sdk::transport::take_reply(extension
+                        drasi_plugin_sdk::transport::take_reply(extension
                             .bootstrap_factory
                             .expect("validated")(
-                            plugin.raw.state,
-                            index,
+                            plugin.raw.state, index
                         ))?
                     };
                     wire::decode::<bool>(&response)?.then_some(extension)
@@ -634,7 +629,7 @@ pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<A
 /// Whether any factory of the manifest declares a Host service.
 fn declares(
     manifest: &PluginMetadata,
-    service: impl Fn(&drasi_computation_plugin_sdk::HostServices) -> bool,
+    service: impl Fn(&drasi_plugin_sdk::HostServices) -> bool,
 ) -> bool {
     manifest
         .factories
@@ -698,7 +693,7 @@ unsafe fn read_configuration(
 ) -> anyhow::Result<
     std::collections::BTreeMap<
         drasi_lib::computation::v1::ImplementationIdentity,
-        drasi_computation_plugin_sdk::ConfigDetails,
+        drasi_plugin_sdk::ConfigDetails,
     >,
 > {
     let Some(entry) = entry else {
@@ -709,7 +704,7 @@ unsafe fn read_configuration(
         metadata.version == abi::configuration::VERSION && metadata.reserved == 0,
         "incompatible native configuration-description extension"
     );
-    let details: drasi_computation_plugin_sdk::configuration::ConfigurationMetadata =
+    let details: drasi_plugin_sdk::configuration::ConfigurationMetadata =
         serde_json::from_slice(unsafe {
             borrowed_bytes(metadata.manifest, abi::MAX_METADATA_BYTES)?
         })
@@ -726,7 +721,7 @@ unsafe fn read_configuration(
 /// checked against the plugin's factories once those are known.
 unsafe fn read_info(
     entry: Option<*const abi::info::PluginInfoV1>,
-) -> anyhow::Result<Option<drasi_computation_plugin_sdk::PluginInfo>> {
+) -> anyhow::Result<Option<drasi_plugin_sdk::PluginInfo>> {
     let Some(entry) = entry else {
         return Ok(None);
     };
@@ -736,7 +731,7 @@ unsafe fn read_info(
         "incompatible plugin information extension"
     );
     let bytes = unsafe { borrowed_bytes(table.manifest, abi::MAX_METADATA_BYTES)? };
-    drasi_computation_plugin_sdk::PluginInfo::decode(bytes).map(Some)
+    drasi_plugin_sdk::PluginInfo::decode(bytes).map(Some)
 }
 
 unsafe fn read_bootstrap(
@@ -809,8 +804,8 @@ mod telemetry_tests {
         _: *const abi::Transaction,
         _: *mut abi::OperationHandle,
     ) -> abi::Status {
-        drasi_computation_plugin_sdk::transport::status_boundary(|| {
-            Err(drasi_computation_plugin_sdk::transport::Failure::protocol(
+        drasi_plugin_sdk::transport::status_boundary(|| {
+            Err(drasi_plugin_sdk::transport::Failure::protocol(
                 "validation must not invoke callbacks",
             ))
         })
@@ -822,8 +817,8 @@ mod telemetry_tests {
         _: abi::telemetry::ScopedCall,
         _: *mut std::ffi::c_void,
     ) -> abi::Status {
-        drasi_computation_plugin_sdk::transport::status_result(Err(
-            drasi_computation_plugin_sdk::transport::Failure::protocol(
+        drasi_plugin_sdk::transport::status_result(Err(
+            drasi_plugin_sdk::transport::Failure::protocol(
                 "validation must not invoke scoped construction",
             ),
         ))
@@ -832,8 +827,8 @@ mod telemetry_tests {
     #[test]
     fn query_telemetry_v4_rejects_malformed_advertised_tables() {
         unsafe extern "C" fn supports(_: *mut std::ffi::c_void, _: *mut u32) -> abi::Status {
-            drasi_computation_plugin_sdk::transport::status_result(Err(
-                drasi_computation_plugin_sdk::transport::Failure::protocol(
+            drasi_plugin_sdk::transport::status_result(Err(
+                drasi_plugin_sdk::transport::Failure::protocol(
                     "validation must not invoke a factory",
                 ),
             ))
@@ -844,7 +839,7 @@ mod telemetry_tests {
             capabilities: abi::telemetry::CONTEXT | abi::telemetry::QUERY_OBSERVATIONS,
             reserved: 0,
             supports_factory: Some(supports),
-            with_scope: Some(drasi_computation_plugin_sdk::telemetry_bridge::with_query_scope),
+            with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_query_scope),
         };
         assert!(unsafe { read_telemetry_v4(None) }.unwrap().is_none());
         assert!(unsafe { read_telemetry_v4(Some(&valid)) }
@@ -1181,12 +1176,7 @@ unsafe fn read_consumer(
 /// naming them, are validated when the plugin is loaded.
 pub(crate) fn try_read_metadata(
     library: Arc<Library>,
-) -> anyhow::Result<
-    Option<(
-        PluginMetadata,
-        Option<drasi_computation_plugin_sdk::PluginInfo>,
-    )>,
-> {
+) -> anyhow::Result<Option<(PluginMetadata, Option<drasi_plugin_sdk::PluginInfo>)>> {
     let activation_credentials = unsafe {
         library.get::<abi::activation_credentials::Entry>(abi::activation_credentials::SYMBOL)
     }
@@ -1408,7 +1398,7 @@ impl RecordValidator for RemoteValidator {
 mod activation_credentials_tests {
     use super::super::identity_tests::fixture;
     use super::*;
-    use drasi_computation_plugin_sdk as sdk;
+    use drasi_plugin_sdk as sdk;
 
     #[test]
     fn activation_credentials_extension_rejects_malformed_tables_before_entry() -> anyhow::Result<()>
@@ -1533,14 +1523,13 @@ mod bootstrap_coordination_tests {
 
     #[test]
     fn bootstrap_coordination_foreign_tables_validate_before_entry() -> anyhow::Result<()> {
-        let export = drasi_computation_plugin_sdk::ExportedPlugin::new(
-            drasi_computation_plugin_sdk::PluginDefinition::new(
+        let export =
+            drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/coordination-shape",
                 "1",
                 super::super::tests::consumer_progress_fixture::factories(),
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
-            )?,
-        )?;
+            )?)?;
         let manifest = unsafe { read_metadata(export.metadata())? };
         let table = unsafe { *export.bootstrap_coordination() };
         assert!(unsafe { read_bootstrap_coordination(None, &manifest)? }.is_none());
@@ -1612,14 +1601,13 @@ mod declared_extension_tests {
     /// library loads; nothing is probed or discovered at construction.
     #[test]
     fn declared_services_require_their_extension_before_entry() -> anyhow::Result<()> {
-        let export = drasi_computation_plugin_sdk::ExportedPlugin::new(
-            drasi_computation_plugin_sdk::PluginDefinition::new(
+        let export =
+            drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/declared-extension",
                 "1",
                 consumer_progress_fixture::factories(),
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
-            )?,
-        )?;
+            )?)?;
         let entered = std::cell::Cell::new(false);
         let error = unsafe {
             NativePlugin::from_exports(
@@ -1660,14 +1648,13 @@ mod consumer_progress_tests {
 
     #[test]
     fn consumer_progress_extension_shape_validates_every_required_field() -> anyhow::Result<()> {
-        let export = drasi_computation_plugin_sdk::ExportedPlugin::new(
-            drasi_computation_plugin_sdk::PluginDefinition::new(
+        let export =
+            drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/consumer-progress-shape",
                 "1",
                 consumer_progress_fixture::factories(),
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
-            )?,
-        )?;
+            )?)?;
         let manifest = unsafe { read_metadata(export.metadata())? };
         let table = unsafe { *export.consumer_progress() };
         assert!(unsafe { read_consumer_progress(None, &manifest) }.is_err());

@@ -94,8 +94,7 @@ impl RuntimePluginTelemetry {
     }
 
     fn query_owner(&self) -> Result<Arc<ComponentObservations>> {
-        if self.config.scope.semantic_kind()
-            != Some(drasi_computation_contracts::ComponentSemanticKind::Query)
+        if self.config.scope.semantic_kind() != Some(drasi_contracts::ComponentSemanticKind::Query)
         {
             return Err(TelemetryError::Unsupported(
                 "query observations outside semantic Query scope",
@@ -145,8 +144,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
         self.spans.is_some()
     }
     fn supports_query_observations(&self) -> bool {
-        self.config.scope.semantic_kind()
-            == Some(drasi_computation_contracts::ComponentSemanticKind::Query)
+        self.config.scope.semantic_kind() == Some(drasi_contracts::ComponentSemanticKind::Query)
             && self.owner.upgrade().is_some_and(|owner| {
                 [
                     "query.evaluate",
@@ -307,7 +305,7 @@ mod tests {
 
     #[test]
     fn query_boundaries_reject_non_query_identity_and_validate_disabled_requests() {
-        use drasi_computation_contracts::{ComponentRole, ComponentSemanticKind};
+        use drasi_contracts::{ComponentRole, ComponentSemanticKind};
         for (profile, enabled) in [
             (TelemetryProfile::Off, false),
             (TelemetryProfile::Off, true),

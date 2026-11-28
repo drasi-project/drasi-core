@@ -11,7 +11,7 @@ readme = "README.md"
 [features]
 default = []
 output = [
-    "reaction", "dep:drasi-computation-contracts", "dep:drasi-reaction-common",
+    "reaction", "dep:drasi-contracts", "dep:drasi-reaction-common",
     "dep:anyhow", "dep:chrono", "dep:handlebars", "dep:log", "dep:serde", "dep:utoipa",
     "dep:tokio", "dep:rand",
 ]
@@ -19,7 +19,7 @@ source = ["dep:prost", "dep:tonic", "dep:tonic-prost", "dep:tonic-prost-build"]
 reaction = ["dep:prost", "dep:tonic", "dep:tonic-prost", "dep:tonic-prost-build"]
 
 [dependencies]
-drasi-computation-contracts = { workspace = true, optional = true }
+drasi-contracts = { workspace = true, optional = true }
 drasi-reaction-common = { workspace = true, optional = true }
 anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", optional = true }

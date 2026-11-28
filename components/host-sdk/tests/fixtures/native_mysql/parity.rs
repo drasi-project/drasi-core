@@ -41,10 +41,10 @@ async fn graph_mode(
 ) -> Result<Graph> {
     let tracked = source_settings.get("retention").is_some();
     let source_name = match (tracked, positional) {
-        (true, false) => drasi_computation_source_mysql::MYSQL_SHARED_CHANGES,
-        (false, false) => drasi_computation_source_mysql::MYSQL_CHANGES,
-        (true, true) => drasi_computation_source_mysql::MYSQL_SHARED_POSITIONAL_CHANGES,
-        (false, true) => drasi_computation_source_mysql::MYSQL_POSITIONAL_CHANGES,
+        (true, false) => drasi_source_mysql::MYSQL_SHARED_CHANGES,
+        (false, false) => drasi_source_mysql::MYSQL_CHANGES,
+        (true, true) => drasi_source_mysql::MYSQL_SHARED_POSITIONAL_CHANGES,
+        (false, true) => drasi_source_mysql::MYSQL_POSITIONAL_CHANGES,
     };
     let source_factory = plugins[0]
         .factories()
@@ -57,7 +57,7 @@ async fn graph_mode(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_sink_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
         .context("native procedure factory")?
         .clone();
@@ -149,9 +149,9 @@ async fn graph_mode(
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
                         == if tracked {
-                            drasi_computation_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
+                            drasi_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
                         } else {
-                            drasi_computation_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
+                            drasi_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
                         }
                 })
                 .context("native standalone snapshot")?;
@@ -968,7 +968,7 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
+                == drasi_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
         })
         .context("standalone factory")?;
     let provider = bootstrap_provider(

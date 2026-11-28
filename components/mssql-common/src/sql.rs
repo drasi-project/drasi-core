@@ -6,7 +6,7 @@
 //! [`render_command`] and [`validate_template`] serve the legacy reaction and
 //! accept any compilable template. The native stored-procedure sink compiles
 //! a [`CommandTemplate`] once with the shared native template engine and its
-//! parameter-only rule (`drasi-computation-template-common`).
+//! parameter-only rule (`drasi-template-common`).
 
 mod command;
 mod connect;

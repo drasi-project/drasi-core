@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_plugin_sdk::Scope;
+use drasi_plugin_sdk::Scope;
 
 #[path = "../../../../lib/tests/fixtures/query_semantics.rs"]
 mod cases;
@@ -12,9 +12,7 @@ async fn semantics() -> Result<()> {
         let plugin = if loaded {
             computation::load(library())?
         } else {
-            computation::NativePlugin::from_definition(
-                drasi_computation_transformer_query::plugin()?,
-            )?
+            computation::NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
         };
         let factory = plugin
             .factories()

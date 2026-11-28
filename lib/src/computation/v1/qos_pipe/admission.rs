@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 pub(super) const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 
-pub use drasi_computation_contracts::AdmissionRejection;
+pub use drasi_contracts::AdmissionRejection;
 
 /// Bounds apply to one channel, not to an unbounded set of client names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +67,7 @@ pub(super) fn bounded_identifier(value: &str) -> Result<(), PipeError> {
     }
 }
 
-pub use drasi_computation_contracts::{AdmissionReceipt, ProducerSession, ProducerStatus};
+pub use drasi_contracts::{AdmissionReceipt, ProducerSession, ProducerStatus};
 
 struct WakeIfFenced<'a>(&'a QosChannel);
 
@@ -489,7 +489,7 @@ impl QosChannel {
         validate: impl FnOnce(&ChangeEnvelope) -> anyhow::Result<()> + Send,
     ) -> Result<AdmissionReceipt, PipeError> {
         let input = &message.envelope;
-        drasi_computation_contracts::component_state::validate_mutations(state_mutations)
+        drasi_contracts::component_state::validate_mutations(state_mutations)
             .map_err(|error| PipeError::Backend(error.into()))?;
         self.check()?;
         let storage = self

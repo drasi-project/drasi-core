@@ -190,8 +190,8 @@ fn fresh_incarnation() -> String {
     )
 }
 
-fn scope() -> drasi_computation_plugin_sdk::Scope {
-    drasi_computation_plugin_sdk::Scope {
+fn scope() -> drasi_plugin_sdk::Scope {
+    drasi_plugin_sdk::Scope {
         instance_id: INSTANCE.into(),
         graph_id: ComponentBatch::GRAPH_ID.into(),
         generation: 1,
@@ -220,11 +220,11 @@ fn factory(kind: Kind) -> Result<Arc<NativeFactory>> {
             .join("plugins"),
     };
     let name = match kind {
-        Kind::MySql => "sink_storedproc_mysql",
-        Kind::Postgres => "sink_storedproc_postgres",
+        Kind::MySql => "reaction_storedproc_mysql",
+        Kind::Postgres => "reaction_storedproc_postgres",
     };
     let library = directory.join(format!(
-        "{}drasi_computation_{name}{}",
+        "{}drasi_{name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ));

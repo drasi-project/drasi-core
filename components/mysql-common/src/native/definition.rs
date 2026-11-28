@@ -6,7 +6,7 @@
 //! and the bootstrap providers so their schemas cannot drift.
 
 use super::settings::*;
-use drasi_computation_plugin_sdk::{ConfigOption, ConfigType};
+use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use serde_json::json;
 
 fn string(name: &str, required: bool, description: &str) -> ConfigOption {
@@ -71,7 +71,7 @@ pub fn options() -> Vec<ConfigOption> {
 mod tests {
     use super::*;
     use crate::native::MySqlSourceSettings;
-    use drasi_computation_plugin_sdk::ConfigDefinition;
+    use drasi_plugin_sdk::ConfigDefinition;
 
     #[test]
     fn options_describe_exactly_the_settings_and_their_defaults() {

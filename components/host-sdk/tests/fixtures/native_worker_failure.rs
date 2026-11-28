@@ -15,12 +15,12 @@ use std::{io::Write, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     workers::{join_owned_worker, spawn_owned_worker, WorkerCleanupError},
     ComponentDescriptor, ComponentRole, GraphChangeCodec, ImplementationIdentity, InputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, SinkCompletion,
 };
-use drasi_computation_plugin_sdk::{self as sdk, lifecycle};
+use drasi_plugin_sdk::{self as sdk, lifecycle};
 use tokio::{
     sync::{mpsc, RwLock},
     task::JoinHandle,

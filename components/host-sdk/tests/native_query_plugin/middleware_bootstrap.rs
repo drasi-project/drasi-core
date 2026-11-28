@@ -6,7 +6,7 @@ use std::net::TcpListener;
 
 fn source_library() -> PathBuf {
     library().with_file_name(format!(
-        "{}drasi_computation_source_sqlite{}",
+        "{}drasi_source_sqlite{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ))
@@ -237,18 +237,14 @@ fn relabel() -> serde_json::Value {
 
 fn middleware() -> (&'static str, &'static str, serde_json::Value) {
     (
-        "drasi_computation_transformer_middleware",
+        "drasi_transformer_middleware",
         "drasi.standard/stateful-middleware",
         relabel(),
     )
 }
 
 fn view() -> (&'static str, &'static str, serde_json::Value) {
-    (
-        "drasi_computation_transformer_view",
-        "drasi.standard/view",
-        relabel(),
-    )
+    ("drasi_transformer_view", "drasi.standard/view", relabel())
 }
 
 /// Each item is a point in two sets that intersects only itself, so it has
@@ -256,7 +252,7 @@ fn view() -> (&'static str, &'static str, serde_json::Value) {
 fn geometry() -> (&'static str, &'static str, serde_json::Value) {
     let point = json!({"type":"point","x":"amount","y":"id"});
     (
-        "drasi_computation_transformer_geometry",
+        "drasi_transformer_geometry",
         "drasi.standard/geometry",
         json!({
             "sets":[{"name":"left","label":"items","geometry":point},

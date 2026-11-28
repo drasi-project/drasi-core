@@ -281,7 +281,7 @@ For native plugin-backed queries, select `plugin.query_factory()?`; Server
 resolves the unique eligible loaded implementation. Loading/registering
 component recipes is separate from selecting an ordinary-query default.
 An empty/source-only instance needs no query factory. See the
-[query plugin guide](../../components/computation-plugins/transformers/query/README.md).
+[query plugin guide](../../components/transformers/query/README.md).
 
 `create_computation_component` accepts a native `ComponentDefinition`, assigning
 its UUID before factory construction. `add_source_from_factory` and

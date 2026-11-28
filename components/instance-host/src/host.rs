@@ -18,7 +18,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
-use drasi_computation_bridge_common::{BridgeConfig, BridgeEndpointControl, IngressCut};
+use drasi_bridge_common::{BridgeConfig, BridgeEndpointControl, IngressCut};
 use drasi_host_sdk::{
     computation::NativePlugin, management::HostManagementResources, PluginRegistry,
 };
@@ -772,8 +772,8 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     }
     // The bridge endpoints are statically linked plugins.
     for plugin in [
-        drasi_computation_source_bridge::plugin()?,
-        drasi_computation_sink_bridge::plugin()?,
+        drasi_source_bridge::plugin()?,
+        drasi_reaction_bridge::plugin()?,
     ] {
         plugins.register_computation_plugin(NativePlugin::from_definition(plugin)?)?;
     }

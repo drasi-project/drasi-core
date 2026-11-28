@@ -3,7 +3,7 @@
 
 use super::*;
 use bytes::Bytes;
-use drasi_computation_contracts::{SourceProgressKey, StreamId};
+use drasi_contracts::{SourceProgressKey, StreamId};
 use drasi_core_types::interface::SourceCheckpoint;
 
 const SOURCE_ID: &str = "f30c4348-e05b-5450-987e-f320584b70e3";
@@ -191,7 +191,7 @@ fn checkpoint_position_bounds_are_enforced_before_decoding() {
             .expect("fixture UUID"),
     );
     let mut bytes = serde_json::to_vec(&position).expect("position");
-    bytes.resize(drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES, b' ');
+    bytes.resize(drasi_contracts::MAX_SOURCE_POSITION_BYTES, b' ');
     snapshot
         .checkpoints
         .get_mut(&key)

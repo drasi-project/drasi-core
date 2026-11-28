@@ -1285,7 +1285,7 @@ mod tests {
                 )
                 .expect("component descriptor")
                 .with_semantic_kind(semantic)
-                .with_plugin_identity(drasi_computation_contracts::PluginIdentity {
+                .with_plugin_identity(drasi_contracts::PluginIdentity {
                     id: kind.into(),
                     version: "1.0.0".into(),
                 })

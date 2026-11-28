@@ -11,12 +11,12 @@ use super::output_reads::{failure_error, invalid, Context};
 use super::proxy::{native_operation_cause, RemoteComponent};
 use anyhow::Context as _;
 use async_trait::async_trait;
-use drasi_computation_plugin_abi::{self as abi, output_follow as ext};
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::*;
+use drasi_plugin_abi::{self as abi, output_follow as ext};
+use drasi_plugin_sdk::{
     output_reads::{WireFollowItem, WireFollowLimits, WireNext},
     transport::{checked_table, take_status, Failure, OperationFuture},
 };
-use drasi_lib::computation::v1::*;
 use std::{result::Result, sync::Arc};
 
 struct ProviderHandle(ext::OutputFollowProviderHandle);
@@ -258,7 +258,7 @@ impl OutputFollow for NativeFollow {
 mod tests {
     use super::super::output_reads::Fence;
     use super::*;
-    use drasi_computation_plugin_sdk::{output_reads::Outcome, transport::export_operation, wire};
+    use drasi_plugin_sdk::{output_reads::Outcome, transport::export_operation, wire};
     use std::{
         borrow::Cow,
         collections::VecDeque,
@@ -517,7 +517,7 @@ mod tests {
             panic!("a limit must stay an explicit failure")
         };
         assert!(error
-            .downcast_ref::<drasi_computation_plugin_sdk::output_reads::OutputReadLimit>()
+            .downcast_ref::<drasi_plugin_sdk::output_reads::OutputReadLimit>()
             .is_some());
         assert!(matches!(
             fixture.follow.next().await,

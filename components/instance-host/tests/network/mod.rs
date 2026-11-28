@@ -5,7 +5,7 @@ use super::*;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
-use drasi_computation_bridge_common::{
+use drasi_bridge_common::{
     BridgeConfig, BridgeEndpointControl, Limits, Namespace, PortableDelivery, Profile,
     TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport,
 };
@@ -649,7 +649,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .await?;
         let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
         let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-            drasi_computation_sink_bridge::plugin()?,
+            drasi_reaction_bridge::plugin()?,
         )?;
         let specification = plugin.factories()[0]
             .specification(sender.sender_endpoint.clone(), serde_json::to_value(&sender)?)?;

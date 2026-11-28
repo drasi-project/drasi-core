@@ -9,12 +9,12 @@ use std::{
     },
 };
 
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::{QuerySourceProgress, SourceProgressSnapshot};
+use drasi_plugin_sdk::{
     abi::{self, recovery::*},
     progress::{self, ProgressIdentity},
     transport::{self, Failure},
 };
-use drasi_lib::computation::v1::{QuerySourceProgress, SourceProgressSnapshot};
 use tokio::sync::watch;
 
 struct State {
@@ -226,11 +226,11 @@ unsafe extern "C" fn wait(context: *mut c_void, out: *mut abi::OperationHandle) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_plugin_sdk::{
+    use drasi_lib::computation::v1::ComponentId;
+    use drasi_plugin_sdk::{
         transport::{take_reply, take_status, OperationFuture},
         NativeSourceProgress,
     };
-    use drasi_lib::computation::v1::ComponentId;
     use futures_util::poll;
     use std::time::Duration;
 

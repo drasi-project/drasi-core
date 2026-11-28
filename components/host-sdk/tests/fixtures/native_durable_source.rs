@@ -6,11 +6,11 @@
 //! identity, so exactly-once consumers may be connected to it.
 
 use async_trait::async_trait;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentDescriptor, ComponentRole, GraphChangeCodec, ImplementationIdentity, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId,
 };
-use drasi_computation_plugin_sdk::{self as sdk, lifecycle};
+use drasi_plugin_sdk::{self as sdk, lifecycle};
 
 pub struct Factory;
 

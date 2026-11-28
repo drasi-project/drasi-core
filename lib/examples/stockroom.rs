@@ -118,10 +118,8 @@ async fn finish(core: &DrasiLib, work: anyhow::Result<()>) -> anyhow::Result<()>
 
 /// The `QueryConfig` authoring factory of the continuous query plugin.
 fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
-    )?
-    .query_factory()
+    drasi_host_sdk::computation::NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
+        .query_factory()
 }
 
 async fn basic() -> anyhow::Result<()> {

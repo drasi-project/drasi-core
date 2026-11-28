@@ -48,8 +48,8 @@ The in-process graph APIs support both single-thread and multi-thread Tokio
 runtimes. A particular plugin or its foreign-function bridge can have additional
 requirements; those are not an alternative graph engine.
 
-The separate `drasi-instance-host`, `drasi-computation-source-bridge` and
-`drasi-computation-sink-bridge` packages provide normal child instances and
+The separate `drasi-instance-host`, `drasi-source-bridge` and
+`drasi-reaction-bridge` packages provide normal child instances and
 native source/sink links. They do not add a child
 execution mode to DrasiLib. Current Unix hosting and tested link contracts do
 not imply complete platform, distributed-transaction or production-scale
@@ -683,7 +683,7 @@ Disk replay can therefore lack completion times.
 
 | Integration type | Role and limits |
 |---|---|
-| `drasi-computation-plugin-sdk` factories | Descriptor-backed construction with retained unresolved configuration recipes |
+| `drasi-plugin-sdk` factories | Descriptor-backed construction with retained unresolved configuration recipes |
 | `ComputationIndexProvider` | Index providers, constructed directly or from an index provider plugin, in graph-specific storage namespaces |
 
 The earlier Source/Reaction plugin model and its adapters were removed.
@@ -711,8 +711,8 @@ dynamic loading by itself neither supplies nor rules out replay support.
 
 ## Native dynamic plugins
 
-The [native ABI](../../components/computation-plugin-abi/src/lib.rs) and
-[native SDK](../../components/computation-plugin-sdk/README.md) are separate from
+The [native ABI](../../components/plugin-abi/src/lib.rs) and
+[native SDK](../../components/plugin-sdk/README.md) are separate from
 the existing Source/Reaction plugin interface. ABI 0.1 loads sources,
 transformers, sinks and services directly into graph-native proxies; it does not
 translate them back into the older component model.
@@ -758,7 +758,7 @@ cross the ABI, and safe library unloading remains unsupported. Ordinary adapters
 can coexist with native components; this does not confer durability on a volatile
 source.
 
-The [native network components](../../components/computation-plugins/NETWORK.md)
+The [native network components](../../components/network-common/NETWORK.md)
 provides HTTP and gRPC sources and query-result sinks for standard Server
 performance workloads. It reuses the existing external wire contracts, not
 Source/Reaction runtime adapters. Sources mark their nonpersistent streams with

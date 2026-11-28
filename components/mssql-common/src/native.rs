@@ -39,7 +39,7 @@ pub use work::Work;
 /// source (which declares and implements it when it owns a barrier table)
 /// and the bootstrap library (whose paired factory requires it).
 pub mod coordination {
-    use drasi_computation_contracts::BootstrapProtocol;
+    use drasi_contracts::BootstrapProtocol;
 
     /// `drasi.mssql/changes` with `barrierTable` and `drasi.mssql/bootstrap`.
     pub const COORDINATED_CHANGES: &str = "drasi.mssql/coordinated-changes";

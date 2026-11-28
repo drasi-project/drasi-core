@@ -6,12 +6,12 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk as sdk;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::computation::v1::*;
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk as sdk;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -140,9 +140,9 @@ impl sdk::Factory for TestFactory {
     }
     fn describe(
         &self,
-        _request: &drasi_computation_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_computation_plugin_sdk::ComponentDescription> {
-        Ok(drasi_computation_plugin_sdk::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let ports = match self.role {
@@ -242,8 +242,8 @@ impl sdk::NativeComponent for TestComponent {
     }
     async fn start(
         &mut self,
-        _ctx: &mut drasi_computation_plugin_sdk::lifecycle::StartContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         let result: anyhow::Result<()> = async {
             if self.configuration["panic_start"] == true {
                 panic!("requested start panic");
@@ -259,32 +259,32 @@ impl sdk::NativeComponent for TestComponent {
     }
     async fn stop(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::StopContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn initialize(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn pause(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::PauseContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn resume(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
     async fn dispose(
         &mut self,
-        _: &drasi_computation_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_computation_plugin_sdk::lifecycle::LifecycleResult {
+        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
         Ok(())
     }
 }
@@ -502,7 +502,7 @@ async fn statically_linked_bootstrap_uses_the_existing_native_factory_contract(
         json!({"mode": "no-snapshot", "count": 2}),
         None,
         None,
-        drasi_computation_plugin_sdk::BootstrapSession::default(),
+        drasi_plugin_sdk::BootstrapSession::default(),
     )?;
     drop(plugin);
     bootstrap.prepare().await?;

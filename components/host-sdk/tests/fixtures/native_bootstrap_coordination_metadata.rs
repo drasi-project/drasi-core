@@ -5,7 +5,7 @@
 
 mod native_bootstrap;
 
-use drasi_computation_plugin_sdk::{self as sdk, abi};
+use drasi_plugin_sdk::{self as sdk, abi};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, OnceLock,
@@ -22,7 +22,7 @@ fn export() -> &'static sdk::ExportedPlugin {
                 "1",
                 Vec::new(),
                 vec![Arc::new(native_bootstrap::Factory { progress: false })],
-                vec![drasi_computation_contracts::GraphChangeCodec::schema()],
+                vec![drasi_contracts::GraphChangeCodec::schema()],
             )
             .expect("valid fixture definition"),
         )

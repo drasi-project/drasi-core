@@ -7,7 +7,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     exchange::{SourceEvent, SourceEventWrapper},
     ComponentId, ConsumerProgressSnapshot, ConsumerProgressUpdates, GraphChangeCodec,
     InputPositionComparator, OutputEnvelope, PortId, SourceProgressKey, SourceProgressSnapshot,

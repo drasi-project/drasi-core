@@ -17,7 +17,7 @@ FORBIDDEN = {
     "drasi-functions-cypher",
     "drasi-functions-gql",
 }
-QUERY_PLUGIN = "drasi-computation-transformer-query"
+QUERY_PLUGIN = "drasi-transformer-query"
 QUERY_ENGINE = {
     "drasi-core",
     "drasi-query-cypher",
@@ -42,10 +42,10 @@ def forbidden_dependencies(tree, package=None):
 
 
 def dependency_selections(native):
-    packages = ["drasi-core-types", "drasi-computation-contracts", "drasi-computation-plugin-sdk", *native]
+    packages = ["drasi-core-types", "drasi-contracts", "drasi-plugin-sdk", *native]
     for package in packages:
         yield package, ["dynamic-plugin"] if package in native else []
-    yield "drasi-computation-plugin-sdk", ["otel-context"]
+    yield "drasi-plugin-sdk", ["otel-context"]
 
 
 # Retired crates kept for reference only; nothing in the build may use them.

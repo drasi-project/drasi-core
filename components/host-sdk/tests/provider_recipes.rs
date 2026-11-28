@@ -14,19 +14,19 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_identity_test_fixture::TEST_IDENTITY;
-use drasi_computation_plugin_sdk as sdk;
-use drasi_computation_secret_store_file::FILE_SECRET_STORE;
 use drasi_host_sdk::{
     computation::{self, NativePlugin, ProviderCategory},
     management::{HostConfigurationResolver, HostManagementResources, ProviderSelector},
     PluginCategory, PluginRegistry,
 };
+use drasi_identity_test_fixture::TEST_IDENTITY;
 use drasi_index_rocksdb::computation::ROCKSDB_INDEXES;
 use drasi_lib::{
     computation::v1::*,
     management::{DesiredInstance, ManagementResourceResolver},
 };
+use drasi_plugin_sdk as sdk;
+use drasi_secret_store_file::FILE_SECRET_STORE;
 use serde_json::{json, Value};
 
 fn workspace() -> PathBuf {
@@ -65,13 +65,13 @@ fn load(package: &str) -> Result<Arc<NativePlugin>> {
 fn provider_plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
     Ok(if dynamic {
         vec![
-            load("drasi-computation-secret-store-file")?,
-            load("drasi-computation-identity-test-fixture")?,
+            load("drasi-secret-store-file")?,
+            load("drasi-identity-test-fixture")?,
         ]
     } else {
         vec![
-            NativePlugin::from_definition(drasi_computation_secret_store_file::plugin()?)?,
-            NativePlugin::from_definition(drasi_computation_identity_test_fixture::plugin()?)?,
+            NativePlugin::from_definition(drasi_secret_store_file::plugin()?)?,
+            NativePlugin::from_definition(drasi_identity_test_fixture::plugin()?)?,
         ]
     })
 }
@@ -190,7 +190,7 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         "duplicate-secret-store",
         "1",
         vec![sdk::ProviderFactory::SecretStore(Arc::new(
-            drasi_computation_secret_store_file::FileSecretStoreFactory,
+            drasi_secret_store_file::FileSecretStoreFactory,
         ))],
     )?;
     assert!(registry

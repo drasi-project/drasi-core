@@ -6,10 +6,10 @@
 //!
 //! Classification is by type and MySQL error number, never by message text.
 //! Permanent source failures are the shared typed
-//! [`drasi_computation_contracts::SourceFailure`]; they are never retried.
+//! [`drasi_contracts::SourceFailure`]; they are never retried.
 
 use super::connection::MySqlServerError;
-pub use drasi_computation_contracts::{is_permanent_source_failure, SourceFailure};
+pub use drasi_contracts::{is_permanent_source_failure, SourceFailure};
 
 /// Bounds chain walks so a pathological error cannot loop forever.
 const CHAIN_LIMIT: usize = 64;
@@ -158,7 +158,7 @@ mod tests {
         let classified = classify_dump_error(server(1236));
         assert!(is_permanent_source_failure(&classified));
         assert!(matches!(
-            drasi_computation_contracts::source_failure(&classified),
+            drasi_contracts::source_failure(&classified),
             Some(SourceFailure::PositionUnavailable(_))
         ));
         assert!(!is_permanent_source_failure(&classify_dump_error(server(

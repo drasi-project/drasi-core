@@ -14,12 +14,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use drasi_computation_plugin_abi::{self as abi, processing::*};
-use drasi_computation_plugin_sdk::{
-    processing::{index_error_from_failure, index_error_to_failure, AtomicStateInfo},
-    transport::{self, checked_table, take_status, Failure, OperationFuture},
-    wire,
-};
 use drasi_core::{
     computation::{
         ComputationIndexProvider, ComputationIndexes, ComputationQueryError, ComputationTransaction,
@@ -30,6 +24,12 @@ use drasi_core::{
         RowMutation,
     },
     models::{Element, ElementReference, ElementTimestamp, TimestampBound, TimestampRange},
+};
+use drasi_plugin_abi::{self as abi, processing::*};
+use drasi_plugin_sdk::{
+    processing::{index_error_from_failure, index_error_to_failure, AtomicStateInfo},
+    transport::{self, checked_table, take_status, Failure, OperationFuture},
+    wire,
 };
 use futures_util::StreamExt;
 use ordered_float::OrderedFloat;
@@ -73,7 +73,7 @@ impl Drop for CleanupAttempt {
 pub struct NativeProcessingResource {
     provider: Arc<dyn ComputationIndexProvider>,
     publication: drasi_lib::computation::v1::QueryPublicationMode,
-    scheduling_clock: Option<Arc<dyn drasi_computation_contracts::PhysicalClock>>,
+    scheduling_clock: Option<Arc<dyn drasi_contracts::PhysicalClock>>,
 }
 
 impl NativeProcessingResource {
@@ -103,17 +103,12 @@ impl NativeProcessingResource {
 
     /// Supply the physical clock for negotiated non-query scheduled processing.
     /// It does not change logical input timestamps or the query test-clock binding.
-    pub fn with_scheduling_clock(
-        mut self,
-        clock: Arc<dyn drasi_computation_contracts::PhysicalClock>,
-    ) -> Self {
+    pub fn with_scheduling_clock(mut self, clock: Arc<dyn drasi_contracts::PhysicalClock>) -> Self {
         self.scheduling_clock = Some(clock);
         self
     }
 
-    pub(super) fn scheduling_clock(
-        &self,
-    ) -> Option<Arc<dyn drasi_computation_contracts::PhysicalClock>> {
+    pub(super) fn scheduling_clock(&self) -> Option<Arc<dyn drasi_contracts::PhysicalClock>> {
         self.scheduling_clock.clone()
     }
 }
@@ -229,7 +224,7 @@ impl ProcessingBinding {
     pub(super) fn with_scheduling(
         mut self,
         enabled: bool,
-        clock: Option<Arc<dyn drasi_computation_contracts::PhysicalClock>>,
+        clock: Option<Arc<dyn drasi_contracts::PhysicalClock>>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             enabled || clock.is_none(),
@@ -266,14 +261,14 @@ impl ProcessingBinding {
 
     pub(super) fn with_committed_input_progress(
         self,
-        port: Option<drasi_computation_contracts::PortId>,
+        port: Option<drasi_contracts::PortId>,
     ) -> anyhow::Result<Self> {
         self.with_committed_input_progress_owner(port, None)
     }
 
     pub(super) fn with_committed_input_progress_owner(
         mut self,
-        port: Option<drasi_computation_contracts::PortId>,
+        port: Option<drasi_contracts::PortId>,
         owner: Option<Arc<drasi_lib::computation::v1::QuerySourceProgress>>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
@@ -299,7 +294,7 @@ impl ProcessingBinding {
     pub(super) fn with_durable_output(
         mut self,
         enabled: bool,
-        codec: Arc<drasi_computation_contracts::BinaryEnvelopeCodec>,
+        codec: Arc<drasi_contracts::BinaryEnvelopeCodec>,
     ) -> anyhow::Result<Self> {
         if enabled && !self.volatile_processing {
             anyhow::ensure!(
@@ -320,7 +315,7 @@ impl ProcessingBinding {
 
     pub(super) fn committed_input_progress(
         &self,
-    ) -> anyhow::Result<Option<drasi_computation_contracts::SourceProgressView>> {
+    ) -> anyhow::Result<Option<drasi_contracts::SourceProgressView>> {
         self.state
             .progress
             .as_ref()
@@ -328,7 +323,7 @@ impl ProcessingBinding {
             .transpose()
     }
 
-    pub(super) fn bootstrap_state(&self) -> Arc<dyn drasi_computation_contracts::BootstrapState> {
+    pub(super) fn bootstrap_state(&self) -> Arc<dyn drasi_contracts::BootstrapState> {
         Arc::new(bootstrap_state::ProcessingBootstrapState::new(
             Arc::downgrade(&self.state),
         ))
@@ -1424,25 +1419,23 @@ impl RequestHandler for IndexRequests<'_> {
             }
             request::STATE_INFO => {
                 wire::decode::<()>(input)?;
-                wire::encode(
-                    &drasi_computation_plugin_sdk::processing::ProcessingStateInfo {
-                        atomic: self.resources.atomic_result_transaction().is_ok(),
-                        volatile,
-                        non_atomic_publication: self
-                            .progress
-                            .is_some_and(progress::Draft::is_non_atomic),
-                        non_atomic_reset: if non_atomic {
-                            reset::non_atomic_info(self.resources, self.component).await?
-                        } else {
-                            None
-                        },
-                        durability: self.resources.durability(),
-                        persistent_checkpoints: self
-                            .resources
-                            .checkpoint_store()
-                            .is_some_and(|store| store.is_persistent()),
+                wire::encode(&drasi_plugin_sdk::processing::ProcessingStateInfo {
+                    atomic: self.resources.atomic_result_transaction().is_ok(),
+                    volatile,
+                    non_atomic_publication: self
+                        .progress
+                        .is_some_and(progress::Draft::is_non_atomic),
+                    non_atomic_reset: if non_atomic {
+                        reset::non_atomic_info(self.resources, self.component).await?
+                    } else {
+                        None
                     },
-                )
+                    durability: self.resources.durability(),
+                    persistent_checkpoints: self
+                        .resources
+                        .checkpoint_store()
+                        .is_some_and(|store| store.is_persistent()),
+                })
             }
             request::VOLATILE_STATE_RESET => {
                 let preserve = wire::decode(input)?;
@@ -1470,8 +1463,7 @@ impl RequestHandler for IndexRequests<'_> {
             }
             request::INPUT_PROGRESS_PREPARE | request::INPUT_PROGRESS_VALIDATE => {
                 let input: wire::Envelope = wire::decode(input)?;
-                let codec =
-                    wire::codec(&[drasi_computation_contracts::GraphChangeCodec::schema()])?;
+                let codec = wire::codec(&[drasi_contracts::GraphChangeCodec::schema()])?;
                 let input = input.into_input(&codec)?;
                 let progress = self
                     .progress
@@ -1597,7 +1589,7 @@ impl RequestHandler for IndexRequests<'_> {
                 wire::encode(&())
             }
             request::INPUT_CHECKPOINT_GET => {
-                let key: drasi_computation_contracts::SourceProgressKey = wire::decode(input)?;
+                let key: drasi_contracts::SourceProgressKey = wire::decode(input)?;
                 let progress = self
                     .progress
                     .ok_or_else(|| index_error_to_failure(&IndexError::NotSupported))?;
@@ -1615,10 +1607,10 @@ impl RequestHandler for IndexRequests<'_> {
             }
             request::INPUT_CHECKPOINT_STAGE => {
                 let (key, sequence, position, transport): (
-                    drasi_computation_contracts::SourceProgressKey,
+                    drasi_contracts::SourceProgressKey,
                     u64,
                     Option<Vec<u8>>,
-                    Option<(drasi_computation_contracts::StreamId, u64)>,
+                    Option<(drasi_contracts::StreamId, u64)>,
                 ) = wire::decode(input)?;
                 self.progress
                     .ok_or_else(|| index_error_to_failure(&IndexError::NotSupported))?

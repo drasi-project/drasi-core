@@ -57,7 +57,7 @@ pub struct QueryConstruction {
     /// has no data inputs yet, so inputs connected later can initialize it.
     pub edge_bootstrap: bool,
     /// The factory's declaration for this instance; the constructed query must report it.
-    pub description: drasi_computation_contracts::ComponentDescription,
+    pub description: drasi_contracts::ComponentDescription,
     // Only the unit-test query evaluator uses this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) declaration: Option<Arc<super::query_configuration::QueryDeclaration>>,
@@ -115,9 +115,7 @@ impl QueryConstruction {
     /// The labels the query reads, carried in its bootstrap requests over
     /// connected inputs so producers select only those elements. `None` asks
     /// for everything (see the query's middleware and unlabeled patterns).
-    pub fn bootstrap_labels(
-        &self,
-    ) -> anyhow::Result<Option<drasi_computation_contracts::BootstrapLabels>> {
+    pub fn bootstrap_labels(&self) -> anyhow::Result<Option<drasi_contracts::BootstrapLabels>> {
         super::query_configuration::bootstrap_labels(&self.execution, &self.definition)
     }
 

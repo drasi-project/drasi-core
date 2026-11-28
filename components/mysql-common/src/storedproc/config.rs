@@ -9,12 +9,10 @@
 
 use crate::storedproc;
 use anyhow::{ensure, Context, Result};
-use drasi_computation_contracts::{
-    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs,
-};
-use drasi_computation_storedproc_common::settings;
-pub use drasi_computation_storedproc_common::settings::SslMode;
+use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
 use drasi_reaction_common::{OperationType, QueryConfig};
+use drasi_storedproc_common::settings;
+pub use drasi_storedproc_common::settings::SslMode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, fmt};
@@ -36,7 +34,7 @@ pub const MIN_PROTOCOL_BYTES: usize = 4096;
 /// Upper bound on any configured duration.
 pub const MAX_DURATION_MS: u64 = settings::MAX_DURATION_MS;
 /// Upper bound on `maxStreams`.
-pub const MAX_STREAMS: u32 = drasi_computation_storedproc_common::cursor::MAX_STREAMS_LIMIT;
+pub const MAX_STREAMS: u32 = drasi_storedproc_common::cursor::MAX_STREAMS_LIMIT;
 
 fn host() -> String {
     "localhost".into()
@@ -247,7 +245,7 @@ impl MySqlStoredProcConfig {
             "configure routes or defaultTemplate with at least one command template"
         );
         for template in self.templates() {
-            drasi_computation_template_common::validate_parameter_only(template)
+            drasi_template_common::validate_parameter_only(template)
                 .context("MySQL command template")?;
         }
         Ok(())

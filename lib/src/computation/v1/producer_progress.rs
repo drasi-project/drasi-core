@@ -28,8 +28,8 @@ pub(super) fn producer_owner_key(stream: &StreamId) -> CheckpointKey {
     CheckpointKey::Stream(stream.clone()).associated(INPUT_OWNER_PREFIX)
 }
 
-use drasi_computation_contracts::has_distinct_producer_lineage;
-pub use drasi_computation_contracts::{GraphProducerIdentity, GraphProducerProgress};
+use drasi_contracts::has_distinct_producer_lineage;
+pub use drasi_contracts::{GraphProducerIdentity, GraphProducerProgress};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,9 +140,11 @@ impl GraphInputProgress {
         saved: Option<&SourceCheckpoint>,
         component: &ComponentId,
     ) {
-        if self.position.as_ref().is_some_and(|position| {
-            position.len() > drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES
-        }) {
+        if self
+            .position
+            .as_ref()
+            .is_some_and(|position| position.len() > drasi_contracts::MAX_SOURCE_POSITION_BYTES)
+        {
             log::warn!("Query {component} retains its last valid checkpoint cursor because the new source position is oversized");
             self.position = saved.and_then(|saved| saved.source_position.clone());
         }

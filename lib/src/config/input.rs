@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_computation_contracts::PortId;
+use drasi_contracts::PortId;
 use serde::{Deserialize, Serialize};
 
 use super::{ComponentId, ComponentName, ComponentReference};
@@ -55,7 +55,7 @@ impl QueryInputConfig {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
-        drasi_computation_contracts::validate_query_input_annotations(
+        drasi_contracts::validate_query_input_annotations(
             &self.nodes,
             &self.relations,
             &self.pipeline,
@@ -69,10 +69,8 @@ impl QueryInputConfig {
     }
 
     /// Cross into the evaluator/plugin settings contract only after name binding.
-    pub fn to_execution_input(
-        &self,
-    ) -> anyhow::Result<drasi_computation_contracts::QueryInputConfig> {
-        Ok(drasi_computation_contracts::QueryInputConfig {
+    pub fn to_execution_input(&self) -> anyhow::Result<drasi_contracts::QueryInputConfig> {
+        Ok(drasi_contracts::QueryInputConfig {
             component: self.id()?.clone(),
             enable_bootstrap: self.enable_bootstrap,
             port: self.port.clone(),
@@ -83,7 +81,7 @@ impl QueryInputConfig {
     }
 
     /// Import an execution input, whose component field must be a UUID.
-    pub fn from_execution(input: drasi_computation_contracts::QueryInputConfig) -> Self {
+    pub fn from_execution(input: drasi_contracts::QueryInputConfig) -> Self {
         Self {
             component: ComponentReference::by_id(input.component),
             enable_bootstrap: input.enable_bootstrap,

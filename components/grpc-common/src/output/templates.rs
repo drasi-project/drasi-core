@@ -24,8 +24,8 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
-use drasi_computation_contracts::{ComponentId, ComponentName};
+use drasi_contracts::exchange::{QueryResult, ResultDiff};
+use drasi_contracts::{ComponentId, ComponentName};
 use drasi_reaction_common::{OperationType, QueryConfig, TemplateRouting, TemplateSpec};
 use handlebars::{Handlebars, Helper, HelperResult, Output, RenderContext};
 use log::warn;

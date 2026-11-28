@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::ConsumerProgressSnapshot;
+use drasi_contracts::ConsumerProgressSnapshot;
 use std::cmp::Ordering;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

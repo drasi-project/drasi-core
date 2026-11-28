@@ -14,8 +14,7 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use drasi_computation_contracts::{InputBinding, OutputAliases};
-use drasi_computation_network_common::proto::{reaction, source};
+use drasi_contracts::{InputBinding, OutputAliases};
 use drasi_core::{
     computation::InMemoryComputationProvider,
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
@@ -23,6 +22,7 @@ use drasi_core::{
 };
 use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
 use drasi_lib::computation::v1::*;
+use drasi_network_common::proto::{reaction, source};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -68,7 +68,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
     FACTORY
         .get_or_init(|| {
             NativePlugin::from_definition(
-                drasi_computation_transformer_query::plugin().expect("query plugin definition"),
+                drasi_transformer_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
             .query_factory()
@@ -85,12 +85,12 @@ fn workspace() -> PathBuf {
 }
 fn plugin(kind: &str) -> Result<Arc<NativePlugin>> {
     let package = match kind {
-        HTTP_SOURCE => "drasi-computation-source-http",
-        GRPC_SOURCE => "drasi-computation-source-grpc",
-        HTTP_SINK => "drasi-computation-sink-http",
-        GRPC_SINK => "drasi-computation-sink-grpc",
-        drasi_computation_sink_sse::SSE_SINK => "drasi-computation-sink-sse",
-        "drasi.standard/log" => "drasi-computation-sink-log",
+        HTTP_SOURCE => "drasi-source-http",
+        GRPC_SOURCE => "drasi-source-grpc",
+        HTTP_SINK => "drasi-reaction-http",
+        GRPC_SINK => "drasi-reaction-grpc",
+        drasi_reaction_sse::SSE_SINK => "drasi-reaction-sse",
+        "drasi.standard/log" => "drasi-reaction-log",
         _ => anyhow::bail!("unknown native component {kind}"),
     };
     static PLUGINS: OnceLock<Mutex<HashMap<String, Arc<NativePlugin>>>> = OnceLock::new();
@@ -185,7 +185,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
         GRPC_SOURCE,
         HTTP_SINK,
         GRPC_SINK,
-        drasi_computation_sink_sse::SSE_SINK,
+        drasi_reaction_sse::SSE_SINK,
     ] {
         let plugin = plugin(kind)?;
         let factory = &plugin.factories()[0];
@@ -235,7 +235,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 )
                 .is_ok());
         }
-        if kind == drasi_computation_sink_sse::SSE_SINK {
+        if kind == drasi_reaction_sse::SSE_SINK {
             assert_eq!(
                 schema["properties"]["heartbeatIntervalMs"]["default"],
                 30000
@@ -702,7 +702,7 @@ fn result_inputs(sequence: u64, values: &[i64]) -> Result<InputEnvelope> {
             QueryOutputMetadata {
                 query_id: drasi_core_types::ComponentId::try_new(RESULT_QUERY_ID)
                     .expect("fixture UUID"),
-                input_origin: Some(drasi_computation_contracts::QueryInputOrigin::Source(
+                input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
                     drasi_core_types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
                         .expect("fixture UUID"),
                 )),
@@ -910,8 +910,8 @@ async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip(
     receiver.state.failures.store(10, Ordering::Release);
     let transient = |error: &anyhow::Error| {
         matches!(
-            drasi_computation_contracts::delivery_failure_class(error),
-            Some(drasi_computation_contracts::DeliveryFailureClass::Transient { .. })
+            drasi_contracts::delivery_failure_class(error),
+            Some(drasi_contracts::DeliveryFailureClass::Transient { .. })
         )
     };
     let error = sink.handle(result_input(2)?).await.unwrap_err();

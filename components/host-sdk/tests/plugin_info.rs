@@ -6,11 +6,11 @@
 //! library (see `make build-test-plugins`).
 
 use anyhow::Result;
-use drasi_computation_contracts::GraphChangeCodec;
-use drasi_computation_plugin_sdk::{PluginDefinition, Presentation};
+use drasi_contracts::GraphChangeCodec;
 use drasi_host_sdk::computation::NativePlugin;
 use drasi_host_sdk::plugin_types::PluginCategory;
 use drasi_host_sdk::PluginRegistry;
+use drasi_plugin_sdk::{PluginDefinition, Presentation};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,10 +18,8 @@ fn definition() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         "test/presented",
         "1.2.3",
-        vec![Arc::new(drasi_computation_source_http::HttpSourceFactory)],
-        vec![Arc::new(
-            drasi_computation_bootstrap_http::HttpBootstrapFactory,
-        )],
+        vec![Arc::new(drasi_source_http::HttpSourceFactory)],
+        vec![Arc::new(drasi_bootstrap_http::HttpBootstrapFactory)],
         vec![GraphChangeCodec::schema()],
     )?
     .with_presentation(
@@ -31,7 +29,7 @@ fn definition() -> Result<PluginDefinition> {
             .with_icon("https://example.com/http.svg"),
     )?
     .with_factory_presentation(
-        drasi_computation_source_http::HTTP_SOURCE,
+        drasi_source_http::HTTP_SOURCE,
         Presentation::new().with_display_name("HTTP source"),
     )
 }
@@ -55,7 +53,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     assert_eq!(kinds, registry.computation_kinds());
     let source = kinds
         .iter()
-        .find(|kind| kind.kind == drasi_computation_source_http::HTTP_SOURCE)
+        .find(|kind| kind.kind == drasi_source_http::HTTP_SOURCE)
         .expect("component kind listed");
     assert_eq!(source.category, PluginCategory::Computation);
     assert_eq!(source.display_name.as_deref(), Some("HTTP source"));
@@ -63,7 +61,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     assert_eq!(source.icon.as_deref(), Some("https://example.com/http.svg"));
     let bootstrap = kinds
         .iter()
-        .find(|kind| kind.kind == drasi_computation_bootstrap_http::HTTP_BOOTSTRAP)
+        .find(|kind| kind.kind == drasi_bootstrap_http::HTTP_BOOTSTRAP)
         .expect("bootstrap kind listed");
     assert_eq!(bootstrap.category, PluginCategory::Bootstrap);
     assert_eq!(bootstrap.config_version, "1");
@@ -127,7 +125,7 @@ fn staged(package: &str) -> Result<PathBuf> {
 
 #[test]
 fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
-    let path = staged("drasi-computation-source-mock")?;
+    let path = staged("drasi-source-mock")?;
     let summary = drasi_host_sdk::scan_plugin_metadata(&path).expect("metadata summary");
     assert!(!summary.git_commit.is_empty(), "{summary:?}");
     assert!(!summary.build_timestamp.is_empty(), "{summary:?}");

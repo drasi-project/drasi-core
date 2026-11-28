@@ -163,9 +163,9 @@ def compile_contexts(project):
         "query-factory": "",
         "provider-resource": f"{provider}, {batch}, indexes: ResourceId, specification: ComponentSpecification, factory: Arc<dyn ComponentFactory>",
         "identity-provider": "items",
-        "provider-instances": "secrets_file: &Path, warehouse_identity_plugin: fn() -> anyhow::Result<drasi_computation_plugin_sdk::PluginDefinition>",
+        "provider-instances": "secrets_file: &Path, warehouse_identity_plugin: fn() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition>",
         "secret-reference": "",
-        "credential-request": "service: drasi_computation_plugin_sdk::CredentialService",
+        "credential-request": "service: drasi_plugin_sdk::CredentialService",
         "apply-configuration": "items",
         "restart-preview": "core: &DrasiLib",
         "relationship-policy": batch,
@@ -251,9 +251,9 @@ def test_starter(test, network):
         if network:
             subprocess.run([
                 "cargo", "build", "--locked", "--quiet",
-                "-p", "drasi-computation-source-http",
-                "-p", "drasi-computation-sink-sse",
-                "-p", "drasi-computation-sink-http",
+                "-p", "drasi-source-http",
+                "-p", "drasi-reaction-sse",
+                "-p", "drasi-reaction-http",
                 "--features", "dynamic-plugin",
             ], cwd=REPOSITORY, env=environment, check=True)
             build = subprocess.run([

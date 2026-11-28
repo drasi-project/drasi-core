@@ -12,8 +12,8 @@ mod native_durable_source;
 mod native_input_bindings;
 mod native_processing;
 
-use drasi_computation_plugin_sdk::{self as sdk, Factory};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::{self as sdk, Factory};
 use std::sync::Arc;
 
 sdk::export_computation_plugin!(sdk::PluginDefinition::new(

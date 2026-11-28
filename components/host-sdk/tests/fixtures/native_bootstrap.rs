@@ -5,12 +5,12 @@
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_computation_plugin_sdk as sdk;
 use drasi_core::{
     interface::StorageDurability,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk as sdk;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -202,11 +202,11 @@ impl sdk::DurableBootstrapProvider for Provider {
     fn validate_query_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
         Ok(())
     }
-    fn recovery_reader(&self) -> Option<drasi_computation_contracts::SourceProgressView> {
+    fn recovery_reader(&self) -> Option<drasi_contracts::SourceProgressView> {
         self.progress.as_ref().map(|progress| {
             let reader = progress.reader();
             if self.invalid_reader.load(Ordering::Acquire) {
-                drasi_computation_contracts::SourceProgressView::new(Arc::new(reader))
+                drasi_contracts::SourceProgressView::new(Arc::new(reader))
             } else {
                 reader
             }

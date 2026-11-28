@@ -9,7 +9,7 @@ fn ordinary_input(
     value: i64,
     position: &[u8],
 ) -> Result<InputEnvelope> {
-    use drasi_computation_contracts::exchange::{SourceEvent, SourceEventWrapper};
+    use drasi_contracts::exchange::{SourceEvent, SourceEventWrapper};
     let event = SourceEventWrapper::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
             .expect("fixture UUID"),

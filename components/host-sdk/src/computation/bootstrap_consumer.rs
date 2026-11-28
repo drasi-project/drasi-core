@@ -3,15 +3,13 @@
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
-use drasi_computation_contracts::{
-    BootstrapAcceptance, BootstrapCompletion, BootstrapState, BootstrapStatus,
-};
-use drasi_computation_plugin_abi::operation;
-use drasi_computation_plugin_sdk::{bootstrap::Completed, wire, Scope};
+use drasi_contracts::{BootstrapAcceptance, BootstrapCompletion, BootstrapState, BootstrapStatus};
 use drasi_lib::computation::v1::{
     BinaryEnvelopeCodec, BootstrapPreparation, ComponentId, ComputationBootstrapProvider,
     InputBinding, InputEnvelope, PortId,
 };
+use drasi_plugin_abi::operation;
+use drasi_plugin_sdk::{bootstrap::Completed, wire, Scope};
 use futures_util::StreamExt;
 
 use super::proxy::RemoteComponent;
@@ -147,19 +145,17 @@ impl BootstrapBinding {
                 Err(error)
                     if status.reset_allowed
                         && matches!(
-                            error.downcast_ref::<drasi_computation_contracts::OutputReadError>(),
+                            error.downcast_ref::<drasi_contracts::OutputReadError>(),
                             Some(
-                                drasi_computation_contracts::OutputReadError::Gap { .. }
-                                    | drasi_computation_contracts::OutputReadError::EpochChanged { .. }
+                                drasi_contracts::OutputReadError::Gap { .. }
+                                    | drasi_contracts::OutputReadError::EpochChanged { .. }
                             )
                         ) =>
                 {
                     if let (
                         Some([binding]),
-                        Some(drasi_computation_contracts::OutputReadError::Gap {
-                            requested,
-                            latest,
-                            ..
+                        Some(drasi_contracts::OutputReadError::Gap {
+                            requested, latest, ..
                         }),
                     ) = (bindings, error.downcast_ref())
                     {
@@ -215,9 +211,7 @@ impl BootstrapBinding {
                             &component
                                 .call(
                                     operation::BOOTSTRAP_REBUILD,
-                                    &wire::encode(
-                                        &None::<drasi_computation_contracts::OutputCursor>,
-                                    )?,
+                                    &wire::encode(&None::<drasi_contracts::OutputCursor>)?,
                                 )
                                 .await?,
                         )?;
@@ -238,7 +232,7 @@ impl BootstrapBinding {
                     != drasi_core_types::interface::FailureSurvival::Guaranteed;
                 if !status.reset_allowed && !volatile {
                     return Err(anyhow::Error::new(
-                        drasi_computation_contracts::QueryRecoveryError::SourceResetRequired,
+                        drasi_contracts::QueryRecoveryError::SourceResetRequired,
                     )
                     .context(
                         "bootstrap provider requires an explicit reset under Strict recovery",
@@ -296,13 +290,13 @@ impl BootstrapBinding {
         let streamed = async {
             // The whole watermark set, including duplicates and its size, is
             // validated before any snapshot change is read.
-            drasi_computation_plugin_sdk::bootstrap::validate_watermarks(
+            drasi_plugin_sdk::bootstrap::validate_watermarks(
                 &snapshot
                     .watermarks
                     .iter()
                     .cloned()
                     .map(Into::into)
-                    .collect::<Vec<drasi_computation_plugin_sdk::bootstrap::Watermark>>(),
+                    .collect::<Vec<drasi_plugin_sdk::bootstrap::Watermark>>(),
             )?;
             let mut active_bindings = bindings.map(<[InputBinding]>::to_vec);
             while let Some(envelope) = snapshot.changes.next().await {

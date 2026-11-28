@@ -161,7 +161,7 @@ impl ComponentFactory for PairedProviderNode {
             .map_err(ComponentCreationError::terminal)?;
         let configuration = serde_json::to_value(context.configuration())
             .map_err(ComponentCreationError::terminal)?;
-        let scope = drasi_computation_plugin_sdk::Scope {
+        let scope = drasi_plugin_sdk::Scope {
             instance_id: context.instance_id.to_string(),
             graph_id: context.graph_id.to_string(),
             generation: context.generation.0,
@@ -230,8 +230,8 @@ impl ComponentFactory for PairedProviderNode {
     }
 }
 
-fn scope() -> drasi_computation_plugin_sdk::Scope {
-    drasi_computation_plugin_sdk::Scope {
+fn scope() -> drasi_plugin_sdk::Scope {
+    drasi_plugin_sdk::Scope {
         instance_id: INSTANCE.into(),
         graph_id: ComponentBatch::GRAPH_ID.into(),
         generation: 0,
@@ -295,9 +295,9 @@ async fn graph_with_options(
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == if shared {
-                    drasi_computation_source_sqlite::SQLITE_SHARED
+                    drasi_source_sqlite::SQLITE_SHARED
                 } else {
-                    drasi_computation_source_sqlite::SQLITE_REPLAY
+                    drasi_source_sqlite::SQLITE_REPLAY
                 }
         })
         .cloned()
@@ -309,9 +309,9 @@ async fn graph_with_options(
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == if shared {
-                    drasi_computation_bootstrap_sqlite::SHARED_BOOTSTRAP
+                    drasi_bootstrap_sqlite::SHARED_BOOTSTRAP
                 } else {
-                    drasi_computation_bootstrap_sqlite::COORDINATED_BOOTSTRAP
+                    drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP
                 }
         })
         .context("paired SQLite bootstrap factory")?;
@@ -725,9 +725,9 @@ async fn binding_identity_and_retirement() -> Result<()> {
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
                         == if shared {
-                            drasi_computation_source_sqlite::SQLITE_SHARED
+                            drasi_source_sqlite::SQLITE_SHARED
                         } else {
-                            drasi_computation_source_sqlite::SQLITE_REPLAY
+                            drasi_source_sqlite::SQLITE_REPLAY
                         }
                 })
                 .context("source factory")?;
@@ -738,9 +738,9 @@ async fn binding_identity_and_retirement() -> Result<()> {
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
                         == if shared {
-                            drasi_computation_bootstrap_sqlite::SHARED_BOOTSTRAP
+                            drasi_bootstrap_sqlite::SHARED_BOOTSTRAP
                         } else {
-                            drasi_computation_bootstrap_sqlite::COORDINATED_BOOTSTRAP
+                            drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP
                         }
                 })
                 .context("bootstrap factory")?;
@@ -757,7 +757,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
                         json!({}),
                         Some(scope()),
                         Some(owner.clone()),
-                        drasi_computation_plugin_sdk::BootstrapSession::default()
+                        drasi_plugin_sdk::BootstrapSession::default()
                     )
                     .is_err(),
                 "paired factory accepted no coordinator"

@@ -9,7 +9,7 @@ pub use template::{build_render_input, validate_template, CompiledTemplate, Rend
 
 use anyhow::{Context, Result};
 use bytes::BytesMut;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     BoundOutput, ChangeEnvelope, ChangeOperation, ChangeRoute, GraphChangeBatch,
 };
 use drasi_reaction_common::{OperationType, QueryConfig, TemplateSpec};
@@ -194,7 +194,7 @@ pub async fn execute_parameters(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_computation_contracts::{
+    use drasi_contracts::{
         ComponentId, PortId, QueryChangeCodec, QueryOutputMetadata, ResultNodeProjector,
         SinkOutput, SinkOutputs, StreamId, SystemMetadata,
     };
@@ -299,7 +299,7 @@ mod tests {
                     "00000000-0000-0000-0000-00000000037c",
                 )
                 .expect("fixture UUID"),
-                input_origin: Some(drasi_computation_contracts::QueryInputOrigin::Source(
+                input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
                     drasi_core_types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
                         .expect("fixture UUID"),
                 )),
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn native_sql_context_delivers_source_replacements_patches_and_deletions() -> Result<()> {
-        use drasi_computation_contracts::GraphChangeCodec;
+        use drasi_contracts::GraphChangeCodec;
         use drasi_core_types::models::{
             Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
             SourceChange,

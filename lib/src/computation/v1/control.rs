@@ -46,10 +46,10 @@ use super::{ComponentGeneration, ComponentId};
 /// Maximum UTF-8 reason length, or combined UTF-8 kind and encoded JSON length.
 ///
 /// This excludes fixed notification metadata and component identifiers.
-pub use drasi_computation_contracts::MAX_CONTROL_PAYLOAD_BYTES;
+pub use drasi_contracts::MAX_CONTROL_PAYLOAD_BYTES;
 
 /// Maximum JSON child depth, counting the root value as depth zero.
-pub use drasi_computation_contracts::MAX_CONTROL_JSON_DEPTH;
+pub use drasi_contracts::MAX_CONTROL_JSON_DEPTH;
 
 /// Direction of travel relative to the sender and the graph's data edges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub enum ControlNotification {
     },
     /// A consumer asks the producer of one of its bootstrap edges to open a
     /// session. The reply travels only on that edge's bootstrap pipe.
-    BootstrapRequest(drasi_computation_contracts::BootstrapRequest),
+    BootstrapRequest(drasi_contracts::BootstrapRequest),
 }
 
 /// An accepted notification with unforgeable attachment and connection tokens.
@@ -870,7 +870,7 @@ impl ControlNotification {
                 request
                     .validate()
                     .map_err(|_| ControlError::PayloadTooLarge {
-                        limit: drasi_computation_contracts::MAX_BOOTSTRAP_STATE_BYTES,
+                        limit: drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES,
                     })
             }
             _ => Ok(()),

@@ -90,7 +90,7 @@ Durable ingress uses the existing `QosChannel` **`StateStore`** resource in
 `InstanceResources`, which forwards every recipe and retains weak access to the
 resolved QoS journals, so composition shutdown can read a durable ingress
 journal's subscriber progress. Use one resolver per instance/graph. See the
-[bridge contract](../computation-plugins/common/bridge/README.md).
+[bridge contract](../bridge-common/README.md).
 
 ### Declaring an owned child
 

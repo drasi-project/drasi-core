@@ -3,8 +3,8 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{self as sdk, Credentials};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::{self as sdk, Credentials};
 use futures_util::poll;
 use serde_json::{json, Value};
 use std::{
@@ -736,18 +736,18 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
         management::{HostManagementResources, ProviderSelector},
         PluginRegistry,
     };
-    use drasi_computation_identity_test_fixture::TEST_IDENTITY;
-    use drasi_computation_secret_store_file::FILE_SECRET_STORE;
+    use drasi_identity_test_fixture::TEST_IDENTITY;
     use drasi_lib::management::ManagementResourceResolver;
+    use drasi_secret_store_file::FILE_SECRET_STORE;
     let directory = tempfile::tempdir()?;
     let secrets_path = directory.path().join("secrets.json");
     std::fs::write(&secrets_path, r#"{"database-user":"provider-user"}"#)?;
     let mut registry = PluginRegistry::new();
     registry.register_computation_plugin(NativePlugin::from_definition(
-        drasi_computation_identity_test_fixture::plugin()?,
+        drasi_identity_test_fixture::plugin()?,
     )?)?;
     registry.register_computation_plugin(NativePlugin::from_definition(
-        drasi_computation_secret_store_file::plugin()?,
+        drasi_secret_store_file::plugin()?,
     )?)?;
     let resolver = HostManagementResources::new(
         &registry,
@@ -952,8 +952,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
 /// limited in flight.
 async fn on_demand_matrix() -> anyhow::Result<()> {
     use futures_util::FutureExt as _;
-    let identity =
-        NativePlugin::from_definition(drasi_computation_identity_test_fixture::plugin()?)?;
+    let identity = NativePlugin::from_definition(drasi_identity_test_fixture::plugin()?)?;
     for fixture in fixtures()? {
         (fixture.reset)();
         let factory = &fixture.plugin.factories()[0];

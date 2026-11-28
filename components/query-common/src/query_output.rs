@@ -20,7 +20,7 @@
 
 use crate::{QueryHistoryError, QueryOutputState, QueryResults};
 use async_trait::async_trait;
-use drasi_computation_contracts::*;
+use drasi_contracts::*;
 use std::sync::Arc;
 
 type ReadResult<T> = std::result::Result<T, OutputReadError>;
@@ -200,7 +200,7 @@ impl QueryOutputProvider {
     }
 }
 
-pub use drasi_computation_contracts::QueryOutputView;
+pub use drasi_contracts::QueryOutputView;
 
 #[async_trait]
 impl SnapshotProvider for QueryOutputProvider {

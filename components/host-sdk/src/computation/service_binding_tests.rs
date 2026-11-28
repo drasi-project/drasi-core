@@ -97,7 +97,7 @@ impl sdk::NativeComponent for Transformer {
     fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
         Some(self.reader.clone())
     }
-    drasi_computation_plugin_sdk::passive_lifecycle!();
+    drasi_plugin_sdk::passive_lifecycle!();
 }
 
 #[async_trait]

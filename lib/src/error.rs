@@ -409,7 +409,7 @@ impl std::error::Error for RetainedError {
     }
 }
 
-pub use drasi_computation_contracts::OperationFailures;
+pub use drasi_contracts::OperationFailures;
 
 // ============================================================================
 // Tests

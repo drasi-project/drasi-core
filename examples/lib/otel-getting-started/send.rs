@@ -17,16 +17,16 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use drasi_computation_source_otel::proto::collector::metrics::v1::metrics_service_client::MetricsServiceClient;
-use drasi_computation_source_otel::proto::collector::metrics::v1::ExportMetricsServiceRequest;
-use drasi_computation_source_otel::proto::collector::trace::v1::trace_service_client::TraceServiceClient;
-use drasi_computation_source_otel::proto::collector::trace::v1::ExportTraceServiceRequest;
-use drasi_computation_source_otel::proto::common::v1::{any_value, AnyValue, KeyValue};
-use drasi_computation_source_otel::proto::metrics::v1::{
+use drasi_source_otel::proto::collector::metrics::v1::metrics_service_client::MetricsServiceClient;
+use drasi_source_otel::proto::collector::metrics::v1::ExportMetricsServiceRequest;
+use drasi_source_otel::proto::collector::trace::v1::trace_service_client::TraceServiceClient;
+use drasi_source_otel::proto::collector::trace::v1::ExportTraceServiceRequest;
+use drasi_source_otel::proto::common::v1::{any_value, AnyValue, KeyValue};
+use drasi_source_otel::proto::metrics::v1::{
     metric, number_data_point, Gauge, Metric, NumberDataPoint, ResourceMetrics, ScopeMetrics,
 };
-use drasi_computation_source_otel::proto::resource::v1::Resource;
-use drasi_computation_source_otel::proto::trace::v1::{span, ResourceSpans, ScopeSpans, Span};
+use drasi_source_otel::proto::resource::v1::Resource;
+use drasi_source_otel::proto::trace::v1::{span, ResourceSpans, ScopeSpans, Span};
 
 fn kv(key: &str, value: &str) -> KeyValue {
     KeyValue {

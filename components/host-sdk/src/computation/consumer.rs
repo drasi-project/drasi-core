@@ -6,20 +6,20 @@ use super::{
     transaction::{RequestScope, TransactionRequests},
 };
 use async_trait::async_trait;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     delivery, lifecycle::LifecycleErrorKind, output_identity, DeliveryGuarantee,
-};
-use drasi_computation_plugin_abi::{self as abi, consumer::PluginConsumerV1};
-use drasi_computation_plugin_sdk::{
-    consumer::{BeginBatch, ConsumerMode, HandleOperation},
-    transport::{take_status, Failure, OperationFuture},
-    wire, Scope,
 };
 use drasi_core::{
     computation::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
     interface::StorageDurability,
 };
 use drasi_lib::computation::v1::*;
+use drasi_plugin_abi::{self as abi, consumer::PluginConsumerV1};
+use drasi_plugin_sdk::{
+    consumer::{BeginBatch, ConsumerMode, HandleOperation},
+    transport::{take_status, Failure, OperationFuture},
+    wire, Scope,
+};
 use std::{num::NonZeroUsize, sync::Arc};
 
 /// Actual graph-owned delivery binding; neither the provider nor its options
@@ -78,7 +78,7 @@ impl NativeConsumerProxy {
     /// `stall`, a consumer must never settle a skip.
     fn enforce_policy(&self, error: anyhow::Error) -> anyhow::Error {
         let policy = self.component.description().component.on_permanent_failure;
-        let class = drasi_computation_contracts::delivery_failure_class(&error);
+        let class = drasi_contracts::delivery_failure_class(&error);
         let found = |skipped: bool| {
             error.chain().any(|cause| {
                 cause.downcast_ref::<DeliveryError>().is_some_and(|error| {
@@ -204,15 +204,11 @@ impl NativeConsumerProxy {
     }
     fn validate_mode(&self) -> anyhow::Result<()> {
         let response = unsafe {
-            drasi_computation_plugin_sdk::transport::take_reply(self
-                .extension
-                .inspect
-                .expect("validated")(
-                self.component.inner.state()
+            drasi_plugin_sdk::transport::take_reply(self.extension.inspect.expect("validated")(
+                self.component.inner.state(),
             ))?
         };
-        let actual: drasi_computation_plugin_sdk::consumer::FactoryConsumer =
-            wire::decode(&response)?;
+        let actual: drasi_plugin_sdk::consumer::FactoryConsumer = wire::decode(&response)?;
         anyhow::ensure!(
             actual.version == abi::consumer::VERSION && actual.mode == Some(self.mode),
             "native consumer changed its negotiated mode"
@@ -500,7 +496,7 @@ impl EnvelopeSink for NativeConsumerProxy {
             // anything else may leave commit uncertainty that fences the owner.
             Err(error) => {
                 let closed = matches!(
-                    drasi_computation_contracts::lifecycle::lifecycle_error_kind(error),
+                    drasi_contracts::lifecycle::lifecycle_error_kind(error),
                     Some(LifecycleErrorKind::Terminal)
                 );
                 // An uncertain commit closed the batch but fenced the
@@ -611,7 +607,7 @@ impl NativeConsumerProxy {
                 let item =
                     delivery::delivery_item(input, &candidate, &identity, index, operation, id);
                 if let Err(error) = DeliveryHandler::handle(&mut batch, item).await {
-                    if drasi_computation_contracts::delivery_failure_class(&error)
+                    if drasi_contracts::delivery_failure_class(&error)
                         != Some(DeliveryFailureClass::Skipped)
                     {
                         return Err(DeliveryError::Handling {

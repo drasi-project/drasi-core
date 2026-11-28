@@ -30,50 +30,62 @@ members = [
   "components/config_stores/redb",
 
   # Plugin ABI, contracts and SDK
-  "components/computation-contracts",
-  "components/computation-plugin-abi",
-  "components/computation-plugin-sdk",
+  "components/contracts",
+  "components/plugin-abi",
+  "components/plugin-sdk",
 
-  # Native ComputationGraph plugins
-  "components/computation-plugins/bootstrappers/http",
-  "components/computation-plugins/bootstrappers/mysql",
-  "components/computation-plugins/bootstrappers/mssql",
-  "components/computation-plugins/bootstrappers/postgres",
-  "components/computation-plugins/bootstrappers/sqlite",
-  "components/computation-plugins/common/bridge",
-  "components/computation-plugins/common/middleware",
-  "components/computation-plugins/common/network",
-  "components/computation-plugins/common/storedproc",
-  "components/computation-plugins/common/template",
-  "components/computation-plugins/sources/bridge",
-  "components/computation-plugins/sources/counter",
-  "components/computation-plugins/sources/grpc",
-  "components/computation-plugins/sources/http",
-  "components/computation-plugins/sources/mock",
-  "components/computation-plugins/sources/mysql",
-  "components/computation-plugins/sources/otel",
-  "components/computation-plugins/sources/mssql",
-  "components/computation-plugins/sources/postgres",
-  "components/computation-plugins/sources/sqlite",
-  "components/computation-plugins/transformers/arithmetic",
-  "components/computation-plugins/transformers/geometry",
-  "components/computation-plugins/transformers/optimization",
-  "components/computation-plugins/transformers/policy",
-  "components/computation-plugins/transformers/middleware",
-  "components/computation-plugins/transformers/query",
-  "components/computation-plugins/transformers/view",
-  "components/computation-plugins/sinks/bridge",
-  "components/computation-plugins/sinks/capture",
-  "components/computation-plugins/sinks/grpc",
-  "components/computation-plugins/sinks/http",
-  "components/computation-plugins/sinks/log",
-  "components/computation-plugins/sinks/profiler",
-  "components/computation-plugins/sinks/sse",
-  "components/computation-plugins/sinks/storedproc-mysql",
-  "components/computation-plugins/sinks/storedproc-mssql",
-  "components/computation-plugins/sinks/storedproc-postgres",
-  "components/computation-plugins/secret_stores/file",
-  "components/computation-plugins/identity/test-fixture",
+  # Shared plugin libraries
+  "components/bridge-common",
+  "components/middleware-common",
+  "components/network-common",
+  "components/storedproc-common",
+  "components/template-common",
+
+  # Sources
+  "components/sources/bridge",
+  "components/sources/counter",
+  "components/sources/grpc",
+  "components/sources/http",
+  "components/sources/mock",
+  "components/sources/mssql",
+  "components/sources/mysql",
+  "components/sources/otel",
+  "components/sources/postgres",
+  "components/sources/sqlite",
+
+  # Bootstrap providers
+  "components/bootstrappers/http",
+  "components/bootstrappers/mssql",
+  "components/bootstrappers/mysql",
+  "components/bootstrappers/postgres",
+  "components/bootstrappers/sqlite",
+
+  # Transformers
+  "components/transformers/arithmetic",
+  "components/transformers/geometry",
+  "components/transformers/middleware",
+  "components/transformers/optimization",
+  "components/transformers/policy",
+  "components/transformers/query",
+  "components/transformers/view",
+
+  # Reactions
+  "components/reactions/bridge",
+  "components/reactions/capture",
+  "components/reactions/grpc",
+  "components/reactions/http",
+  "components/reactions/log",
+  "components/reactions/profiler",
+  "components/reactions/sse",
+  "components/reactions/storedproc-mssql",
+  "components/reactions/storedproc-mysql",
+  "components/reactions/storedproc-postgres",
+
+  # Secret stores
+  "components/secret_stores/file",
+
+  # Identity providers
+  "components/identity/test-fixture",
 
   # Host SDK (host-side plugin loading and proxy types)
   "components/host-sdk",
@@ -122,41 +134,41 @@ drasi-functions-cypher = { version = "0.5.10", path = "functions-cypher" }
 drasi-functions-gql = { version = "0.5.10", path = "functions-gql" }
 drasi-middleware = { version = "0.5.11", path = "middleware" }
 drasi-lib = { version = "0.9.3", path = "lib" }
-drasi-computation-plugin-abi = { version = "0.11.3", path = "components/computation-plugin-abi" }
-drasi-computation-contracts = { version = "0.11.3", path = "components/computation-contracts" }
+drasi-plugin-abi = { version = "0.11.3", path = "components/plugin-abi" }
+drasi-contracts = { version = "0.11.3", path = "components/contracts" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
-drasi-computation-plugin-sdk = { version = "0.11.3", path = "components/computation-plugin-sdk" }
-drasi-computation-transformer-view = { version = "0.11.3", path = "components/computation-plugins/transformers/view" }
-drasi-computation-transformer-geometry = { version = "0.11.3", path = "components/computation-plugins/transformers/geometry" }
-drasi-computation-transformer-optimization = { version = "0.11.3", path = "components/computation-plugins/transformers/optimization" }
-drasi-computation-transformer-policy = { version = "0.11.3", path = "components/computation-plugins/transformers/policy" }
-drasi-computation-bootstrap-http = { version = "0.11.3", path = "components/computation-plugins/bootstrappers/http" }
-drasi-computation-bootstrap-mysql = { version = "0.11.3", path = "components/computation-plugins/bootstrappers/mysql" }
-drasi-computation-bootstrap-mssql = { path = "components/computation-plugins/bootstrappers/mssql" }
-drasi-computation-bootstrap-postgres = { version = "0.11.3", path = "components/computation-plugins/bootstrappers/postgres" }
-drasi-computation-bootstrap-sqlite = { version = "0.11.3", path = "components/computation-plugins/bootstrappers/sqlite" }
-drasi-computation-bridge-common = { version = "0.11.3", path = "components/computation-plugins/common/bridge" }
-drasi-computation-middleware-common = { version = "0.11.3", path = "components/computation-plugins/common/middleware" }
-drasi-computation-network-common = { version = "0.11.3", path = "components/computation-plugins/common/network" }
-drasi-computation-storedproc-common = { version = "0.11.3", path = "components/computation-plugins/common/storedproc" }
-drasi-computation-template-common = { version = "0.11.3", path = "components/computation-plugins/common/template" }
-drasi-computation-source-bridge = { version = "0.11.3", path = "components/computation-plugins/sources/bridge" }
-drasi-computation-source-grpc = { version = "0.11.3", path = "components/computation-plugins/sources/grpc" }
-drasi-computation-source-http = { version = "0.11.3", path = "components/computation-plugins/sources/http" }
-drasi-computation-source-mysql = { version = "0.11.3", path = "components/computation-plugins/sources/mysql" }
-drasi-computation-source-otel = { version = "0.11.3", path = "components/computation-plugins/sources/otel" }
-drasi-computation-source-mssql = { path = "components/computation-plugins/sources/mssql" }
-drasi-computation-source-postgres = { version = "0.11.3", path = "components/computation-plugins/sources/postgres" }
-drasi-computation-source-sqlite = { version = "0.11.3", path = "components/computation-plugins/sources/sqlite" }
-drasi-computation-sink-bridge = { version = "0.11.3", path = "components/computation-plugins/sinks/bridge" }
-drasi-computation-sink-grpc = { version = "0.11.3", path = "components/computation-plugins/sinks/grpc" }
-drasi-computation-sink-http = { version = "0.11.3", path = "components/computation-plugins/sinks/http" }
-drasi-computation-sink-sse = { version = "0.11.3", path = "components/computation-plugins/sinks/sse" }
-drasi-computation-sink-storedproc-mysql = { version = "0.11.3", path = "components/computation-plugins/sinks/storedproc-mysql" }
-drasi-computation-sink-storedproc-mssql = { path = "components/computation-plugins/sinks/storedproc-mssql" }
-drasi-computation-sink-storedproc-postgres = { version = "0.11.3", path = "components/computation-plugins/sinks/storedproc-postgres" }
-drasi-computation-secret-store-file = { version = "0.11.3", path = "components/computation-plugins/secret_stores/file" }
-drasi-computation-identity-test-fixture = { path = "components/computation-plugins/identity/test-fixture" }
+drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
+drasi-transformer-view = { version = "0.11.3", path = "components/transformers/view" }
+drasi-transformer-geometry = { version = "0.11.3", path = "components/transformers/geometry" }
+drasi-transformer-optimization = { version = "0.11.3", path = "components/transformers/optimization" }
+drasi-transformer-policy = { version = "0.11.3", path = "components/transformers/policy" }
+drasi-bootstrap-http = { version = "0.11.3", path = "components/bootstrappers/http" }
+drasi-bootstrap-mysql = { version = "0.11.3", path = "components/bootstrappers/mysql" }
+drasi-bootstrap-mssql = { path = "components/bootstrappers/mssql" }
+drasi-bootstrap-postgres = { version = "0.11.3", path = "components/bootstrappers/postgres" }
+drasi-bootstrap-sqlite = { version = "0.11.3", path = "components/bootstrappers/sqlite" }
+drasi-bridge-common = { version = "0.11.3", path = "components/bridge-common" }
+drasi-middleware-common = { version = "0.11.3", path = "components/middleware-common" }
+drasi-network-common = { version = "0.11.3", path = "components/network-common" }
+drasi-storedproc-common = { version = "0.11.3", path = "components/storedproc-common" }
+drasi-template-common = { version = "0.11.3", path = "components/template-common" }
+drasi-source-bridge = { version = "0.11.3", path = "components/sources/bridge" }
+drasi-source-grpc = { version = "0.11.3", path = "components/sources/grpc" }
+drasi-source-http = { version = "0.11.3", path = "components/sources/http" }
+drasi-source-mysql = { version = "0.11.3", path = "components/sources/mysql" }
+drasi-source-otel = { version = "0.11.3", path = "components/sources/otel" }
+drasi-source-mssql = { path = "components/sources/mssql" }
+drasi-source-postgres = { version = "0.11.3", path = "components/sources/postgres" }
+drasi-source-sqlite = { version = "0.11.3", path = "components/sources/sqlite" }
+drasi-reaction-bridge = { version = "0.11.3", path = "components/reactions/bridge" }
+drasi-reaction-grpc = { version = "0.11.3", path = "components/reactions/grpc" }
+drasi-reaction-http = { version = "0.11.3", path = "components/reactions/http" }
+drasi-reaction-sse = { version = "0.11.3", path = "components/reactions/sse" }
+drasi-reaction-storedproc-mysql = { version = "0.11.3", path = "components/reactions/storedproc-mysql" }
+drasi-reaction-storedproc-mssql = { path = "components/reactions/storedproc-mssql" }
+drasi-reaction-storedproc-postgres = { version = "0.11.3", path = "components/reactions/storedproc-postgres" }
+drasi-secret-store-file = { version = "0.11.3", path = "components/secret_stores/file" }
+drasi-identity-test-fixture = { path = "components/identity/test-fixture" }
 drasi-host-sdk = { version = "0.11.3", path = "components/host-sdk" }
 drasi-http-common = { version = "0.11.3", path = "components/http-common" }
 drasi-grpc-common = { version = "0.11.3", path = "components/grpc-common" }

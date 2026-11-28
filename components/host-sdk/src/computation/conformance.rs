@@ -20,18 +20,18 @@
 use super::{load, NativeComponentProxy, NativeFactory, NativePlugin};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::lifecycle::{
+use drasi_contracts::lifecycle::{
     DisposeReason, LifecycleError, LifecycleResult, OperationScope, StateIntent, StopMode,
 };
-use drasi_computation_contracts::{ComponentId, InputBinding, InputEnvelope};
-use drasi_computation_plugin_sdk::{
-    lifecycle::UpdateBoundary,
-    testing::{ConformanceTarget, LifecycleSubject, SinkSubject, SourceSubject},
-    ConfigDetails, FactoryMetadata, UpdateRequest,
-};
+use drasi_contracts::{ComponentId, InputBinding, InputEnvelope};
 use drasi_lib::computation::v1::{
     ComputationComponent, DisposeContext, EnvelopeSink, EnvelopeSource, InitializeContext,
     PauseContext, ResumeContext, StartContext, StopContext,
+};
+use drasi_plugin_sdk::{
+    lifecycle::UpdateBoundary,
+    testing::{ConformanceTarget, LifecycleSubject, SinkSubject, SourceSubject},
+    ConfigDetails, FactoryMetadata, UpdateRequest,
 };
 use serde_json::Value;
 use std::{path::Path, sync::Arc};

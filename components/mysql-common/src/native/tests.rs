@@ -84,9 +84,8 @@ fn shared_transaction_binding_uses_the_component_uuid_stably() -> Result<()> {
             collation: None,
         }],
     )]);
-    let source =
-        drasi_computation_contracts::ComponentId::try_new("8c950040-bfe1-5104-b7f0-744bb1e73e84")?;
-    let stream = drasi_computation_contracts::StreamId::try_new("changes")?;
+    let source = drasi_contracts::ComponentId::try_new("8c950040-bfe1-5104-b7f0-744bb1e73e84")?;
+    let stream = drasi_contracts::StreamId::try_new("changes")?;
     // Binding format v2: only the selected table set, key columns and their
     // types are bound, so non-key column changes keep committed cursors.
     let original = br#"["mysql-native-consumers-v2","server","test",{"items":[["id","int"]]},"8c950040-bfe1-5104-b7f0-744bb1e73e84","changes",{"mode":"position","file":"mysql-bin.000001","position":4},["graph","8c950040-bfe1-5104-b7f0-744bb1e73e84"]]"#;
@@ -130,8 +129,8 @@ fn shared_transaction_binding_uses_the_component_uuid_stably() -> Result<()> {
 
 #[test]
 fn bootstrap_tables_are_selected_by_the_querys_labels() {
-    let labels = drasi_computation_contracts::BootstrapLabels::new(["items"], Vec::<String>::new())
-        .expect("labels");
+    let labels =
+        drasi_contracts::BootstrapLabels::new(["items"], Vec::<String>::new()).expect("labels");
     assert!(table_selected(Some(&labels), "items"));
     assert!(!table_selected(Some(&labels), "orders"));
     assert!(table_selected(None, "orders"));
@@ -159,12 +158,11 @@ fn paired_snapshots_connect_with_the_sources_activation_credentials() {
 /// itself, and a source without replay keeps no progress or dependency.
 #[test]
 fn descriptions_declare_the_progress_durability_each_binding_requires() -> Result<()> {
-    use drasi_computation_contracts::{
+    use drasi_contracts::{
         check_dependency, DurabilityRequirement, OutputDescription, PortId, ProgressPersistence,
         ResourceCapabilities,
     };
-    let id =
-        drasi_computation_contracts::ComponentId::try_new("8c950040-bfe1-5104-b7f0-744bb1e73e84")?;
+    let id = drasi_contracts::ComponentId::try_new("8c950040-bfe1-5104-b7f0-744bb1e73e84")?;
     let descriptor = MySqlSource::describe(id, MySqlOutput::Transactions)?;
     let out = PortId::try_new("out")?;
     for (progress, persistence, dependency) in [

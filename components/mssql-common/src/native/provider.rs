@@ -9,7 +9,7 @@
 use super::{markers, Cursor, NativeSettings, SnapshotRun};
 use crate::client::Authentication;
 use anyhow::{ensure, Context, Result};
-use drasi_computation_contracts::{
+use drasi_contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapWatermark, ComponentId,
     ComputationBootstrapSnapshot, GraphChangeCodec, SourceProgressKey, SourceProgressView,
     StreamId,

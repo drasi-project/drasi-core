@@ -28,7 +28,6 @@
 
 use super::{NativeBootstrapFactory, NativeSourceBootstrapResource};
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{BootstrapSession, ElementNamespace, ServedSource};
 use drasi_lib::computation::v1::served_source;
 use drasi_lib::computation::v1::{
     BootstrapProviderComponent, BootstrapProviderFactory, ComponentCreationError,
@@ -38,6 +37,7 @@ use drasi_lib::computation::v1::{
     QuerySourceProgress, QuerySourceProgressResource, ResourceRequirement, ResourceRole,
     BOOTSTRAP_PROVIDER_OUTPUT_PORT,
 };
+use drasi_plugin_sdk::{BootstrapSession, ElementNamespace, ServedSource};
 use std::{any::TypeId, collections::BTreeMap, sync::Arc};
 
 pub const SOURCE_PROGRESS: &str = "source_progress";
@@ -210,7 +210,7 @@ impl ComponentFactory for NativeBootstrapNodeFactory {
                 == ElementNamespace::ServedSource;
         let configuration = serde_json::to_value(context.configuration())
             .map_err(ComponentCreationError::terminal)?;
-        let scope = drasi_computation_plugin_sdk::Scope {
+        let scope = drasi_plugin_sdk::Scope {
             instance_id: context.instance_id.to_string(),
             graph_id: context.graph_id.to_string(),
             generation: context.generation.0,

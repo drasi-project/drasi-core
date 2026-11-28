@@ -5,7 +5,7 @@
 //! single-owner transaction positions and row/snapshot positions.
 
 use super::*;
-use drasi_computation_contracts::{ConsumerProgressSnapshot, MAX_SOURCE_POSITION_BYTES};
+use drasi_contracts::{ConsumerProgressSnapshot, MAX_SOURCE_POSITION_BYTES};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

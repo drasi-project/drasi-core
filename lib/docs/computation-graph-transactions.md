@@ -71,7 +71,7 @@ claim/completion enlist in that actual transaction; deadline observations
 publish only after commit. Its qualified RocksDB profile requires persistent
 checkpoints and process-restart durability, rejects no-op/non-atomic storage,
 and does not create another transaction owner or scheduler task. See the
-[native SDK](../../components/computation-plugin-sdk/README.md).
+[native SDK](../../components/plugin-sdk/README.md).
 
 ## Transaction behaviour
 

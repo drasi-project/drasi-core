@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_computation_contracts::{QueryJoinConfig, QueryJoinKeyConfig};
+use drasi_contracts::{QueryJoinConfig, QueryJoinKeyConfig};
 use drasi_core::computation::InMemoryComputationProvider;
 use drasi_host_sdk::computation::NativeFactory;
 
@@ -527,7 +527,7 @@ fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Resul
     let indexed = plugin_factory("drasi.query/indexed")?;
     assert_eq!(
         indexed.metadata().configuration.fields["joins"].value_type,
-        drasi_computation_plugin_sdk::ConfigType::Array
+        drasi_plugin_sdk::ConfigType::Array
     );
     let mut invalid = vec![json!(null), json!({}), json!([{}])];
     let mut duplicate = join_settings();

@@ -227,19 +227,19 @@ impl<T: Default> Default for QueryConfig<T> {
 /// Resolve presentation routing without substituting a query UUID for its name.
 pub fn input_alias<'a>(
     alias: Option<&'a str>,
-    name: Option<&'a drasi_computation_contracts::ComponentName>,
+    name: Option<&'a drasi_contracts::ComponentName>,
 ) -> Option<&'a str> {
     alias.or_else(|| name.map(|name| name.as_str()))
 }
 
 /// Default presentation aliases for explicitly declared input references.
 /// An ID-selected input uses its UUID text as an alias, not a component name.
-pub fn input_aliases(inputs: &[drasi_computation_contracts::ComponentReference]) -> Vec<String> {
+pub fn input_aliases(inputs: &[drasi_contracts::ComponentReference]) -> Vec<String> {
     inputs
         .iter()
         .map(|input| match input {
-            drasi_computation_contracts::ComponentReference::Name(name) => name.to_string(),
-            drasi_computation_contracts::ComponentReference::Id { id } => id.to_string(),
+            drasi_contracts::ComponentReference::Name(name) => name.to_string(),
+            drasi_contracts::ComponentReference::Id { id } => id.to_string(),
         })
         .collect()
 }
@@ -312,7 +312,7 @@ where
     /// Route an ordinary result using its alias/name while preserving its UUID.
     fn get_result_template_spec(
         &self,
-        result: &drasi_computation_contracts::exchange::QueryResult,
+        result: &drasi_contracts::exchange::QueryResult,
         operation: OperationType,
     ) -> Option<&TemplateSpec<T>> {
         match input_alias(result.input_alias.as_deref(), result.query_name.as_ref()) {

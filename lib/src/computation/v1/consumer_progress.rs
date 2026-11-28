@@ -7,7 +7,7 @@ use futures::{stream::FuturesUnordered, StreamExt};
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::watch;
 
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     ConsumerProgressProvider, ConsumerProgressSnapshot, ConsumerProgressUpdates,
     ConsumerProgressView, InputPositionComparator, InputPositionPolicy,
     MAX_CONSUMER_PROGRESS_MEMBERS,

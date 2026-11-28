@@ -47,7 +47,7 @@ use handlebars::{
 use serde_json::{Map, Value};
 use std::sync::{Arc, Mutex};
 
-use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
+use drasi_contracts::exchange::{QueryResult, ResultDiff};
 use drasi_reaction_common::OperationType;
 
 /// Uppercase wire string for an operation, matching the developer guide.

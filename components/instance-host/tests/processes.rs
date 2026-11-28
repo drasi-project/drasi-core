@@ -788,10 +788,10 @@ async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<
 
 fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
     let package = match implementation {
-        "drasi.standard/volatile-counter" => "drasi-computation-source-counter",
-        "drasi.standard/middleware" => "drasi-computation-transformer-middleware",
-        "drasi.standard/arithmetic" => "drasi-computation-transformer-arithmetic",
-        "drasi.standard/capture" => "drasi-computation-sink-capture",
+        "drasi.standard/volatile-counter" => "drasi-source-counter",
+        "drasi.standard/middleware" => "drasi-transformer-middleware",
+        "drasi.standard/arithmetic" => "drasi-transformer-arithmetic",
+        "drasi.standard/capture" => "drasi-reaction-capture",
         _ => anyhow::bail!("unknown native test implementation {implementation}"),
     };
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_drasi-instance-host"));
@@ -923,17 +923,17 @@ fn connect(config: &mut HostConfig, producer: &ComponentId, consumer: &Component
 fn bridge(
     config: &mut HostConfig,
     name: ComponentName,
-    value: &drasi_computation_bridge_common::BridgeConfig,
+    value: &drasi_bridge_common::BridgeConfig,
     role: ComponentRole,
 ) -> Result<()> {
     let (definition, id) = if role == ComponentRole::Source {
         (
-            drasi_computation_source_bridge::plugin()?,
+            drasi_source_bridge::plugin()?,
             value.receiver_endpoint.clone(),
         )
     } else {
         (
-            drasi_computation_sink_bridge::plugin()?,
+            drasi_reaction_bridge::plugin()?,
             value.sender_endpoint.clone(),
         )
     };
@@ -955,7 +955,7 @@ fn bridge(
 
 #[test]
 fn real_bidirectional_native_data_drains_through_native_cuts_before_process_exit() -> Result<()> {
-    use drasi_computation_bridge_common::{
+    use drasi_bridge_common::{
         BridgeConfig, Limits, Namespace, PortableDelivery, Profile, Transport,
     };
     let directory = Directory::new()?;
@@ -1157,7 +1157,7 @@ fn real_bidirectional_native_data_drains_through_native_cuts_before_process_exit
 
 #[test]
 fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Result<()> {
-    use drasi_computation_bridge_common::{
+    use drasi_bridge_common::{
         BridgeConfig, BridgeEndpointControl, Limits, Namespace, PortableDelivery, Profile,
         Transport,
     };

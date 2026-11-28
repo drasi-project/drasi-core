@@ -4,7 +4,7 @@
 use std::num::NonZeroUsize;
 
 use bytes::Bytes;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     ComponentDescriptor, ComponentId, ComponentSemanticKind, ComputationQueryLanguage,
     GraphChangeCodec, OutputProgress, PipeRequirements, PortDescriptor, PortDirection, PortId,
     QueryExecutionSettings, ResultNodeProjector, StreamId,
@@ -43,7 +43,7 @@ impl ContinuousQueryDefinition {
         execution: &QueryExecutionSettings,
     ) -> anyhow::Result<ResultNodeProjector> {
         Ok(ResultNodeProjector::try_new(
-            &drasi_computation_contracts::output_identity::dataset_namespace(
+            &drasi_contracts::output_identity::dataset_namespace(
                 instance,
                 &self.graph_id,
                 &self.id,

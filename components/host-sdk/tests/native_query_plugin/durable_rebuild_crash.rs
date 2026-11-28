@@ -336,7 +336,7 @@ async fn recovery(phase: &str, middle_kind: Middle) -> Result<()> {
     let [(_, value)] = rows.as_slice() else {
         anyhow::bail!("installed view must contain one total")
     };
-    let image = drasi_computation_contracts::ElementImage::decode(value, value.len())?;
+    let image = drasi_contracts::ElementImage::decode(value, value.len())?;
     let value = drasi_core_types::data_value::decode_variables(image.properties().clone())?;
     assert_eq!(
         QueryChangeCodec::row_values_to_json(&value)["total"].as_f64(),
@@ -350,8 +350,7 @@ async fn recovery(phase: &str, middle_kind: Middle) -> Result<()> {
     assert_eq!(pending.len(), usize::from(fanout));
     if fanout {
         middle_kind.check_update(
-            &drasi_computation_plugin_sdk::wire::codec(&[GraphChangeCodec::schema()])?
-                .decode(&pending[0].1)?,
+            &drasi_plugin_sdk::wire::codec(&[GraphChangeCodec::schema()])?.decode(&pending[0].1)?,
             30.0,
             32.0,
             1,

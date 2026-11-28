@@ -147,6 +147,6 @@ fn missing_plugin_reports_the_loading_operation_and_path() -> anyhow::Result<()>
     assert!(!output.status.success());
     assert!(error.contains("load trusted native library"), "{error}");
     assert!(error.contains(&missing.display().to_string()), "{error}");
-    assert!(error.contains("drasi_computation_source_http"), "{error}");
+    assert!(error.contains("drasi_source_http"), "{error}");
     Ok(())
 }

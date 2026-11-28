@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
-use drasi_computation_contracts::{
+use drasi_contracts::{
     profiling::{timestamp_ns, ProfilingMetadata},
     ChangeEnvelope, ComponentId, GraphChangeCodec, GraphProducerProgress, QueryChangeCodec,
     QueryCodecError, QueryInputOrigin, QueryOutputMetadata, ResultNodeProjector,

@@ -108,7 +108,7 @@ pub fn validate_routes(
 }
 
 pub fn build_context(
-    emission: &drasi_computation_contracts::exchange::QueryResult,
+    emission: &drasi_contracts::exchange::QueryResult,
     operation: &str,
     timestamp: &str,
     metadata: &std::collections::HashMap<String, Value>,

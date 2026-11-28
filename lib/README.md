@@ -36,7 +36,7 @@ Add to your `Cargo.toml`:
 [dependencies]
 drasi-lib = { path = "../drasi-core/lib" }
 drasi-host-sdk = { path = "../drasi-core/components/host-sdk" }
-drasi-computation-transformer-query = { path = "../drasi-core/components/computation-plugins/transformers/query" }
+drasi-transformer-query = { path = "../drasi-core/components/transformers/query" }
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -68,7 +68,7 @@ with `DrasiLibBuilder::with_query_factory`, or register it once on an existing
 instance with `DrasiLib::register_query_factory`. Empty/source-only instances do
 not need query support. An unregistered query fails clearly; the library does
 not silently choose a linked evaluator. The
-[native query plugin guide](../components/computation-plugins/transformers/query/README.md#registering-ordinary-queries)
+[native query plugin guide](../components/transformers/query/README.md#registering-ordinary-queries)
 shows registration of the loaded or statically linked native plugin. It supports
 memory, persistent atomic and explicitly non-atomic providers and uses the
 existing Core evaluator. Non-atomic publication retains its existing weaker
@@ -92,9 +92,9 @@ Start with the guide for your task:
 | [Usage](docs/computation-graph-usage.md) | A runnable example, readiness, results and shutdown |
 | [Configuration](docs/computation-graph-configuration.md) | Exact settings, defaults, queue limits, source order and recovery choices |
 | [Middleware transformer](docs/computation-graph-middleware.md) | Reuse query middleware in graph-change pipelines without a query |
-| [Stateful view transformer](../components/computation-plugins/transformers/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful transformer runtime |
+| [Stateful view transformer](../components/transformers/view/README.md) | Maintain projected datasets with exact retractions, on the shared stateful transformer runtime |
 | [Source-time merging](docs/computation-graph-time-merge.md) | Explicit ordering policies and versioned volatile/persistent reconstruction recipes |
-| [Native SDK services](../components/computation-plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
+| [Native SDK services](../components/plugin-sdk/README.md) | Borrowed transactional processing and optional persistent non-query scheduling |
 | [Transaction transformer](docs/computation-graph-transactions.md) | Run a linear transformer sequence with one commit and isolated per-step state |
 | [Implementation reference](docs/computation-graph-reference.md) | API types, state transitions, custom components, connections and code locations |
 | [Runtime architecture review](docs/runtime-architecture.md) | Ownership diagrams, complete type inventory, cardinality matrix, namespace LOC heatmap and repeatable drift review |
@@ -172,7 +172,7 @@ use drasi_lib::{ComponentName, DrasiLib, Query};
 async fn main() -> anyhow::Result<()> {
     // The continuous query plugin, linked statically.
     let query_plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?;
     // A ComponentBatch with a source named "sensors" and its sinks, built from
     // plugin factories or constructed components (see the developer book).
@@ -742,7 +742,7 @@ budget).
 Graph components keep their own durable state in the resources their
 declarations name (index providers, checkpoint and journal recipes); there is
 no instance-wide state store. See the
-[native SDK services](../components/computation-plugin-sdk/README.md) and the
+[native SDK services](../components/plugin-sdk/README.md) and the
 [Host SDK guide](../components/host-sdk/README.md).
 
 ---
@@ -1120,7 +1120,7 @@ Component factories use `ConstructionContext::plugin_metrics(kind)` to cache a
 their negotiated binding. Counters accumulate across replacement, including
 generation-local `absolute()` reports; custom gauges reset and old handles are
 fenced. `require_native_metrics()` is validated against the actual plugin
-capability before construction. See the [native SDK guide](../components/computation-plugin-sdk/README.md#telemetry-registration-foundations)
+capability before construction. See the [native SDK guide](../components/plugin-sdk/README.md#telemetry-registration-foundations)
 for API and compatibility details.
 
 For a runnable HTTP source -> arithmetic transformer -> query -> handled
@@ -1227,13 +1227,13 @@ with host-owned collection and export.
 ## Middleware
 
 Middleware transforms data between sources and queries. DrasiLib has no
-middleware features: the query plugin (`drasi-computation-transformer-query`)
+middleware features: the query plugin (`drasi-transformer-query`)
 owns the middleware implementations a query can use, and each middleware is a
 feature of that plugin.
 
 ```toml
 [dependencies]
-drasi-computation-transformer-query = { path = "../drasi-core/components/computation-plugins/transformers/query", features = ["middleware-jq"] }
+drasi-transformer-query = { path = "../drasi-core/components/transformers/query", features = ["middleware-jq"] }
 ```
 
 ### Available Middleware
@@ -1253,7 +1253,7 @@ drasi-computation-transformer-query = { path = "../drasi-core/components/computa
 Hosts that construct graph middleware components themselves (for example the
 host-sdk `HostManagementResources` or the transactional transformer registry)
 take the registry from the plugin:
-`drasi_computation_transformer_query::default_middleware_registry()`.
+`drasi_transformer_query::default_middleware_registry()`.
 
 > **Note:** `middleware-jq` links against the system jq library
 > (macOS: `brew install jq` / Ubuntu: `sudo apt-get install libjq-dev`).
@@ -1290,15 +1290,15 @@ let config = Query::cypher(ComponentName::try_new("my-query")?)
 Sources, transformers (including the continuous query), sinks, bootstrap
 providers and secret-store, identity and index providers are **computation
 plugins**. A plugin publishes factories with
-[`drasi-computation-plugin-sdk`](../components/computation-plugin-sdk/README.md);
+[`drasi-plugin-sdk`](../components/plugin-sdk/README.md);
 a host loads it as a shared library or links it statically
 (`NativePlugin::from_definition`) through the
 [Host SDK](../components/host-sdk/README.md). Plugins in this repository are in
-[`components/computation-plugins`](../components/computation-plugins/README.md),
-with guides for writing [sources](../components/computation-plugins/sources/NATIVE-SOURCE-GUIDE.md),
-[transformers](../components/computation-plugins/transformers/NATIVE-TRANSFORMER-GUIDE.md),
-[sinks](../components/computation-plugins/sinks/NATIVE-SINK-GUIDE.md) and
-[bootstrap providers](../components/computation-plugins/bootstrappers/NATIVE-BOOTSTRAP-PROVIDER-GUIDE.md).
+the [`components`](../components/PLUGINS.md) type folders,
+with guides for writing [sources](../components/sources/SOURCE-GUIDE.md),
+[transformers](../components/transformers/TRANSFORMER-GUIDE.md),
+[sinks](../components/reactions/REACTION-GUIDE.md) and
+[bootstrap providers](../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md).
 Built-in application components are described in
 [application components](docs/application-components.md).
 
@@ -1333,7 +1333,7 @@ Query -> Outbox -> Delivery -> Sink handler -> External effect
 The [Host SDK guide](../components/host-sdk/README.md#native-consumer-completion)
 describes consumer completion and
 [producer consumer progress](../components/host-sdk/README.md#native-producer-consumer-progress);
-the [native sink guide](../components/computation-plugins/sinks/NATIVE-SINK-GUIDE.md)
+the [native sink guide](../components/reactions/REACTION-GUIDE.md)
 how a sink declares its recovery.
 
 ### Query Outbox Configuration

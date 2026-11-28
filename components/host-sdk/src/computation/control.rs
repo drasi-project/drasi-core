@@ -3,14 +3,14 @@
 
 use super::proxy::RemoteComponent;
 use async_trait::async_trait;
-use drasi_computation_plugin_abi as abi;
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::{
+    ComponentControl, ControlDirection, ControlHandler, ControlNotification, PeerMessage,
+};
+use drasi_plugin_abi as abi;
+use drasi_plugin_sdk::{
     self as sdk,
     transport::{self, Failure},
     wire,
-};
-use drasi_lib::computation::v1::{
-    ComponentControl, ControlDirection, ControlHandler, ControlNotification, PeerMessage,
 };
 use std::{
     ffi::c_void,

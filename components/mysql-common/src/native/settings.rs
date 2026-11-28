@@ -17,7 +17,7 @@ use super::{
     MySqlTlsMode,
 };
 use anyhow::{Context, Result};
-use drasi_computation_contracts::{ComponentId, SourceTransactionLimits};
+use drasi_contracts::{ComponentId, SourceTransactionLimits};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

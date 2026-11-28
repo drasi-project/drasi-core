@@ -11,8 +11,8 @@ normalize = ["dep:drasi-middleware"]
 plugins = []
 callbacks = []
 persistence = [
-    "dep:drasi-index-rocksdb", "dep:drasi-computation-source-sqlite",
-    "dep:drasi-computation-bootstrap-sqlite", "dep:reqwest",
+    "dep:drasi-index-rocksdb", "dep:drasi-source-sqlite",
+    "dep:drasi-bootstrap-sqlite", "dep:reqwest",
 ]
 management = ["dep:drasi-config-store-redb"]
 
@@ -27,19 +27,19 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 drasi-core = { path = "../drasi-core/core" }
 drasi-lib = { path = "../drasi-core/lib" }
 drasi-host-sdk = { path = "../drasi-core/components/host-sdk" }
-drasi-computation-transformer-query = { path = "../drasi-core/components/computation-plugins/transformers/query" }
+drasi-transformer-query = { path = "../drasi-core/components/transformers/query" }
 drasi-middleware = { path = "../drasi-core/middleware", features = ["parse_json", "promote"], optional = true }
 drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb", optional = true }
-drasi-computation-source-sqlite = { path = "../drasi-core/components/computation-plugins/sources/sqlite", optional = true }
-drasi-computation-bootstrap-sqlite = { path = "../drasi-core/components/computation-plugins/bootstrappers/sqlite", optional = true }
+drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite", optional = true }
+drasi-bootstrap-sqlite = { path = "../drasi-core/components/bootstrappers/sqlite", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json"], optional = true }
 drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb", optional = true }
 
 [dev-dependencies]
 bytes = "1"
-drasi-computation-contracts = { path = "../drasi-core/components/computation-contracts" }
-drasi-computation-plugin-sdk = { path = "../drasi-core/components/computation-plugin-sdk" }
-drasi-computation-secret-store-file = { path = "../drasi-core/components/computation-plugins/secret_stores/file" }
+drasi-contracts = { path = "../drasi-core/components/contracts" }
+drasi-plugin-sdk = { path = "../drasi-core/components/plugin-sdk" }
+drasi-secret-store-file = { path = "../drasi-core/components/secret_stores/file" }
 tempfile = "3.8"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tracing = "0.1"

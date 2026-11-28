@@ -351,7 +351,7 @@ mod tests {
     }
 
     const TARGET: &str = "aarch64-apple-darwin";
-    const ABI: &str = drasi_computation_plugin_abi::ABI_VERSION;
+    const ABI: &str = drasi_plugin_abi::ABI_VERSION;
 
     fn host() -> HostVersionInfo {
         HostVersionInfo::new(TARGET)
@@ -364,10 +364,7 @@ mod tests {
             (annotations::PLUGIN_TYPE, "computation"),
             (annotations::PLUGIN_KIND, "counter"),
             (annotations::TARGET_TRIPLE, TARGET),
-            (
-                annotations::FILENAME,
-                "libdrasi_computation_source_counter.dylib",
-            ),
+            (annotations::FILENAME, "libdrasi_source_counter.dylib"),
             // Rust package versions are irrelevant to the plugin ABI.
             (annotations::SDK_VERSION, "99.1.0"),
             (annotations::CORE_VERSION, "98.2.0"),
@@ -609,7 +606,7 @@ mod tests {
             assert!(resolver.is_compatible(&ann), "{accepted}");
             assert_eq!(
                 resolver.derive_filename(&ann).unwrap(),
-                "libdrasi_computation_source_counter.dylib"
+                "libdrasi_source_counter.dylib"
             );
         }
         for rejected in [
@@ -665,10 +662,7 @@ mod tests {
         assert_eq!(resolved.abi_family, COMPUTATION_ABI_FAMILY);
         assert_eq!(resolved.abi_version, ABI);
         assert_eq!(resolved.platform, "darwin/arm64");
-        assert_eq!(
-            resolved.filename,
-            "libdrasi_computation_source_counter.dylib"
-        );
+        assert_eq!(resolved.filename, "libdrasi_source_counter.dylib");
         let digest = &registry.manifests["1.0.0-darwin-arm64"].1;
         assert_eq!(&resolved.digest, digest);
         assert!(resolved.reference.ends_with(digest));

@@ -204,7 +204,7 @@ impl SqliteHandle {
         match (result, cleanup) {
             (Ok(value), Ok(())) => Ok(value),
             (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-            (Err(error), Err(cleanup)) => Err(drasi_computation_contracts::OperationFailures::new(
+            (Err(error), Err(cleanup)) => Err(drasi_contracts::OperationFailures::new(
                 "native SQLite transaction failed",
                 vec![error, cleanup],
             )

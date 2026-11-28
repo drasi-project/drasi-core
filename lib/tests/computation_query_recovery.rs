@@ -57,7 +57,7 @@ impl ComputationBootstrapProvider for InvalidWatermarks {
             } else {
                 Some(bytes::Bytes::from(vec![
                     0;
-                    drasi_computation_contracts::MAX_SOURCE_POSITION_BYTES
+                    drasi_contracts::MAX_SOURCE_POSITION_BYTES
                         + 1
                 ]))
             },

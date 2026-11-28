@@ -3,17 +3,17 @@
 
 use anyhow::{Context, Result};
 use chrono::TimeZone;
-use drasi_computation_contracts::{SinkOutput, SinkOutputs};
-use drasi_computation_network_common::{proto::source, wire};
-use drasi_computation_sink_grpc::GrpcSinkConfig;
-use drasi_computation_sink_http::HttpSinkConfig;
-use drasi_computation_source_grpc::GrpcSourceConfig;
-use drasi_computation_source_http::HttpSourceConfig;
+use drasi_contracts::{SinkOutput, SinkOutputs};
 use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
     models::{Element, ElementValue, SourceChange},
 };
 use drasi_lib::computation::v1::*;
+use drasi_network_common::{proto::source, wire};
+use drasi_reaction_grpc::GrpcSinkConfig;
+use drasi_reaction_http::HttpSinkConfig;
+use drasi_source_grpc::GrpcSourceConfig;
+use drasi_source_http::HttpSourceConfig;
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
 
@@ -266,7 +266,7 @@ fn input() -> Result<InputEnvelope> {
             &results,
             QueryOutputMetadata {
                 query_id: drasi_core_types::ComponentId::try_new(QUERY_ID).expect("fixture UUID"),
-                input_origin: Some(drasi_computation_contracts::QueryInputOrigin::Source(
+                input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
                     drasi_core_types::ComponentId::try_new(SOURCE_ID).expect("fixture UUID"),
                 )),
                 timestamp: chrono::Utc.with_ymd_and_hms(2026, 9, 23, 12, 0, 0).unwrap(),
@@ -518,7 +518,7 @@ fn untimed_identity_only_deletion_is_accepted_without_invented_metadata() -> Res
     assert!(body.get("timestamp").is_none(), "no event time is invented");
     assert!(body.get("before").is_none() && body.get("after").is_none());
     // The browser frame names its own publication time, not an event time.
-    let payload = drasi_computation_sink_sse::sse_payload(&input, &facilities)?;
+    let payload = drasi_reaction_sse::sse_payload(&input, &facilities)?;
     assert!(payload["publishedAt"].as_i64().is_some());
     assert!(payload["changes"][0].get("timestamp").is_none());
     Ok(())
@@ -528,7 +528,7 @@ fn untimed_identity_only_deletion_is_accepted_without_invented_metadata() -> Res
 fn native_sse_sends_truthful_changes_for_every_producer_kind() -> Result<()> {
     let input = input()?;
     let queries = outputs(&[("q", QUERY_ID, "out", "q/out")])?;
-    let payload = drasi_computation_sink_sse::sse_payload(&input, &queries)?;
+    let payload = drasi_reaction_sse::sse_payload(&input, &queries)?;
     assert_eq!(
         payload["output"],
         json!({"alias":"q","component":QUERY_ID,"port":"out"})
@@ -546,7 +546,7 @@ fn native_sse_sends_truthful_changes_for_every_producer_kind() -> Result<()> {
     assert!(payload["publishedAt"].as_i64().is_some());
     assert!(payload.get("timestamp").is_none() && payload.get("producer").is_none());
     assert_eq!(
-        drasi_computation_sink_sse::sse_payload(&unannotated(&input), &queries)?["changes"],
+        drasi_reaction_sse::sse_payload(&unannotated(&input), &queries)?["changes"],
         payload["changes"]
     );
 
@@ -569,7 +569,7 @@ fn native_sse_sends_truthful_changes_for_every_producer_kind() -> Result<()> {
         },
     ])?;
     let sources = outputs(&[("facilities-db", SOURCE_ID, "out", "facilities-db/out")])?;
-    let payload = drasi_computation_sink_sse::sse_payload(&source, &sources)?;
+    let payload = drasi_reaction_sse::sse_payload(&source, &sources)?;
     assert_eq!(payload["output"]["component"], SOURCE_ID);
     let changes = payload["changes"].as_array().context("changes")?;
     assert_eq!(changes[0]["after"]["name"], "one");
@@ -583,10 +583,10 @@ fn native_sse_sends_truthful_changes_for_every_producer_kind() -> Result<()> {
     assert!(changes[2].get("before").is_none());
 
     let wrong_query = outputs(&[("other", OTHER_ID, "out", "other/out")])?;
-    assert!(drasi_computation_sink_sse::sse_payload(&input, &wrong_query).is_err());
+    assert!(drasi_reaction_sse::sse_payload(&input, &wrong_query).is_err());
     let mut wrong_port = input.clone();
     wrong_port.port = PortId::try_new("wrong")?;
-    assert!(drasi_computation_sink_sse::sse_payload(&wrong_port, &queries).is_err());
+    assert!(drasi_reaction_sse::sse_payload(&wrong_port, &queries).is_err());
     let progress = InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
@@ -599,7 +599,7 @@ fn native_sse_sends_truthful_changes_for_every_producer_kind() -> Result<()> {
             SystemMetadata::new(StreamId::try_new("q/out")?, 43),
         )?,
     };
-    assert!(drasi_computation_sink_sse::sse_payload(&progress, &queries).is_err());
+    assert!(drasi_reaction_sse::sse_payload(&progress, &queries).is_err());
     let due = InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
@@ -609,7 +609,7 @@ fn native_sse_sends_truthful_changes_for_every_producer_kind() -> Result<()> {
             chrono::Utc::now(),
         )?,
     };
-    assert!(drasi_computation_sink_sse::sse_payload(&due, &queries).is_err());
+    assert!(drasi_reaction_sse::sse_payload(&due, &queries).is_err());
     Ok(())
 }
 

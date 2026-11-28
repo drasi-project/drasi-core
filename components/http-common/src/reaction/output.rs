@@ -34,8 +34,8 @@
 //! produces no notification; the caller skips it without emitting a
 //! request.
 
-use drasi_computation_contracts::exchange::{QueryResult, ResultDiff};
-use drasi_computation_contracts::{ComponentId, ComponentName};
+use drasi_contracts::exchange::{QueryResult, ResultDiff};
+use drasi_contracts::{ComponentId, ComponentName};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 

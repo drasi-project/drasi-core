@@ -37,7 +37,7 @@ use std::{
     time::Duration,
 };
 
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     BootstrapLabels, BootstrapMarker, BootstrapReplayError, BootstrapRequest,
     BootstrapSessionEvent, BootstrapSessionId, BOOTSTRAP_BEGIN, BOOTSTRAP_COMPLETE,
     BOOTSTRAP_FAILED, BOOTSTRAP_RECORD, BOOTSTRAP_REQUEST, MAX_BOOTSTRAP_FAILURE_REASON_BYTES,
@@ -1950,7 +1950,7 @@ impl BootstrapProviderComponent {
     /// output of `descriptor`.
     pub fn declared_description(
         descriptor: &ComponentDescriptor,
-        output: drasi_computation_contracts::BootstrapOutputDescription,
+        output: drasi_contracts::BootstrapOutputDescription,
     ) -> super::ComponentDescription {
         descriptor
             .ports()

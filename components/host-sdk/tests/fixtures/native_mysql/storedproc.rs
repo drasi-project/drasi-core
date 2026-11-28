@@ -6,11 +6,11 @@
 //! and the per-owner stream capacity. Requires Podman.
 
 use super::*;
-use drasi_computation_plugin_sdk::{Component, ControlSender, CreateRequest, Factory};
 use drasi_core::interface::FailureMode;
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
+use drasi_plugin_sdk::{Component, ControlSender, CreateRequest, Factory};
 
 const CALL: &str =
     "CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{param after.value}})";
@@ -154,14 +154,14 @@ fn factory(native: &[Arc<NativePlugin>]) -> Result<Arc<computation::NativeFactor
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_computation_sink_storedproc_mysql::MYSQL_STOREDPROC
+                == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
         .cloned()
         .context("native procedure sink")
 }
 
 fn owner(component: &str) -> String {
-    drasi_computation_sink_storedproc_mysql::owner(ComponentBatch::GRAPH_ID, id(component).as_str())
+    drasi_reaction_storedproc_mysql::owner(ComponentBatch::GRAPH_ID, id(component).as_str())
 }
 
 async fn rows_of(database: &Database, component: &str) -> Result<String> {
@@ -489,7 +489,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         database,
         "CALL retry_effect({{param output.alias}},{{param after.id}})",
     );
-    let factory = drasi_computation_sink_storedproc_mysql::MySqlStoredProcFactory;
+    let factory = drasi_reaction_storedproc_mysql::MySqlStoredProcFactory;
     let request = CreateRequest {
         inputs: sink_inputs::inputs_for(&configuration),
         id: id("retry-procedures"),
@@ -504,7 +504,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         .create(
             &request,
             ControlSender::default(),
-            drasi_computation_plugin_sdk::ServiceBindings::none(),
+            drasi_plugin_sdk::ServiceBindings::none(),
         )?
         .component
     else {
@@ -522,7 +522,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         input("left", 60, &[item(9601, "retry")])?,
         &codec,
     )?;
-    use drasi_computation_plugin_sdk::lifecycle::{
+    use drasi_plugin_sdk::lifecycle::{
         CancellationToken, OperationScope, StartContext, StopContext as SdkStop,
         StopMode as SdkMode,
     };
@@ -539,8 +539,8 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
     let first = sink.handle(batch.item(0)?).await;
     assert!(first.is_err());
     assert_eq!(
-        drasi_computation_contracts::delivery_failure_class(first.as_ref().expect_err("failed")),
-        Some(drasi_computation_contracts::DeliveryFailureClass::Permanent),
+        drasi_contracts::delivery_failure_class(first.as_ref().expect_err("failed")),
+        Some(drasi_contracts::DeliveryFailureClass::Permanent),
         "a procedure SIGNAL is permanent"
     );
     database.sql("UPDATE retry_gate SET enabled=false").await?;
@@ -626,8 +626,8 @@ async fn volatile_queries(
         .err()
         .context("the volatile input must be refused")?;
     assert_eq!(
-        drasi_computation_contracts::delivery_failure_class(&error),
-        Some(drasi_computation_contracts::DeliveryFailureClass::Permanent)
+        drasi_contracts::delivery_failure_class(&error),
+        Some(drasi_contracts::DeliveryFailureClass::Permanent)
     );
     assert!(
         format!("{error:#}").contains("lacks the producer identity that ExactlyOnce"),

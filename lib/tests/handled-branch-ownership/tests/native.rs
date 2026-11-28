@@ -349,7 +349,7 @@ fn concurrent_native_transfers_and_completion_share_one_receipt() {
 
 mod production {
     use super::*;
-    use drasi_computation_contracts::telemetry::{
+    use drasi_contracts::telemetry::{
         HandledBranchKey, HandledBranchLimits, HandledBranchToken, HandledBranchTracker,
         TelemetryError,
     };

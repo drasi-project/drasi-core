@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use super::QueryInputConfig;
 use crate::indexes::StorageBackendRef;
 use crate::recovery::RecoveryPolicy;
-pub use drasi_computation_contracts::{
+pub use drasi_contracts::{
     ComponentId, ComponentName, ComponentReference, QueryJoinConfig, QueryJoinKeyConfig,
     QueryResultConfig,
 };
@@ -509,10 +509,10 @@ query_configuration!(QuerySettings, QueryInputConfig {
     pub bootstrap_provider: Option<ComponentReference>,
 });
 
-query_configuration!(ResolvedQueryConfig, drasi_computation_contracts::QueryInputConfig {
+query_configuration!(ResolvedQueryConfig, drasi_contracts::QueryInputConfig {
     pub id: ComponentId,
     #[serde(default)]
-    pub source_transactions: Option<drasi_computation_contracts::SourceTransactionLimits>,
+    pub source_transactions: Option<drasi_contracts::SourceTransactionLimits>,
     /// Local bootstrap provider component.
     #[serde(
         default,
@@ -704,8 +704,8 @@ impl AssignedQueryConfig {
 }
 
 impl ResolvedQueryConfig {
-    pub fn execution_settings(&self) -> drasi_computation_contracts::QueryExecutionSettings {
-        drasi_computation_contracts::QueryExecutionSettings {
+    pub fn execution_settings(&self) -> drasi_contracts::QueryExecutionSettings {
+        drasi_contracts::QueryExecutionSettings {
             joins: self.joins.clone().unwrap_or_default(),
             middleware: self.middleware.clone(),
             inputs: self.inputs.clone(),

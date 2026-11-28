@@ -115,7 +115,7 @@ pub enum ComponentEntityConstruction {
     External,
 }
 
-pub use drasi_computation_contracts::ComponentSemanticKind;
+pub use drasi_contracts::ComponentSemanticKind;
 
 #[derive(Debug, Clone)]
 pub struct ComponentEntity {

@@ -9,15 +9,15 @@
 //! actual [`OutputCatalogue`] when it creates the binding, so a snapshot is
 //! always read from the same graph that constructs the component.
 
-use drasi_computation_plugin_sdk::{
+use drasi_lib::computation::v1::{
+    ComponentId, OutputCatalogue, OutputEndpoint, OutputReadError, PortId, Record,
+};
+use drasi_plugin_sdk::{
     abi::{self, output_snapshots::*},
     output_reads::{Outcome, WireCursor, WireRecord},
     output_snapshots::{OutputSnapshotHeader, SnapshotOpen},
     transport::{self, Failure},
     wire,
-};
-use drasi_lib::computation::v1::{
-    ComponentId, OutputCatalogue, OutputEndpoint, OutputReadError, PortId, Record,
 };
 use std::{
     borrow::Cow,

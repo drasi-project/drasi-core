@@ -6,9 +6,9 @@
 //! authenticated REST API.
 
 use anyhow::{Context, Result};
-use drasi_computation_plugin_sdk::{BootstrapSession, Scope, ServedSource};
 use drasi_host_sdk::computation::NativePlugin;
 use drasi_lib::{computation::v1::*, Query};
+use drasi_plugin_sdk::{BootstrapSession, Scope, ServedSource};
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::{net::TcpListener, sync::Arc, time::Duration};
@@ -76,13 +76,12 @@ async fn snapshot_then_live(
     let path = directory.path().join("source.db");
     rusqlite::Connection::open(&path)?.execute_batch(seed)?;
     let mut factories = FactoryRegistry::standard();
-    NativePlugin::from_definition(drasi_computation_source_sqlite::plugin()?)?
+    NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
         .register_factories(&mut factories)?;
     let source_factory = factories
-        .get_by_name(drasi_computation_source_sqlite::SQLITE_CHANGES, Some("1"))?
+        .get_by_name(drasi_source_sqlite::SQLITE_CHANGES, Some("1"))?
         .clone();
-    let bootstrap_plugin =
-        NativePlugin::from_definition(drasi_computation_bootstrap_sqlite::plugin()?)?;
+    let bootstrap_plugin = NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)?;
     let file_bootstrap = bootstrap_plugin
         .bootstrap_factories()
         .iter()

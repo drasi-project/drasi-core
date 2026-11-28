@@ -132,7 +132,7 @@ async fn corrupted_state_recovery() -> Result<()> {
             let owner = ComputationTransaction::try_new(
                 primary.create_indexes(GRAPH, &component_id()?).await?,
             )?;
-            let codec = drasi_computation_plugin_sdk::wire::codec(&[GraphChangeCodec::schema()])?;
+            let codec = drasi_plugin_sdk::wire::codec(&[GraphChangeCodec::schema()])?;
             let mut foreign = output
                 .last()
                 .context("last committed output")?

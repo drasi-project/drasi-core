@@ -608,7 +608,7 @@ impl ComponentFactory for ProviderNode {
             .map_err(ComponentCreationError::terminal)?;
         let configuration = serde_json::to_value(context.configuration())
             .map_err(ComponentCreationError::terminal)?;
-        let scope = drasi_computation_plugin_sdk::Scope {
+        let scope = drasi_plugin_sdk::Scope {
             instance_id: context.instance_id.to_string(),
             graph_id: context.graph_id.to_string(),
             generation: context.generation.0,
@@ -767,7 +767,7 @@ impl CheckpointStore for FaultCheckpoints {
         source_position: Option<&bytes::Bytes>,
     ) -> Result<(), IndexError> {
         if self.faults.case.point == Point::BeforeIntentCommit
-            && matches!(key, CheckpointKey::Metadata(name) if name == drasi_computation_contracts::BOOTSTRAP_STATE_CHECKPOINT)
+            && matches!(key, CheckpointKey::Metadata(name) if name == drasi_contracts::BOOTSTRAP_STATE_CHECKPOINT)
             && source_position.is_some()
         {
             self.faults.exit();
@@ -1059,7 +1059,7 @@ fn load(name: &str) -> Result<Arc<NativePlugin>> {
             .join("plugins"),
     };
     let library = directory.join(format!(
-        "{}drasi_computation_{name}{}",
+        "{}drasi_{name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ));
@@ -1089,8 +1089,8 @@ impl ConfigurationResolver for Settings {
 fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
     match case.kind {
         Kind::Postgres => (
-            drasi_computation_source_postgres::POSTGRES_SOURCE,
-            drasi_computation_bootstrap_postgres::POSTGRES_BOOTSTRAP,
+            drasi_source_postgres::POSTGRES_SOURCE,
+            drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
             json!({
                 "host":"127.0.0.1","port":case.port,"database":"postgres","user":"postgres",
                 "sslMode":"disable","tables":["items"],"slotOwnership":"managed",
@@ -1101,8 +1101,8 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
             }),
         ),
         Kind::MySql => (
-            drasi_computation_source_mysql::MYSQL_TRANSACTIONS,
-            drasi_computation_bootstrap_mysql::MYSQL_BOOTSTRAP,
+            drasi_source_mysql::MYSQL_TRANSACTIONS,
+            drasi_bootstrap_mysql::MYSQL_BOOTSTRAP,
             json!({
                 "host":"127.0.0.1","port":case.port,"database":"test","user":"root",
                 "sslMode":"disabled","serverId":812,"heartbeatIntervalMs":100,
@@ -1113,8 +1113,8 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
             }),
         ),
         Kind::Sqlite => (
-            drasi_computation_source_sqlite::SQLITE_REPLAY,
-            drasi_computation_bootstrap_sqlite::COORDINATED_BOOTSTRAP,
+            drasi_source_sqlite::SQLITE_REPLAY,
+            drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP,
             json!({
                 "stream":STREAM,"path":case.file,"tables":["items"],"tableKeys":[],
                 "maxTransactionChanges":64,"maxTransactionBytes":1048576,
@@ -1387,7 +1387,7 @@ fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
         return Ok(factory.clone());
     }
     let factory = drasi_host_sdk::computation::NativePlugin::from_definition(
-        drasi_computation_transformer_query::plugin()?,
+        drasi_transformer_query::plugin()?,
     )?
     .query_factory()?;
     Ok(FACTORY.get_or_init(|| factory).clone())

@@ -365,7 +365,7 @@ impl SourceAdmission {
         input: &EnvelopeMessage,
         state: Vec<StateMutation>,
     ) -> Result<AdmissionReceipt, PipeError> {
-        drasi_computation_contracts::component_state::validate_mutations(&state)
+        drasi_contracts::component_state::validate_mutations(&state)
             .map_err(|error| PipeError::Backend(error.into()))?;
         let input = self.timed_input(input)?;
         self.submit(
@@ -454,7 +454,7 @@ impl SourceAdmission {
         input: &EnvelopeMessage,
         state: Vec<StateMutation>,
     ) -> Result<AdmissionReceipt, PipeError> {
-        drasi_computation_contracts::component_state::validate_mutations(&state)
+        drasi_contracts::component_state::validate_mutations(&state)
             .map_err(|error| PipeError::Backend(error.into()))?;
         self.channel.check()?;
         self.channel

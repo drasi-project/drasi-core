@@ -6,7 +6,7 @@
 //! variant; transport failures are classified separately by
 //! [`crate::client::classify`].
 
-use drasi_computation_contracts::SourceFailure;
+use drasi_contracts::SourceFailure;
 
 /// A selected table, capture instance or bound key fact changed.
 pub fn schema_changed(detail: impl Into<String>) -> anyhow::Error {
@@ -35,7 +35,7 @@ pub fn unsupported(detail: impl Into<String>) -> anyhow::Error {
 /// Whether a reconnect may cure `error`: a transport failure by type or
 /// SQL Server error number, and never a typed [`SourceFailure`].
 pub fn is_transient(error: &anyhow::Error) -> bool {
-    !drasi_computation_contracts::is_permanent_source_failure(error)
+    !drasi_contracts::is_permanent_source_failure(error)
         && crate::client::classify(error).is_retryable()
 }
 

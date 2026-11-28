@@ -12,8 +12,8 @@ use crate::{row_element as element, value_to_json as json, TableSchema as Table}
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use drasi_computation_contracts::pause::{PauseGate, PauseState};
-use drasi_computation_contracts::{
+use drasi_contracts::pause::{PauseGate, PauseState};
+use drasi_contracts::{
     ChangeEnvelope, ComponentId, ConsumerProgressView, GraphChangeCodec, OutputEnvelope, PortId,
     PreparedSourceTransaction, SourceProgressSnapshot, SourceProgressView,
     SourceTransactionBuilder, SourceTransactionLimits, StreamId,
@@ -1045,7 +1045,7 @@ pub struct SnapshotWork {
     pub shutdown: watch::Receiver<bool>,
     /// The query's declared labels; only captured tables whose label is
     /// requested are read. `None` reads every captured table.
-    pub labels: Option<drasi_computation_contracts::BootstrapLabels>,
+    pub labels: Option<drasi_contracts::BootstrapLabels>,
 }
 
 pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
@@ -1107,7 +1107,7 @@ fn snapshot_rows(
     outputs: &mpsc::Sender<ChangeEnvelope>,
     shutdown: &mut watch::Receiver<bool>,
     progress: Option<(&SourceProgressView, u64)>,
-    labels: Option<&drasi_computation_contracts::BootstrapLabels>,
+    labels: Option<&drasi_contracts::BootstrapLabels>,
 ) -> Result<bool> {
     let mut progress = progress
         .map(|(owner, generation)| Ok::<_, anyhow::Error>((owner.subscribe()?, generation)))
@@ -1209,7 +1209,7 @@ pub struct GroupSnapshotWork {
     pub outputs: mpsc::Sender<ChangeEnvelope>,
     pub shutdown: watch::Receiver<bool>,
     /// The member query's declared labels (see [`SnapshotWork::labels`]).
-    pub labels: Option<drasi_computation_contracts::BootstrapLabels>,
+    pub labels: Option<drasi_contracts::BootstrapLabels>,
 }
 
 pub fn group_snapshot(mut work: GroupSnapshotWork) -> Result<Option<GroupHandover>> {
@@ -1577,7 +1577,7 @@ pub fn run(
                     }
                     if let Err(cleanup) = database.rollback() {
                         let error = match result {
-                            Err(error) => drasi_computation_contracts::OperationFailures::new(
+                            Err(error) => drasi_contracts::OperationFailures::new(
                                 "native SQLite rollback failed",
                                 vec![error, cleanup],
                             )
