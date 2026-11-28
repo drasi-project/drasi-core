@@ -5,7 +5,7 @@
 # RUSTFLAGS just ensures warnings are errors.
 RUSTFLAGS := -Dwarnings
 
-.PHONY: test clippy clippy-fix help build-test-plugins test-host-sdk check-native-dependencies \
+.PHONY: test clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-native-dependencies \
        build-native-context-fixtures test-native-context observability-demo observability-demo-smoke observability-demo-suite-smoke \
        observability-demo-controls observability-demo-latency observability-demo-postgres observability-demo-postgres-smoke \
        observability-demo-incoming-trace \
@@ -24,6 +24,7 @@ help:
 	@echo "  clippy                    - Run cargo clippy with same configuration as CI"
 	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
 	@echo "  test-host-sdk             - Build test plugins and run host-sdk integration tests"
+	@echo "  test-dynamic-plugins      - Run each plugin's unit tests with its dynamic-plugin exports"
 	@echo "  test-native-context       - Build SDK-only context fixtures and qualify the native context ABI"
 	@echo "  test-native-telemetry     - Build real SDK libraries and qualify shared telemetry"
 	@echo "  test-native-query-observability - Rebuild the query library and verify authoritative observations"
@@ -105,7 +106,18 @@ build-native-plugins build-native-standard-plugins build-native-network-plugins 
 build-native-mysql-plugins build-native-mssql-plugins build-native-postgres-plugins \
 build-native-sqlite-plugins build-native-query-plugin: build-test-plugins
 
+# Run each plugin's unit tests with its dynamic-library exports enabled. One
+# package per invocation: two exporting plugins must never be linked together.
+test-dynamic-plugins:
+	@set -e; plugins="$$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json, sys; print(" ".join(sorted(p["name"] for p in json.load(sys.stdin)["packages"] if (p.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation")))')"; \
+	test -n "$$plugins"; \
+	for plugin in $$plugins; do \
+		echo "=== $$plugin [dynamic-plugin]"; \
+		cargo test --locked -p $$plugin --features $$plugin/dynamic-plugin --lib -- --test-threads=1; \
+	done
+
 check-native-dependencies:
+	python3 -B -m unittest discover -s ci -p test_native_dependencies.py
 	python3 ci/check_native_dependencies.py
 
 build-native-context-fixtures:

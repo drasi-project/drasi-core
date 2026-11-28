@@ -35,19 +35,46 @@ jobs:
         .github/scripts/package-visibility.test.sh
         .github/scripts/release-with-retry.test.sh
         python3 .github/scripts/build-test-plugins.test.py
+        make check-native-dependencies
         cargo run --locked -p xtask -- check-publish-dependency-cycles
         make test
         python3 lib/docs/developer-guide/check_book.py --test --network
 
+  # Supported feature configurations that `make test` does not build.
   features:
     name: Additional feature configurations
     strategy:
       fail-fast: false
       matrix:
         command:
-          - cargo test --locked -p drasi-core --features parallel_solver
+          - cargo test --locked -p drasi-core --features parallel_solver -- --test-threads=1
+          # OpenTelemetry integration in the contracts and DrasiLib.
+          - >-
+            cargo test --locked -p drasi-computation-contracts -p drasi-lib
+            --features drasi-lib/otel-context --lib --test asynchronous_observability
+            -- --test-threads=1
+          # jq middleware against the system libjq (bundled-jq stays unbuilt: flaky source build).
+          - >-
+            cargo test --locked -p drasi-middleware -p drasi-computation-transformer-query
+            --features drasi-middleware/all,drasi-computation-transformer-query/middleware-jq
+            -- --test-threads=1
+          # SQL Server plugins with the rustls TLS backend instead of the default native-tls.
+          - >-
+            cargo test --locked -p drasi-mssql-common -p drasi-computation-source-mssql
+            -p drasi-computation-bootstrap-mssql -p drasi-computation-sink-storedproc-mssql
+            --no-default-features
+            --features drasi-mssql-common/rustls,drasi-computation-source-mssql/rustls,drasi-computation-bootstrap-mssql/rustls,drasi-computation-sink-storedproc-mssql/rustls
+            --lib -- --test-threads=1
+          # Plugin unit tests with the dynamic-library exports compiled in.
+          - make test-dynamic-plugins
+          # Host SDK without registry, fetcher or watcher (polling watcher fallback).
+          - make build-test-plugins && cargo test --locked -p drasi-host-sdk --lib -- --test-threads=1
+          # Host-side HTTP delivery receiver of the HTTP sink.
+          - >-
+            cargo test --locked -p drasi-computation-sink-http --features delivery-receiver
+            -- --test-threads=1
     uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
     with:
       runner: ubuntu-24.04
       test-command: |
-        ${{ matrix.command }} -- --test-threads=1
+        ${{ matrix.command }}
