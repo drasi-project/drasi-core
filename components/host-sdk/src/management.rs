@@ -431,8 +431,12 @@ impl HostManagementResources {
         Ok(self)
     }
 
-    /// A named host index provider.
-    fn host_indexes(
+    /// A named host index provider, registered directly or constructed from
+    /// an index provider plugin by [`with_provider_instance`](Self::with_provider_instance).
+    ///
+    /// A host passes it to `DrasiLibBuilder::with_index_provider` so DrasiLib
+    /// queries can select it by name as their storage backend.
+    pub fn index_provider(
         &self,
         name: &str,
     ) -> Option<&Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
@@ -913,7 +917,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     "shared storage requires a graph-owned index-backend declaration"
                 );
                 let provider = self
-                    .host_indexes(&provider)
+                    .index_provider(&provider)
                     .context("shared storage index provider is not registered")?;
                 let scope = format!("shared/{}/{instance}/{graph}", instance.len());
                 let indexes = provider.create_indexes(&scope, &component).await?;
@@ -967,7 +971,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 let channel = if definition.durable {
                     let provider = provider
                         .as_ref()
-                        .and_then(|name| self.host_indexes(name))
+                        .and_then(|name| self.index_provider(name))
                         .context("durable QoS requires a registered index provider")?;
                     anyhow::ensure!(
                         !provider.is_volatile(),
@@ -1097,9 +1101,18 @@ mod tests {
         )?
         .with_index_provider(
             "disk",
-            LegacyIndexProviderAdapter::new(Arc::new(
-                drasi_index_rocksdb::RocksDbIndexProvider::new(directory.path(), false, false),
-            )),
+            Arc::new(
+                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                    directory.path(),
+                    drasi_index_rocksdb::RocksIndexOptions::new(
+                        false,
+                        false,
+                        drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
+                            32 << 20,
+                        )?,
+                    ),
+                ),
+            ),
         )?;
         let group = ResourceSpecification {
             id: ResourceId::try_new("group")?,
@@ -1261,9 +1274,18 @@ mod tests {
         )?
         .with_index_provider(
             "disk",
-            LegacyIndexProviderAdapter::new(Arc::new(
-                drasi_index_rocksdb::RocksDbIndexProvider::new(directory.path(), false, false),
-            )),
+            Arc::new(
+                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                    directory.path(),
+                    drasi_index_rocksdb::RocksIndexOptions::new(
+                        false,
+                        false,
+                        drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
+                            32 << 20,
+                        )?,
+                    ),
+                ),
+            ),
         )?;
         let specification = ResourceSpecification {
             id: ResourceId::try_new("channel")?,

@@ -14,11 +14,10 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::interface::{
-    CheckpointKey, CheckpointStore, CreatedIndexes, IndexBackendPlugin, IndexError,
-    SourceCheckpoint, StorageScope,
+use drasi_core::{
+    computation::{ComputationIndexProvider, ComputationIndexes},
+    interface::{CheckpointKey, CheckpointStore, IndexError, SourceCheckpoint},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::computation::v1::PortId;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -62,19 +61,21 @@ pub async fn native_source_checkpoints(
 
 #[derive(Deserialize, Serialize)]
 struct IndexLocation {
-    storage_scope: StorageScope,
+    graph: String,
     query_id: drasi_core::ComponentId,
 }
 
+/// Records the storage scope the runtime opens a query's indexes in, so a
+/// test can reopen the same storage after the runtime stops.
 pub struct ObservedIndexProvider {
-    inner: Arc<dyn IndexBackendPlugin>,
+    inner: Arc<dyn ComputationIndexProvider>,
     location: PathBuf,
     query_id: drasi_core::ComponentId,
 }
 
 impl ObservedIndexProvider {
     pub fn new(
-        inner: Arc<dyn IndexBackendPlugin>,
+        inner: Arc<dyn ComputationIndexProvider>,
         root: &Path,
         query_id: drasi_core::ComponentId,
     ) -> Self {
@@ -87,27 +88,16 @@ impl ObservedIndexProvider {
 }
 
 #[async_trait]
-impl IndexBackendPlugin for ObservedIndexProvider {
+impl ComputationIndexProvider for ObservedIndexProvider {
     async fn create_indexes(
         &self,
+        graph: &str,
         query_id: &drasi_core::ComponentId,
-    ) -> Result<CreatedIndexes, IndexError> {
-        self.create_scoped_indexes(&StorageScope::default(), query_id)
-            .await
-    }
-
-    async fn create_scoped_indexes(
-        &self,
-        storage_scope: &drasi_core::interface::StorageScope,
-        query_id: &drasi_core::ComponentId,
-    ) -> Result<CreatedIndexes, IndexError> {
-        let indexes = self
-            .inner
-            .create_scoped_indexes(storage_scope, query_id)
-            .await?;
+    ) -> Result<ComputationIndexes, IndexError> {
+        let indexes = self.inner.create_indexes(graph, query_id).await?;
         if query_id == &self.query_id {
             let location = IndexLocation {
-                storage_scope: storage_scope.clone(),
+                graph: graph.to_owned(),
                 query_id: query_id.clone(),
             };
             let bytes = serde_json::to_vec(&location).map_err(IndexError::other)?;
@@ -125,28 +115,23 @@ impl IndexBackendPlugin for ObservedIndexProvider {
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         self.inner.durability()
     }
-
-    fn supports_atomic_query_output(&self) -> bool {
-        self.inner.supports_atomic_query_output()
-    }
 }
 
 pub async fn open_query_indexes(
     root: &Path,
     query_id: &drasi_core::ComponentId,
-) -> Result<CreatedIndexes> {
+) -> Result<ComputationIndexes> {
     let location: IndexLocation = serde_json::from_slice(
         &std::fs::read(root.join("observed-query-index.json"))
             .context("read the runtime's observed index partition")?,
     )
     .context("decode the observed index partition")?;
     anyhow::ensure!(
-        &location.query_id == query_id
-            && location.storage_scope != drasi_core::interface::StorageScope::default(),
+        &location.query_id == query_id,
         "query must use its own observed computation storage partition"
     );
-    RocksDbIndexProvider::new(root, false, false)
-        .create_scoped_indexes(&location.storage_scope, query_id)
+    lib_integration_tests::rocksdb_indexes(root)
+        .create_indexes(&location.graph, query_id)
         .await
         .context("open the runtime's observed index partition")
 }

@@ -102,7 +102,7 @@ struct NativeServiceFactory {
     descriptor: FactoryDescriptor,
     starts: Arc<AtomicUsize>,
     stops: Arc<AtomicUsize>,
-    index_providers: Vec<Arc<dyn drasi_core::interface::IndexBackendPlugin>>,
+    index_providers: Vec<Arc<dyn drasi_core::computation::ComputationIndexProvider>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -134,13 +134,13 @@ impl ComponentFactory for NativeServiceFactory {
         }
         if !self.index_providers.is_empty() {
             let provided = context
-                .resources::<Arc<dyn drasi_core::interface::IndexBackendPlugin>>("indexes")
+                .resources::<crate::computation::v1::QueryIndexProviderResource>("indexes")
                 .map_err(ComponentCreationError::terminal)?;
             if provided.len() != self.index_providers.len()
                 || provided
                     .iter()
                     .zip(&self.index_providers)
-                    .any(|(actual, expected)| !Arc::ptr_eq(actual.as_ref(), expected))
+                    .any(|(actual, expected)| !Arc::ptr_eq(&actual.0, expected))
             {
                 return Err(ComponentCreationError::terminal(anyhow::anyhow!(
                     "index inventory does not retain the configured provider instances"
@@ -1392,7 +1392,7 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
 
 #[tokio::test]
 async fn builder_query_validation_failures_remain_on_declared_nodes() {
-    use crate::indexes::{StorageBackendRef, StorageBackendSpec};
+    use crate::indexes::StorageBackendRef;
 
     let mut syntax = config(
         drasi_core_types::ComponentName::try_new("syntax").expect("fixture component name"),
@@ -1412,22 +1412,6 @@ async fn builder_query_validation_failures_remain_on_declared_nodes() {
         None,
     );
     unknown_backend.storage_backend = Some(StorageBackendRef::Named("missing-backend".into()));
-    let mut invalid_inline = config(
-        drasi_core_types::ComponentName::try_new("invalid-inline").expect("fixture component name"),
-        None,
-    );
-    invalid_inline.storage_backend = Some(StorageBackendRef::Inline(StorageBackendSpec::Plugin {
-        kind: "".into(),
-    }));
-    let mut unsupported_inline = config(
-        drasi_core_types::ComponentName::try_new("unsupported-inline")
-            .expect("fixture component name"),
-        None,
-    );
-    unsupported_inline.storage_backend =
-        Some(StorageBackendRef::Inline(StorageBackendSpec::Plugin {
-            kind: "rocksdb".into(),
-        }));
     let mut capacity = config(
         drasi_core_types::ComponentName::try_new("capacity").expect("fixture component name"),
         None,
@@ -1436,8 +1420,6 @@ async fn builder_query_validation_failures_remain_on_declared_nodes() {
     let invalid = [
         (syntax, ""),
         (unknown_backend, "missing-backend"),
-        (invalid_inline, "must not be empty"),
-        (unsupported_inline, ""),
         (capacity, "bounded pipe capacity"),
     ];
     let mut configured = builder()
@@ -1965,9 +1947,9 @@ async fn rejected_query_errors_retain_graph_owned_cleanup() {
 
 #[tokio::test]
 async fn configured_index_providers_are_borrowed_resources_with_the_original_handles() {
-    let primary: Arc<dyn drasi_core::interface::IndexBackendPlugin> =
+    let primary: Arc<dyn drasi_core::computation::ComputationIndexProvider> =
         Arc::new(DeferredPersistentProvider);
-    let secondary: Arc<dyn drasi_core::interface::IndexBackendPlugin> =
+    let secondary: Arc<dyn drasi_core::computation::ComputationIndexProvider> =
         Arc::new(DeferredPersistentProvider);
     let core = builder()
         .with_allow_external_component_ids(true)
@@ -2017,7 +1999,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
                     minimum: 2,
                     maximum: Some(2),
                     ..ResourceRequirement::exactly_one::<
-                        Arc<dyn drasi_core::interface::IndexBackendPlugin>,
+                        crate::computation::v1::QueryIndexProviderResource,
                     >(ResourceRole::IndexBackend)
                 },
             )]),
@@ -2054,9 +2036,9 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
 
 #[tokio::test]
 async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfiguration() {
-    let primary: Arc<dyn drasi_core::interface::IndexBackendPlugin> =
+    let primary: Arc<dyn drasi_core::computation::ComputationIndexProvider> =
         Arc::new(DeferredPersistentProvider);
-    let secondary: Arc<dyn drasi_core::interface::IndexBackendPlugin> =
+    let secondary: Arc<dyn drasi_core::computation::ComputationIndexProvider> =
         Arc::new(DeferredPersistentProvider);
     let core = builder()
         .with_default_index_provider("primary", primary.clone())
@@ -2092,9 +2074,9 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
     let bound = publication
         .resource(&primary_id)
         .unwrap()
-        .get::<Arc<dyn drasi_core::interface::IndexBackendPlugin>>()
+        .get::<crate::computation::v1::QueryIndexProviderResource>()
         .unwrap();
-    assert!(Arc::ptr_eq(bound.as_ref(), &primary));
+    assert!(Arc::ptr_eq(&bound.0, &primary));
     assert_eq!(
         publication.desired.specifications[query.id()].dependencies["backend"],
         vec![primary_id.clone()]
@@ -3289,41 +3271,18 @@ async fn native_service_logs_use_the_ordinary_instance_and_component_keys() {
 
 struct DeferredPersistentProvider;
 #[async_trait]
-impl drasi_core::interface::IndexBackendPlugin for DeferredPersistentProvider {
+impl drasi_core::computation::ComputationIndexProvider for DeferredPersistentProvider {
     async fn create_indexes(
         &self,
-        _: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<drasi_core::interface::CreatedIndexes, drasi_core::interface::IndexError>
-    {
-        use drasi_core::{
-            in_memory_index::{
-                in_memory_element_index::InMemoryElementIndex,
-                in_memory_future_queue::InMemoryFutureQueue,
-                in_memory_result_index::InMemoryResultIndex,
-            },
-            interface::{CreatedIndexes, IndexSet, NoOpSessionControl},
-        };
-        let elements = Arc::new(InMemoryElementIndex::new());
-        Ok(CreatedIndexes {
-            set: IndexSet {
-                element_index: elements.clone(),
-                archive_index: elements,
-                result_index: Arc::new(InMemoryResultIndex::new()),
-                future_queue: Arc::new(InMemoryFutureQueue::new()),
-                session_control: Arc::new(NoOpSessionControl),
-            },
-            checkpoint_store: None,
-            outbox_writer: None,
-            live_results_writer: None,
-        })
-    }
-    async fn create_scoped_indexes(
-        &self,
-        _scope: &crate::StorageScope,
-        component_id: &crate::ComponentId,
-    ) -> std::result::Result<drasi_core::interface::CreatedIndexes, drasi_core::interface::IndexError>
-    {
-        self.create_indexes(component_id).await
+        graph: &str,
+        component: &drasi_core_types::ComponentId,
+    ) -> std::result::Result<
+        drasi_core::computation::ComputationIndexes,
+        drasi_core::interface::IndexError,
+    > {
+        drasi_core::computation::InMemoryComputationProvider
+            .create_indexes(graph, component)
+            .await
     }
 
     fn is_volatile(&self) -> bool {
@@ -3376,7 +3335,7 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
     let first = handle.observed().unwrap();
     assert!(
         format!("{:#}", first.failure.as_ref().unwrap().cause)
-            .contains("persistent query recovery requires persistent"),
+            .contains("does not support complete atomic output"),
         "{:#}",
         first.failure.as_ref().unwrap().cause
     );
@@ -3391,7 +3350,7 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
     let second = handle.observed().unwrap();
     assert!(second.operation.0 > first.operation.0);
     assert!(format!("{:#}", second.failure.as_ref().unwrap().cause)
-        .contains("persistent query recovery requires persistent"));
+        .contains("does not support complete atomic output"));
     core.shutdown().await.unwrap();
 }
 

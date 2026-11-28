@@ -15,13 +15,13 @@
 use super::*;
 use crate::{
     config::{AssignedQueryConfig as QueryConfig, QueryLanguage},
-    indexes::{IndexFactory, StorageBackendRef, StorageBackendSpec},
+    indexes::{IndexProviders, StorageBackendRef, StorageBackendSpec},
     RecoveryPolicy,
 };
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{ComputationIndexProvider, InMemoryComputationProvider},
-    interface::{CreatedIndexes, IndexBackendPlugin, IndexError},
+    computation::{ComputationIndexProvider, ComputationTransactionGroup},
+    interface::{IndexError, StorageDurability},
     middleware::MiddlewareTypeRegistry,
 };
 use std::{
@@ -29,39 +29,40 @@ use std::{
     sync::Arc,
 };
 
-struct FactoryProvider {
-    factory: Arc<IndexFactory>,
-    backend: StorageBackendRef,
-    volatile: bool,
-    atomic_output: bool,
-    durability: drasi_core::interface::StorageDurability,
+/// Volatile in-process indexes owned by one query.
+struct MemoryQueryProvider {
+    enable_archive: bool,
 }
-
-struct MemoryQueryProvider;
 
 #[async_trait]
 impl ComputationIndexProvider for MemoryQueryProvider {
     async fn create_indexes(
         &self,
-        graph: &str,
-        query: &ComponentId,
+        _graph: &str,
+        _query: &ComponentId,
     ) -> std::result::Result<drasi_core::computation::ComputationIndexes, IndexError> {
         use drasi_core::{
             computation::{ComputationIndexes, ComputationResource},
-            in_memory_index::in_memory_checkpoint_store::InMemoryCheckpointStore,
-            interface::{IndexSet, StorageDurability},
+            in_memory_index::{
+                in_memory_checkpoint_store::InMemoryCheckpointStore,
+                in_memory_element_index::InMemoryElementIndex,
+                in_memory_future_queue::InMemoryFutureQueue,
+                in_memory_result_index::InMemoryResultIndex,
+            },
+            interface::{IndexSet, NoOpSessionControl},
         };
-        let resources = InMemoryComputationProvider
-            .create_indexes(graph, query)
-            .await?;
-        let indexes = resources.indexes();
+        let mut elements = InMemoryElementIndex::new();
+        if self.enable_archive {
+            elements.enable_archive();
+        }
+        let elements = Arc::new(elements);
         ComputationIndexes::try_new(
             IndexSet {
-                element_index: indexes.element_index.clone(),
-                archive_index: indexes.archive_index.clone(),
-                result_index: indexes.result_index.clone(),
-                future_queue: indexes.future_queue.clone(),
-                session_control: indexes.session_control.clone(),
+                element_index: elements.clone(),
+                archive_index: elements,
+                result_index: Arc::new(InMemoryResultIndex::new()),
+                future_queue: Arc::new(InMemoryFutureQueue::new()),
+                session_control: Arc::new(NoOpSessionControl),
             },
             None,
             Some(ComputationResource::independent(Arc::new(
@@ -79,50 +80,65 @@ impl ComputationIndexProvider for MemoryQueryProvider {
     }
 }
 
+/// An instance's index provider seen by one of its queries: every graph scope
+/// is nested in the instance's own namespace, so instances can share one
+/// provider without seeing each other's storage.
+struct InstanceIndexProvider {
+    provider: Arc<dyn ComputationIndexProvider>,
+    namespace: String,
+}
+
+impl InstanceIndexProvider {
+    fn new(provider: Arc<dyn ComputationIndexProvider>, instance: &str) -> Self {
+        Self {
+            provider,
+            namespace: format!("instance.{}", encoded(instance)),
+        }
+    }
+}
+
+#[async_trait]
+impl ComputationIndexProvider for InstanceIndexProvider {
+    async fn create_indexes(
+        &self,
+        graph: &str,
+        query: &ComponentId,
+    ) -> std::result::Result<drasi_core::computation::ComputationIndexes, IndexError> {
+        super::data::validate_identifier("graph", graph).map_err(IndexError::other)?;
+        self.provider
+            .create_indexes(&format!("{}.{}", self.namespace, encoded(graph)), query)
+            .await
+    }
+
+    fn is_volatile(&self) -> bool {
+        self.provider.is_volatile()
+    }
+
+    fn provider_dependency(&self) -> Option<&Arc<dyn ComputationIndexProvider>> {
+        Some(&self.provider)
+    }
+
+    fn transaction_group(&self) -> Option<&ComputationTransactionGroup> {
+        self.provider.transaction_group()
+    }
+
+    fn durability(&self) -> StorageDurability {
+        self.provider.durability()
+    }
+}
+
 /// Bootstrap sessions are finite and acknowledged per edge; a small bound keeps
 /// provider memory proportional to one batch of records.
 const BOOTSTRAP_EDGE_CAPACITY: usize = 64;
 
-#[async_trait]
-impl IndexBackendPlugin for FactoryProvider {
-    async fn create_indexes(
-        &self,
-        query: &ComponentId,
-    ) -> std::result::Result<CreatedIndexes, IndexError> {
-        self.factory
-            .build(&self.backend, query)
-            .await
-            .map_err(IndexError::other)
-    }
-    async fn create_scoped_indexes(
-        &self,
-        storage_scope: &drasi_core::interface::StorageScope,
-        query_id: &ComponentId,
-    ) -> std::result::Result<CreatedIndexes, IndexError> {
-        self.factory
-            .build_scoped(&self.backend, storage_scope, query_id)
-            .await
-            .map_err(IndexError::other)
-    }
-    fn is_volatile(&self) -> bool {
-        self.volatile
-    }
-    fn durability(&self) -> drasi_core::interface::StorageDurability {
-        self.durability
-    }
-    fn supports_atomic_query_output(&self) -> bool {
-        self.atomic_output
-    }
-}
-
 /// Assemble queries over graph inputs for a DrasiLib instance.
 pub struct ComputationPipelineBuilder {
     graph_id: String,
-    scope: Arc<str>,
+    instance: Arc<str>,
     catalog: QueryResultsCatalog,
     middleware: Arc<MiddlewareTypeRegistry>,
     query_factory: Option<Arc<dyn ComponentFactory>>,
-    indexes: Arc<IndexFactory>,
+    indexes: Arc<IndexProviders>,
     default_recovery: RecoveryPolicy,
     input_capacity: usize,
     output_capacity: usize,
@@ -194,16 +210,16 @@ impl ComputationPipelineBuilder {
 
     pub(crate) fn new(
         graph_id: &str,
-        scope: Arc<str>,
+        instance: Arc<str>,
         middleware: Arc<MiddlewareTypeRegistry>,
-        indexes: Arc<IndexFactory>,
+        indexes: Arc<IndexProviders>,
         default_recovery: RecoveryPolicy,
         input_capacity: usize,
         output_capacity: usize,
     ) -> GraphResult<Self> {
         Ok(Self {
             graph_id: graph_id.to_owned(),
-            scope,
+            instance,
             catalog: QueryResultsCatalog::new(graph_id)?,
             middleware,
             query_factory: None,
@@ -392,7 +408,7 @@ impl ComputationPipelineBuilder {
             }
             if !self.overrides.contains_key(&query.id) {
                 self.indexes
-                    .computation_backend(query.storage_backend.as_ref())
+                    .resolve(query.storage_backend.as_ref())
                     .map_err(|error| invalid(error.to_string()))?;
             }
             prepared.push((id, execution, settings));
@@ -698,61 +714,58 @@ impl ComputationPipelineBuilder {
                 None
             };
             let indexes_id = Self::index_resource_id(&config.id)?;
-            let (handle, publication, ownership) =
-                if let Some((provider, publication)) = self.overrides.get(&config.id) {
-                    (
+            let (handle, publication, ownership) = if let Some((provider, publication)) =
+                self.overrides.get(&config.id)
+            {
+                (
+                    crate::computation::v1::QueryIndexProviderResource::handle(
+                        ResourceRole::IndexBackend,
+                        provider.clone(),
+                    ),
+                    *publication,
+                    ResourceOwnership::Borrowed,
+                )
+            } else {
+                match self
+                    .indexes
+                    .resolve(config.storage_backend.as_ref())
+                    .map_err(|error| invalid(error.to_string()))?
+                {
+                    StorageBackendRef::Inline(StorageBackendSpec::Memory { enable_archive }) => (
                         crate::computation::v1::QueryIndexProviderResource::handle(
                             ResourceRole::IndexBackend,
-                            provider.clone(),
+                            Arc::new(MemoryQueryProvider { enable_archive }),
                         ),
-                        *publication,
+                        QueryPublicationMode::NonAtomic,
                         ResourceOwnership::Borrowed,
-                    )
-                } else {
-                    let (backend, volatile, durability) = self
-                        .indexes
-                        .computation_backend(config.storage_backend.as_ref())
-                        .map_err(|error| invalid(error.to_string()))?;
-                    if matches!(
-                        backend,
-                        StorageBackendRef::Inline(StorageBackendSpec::Memory {
-                            enable_archive: false
-                        })
-                    ) {
+                    ),
+                    StorageBackendRef::Named(name) => {
+                        let provider = self
+                            .indexes
+                            .get(&name)
+                            .cloned()
+                            .ok_or_else(|| invalid(format!("unknown index provider {name}")))?;
+                        // A persistent query publishes its results atomically
+                        // with its input; the provider must prove it.
+                        let publication = if provider.is_volatile() {
+                            QueryPublicationMode::NonAtomic
+                        } else {
+                            QueryPublicationMode::Atomic
+                        };
+                        let provider: Arc<dyn ComputationIndexProvider> =
+                            Arc::new(InstanceIndexProvider::new(provider, &self.instance));
                         (
                             crate::computation::v1::QueryIndexProviderResource::handle(
                                 ResourceRole::IndexBackend,
-                                Arc::new(MemoryQueryProvider),
-                            ),
-                            QueryPublicationMode::NonAtomic,
+                                provider.clone(),
+                            )
+                            .with_shared_identity(provider),
+                            publication,
                             ResourceOwnership::Borrowed,
                         )
-                    } else {
-                        let atomic_output = self
-                            .indexes
-                            .configured_provider(Some(&backend))
-                            .is_some_and(|(_, provider)| provider.supports_atomic_query_output());
-                        let provider = LegacyIndexProviderAdapter::scoped(
-                            Arc::new(FactoryProvider {
-                                factory: self.indexes.clone(),
-                                backend,
-                                volatile,
-                                atomic_output,
-                                durability,
-                            }),
-                            self.scope.clone(),
-                        )?;
-                        (
-                            provider.resource(),
-                            if atomic_output {
-                                QueryPublicationMode::Atomic
-                            } else {
-                                QueryPublicationMode::NonAtomic
-                            },
-                            ResourceOwnership::Graph,
-                        )
                     }
-                };
+                }
+            };
             let index_capabilities = handle.capabilities();
             builder = builder
                 .declare_resource(ResourceSpecification {

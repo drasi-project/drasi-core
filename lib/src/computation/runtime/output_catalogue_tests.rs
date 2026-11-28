@@ -1724,7 +1724,6 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
         },
         Default::default(),
         None,
-        None,
     );
     let mut core = DrasiLib::new_with_middleware(Arc::new(config), Arc::new(middleware));
     core.register_query_factory(crate::computation::v1::test_query_factory())
@@ -2113,19 +2112,30 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
     let directory = tempfile::tempdir().unwrap();
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(MarkInputFactory));
-    let provider: Arc<dyn drasi_core::interface::IndexBackendPlugin> = Arc::new(
-        drasi_index_rocksdb::RocksDbIndexProvider::new(directory.path(), false, false),
+    let provider: Arc<dyn drasi_core::computation::ComputationIndexProvider> = Arc::new(
+        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+            directory.path(),
+            drasi_index_rocksdb::RocksIndexOptions::new(
+                false,
+                false,
+                drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
+                    .unwrap(),
+            ),
+        ),
     );
     let config = crate::config::RuntimeConfig::new(
         crate::config::DrasiLibConfig {
             allow_external_component_ids: true,
             ..Default::default()
         },
-        std::collections::HashMap::from([("persistent".into(), provider)]),
+        crate::indexes::IndexProviders::new(
+            [("persistent".into(), provider)],
+            Some(crate::indexes::StorageBackendRef::Named(
+                "persistent".into(),
+            )),
+        )
+        .unwrap(),
         instance_policy,
-        Some(crate::indexes::StorageBackendRef::Named(
-            "persistent".into(),
-        )),
     );
     let mut core = DrasiLib::new_with_middleware(Arc::new(config), Arc::new(middleware));
     core.register_query_factory(crate::computation::v1::test_query_factory())

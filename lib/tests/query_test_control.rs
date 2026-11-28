@@ -262,11 +262,17 @@ async fn production_default_scheduler_uses_wall_clock_without_test_controls() ->
 #[cfg(feature = "test-support")]
 mod controlled {
     use super::*;
-    use drasi_core::interface::{
-        CreatedIndexes, FutureElementRef, FutureQueue, IndexBackendPlugin, IndexError, PushType,
-        SessionControl,
+    use drasi_core::{
+        computation::{
+            ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
+        },
+        interface::{
+            FutureElementRef, FutureQueue, IndexError, IndexSet, PushType, SessionControl,
+        },
     };
-    use drasi_index_rocksdb::RocksDbIndexProvider;
+    use drasi_index_rocksdb::{
+        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    };
     use drasi_lib::{
         computation::v1::QueryPublicationMode, test_support::QueryTestControl, StorageBackendRef,
     };
@@ -282,7 +288,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         source: &Input,
         control: &QueryTestControl,
         text: &str,
-        provider: Option<Arc<dyn IndexBackendPlugin>>,
+        provider: Option<Arc<dyn ComputationIndexProvider>>,
         small_output: bool,
     ) -> Result<(DrasiLib, QuerySubscriptionResponse)> {
         let mut query = query(
@@ -652,54 +658,77 @@ datetime.realtime().epochMillis AS logicalTime";
         release: Notify,
     }
     struct Storage {
-        inner: RocksDbIndexProvider,
+        inner: RocksDbComputationProvider,
         fault: Arc<Fault>,
     }
 
     impl Storage {
         fn new(path: &std::path::Path, fault: Arc<Fault>) -> Result<Arc<Self>> {
             Ok(Arc::new(Self {
-                inner: RocksDbIndexProvider::new(path, false, false)
-                    .with_memory_budget_bytes(32 << 20)?,
+                inner: RocksDbComputationProvider::new(
+                    path,
+                    RocksIndexOptions::new(
+                        false,
+                        false,
+                        RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+                    ),
+                ),
                 fault,
             }))
         }
-        fn wrap(&self, mut indexes: CreatedIndexes) -> CreatedIndexes {
-            indexes.set.session_control = Arc::new(Session {
-                inner: indexes.set.session_control,
-                fault: self.fault.clone(),
-            });
-            indexes.set.future_queue = Arc::new(Queue {
-                inner: indexes.set.future_queue,
-                fault: self.fault.clone(),
-            });
-            indexes
-        }
     }
 
+    /// Inject faults into the query's index session and future queue while
+    /// keeping its checkpoint and output writers in the same transaction.
     #[async_trait]
-    impl IndexBackendPlugin for Storage {
+    impl ComputationIndexProvider for Storage {
         async fn create_indexes(
             &self,
+            graph: &str,
             id: &drasi_core_types::ComponentId,
-        ) -> std::result::Result<CreatedIndexes, IndexError> {
-            Ok(self.wrap(self.inner.create_indexes(id).await?))
-        }
-        async fn create_scoped_indexes(
-            &self,
-            scope: &drasi_core_types::StorageScope,
-            id: &drasi_core_types::ComponentId,
-        ) -> std::result::Result<CreatedIndexes, IndexError> {
-            Ok(self.wrap(self.inner.create_scoped_indexes(scope, id).await?))
+        ) -> std::result::Result<ComputationIndexes, IndexError> {
+            let original = self.inner.create_indexes(graph, id).await?;
+            let set = original.indexes();
+            let session: Arc<dyn SessionControl> = Arc::new(Session {
+                inner: set.session_control.clone(),
+                fault: self.fault.clone(),
+            });
+            let domain = TransactionDomain::new(session.clone());
+            let participating = |resource| ComputationResource::participating(resource, &domain);
+            let indexes = ComputationIndexes::try_new(
+                IndexSet {
+                    element_index: set.element_index.clone(),
+                    archive_index: set.archive_index.clone(),
+                    result_index: set.result_index.clone(),
+                    future_queue: Arc::new(Queue {
+                        inner: set.future_queue.clone(),
+                        fault: self.fault.clone(),
+                    }),
+                    session_control: session,
+                },
+                Some(domain.clone()),
+                original.checkpoint_store().cloned().map(participating),
+                original
+                    .outbox_writer()
+                    .cloned()
+                    .map(|writer| ComputationResource::participating(writer, &domain)),
+                original
+                    .live_results_writer()
+                    .cloned()
+                    .map(|writer| ComputationResource::participating(writer, &domain)),
+            )
+            .map_err(IndexError::other)?;
+            let indexes = indexes.with_durability(original.durability());
+            Ok(match original.cleanup() {
+                Some(cleanup) => indexes.with_cleanup(cleanup.clone()),
+                None => indexes,
+            })
         }
         fn is_volatile(&self) -> bool {
             false
         }
         fn durability(&self) -> drasi_core::interface::StorageDurability {
             self.inner.durability()
-        }
-        fn supports_atomic_query_output(&self) -> bool {
-            self.inner.supports_atomic_query_output()
         }
     }
 
@@ -787,7 +816,6 @@ datetime.realtime().epochMillis AS logicalTime";
             let directory = tempfile::tempdir()?;
             let fault = Arc::new(Fault::default());
             let storage = Storage::new(directory.path(), fault.clone())?;
-            assert!(storage.supports_atomic_query_output());
             let source = Input::new();
             let control = QueryTestControl::new(1000);
             let (core, mut output) = open(&source, &control, EXPIRY, Some(storage), false).await?;

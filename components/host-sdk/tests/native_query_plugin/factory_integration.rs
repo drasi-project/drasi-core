@@ -125,24 +125,43 @@ async fn emit(sender: &mpsc::Sender<OutputEnvelope>, value: i64, sequence: u64) 
     Ok(())
 }
 
-fn builder(
+/// A DrasiLib builder whose queries persist through the RocksDB index
+/// provider plugin, as a host configures it, unless `volatile`.
+async fn builder(
     path: &Path,
     native: Arc<dyn ComponentFactory>,
     volatile: bool,
-) -> drasi_lib::DrasiLibBuilder {
+) -> Result<drasi_lib::DrasiLibBuilder> {
     let builder = drasi_lib::DrasiLib::builder()
         .with_id(GRAPH)
         .with_query_factory(native);
     if volatile {
-        builder
-    } else {
-        builder.with_default_index_provider(
-            "persistent",
-            Arc::new(drasi_index_rocksdb::RocksDbIndexProvider::new(
-                path, false, false,
-            )),
-        )
+        return Ok(builder);
     }
+    let mut registry = drasi_host_sdk::PluginRegistry::new();
+    registry.register_computation_plugin(
+        drasi_host_sdk::computation::NativePlugin::from_definition(
+            drasi_index_rocksdb::computation::plugin()?,
+        )?,
+    )?;
+    let resources = drasi_host_sdk::management::HostManagementResources::new(
+        &registry,
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?
+    .with_storage_root(path)
+    .with_provider_instance(
+        "persistent",
+        drasi_host_sdk::management::ProviderSelector::new(
+            drasi_index_rocksdb::computation::ROCKSDB_INDEXES,
+            1,
+        ),
+    )
+    .await?;
+    let provider = resources
+        .index_provider("persistent")
+        .context("the RocksDB provider instance")?
+        .clone();
+    Ok(builder.with_default_index_provider("persistent", provider))
 }
 
 async fn ordinary_factory(volatile: bool) -> Result<()> {
@@ -170,6 +189,7 @@ async fn ordinary_factory(volatile: bool) -> Result<()> {
     config.priority_queue_capacity = Some(16);
     config.dispatch_buffer_capacity = Some(16);
     let core = builder(directory.path(), native, volatile)
+        .await?
         .with_query(config.clone())
         .with_component_batch_factory(source)
         .build()
@@ -405,6 +425,7 @@ async fn ordinary_native_queries_transfer_large_results_and_retained_history() -
         factory()?.query_authoring_factory()?,
         true,
     )
+    .await?
     .with_query(
         drasi_lib::Query::cypher(component_name()?)
             .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
@@ -512,6 +533,7 @@ async fn ordinary_non_atomic() -> Result<()> {
         factory()?.query_authoring_factory()?,
         true,
     )
+    .await?
     .with_component_batch_factory(source)
     .build()
     .await?;
@@ -634,6 +656,7 @@ async fn ordinary_clock(volatile: bool) -> Result<()> {
         .with_outbox_capacity(8)
         .build()?;
     let core = builder(directory.path(), native, volatile)
+        .await?
         .with_query_test_control_by_name(component_name()?, clock.clone())
         .with_query(config)
         .with_component_batch_factory(source)

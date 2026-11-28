@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use super::QueryInputConfig;
-use crate::indexes::{StorageBackendConfig, StorageBackendRef};
+use crate::indexes::StorageBackendRef;
 use crate::recovery::RecoveryPolicy;
 pub use drasi_computation_contracts::{
     ComponentId, ComponentName, ComponentReference, QueryJoinConfig, QueryJoinKeyConfig,
@@ -238,11 +238,11 @@ pub enum QueryLanguage {
 /// `DrasiLibConfig` is the top-level configuration structure for DrasiLib.
 /// It defines server settings, queries, and storage backends.
 ///
-/// # Plugin Architecture
+/// # Components
 ///
-/// **Important**: drasi-lib has ZERO awareness of which plugins exist. Sources and
-/// reactions are passed as owned instances via `with_source()` and `with_reaction()`
-/// on the builder. Only queries can be configured via the builder.
+/// drasi-lib has no awareness of which plugins exist. Sources and reactions
+/// are graph components added through component batches or the management
+/// API; this configuration describes instance settings and queries.
 ///
 /// # Configuration Structure
 ///
@@ -251,8 +251,7 @@ pub enum QueryLanguage {
 /// 1. **id**: Unique server identifier (optional, defaults to UUID)
 /// 2. **priority_queue_capacity**: Default capacity for event queues (optional)
 /// 3. **dispatch_buffer_capacity**: Default capacity for dispatch buffers (optional)
-/// 4. **storage_backends**: Storage backend definitions (optional)
-/// 5. **queries**: Continuous queries to process data
+/// 4. **queries**: Continuous queries to process data
 ///
 /// # Capacity Settings
 ///
@@ -334,9 +333,6 @@ pub struct DrasiLibConfig {
     /// Coordinate a finite same-graph feedback drain before whole-graph stop.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub feedback_shutdown: bool,
-    /// Global storage backend definitions that can be referenced by queries
-    #[serde(default)]
-    pub storage_backends: Vec<StorageBackendConfig>,
     /// Query configurations
     #[serde(default)]
     pub queries: Vec<QueryConfig>,
@@ -356,7 +352,6 @@ impl Default for DrasiLibConfig {
             resource_construction_timeout_secs: None,
             cleanup_timeout_secs: None,
             feedback_shutdown: false,
-            storage_backends: Vec::new(),
             queries: Vec::new(),
         }
     }
@@ -881,50 +876,6 @@ impl DrasiLibConfig {
 
         for query in &self.queries {
             query.validate_declarations()?;
-        }
-
-        // Validate unique storage backend ids
-        let mut storage_backend_ids = std::collections::HashSet::new();
-        for backend in &self.storage_backends {
-            if !storage_backend_ids.insert(&backend.id) {
-                return Err(anyhow::anyhow!(
-                    "Duplicate storage backend id: '{}'",
-                    backend.id
-                ));
-            }
-            // Validate backend configuration
-            backend.spec.validate().map_err(|e| {
-                anyhow::anyhow!(
-                    "Storage backend '{}' has invalid configuration: {}",
-                    backend.id,
-                    e
-                )
-            })?;
-        }
-
-        // Validate storage backend references in queries
-        for query in &self.queries {
-            if let Some(backend_ref) = &query.storage_backend {
-                match backend_ref {
-                    StorageBackendRef::Named(_backend_id) => {
-                        // Named references are validated leniently here: a name absent
-                        // from `storage_backends` may still be satisfied by a provider
-                        // injected at build time via `with_index_provider`. Strict
-                        // referential validation (against the union of declared backends
-                        // and injected providers) is performed in the builder.
-                    }
-                    StorageBackendRef::Inline(spec) => {
-                        // Validate inline backend configuration
-                        spec.validate().map_err(|e| {
-                            anyhow::anyhow!(
-                                "Query '{}' has invalid inline storage backend configuration: {}",
-                                query.name,
-                                e
-                            )
-                        })?;
-                    }
-                }
-            }
         }
 
         Ok(())

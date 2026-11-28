@@ -12,73 +12,62 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! # Storage Backend Configuration for DrasiLib
+//! # Query storage
 //!
-//! This module provides configuration and factory support for the storage backends
-//! used for query indexes. A storage backend is either in-memory or a named persistent
-//! plugin (e.g. RocksDB or Redis/Garnet).
+//! A query keeps its indexes, checkpoints, outbox and live results in an
+//! index provider. [`StorageBackendRef`] on a query selects it:
 //!
-//! ## Storage Backend Types
+//! - **Inline memory** (`kind: memory`, the default): volatile in-process
+//!   indexes owned by the query. `enableArchive` keeps element history.
+//! - **Named**: an index provider registered on the instance under that name
+//!   with [`crate::builder::DrasiLibBuilder::with_index_provider`] or
+//!   [`crate::builder::DrasiLibBuilder::with_default_index_provider`].
 //!
-//! - **Memory**: In-memory storage (volatile, fast, no persistence). Fully self-contained.
-//! - **Plugin** (`kind: rocksdb`, `kind: redis`, ...): Persistent storage provided by an
-//!   index backend plugin. The declaration identifies the provider kind; backend-specific
-//!   settings are applied when constructing the provider.
+//! Index providers are static-only plugins: a provider plugin (for example
+//! `drasi_index_rocksdb::computation::plugin()`) publishes a factory that
+//! the host links in process and uses to construct the
+//! [`ComputationIndexProvider`]. The Host SDK constructs providers from
+//! registered plugins (`HostManagementResources::with_provider_instance` and
+//! `HostManagementResources::index_provider`); an embedding application may also
+//! construct a provider such as `RocksDbComputationProvider` directly.
 //!
-//! ## Configuration
-//!
-//! In-memory backends can be declared globally and referenced by id, or configured inline
-//! on a single query. Persistent backends may be declared globally by id and kind, but
-//! require a configured provider injected under the same id.
-//!
-//! ### Named Backends (Global Declaration)
-//!
-//! ```yaml
-//! storage_backends:
-//!   - id: rocks_persistent
-//!     kind: rocksdb
-//!
-//! queries:
-//!   - id: my_query
-//!     query: "MATCH (n) RETURN n"
-//!     inputs: [my_source]
-//!     storage_backend: rocks_persistent
-//! ```
-//!
-//! ### Inline Configuration
+//! Each query reads and writes its own isolated namespace of the provider,
+//! scoped by instance, graph and query, so instances may share one provider.
+//! A query on a persistent provider publishes its results atomically with its
+//! input; the provider must prove that shared transaction.
 //!
 //! ```yaml
 //! queries:
 //!   - id: my_query
 //!     query: "MATCH (n) RETURN n"
-//!     inputs: [my_source]
+//!     storage_backend: rocks        # a registered index provider
+//!   - id: scratch
+//!     query: "MATCH (n) RETURN n"
 //!     storage_backend:
 //!       kind: memory
 //!       enableArchive: true
 //! ```
 //!
-//! ## Embedded (in-process) usage
-//!
-//! When running DrasiLib as an embedded Rust library, persistent (plugin) backends are
-//! supplied as pre-built providers and registered by name via
-//! [`crate::builder::DrasiLibBuilder::with_index_provider`]. A query selects a provider
-//! by referencing that same name through [`StorageBackendRef::Named`]:
-//!
 //! ```no_run
-//! use drasi_index_rocksdb::RocksDbIndexProvider;
+//! use drasi_index_rocksdb::{
+//!     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+//! };
 //! use drasi_lib::{DrasiLib, Query, StorageBackendRef};
 //! use std::sync::Arc;
 //!
 //! # async fn example() -> anyhow::Result<()> {
-//! let provider = RocksDbIndexProvider::new("/data/drasi", true, false)
-//!     .with_memory_budget_bytes(512 << 20)?;
+//! let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
+//! let provider = RocksDbComputationProvider::new(
+//!     "/data/drasi",
+//!     RocksIndexOptions::new(false, false, budget),
+//! );
 //! let query = Query::cypher(drasi_lib::ComponentName::try_new("my_query")?)
 //!     .query("MATCH (n) RETURN n")
 //!     .from_input_by_name(drasi_lib::ComponentName::try_new("my_source")?)
-//!     .with_storage_backend(StorageBackendRef::Named("rocksdb".to_string()))
+//!     .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
 //!     .build()?;
 //! let core = DrasiLib::builder()
-//!     .with_index_provider("rocksdb", Arc::new(provider))
+//!     .with_index_provider("rocks", Arc::new(provider))
 //!     .with_query(query)
 //!     .build()
 //!     .await?;
@@ -86,24 +75,13 @@
 //! # Ok(())
 //! # }
 //! ```
-//!
-//! Only in-memory backends can be instantiated purely from configuration in embedded
-//! mode. A plugin backend always requires a matching injected provider, and its settings
-//! must be applied when constructing that provider.
-//!
-//! ## Performance Characteristics
-//!
-//! | Backend | Persistence | Performance | Use Case |
-//! |---------|------------|-------------|----------|
-//! | Memory | No | Fastest | Development, testing |
-//! | RocksDB | Yes (local) | Fast | Production single-node |
-//! | Redis | Yes (distributed) | Good | Production distributed |
 
 pub mod config;
-pub mod factory;
+mod providers;
 
-pub use config::{StorageBackendConfig, StorageBackendRef, StorageBackendSpec};
-pub use factory::{IndexError, IndexFactory};
+pub use config::{StorageBackendRef, StorageBackendSpec};
+pub use drasi_core::computation::ComputationIndexProvider;
+pub use providers::{IndexProviders, UnknownIndexProvider};
 
 #[cfg(test)]
 pub(crate) fn operation_error(
@@ -126,8 +104,3 @@ pub(crate) fn check_clear(
 ) -> Result<(), drasi_core::interface::IndexError> {
     result.map_err(|error| operation_error(query, operation, error))
 }
-
-// Re-export IndexSet and IndexBackendPlugin from drasi_core for plugin developers
-pub use drasi_core::interface::CreatedIndexes;
-pub use drasi_core::interface::IndexBackendPlugin;
-pub use drasi_core::interface::IndexSet;

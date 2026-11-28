@@ -695,24 +695,14 @@ impl Runtime {
                     .all(|input| input.component.as_id() != Some(&id)),
                 "a query cannot subscribe to itself"
             );
-            if let Some(crate::indexes::StorageBackendRef::Inline(specification)) =
-                &config.storage_backend
-            {
-                specification.validate().map_err(|error| {
-                    anyhow::anyhow!(
-                        "Query '{}' has invalid inline storage backend configuration: {error}",
-                        config.id
-                    )
-                })?;
-            }
             self.config
-                .index_factory
-                .computation_backend(config.storage_backend.as_ref())?;
+                .index_providers
+                .resolve(config.storage_backend.as_ref())?;
             let mut builder = ComputationPipelineBuilder::new(
                 &publication.desired.id,
                 Arc::from(self.config.id.as_str()),
                 self.middleware.clone(),
-                self.config.index_factory.clone(),
+                self.config.index_providers.clone(),
                 self.config.default_recovery_policy.unwrap_or_default(),
                 self.config.global_priority_queue_capacity.unwrap_or(10_000),
                 self.config.global_dispatch_buffer_capacity.unwrap_or(1_000),
@@ -858,8 +848,9 @@ impl Runtime {
         let valid = failure.is_none() && waiting.is_empty();
         let backend = self
             .config
-            .index_factory
-            .configured_provider(config.storage_backend.as_ref());
+            .index_providers
+            .selected(config.storage_backend.as_ref())
+            .map(|(name, provider)| (name.to_owned(), provider.clone()));
         batch.definition.resources.push(ResourceSpecification {
             id: declaration.clone(),
             role: ResourceRole::Component,
@@ -891,7 +882,7 @@ impl Runtime {
                 continue;
             }
             let ComponentConstruction::Factory(specification) = &mut component.construction else {
-                anyhow::bail!("ordinary query has no factory declaration");
+                anyhow::bail!("declared query has no factory declaration");
             };
             specification
                 .dependencies

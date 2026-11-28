@@ -71,10 +71,10 @@ drasi-query-ast.workspace = true
 drasi-query-cypher.workspace = true
 drasi-query-gql.workspace = true
 
-# Note: Index backends (RocksDB, Garnet) are now plugins and NOT direct dependencies.
+# Note: Index providers (RocksDB, Garnet) are plugins and NOT direct dependencies.
 # Users who need persistent storage should:
-#   1. Add drasi-index-rocksdb or drasi-index-garnet to their Cargo.toml
-#   2. Create an IndexBackendPlugin instance
+#   1. Add drasi-index-rocksdb or drasi-index-garnet (feature "computation")
+#   2. Create its ComputationIndexProvider (directly or from its provider plugin)
 #   3. Pass it to DrasiLib::builder().with_index_provider(...)
 
 bytes = { version = "1", features = ["serde"] }

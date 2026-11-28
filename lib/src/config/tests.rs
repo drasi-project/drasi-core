@@ -87,7 +87,6 @@ mod schema_tests {
         assert!(config.priority_queue_capacity.is_none());
         assert!(config.dispatch_buffer_capacity.is_none());
         assert!(config.queries.is_empty());
-        assert!(config.storage_backends.is_empty());
     }
 
     #[test]
@@ -749,7 +748,6 @@ mod runtime_tests {
             resource_construction_timeout_secs: None,
             cleanup_timeout_secs: None,
             feedback_shutdown: false,
-            storage_backends: vec![],
             queries: vec![QueryConfig {
                 id: None,
                 name: drasi_core_types::ComponentName::try_new("q1")
@@ -802,7 +800,6 @@ mod runtime_tests {
             resource_construction_timeout_secs: None,
             cleanup_timeout_secs: None,
             feedback_shutdown: false,
-            storage_backends: vec![],
             queries: vec![
                 QueryConfig {
                     id: None,
@@ -886,12 +883,10 @@ mod runtime_tests {
             resource_construction_timeout_secs: None,
             cleanup_timeout_secs: None,
             feedback_shutdown: false,
-            storage_backends: vec![],
             queries: vec![],
         };
 
-        let runtime_config =
-            RuntimeConfig::new(config, std::collections::HashMap::new(), None, None);
+        let runtime_config = RuntimeConfig::new(config, Default::default(), None);
         assert_eq!(runtime_config.id, "test-server");
     }
 
@@ -909,7 +904,6 @@ mod runtime_tests {
             resource_construction_timeout_secs: None,
             cleanup_timeout_secs: None,
             feedback_shutdown: false,
-            storage_backends: vec![],
             queries: vec![],
         };
 

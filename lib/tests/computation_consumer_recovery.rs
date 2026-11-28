@@ -604,44 +604,36 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
 #[cfg(feature = "computation-rocksdb-tests")]
 mod construction_scopes {
     use super::*;
-    use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError};
-    use drasi_index_rocksdb::RocksDbIndexProvider;
-    use drasi_lib::application::PropertyMapBuilder;
-    use drasi_lib::{
-        ComponentName, ComponentStatus, DrasiLib, Query, StorageBackendRef, StorageScope,
+    use drasi_core::computation::{ComputationIndexProvider, ComputationIndexes};
+    use drasi_core::interface::IndexError;
+    use drasi_index_rocksdb::{
+        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
+    use drasi_lib::application::PropertyMapBuilder;
+    use drasi_lib::{ComponentName, ComponentStatus, DrasiLib, Query, StorageBackendRef};
     use std::result::Result;
 
     /// Records the storage scope each query's indexes are created in.
     struct CaptureProvider {
-        inner: RocksDbIndexProvider,
-        scopes: Arc<Mutex<Vec<StorageScope>>>,
+        inner: RocksDbComputationProvider,
+        scopes: Arc<Mutex<Vec<String>>>,
     }
 
     #[async_trait]
-    impl IndexBackendPlugin for CaptureProvider {
-        async fn create_indexes(&self, query: &ComponentId) -> Result<CreatedIndexes, IndexError> {
-            self.create_scoped_indexes(&StorageScope::default(), query)
-                .await
-        }
-
-        async fn create_scoped_indexes(
+    impl ComputationIndexProvider for CaptureProvider {
+        async fn create_indexes(
             &self,
-            scope: &StorageScope,
+            graph: &str,
             query: &ComponentId,
-        ) -> Result<CreatedIndexes, IndexError> {
+        ) -> Result<ComputationIndexes, IndexError> {
             if query == &id("query") {
-                self.scopes.lock().unwrap().push(scope.clone());
+                self.scopes.lock().unwrap().push(graph.to_owned());
             }
-            self.inner.create_scoped_indexes(scope, query).await
+            self.inner.create_indexes(graph, query).await
         }
 
         fn is_volatile(&self) -> bool {
             self.inner.is_volatile()
-        }
-
-        fn supports_atomic_query_output(&self) -> bool {
-            self.inner.supports_atomic_query_output()
         }
 
         fn durability(&self) -> drasi_core::interface::StorageDurability {
@@ -656,7 +648,7 @@ mod construction_scopes {
         name: &str,
         head: u64,
         provider: Arc<CaptureProvider>,
-    ) -> anyhow::Result<(StorageScope, ChangeEnvelope)> {
+    ) -> anyhow::Result<(String, ChangeEnvelope)> {
         // The feed resumes its transport sequence like a durable source.
         let (source, handle) = super::feed_support::feed_source_after(
             "people",
@@ -731,7 +723,14 @@ mod construction_scopes {
             .tempdir_in("target/computation-consumer-recovery")
             .unwrap();
         let provider = Arc::new(CaptureProvider {
-            inner: RocksDbIndexProvider::new(directory.path().join("indexes"), false, false),
+            inner: RocksDbComputationProvider::new(
+                directory.path().join("indexes"),
+                RocksIndexOptions::new(
+                    false,
+                    false,
+                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).unwrap(),
+                ),
+            ),
             scopes: Arc::default(),
         });
         let (scope_a, alice) = instance_output("alpha", "Alice", 1, provider.clone())

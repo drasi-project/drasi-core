@@ -18,8 +18,10 @@
 mod query_support;
 
 use anyhow::Result;
-use drasi_core::interface::IndexBackendPlugin;
-use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_core::computation::ComputationIndexProvider;
+use drasi_index_rocksdb::{
+    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ComponentStatus;
 use drasi_lib::{DrasiLib, Query, StorageBackendRef};
@@ -219,8 +221,14 @@ async fn wait_for_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
 
 async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHandle)> {
     let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
-    let rocks: Arc<dyn IndexBackendPlugin> =
-        Arc::new(RocksDbIndexProvider::new(tmp.path(), false, false));
+    let rocks: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+        tmp.path(),
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
+        ),
+    ));
     let core = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_query_factory(query_support::query_factory())

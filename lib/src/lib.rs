@@ -171,7 +171,7 @@ pub mod config;
 // Schema discovery types (separate from configuration)
 pub mod schema;
 
-// Indexes module for storage backend configuration
+/// Query storage: index providers and storage selection.
 pub mod indexes;
 
 /// Optional processing-time metadata and profiling interfaces.
@@ -260,7 +260,7 @@ pub use schema::{
 };
 
 /// Storage backend configuration types
-pub use indexes::{StorageBackendConfig, StorageBackendRef, StorageBackendSpec};
+pub use indexes::{StorageBackendRef, StorageBackendSpec};
 
 // ============================================================================
 // Builder Types (for fluent configuration)

@@ -81,23 +81,24 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         configuration: ConfigurationSchema::default(),
         dependencies: BTreeMap::new(),
     }));
-    let open = || -> Result<_> {
+    let open = || async {
         let mut factories = FactoryRegistry::standard();
         factories.register(input.clone())?;
-        Ok(lib_integration_tests::query_builder()
-            .with_id("durable-query-update")
-            .with_component_factories(factories)
-            .with_configuration_store(store.clone())
-            .with_default_index_provider(
-                "rocks",
-                Arc::new(drasi_index_rocksdb::RocksDbIndexProvider::new(
-                    directory.path().join("indexes"),
-                    false,
-                    false,
-                )),
-            ))
+        Ok::<_, anyhow::Error>(
+            lib_integration_tests::query_builder()
+                .with_id("durable-query-update")
+                .with_component_factories(factories)
+                .with_configuration_store(store.clone())
+                .with_default_index_provider(
+                    "rocks",
+                    lib_integration_tests::rocksdb_provider_instance(
+                        directory.path().join("indexes"),
+                    )
+                    .await?,
+                ),
+        )
     };
-    let core = open()?.build().await?;
+    let core = open().await?.build().await?;
     let graph_id = core.desired_configuration()?.desired.topology.graph_id;
     let construction = input.clone();
     let receipt = core
@@ -185,7 +186,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
     assert!(reset.output_generation > previous.output_generation);
     assert!(core.desired_configuration()?.pending_updates.is_empty());
     core.shutdown().await?;
-    let reopened = open()?.build().await?;
+    let reopened = open().await?.build().await?;
     assert!(reopened.desired_configuration()?.pending_updates.is_empty());
     reopened.start().await?;
     reopened

@@ -213,9 +213,9 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         Arc::from("backend"),
                         ResourceRequirement {
                             minimum: 0,
-                            ..ResourceRequirement::exactly_one::<
-                                Arc<dyn drasi_core::interface::IndexBackendPlugin>,
-                            >(ResourceRole::IndexBackend)
+                            ..ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                                ResourceRole::IndexBackend,
+                            )
                         },
                     ),
                     (
@@ -498,7 +498,7 @@ impl ComponentFactory for ContinuousQueryFactory {
                     resources,
                     "backend",
                     declaration.backend.as_ref(),
-                    |provider: &Arc<dyn drasi_core::interface::IndexBackendPlugin>| provider,
+                    |provider: &QueryIndexProviderResource| &provider.0,
                 )?;
             }
         }

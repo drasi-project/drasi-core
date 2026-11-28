@@ -16,7 +16,6 @@
 
 use anyhow::{Context, Result};
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::{
     application::PropertyMapBuilder,
     computation::v1::{
@@ -179,11 +178,7 @@ async fn build(
         .with_query(query)
         .with_index_provider(
             "rocks",
-            Arc::new(RocksDbIndexProvider::new(
-                root.join("indexes"),
-                false,
-                false,
-            )),
+            lib_integration_tests::rocksdb_indexes(root.join("indexes")),
         )
         .build()
         .await?;

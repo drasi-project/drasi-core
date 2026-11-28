@@ -19,8 +19,7 @@ use std::sync::Arc;
 use super::schema::QueryConfig;
 use super::{ComponentId, ComponentName};
 use crate::component_events::ComponentStatus;
-use crate::indexes::IndexBackendPlugin;
-use crate::indexes::IndexFactory;
+use crate::indexes::IndexProviders;
 
 /// Identity, current name and status from one coherent inventory publication.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -252,8 +251,8 @@ pub struct RuntimeConfig {
     pub id: String,
     /// Immutable component identity-admission policy.
     pub allow_external_component_ids: bool,
-    /// Index factory for creating storage backend indexes for queries
-    pub index_factory: Arc<IndexFactory>,
+    /// Index providers registered on the instance, for query storage
+    pub index_providers: Arc<IndexProviders>,
     /// Builder query configurations
     pub queries: Vec<QueryConfig>,
     /// Original global priority queue capacity (before applying to queries)
@@ -269,8 +268,6 @@ pub struct RuntimeConfig {
     pub cleanup_timeout_secs: Option<u64>,
     /// Opt-in same-graph feedback drain at whole-graph stop.
     pub feedback_shutdown: bool,
-    /// Original storage backend configurations
-    pub storage_backends: Vec<crate::indexes::StorageBackendConfig>,
     /// Global default recovery policy for all queries.
     /// Per-query `QueryConfig::recovery_policy` overrides this.
     /// If neither is set, defaults to `Strict`.
@@ -281,7 +278,7 @@ impl std::fmt::Debug for RuntimeConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RuntimeConfig")
             .field("id", &self.id)
-            .field("index_factory", &self.index_factory)
+            .field("index_providers", &self.index_providers)
             .field("queries", &self.queries)
             .field(
                 "global_priority_queue_capacity",
@@ -291,7 +288,6 @@ impl std::fmt::Debug for RuntimeConfig {
                 "global_dispatch_buffer_capacity",
                 &self.global_dispatch_buffer_capacity,
             )
-            .field("storage_backends", &self.storage_backends)
             .field("activation_timeout_secs", &self.activation_timeout_secs)
             .field("startup_timeout_secs", &self.startup_timeout_secs)
             .field("shutdown_timeout_secs", &self.shutdown_timeout_secs)
@@ -308,16 +304,14 @@ impl std::fmt::Debug for RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    /// Create a new RuntimeConfig with optional named index providers.
+    /// Create a new RuntimeConfig with the instance's index providers.
     ///
-    /// When named index providers are supplied, queries referencing those names use
-    /// the corresponding persistent backend for index creation. Without any provider,
-    /// only in-memory storage backends can be used.
+    /// Queries naming a registered provider keep their storage there. Without
+    /// any provider, queries use in-memory storage.
     pub fn new(
         config: super::schema::DrasiLibConfig,
-        index_providers: std::collections::HashMap<String, Arc<dyn IndexBackendPlugin>>,
+        index_providers: IndexProviders,
         default_recovery_policy: Option<crate::recovery::RecoveryPolicy>,
-        default_index_backend: Option<crate::indexes::StorageBackendRef>,
     ) -> Self {
         // Preserve original global defaults for config snapshot round-tripping
         let global_priority_queue_capacity = config.priority_queue_capacity;
@@ -326,16 +320,6 @@ impl RuntimeConfig {
         // Get the global defaults (or hardcoded fallbacks)
         let global_priority_queue = global_priority_queue_capacity.unwrap_or(10000);
         let global_dispatch_capacity = global_dispatch_buffer_capacity.unwrap_or(1000);
-
-        // Preserve original storage backends for config snapshot
-        let storage_backends = config.storage_backends.clone();
-
-        // Create IndexFactory from storage backend configurations with named providers
-        let index_factory = Arc::new(IndexFactory::new_with_default(
-            config.storage_backends,
-            index_providers,
-            default_index_backend,
-        ));
 
         // Apply global defaults to queries
         let queries = config
@@ -355,7 +339,7 @@ impl RuntimeConfig {
         Self {
             id: config.id,
             allow_external_component_ids: config.allow_external_component_ids,
-            index_factory,
+            index_providers: Arc::new(index_providers),
             queries,
             global_priority_queue_capacity,
             global_dispatch_buffer_capacity,
@@ -366,7 +350,6 @@ impl RuntimeConfig {
             resource_construction_timeout_secs: config.resource_construction_timeout_secs,
             cleanup_timeout_secs: config.cleanup_timeout_secs,
             feedback_shutdown: config.feedback_shutdown,
-            storage_backends,
             default_recovery_policy,
         }
     }
@@ -374,6 +357,6 @@ impl RuntimeConfig {
 
 impl From<super::schema::DrasiLibConfig> for RuntimeConfig {
     fn from(config: super::schema::DrasiLibConfig) -> Self {
-        Self::new(config, std::collections::HashMap::new(), None, None)
+        Self::new(config, IndexProviders::default(), None)
     }
 }

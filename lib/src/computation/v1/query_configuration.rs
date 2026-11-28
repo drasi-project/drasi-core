@@ -16,7 +16,7 @@ pub(crate) struct QueryDeclaration {
     pub(crate) id: super::ComponentId,
     pub(crate) failure: Option<Arc<super::GraphError>>,
     pub(crate) waiting: Vec<super::DependencyWait>,
-    pub(crate) backend: Option<Arc<dyn drasi_core::interface::IndexBackendPlugin>>,
+    pub(crate) backend: Option<Arc<dyn drasi_core::computation::ComputationIndexProvider>>,
     pub(crate) default_dispatch_capacity: usize,
     pub(crate) managed: Option<crate::management::QueryRecord>,
     #[cfg(feature = "test-support")]

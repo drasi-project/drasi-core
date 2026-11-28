@@ -303,9 +303,9 @@ impl Runtime {
                     .cleanup_timeout_secs
                     .unwrap_or(DEFAULT_CLEANUP_TIMEOUT.as_secs()),
             ));
-        for (name, provider) in self.config.index_factory.configured_providers() {
+        for (name, provider) in self.config.index_providers.providers() {
             // Provider names are configuration keys, not validated graph identifiers.
-            let id = index_resource_id(&name)?;
+            let id = index_resource_id(name)?;
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: id.clone(),
@@ -315,7 +315,10 @@ impl Runtime {
                 })?
                 .provide_resource(
                     id,
-                    ResourceHandle::new(ResourceRole::IndexBackend, Arc::new(provider)),
+                    QueryIndexProviderResource::handle(
+                        ResourceRole::IndexBackend,
+                        provider.clone(),
+                    ),
                 )?;
         }
         let mut graph = builder.build()?;
@@ -429,8 +432,8 @@ impl Runtime {
         declared: &BTreeSet<&str>,
     ) -> anyhow::Result<BTreeSet<ResourceId>> {
         let mut resources = BTreeSet::new();
-        for (name, _) in self.config.index_factory.configured_providers() {
-            resources.insert(index_resource_id(&name)?);
+        for (name, _) in self.config.index_providers.providers() {
+            resources.insert(index_resource_id(name)?);
         }
         for (id, specification) in &publication.desired.specifications {
             if declared.contains(id.as_str()) {

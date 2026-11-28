@@ -65,8 +65,7 @@ use crate::config::{
     QueryResultConfig,
 };
 use crate::error::{DrasiError, Result};
-use crate::indexes::IndexBackendPlugin;
-use crate::indexes::StorageBackendConfig;
+use crate::indexes::ComputationIndexProvider;
 use crate::lib_core::DrasiLib;
 use crate::{ComponentId, ComponentName};
 use drasi_computation_contracts::PortId;
@@ -121,12 +120,11 @@ pub struct DrasiLibBuilder {
     resource_construction_timeout_secs: Option<u64>,
     cleanup_timeout_secs: Option<u64>,
     feedback_shutdown: bool,
-    storage_backends: Vec<StorageBackendConfig>,
     query_configs: Vec<QueryConfig>,
     query_factory: Option<Arc<dyn crate::computation::v1::ComponentFactory>>,
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
-    index_providers: HashMap<String, Arc<dyn IndexBackendPlugin>>,
+    index_providers: HashMap<String, Arc<dyn ComputationIndexProvider>>,
     default_recovery_policy: Option<crate::recovery::RecoveryPolicy>,
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
     component_batches: Vec<crate::computation::v1::ComponentBatch>,
@@ -231,7 +229,6 @@ impl DrasiLibBuilder {
             resource_construction_timeout_secs: None,
             cleanup_timeout_secs: None,
             feedback_shutdown: false,
-            storage_backends: Vec::new(),
             query_configs: Vec::new(),
             query_factory: None,
             #[cfg(feature = "test-support")]
@@ -281,32 +278,32 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Add a storage backend configuration.
-    pub fn add_storage_backend(mut self, config: StorageBackendConfig) -> Self {
-        self.storage_backends.push(config);
-        self
-    }
-
-    /// Register a named index backend provider for persistent storage.
+    /// Register a named index provider for query storage.
     ///
-    /// Persistent storage backends (e.g. RocksDB or Redis/Garnet) are supplied as
-    /// pre-built providers implementing [`IndexBackendPlugin`] and registered under a
-    /// name. A query selects a provider by referencing that same name via its
-    /// `storage_backend` (a [`crate::indexes::StorageBackendRef::Named`]).
+    /// Index providers are static-only plugins: the host constructs the
+    /// provider from a provider plugin's factory (for example
+    /// `drasi_index_rocksdb::computation::plugin()`, through the Host SDK's
+    /// provider registry) or directly, and registers it here under a name. A
+    /// query selects it by that name through its `storage_backend`
+    /// ([`crate::indexes::StorageBackendRef::Named`]). Each query uses its own
+    /// namespace of the provider, scoped by instance, graph and query.
     ///
-    /// The `name` must match the name used by queries (and, if you also declare the
-    /// backend in `storage_backends`, the backend id). Multiple providers may be
-    /// registered under different names. If no provider is registered, only in-memory
-    /// storage backends can be used.
+    /// Without a provider, queries keep their storage in memory.
     ///
     /// # Example
     /// ```no_run
-    /// use drasi_index_rocksdb::RocksDbIndexProvider;
+    /// use drasi_index_rocksdb::{
+    ///     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> anyhow::Result<()> {
-    /// let provider = RocksDbIndexProvider::new("/data/drasi", true, false);
+    /// let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
+    /// let provider = RocksDbComputationProvider::new(
+    ///     "/data/drasi",
+    ///     RocksIndexOptions::new(false, false, budget),
+    /// );
     /// let core = DrasiLib::builder()
     ///     .with_index_provider("rocks", Arc::new(provider))
     ///     .build()
@@ -318,7 +315,7 @@ impl DrasiLibBuilder {
     pub fn with_index_provider(
         mut self,
         name: impl Into<String>,
-        provider: Arc<dyn IndexBackendPlugin>,
+        provider: Arc<dyn ComputationIndexProvider>,
     ) -> Self {
         self.index_providers.insert(name.into(), provider);
         self
@@ -328,21 +325,27 @@ impl DrasiLibBuilder {
     /// that do not specify a `storage_backend`.
     ///
     /// This is equivalent to [`with_index_provider`](Self::with_index_provider)
-    /// followed by marking that named backend as the default: every query whose
-    /// `storage_backend` is `None` will use this provider instead of native
-    /// in-memory indexes. Queries may still opt out per-query by setting an
+    /// followed by marking that named provider as the default: every query whose
+    /// `storage_backend` is `None` uses this provider instead of in-memory
+    /// indexes. Queries may still opt out per-query by setting an
     /// explicit `storage_backend` (e.g. an inline `Memory` backend).
     ///
     /// Calling this more than once replaces the default with the most recent name.
     ///
     /// # Example
     /// ```no_run
-    /// use drasi_index_rocksdb::RocksDbIndexProvider;
+    /// use drasi_index_rocksdb::{
+    ///     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> anyhow::Result<()> {
-    /// let provider = RocksDbIndexProvider::new("/data/drasi", true, false);
+    /// let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
+    /// let provider = RocksDbComputationProvider::new(
+    ///     "/data/drasi",
+    ///     RocksIndexOptions::new(false, false, budget),
+    /// );
     /// let core = DrasiLib::builder()
     ///     .with_default_index_provider("rocks", Arc::new(provider))
     ///     .build()
@@ -355,7 +358,7 @@ impl DrasiLibBuilder {
     pub fn with_default_index_provider(
         mut self,
         name: impl Into<String>,
-        provider: Arc<dyn IndexBackendPlugin>,
+        provider: Arc<dyn ComputationIndexProvider>,
     ) -> Self {
         let name = name.into();
         self.index_providers.insert(name.clone(), provider);
@@ -507,7 +510,6 @@ impl DrasiLibBuilder {
             resource_construction_timeout_secs: self.resource_construction_timeout_secs,
             cleanup_timeout_secs: self.cleanup_timeout_secs,
             feedback_shutdown: self.feedback_shutdown,
-            storage_backends: self.storage_backends,
             queries: self.query_configs.clone(),
         };
 
@@ -518,55 +520,15 @@ impl DrasiLibBuilder {
             .validate()
             .map_err(|e| DrasiError::validation(e.to_string()))?;
 
-        // Validate instance-level provider bindings before declaring any nodes.
-        {
-            use crate::indexes::config::{StorageBackendRef, StorageBackendSpec};
-
-            // Declared backends, classified as in-memory or plugin (by kind).
-            let mut declared_memory: std::collections::HashSet<&str> =
-                std::collections::HashSet::new();
-            for b in &config.storage_backends {
-                match &b.spec {
-                    StorageBackendSpec::Memory { .. } => {
-                        declared_memory.insert(b.id.as_str());
-                    }
-                    StorageBackendSpec::Plugin { .. } => {}
-                }
-            }
-
-            // An injected provider must not shadow a declared in-memory backend of the
-            // same name (it would silently change a volatile backend into a persistent
-            // one). Sharing a name with a declared plugin backend is expected.
-            for name in self.index_providers.keys() {
-                if declared_memory.contains(name.as_str()) {
-                    return Err(DrasiError::validation(format!(
-                        "Injected index provider '{name}' collides with a storage backend \
-                         declared as 'memory'. Rename the provider or the storage backend."
-                    )));
-                }
-            }
-
-            // Validate the default backend reference (used by queries with no
-            // explicit storage_backend) against injected providers and declared
-            // in-memory backends, so a misconfigured default fails at build time.
-            if let Some(StorageBackendRef::Named(name)) = &self.default_index_backend {
-                if !self.index_providers.contains_key(name)
-                    && !declared_memory.contains(name.as_str())
-                {
-                    return Err(DrasiError::validation(format!(
-                        "Default index backend '{name}' is not registered. Provide it via \
-                         with_default_index_provider(\"{name}\", ...) or declare it in \
-                         storage_backends."
-                    )));
-                }
-            }
-        }
+        // A default must name a registered provider.
+        let index_providers =
+            crate::indexes::IndexProviders::new(self.index_providers, self.default_index_backend)
+                .map_err(|error| DrasiError::validation(error.to_string()))?;
 
         let runtime_config = Arc::new(crate::config::RuntimeConfig::new(
             config,
-            self.index_providers,
+            index_providers,
             self.default_recovery_policy,
-            self.default_index_backend,
         ));
         let telemetry = self
             .telemetry
@@ -1129,69 +1091,19 @@ mod tests {
     }
 
     #[test]
-    fn test_builder_add_storage_backend() {
-        use crate::indexes::config::{StorageBackendConfig, StorageBackendSpec};
-
-        let backend = StorageBackendConfig {
-            id: "mem1".to_string(),
-            spec: StorageBackendSpec::Memory {
-                enable_archive: false,
-            },
-        };
-        let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
-            .add_storage_backend(backend);
-        assert_eq!(builder.storage_backends.len(), 1);
-        assert_eq!(builder.storage_backends[0].id, "mem1");
-    }
-
-    #[test]
-    fn test_builder_add_multiple_storage_backends() {
-        use crate::indexes::config::{StorageBackendConfig, StorageBackendSpec};
-
-        let b1 = StorageBackendConfig {
-            id: "mem1".to_string(),
-            spec: StorageBackendSpec::Memory {
-                enable_archive: false,
-            },
-        };
-        let b2 = StorageBackendConfig {
-            id: "mem2".to_string(),
-            spec: StorageBackendSpec::Memory {
-                enable_archive: true,
-            },
-        };
-        let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
-            .add_storage_backend(b1)
-            .add_storage_backend(b2);
-        assert_eq!(builder.storage_backends.len(), 2);
-        assert_eq!(builder.storage_backends[0].id, "mem1");
-        assert_eq!(builder.storage_backends[1].id, "mem2");
-    }
-
-    #[test]
     fn test_builder_default_values() {
         let builder =
             DrasiLibBuilder::new().with_query_factory(crate::computation::v1::test_query_factory());
         assert_eq!(builder.server_id, None);
         assert_eq!(builder.priority_queue_capacity, None);
         assert_eq!(builder.dispatch_buffer_capacity, None);
-        assert!(builder.storage_backends.is_empty());
         assert!(builder.query_configs.is_empty());
         assert!(builder.index_providers.is_empty());
+        assert!(builder.default_index_backend.is_none());
     }
 
     #[test]
     fn test_builder_fluent_chaining() {
-        use crate::indexes::config::{StorageBackendConfig, StorageBackendSpec};
-
-        let backend = StorageBackendConfig {
-            id: "mem".to_string(),
-            spec: StorageBackendSpec::Memory {
-                enable_archive: false,
-            },
-        };
         let q = Query::cypher(
             drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
@@ -1204,13 +1116,16 @@ mod tests {
             .with_id("chained")
             .with_priority_queue_capacity(20000)
             .with_dispatch_buffer_capacity(3000)
-            .add_storage_backend(backend)
+            .with_index_provider(
+                "mem",
+                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            )
             .with_query(q);
 
         assert_eq!(builder.server_id, Some("chained".to_string()));
         assert_eq!(builder.priority_queue_capacity, Some(20000));
         assert_eq!(builder.dispatch_buffer_capacity, Some(3000));
-        assert_eq!(builder.storage_backends.len(), 1);
+        assert_eq!(builder.index_providers.len(), 1);
         assert_eq!(builder.query_configs.len(), 1);
     }
 
@@ -1225,25 +1140,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_builder_with_storage_backend_builds_ok() {
-        use crate::indexes::config::{StorageBackendConfig, StorageBackendSpec};
-
-        let backend = StorageBackendConfig {
-            id: "test-mem".to_string(),
-            spec: StorageBackendSpec::Memory {
-                enable_archive: false,
-            },
-        };
-        let core = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
-            .add_storage_backend(backend)
-            .build()
-            .await;
-        assert!(core.is_ok(), "Builder with storage backend should succeed");
-    }
-
-    #[tokio::test]
-    async fn test_builder_query_named_unknown_backend_errors() {
+    async fn test_builder_query_named_unknown_provider_errors() {
         use crate::indexes::config::StorageBackendRef;
 
         let query = Query::cypher(
@@ -1260,9 +1157,9 @@ mod tests {
             .await;
         {
             use crate::computation::v1::{GraphError, RealizationState};
-            use crate::indexes::IndexError;
+            use crate::indexes::UnknownIndexProvider;
 
-            let core = result.expect("native builder should admit the query node");
+            let core = result.expect("builder should admit the query node");
             let handle = core
                 .component_by_name(
                     &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
@@ -1272,7 +1169,7 @@ mod tests {
                 tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_created())
                     .await
                     .expect("query creation should settle")
-                    .expect_err("unknown named backend should fail query creation");
+                    .expect_err("unknown index provider should fail query creation");
             let GraphError::Reported { cause } = err else {
                 panic!("expected a recorded creation failure: {err:?}");
             };
@@ -1284,8 +1181,8 @@ mod tests {
             };
             assert_eq!(component, handle.id());
             assert!(
-                matches!(source.downcast_ref::<IndexError>(),
-                        Some(IndexError::UnknownStore(name)) if name == "nope"),
+                matches!(source.downcast_ref::<UnknownIndexProvider>(),
+                        Some(UnknownIndexProvider { name }) if name == "nope"),
                 "unexpected backend failure: {source:?}"
             );
             assert_eq!(
@@ -1314,15 +1211,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_builder_query_named_memory_backend_ok() {
-        use crate::indexes::config::{StorageBackendConfig, StorageBackendRef, StorageBackendSpec};
+    async fn test_builder_query_named_provider_creates_query() {
+        use crate::indexes::config::StorageBackendRef;
 
-        let backend = StorageBackendConfig {
-            id: "mem".to_string(),
-            spec: StorageBackendSpec::Memory {
-                enable_archive: false,
-            },
-        };
         let query = Query::cypher(
             drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
         )
@@ -1332,289 +1223,36 @@ mod tests {
         .unwrap();
         let core = DrasiLibBuilder::new()
             .with_query_factory(crate::computation::v1::test_query_factory())
-            .add_storage_backend(backend)
+            .with_index_provider(
+                "mem",
+                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            )
             .with_query(query)
-            .build()
-            .await;
-        assert!(core.is_ok(), "named memory backend should resolve");
-    }
-
-    #[tokio::test]
-    async fn test_builder_query_declared_plugin_without_provider_errors() {
-        use crate::indexes::config::{StorageBackendConfig, StorageBackendRef, StorageBackendSpec};
-
-        let backend = StorageBackendConfig {
-            id: "rocks".to_string(),
-            spec: StorageBackendSpec::Plugin {
-                kind: "rocksdb".to_string(),
-            },
-        };
-        let query = Query::cypher(
-            drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
-        )
-        .query("MATCH (n) RETURN n")
-        .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
-        .build()
-        .unwrap();
-        let result = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
-            .add_storage_backend(backend)
-            .with_query(query)
-            .build()
-            .await;
-        {
-            use crate::computation::v1::{GraphError, RealizationState};
-            use crate::indexes::IndexError;
-
-            let core = result.expect("native builder should admit the query node");
-            let handle = core
-                .component_by_name(
-                    &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
-                )
-                .expect("declared query");
-            let err =
-                tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_created())
-                    .await
-                    .expect("query creation should settle")
-                    .expect_err("declared plugin without provider should fail query creation");
-            let GraphError::Reported { cause } = err else {
-                panic!("expected a recorded creation failure: {err:?}");
-            };
-            let GraphError::Creation {
-                component, source, ..
-            } = cause.underlying()
-            else {
-                panic!("unexpected creation failure: {cause:?}");
-            };
-            assert_eq!(component, handle.id());
-            assert!(
-                matches!(source.downcast_ref::<IndexError>(),
-                        Some(IndexError::UnknownStore(name)) if name == "rocks"),
-                "unexpected backend failure: {source:?}"
-            );
-            assert_eq!(
-                handle.observed().expect("retained query node").realization,
-                RealizationState::CreationFailed
-            );
-            let assigned = core
-                .get_query_config_by_name(
-                    &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
-                )
-                .await
-                .unwrap();
-            let expected = core.get_config().queries[0]
-                .clone()
-                .with_assigned_id(handle.id().clone());
-            assert_eq!(assigned, expected);
-            assert!(core
-                .computation_control()
-                .unwrap()
-                .desired_snapshot()
-                .nodes
-                .iter()
-                .any(|node| node.descriptor.id() == handle.id()));
-            core.shutdown().await.unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn test_builder_inline_plugin_backend_errors() {
-        use crate::indexes::config::{StorageBackendRef, StorageBackendSpec};
-
-        let query = Query::cypher(
-            drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
-        )
-        .query("MATCH (n) RETURN n")
-        .with_storage_backend(StorageBackendRef::Inline(StorageBackendSpec::Plugin {
-            kind: "rocksdb".to_string(),
-        }))
-        .build()
-        .unwrap();
-        let result = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
-            .with_query(query)
-            .build()
-            .await;
-        {
-            use crate::computation::v1::{GraphError, RealizationState};
-            use crate::indexes::IndexError;
-
-            let core = result.expect("native builder should admit the query node");
-            let handle = core
-                .component_by_name(
-                    &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
-                )
-                .expect("declared query");
-            let err =
-                tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_created())
-                    .await
-                    .expect("query creation should settle")
-                    .expect_err("inline plugin backend should fail query creation");
-            let GraphError::Reported { cause } = err else {
-                panic!("expected a recorded creation failure: {err:?}");
-            };
-            let GraphError::Creation {
-                component, source, ..
-            } = cause.underlying()
-            else {
-                panic!("unexpected creation failure: {cause:?}");
-            };
-            assert_eq!(component, handle.id());
-            assert!(
-                matches!(
-                    source.downcast_ref::<IndexError>(),
-                    Some(IndexError::NotSupported)
-                ),
-                "unexpected backend failure: {source:?}"
-            );
-            assert_eq!(
-                handle.observed().expect("retained query node").realization,
-                RealizationState::CreationFailed
-            );
-            let assigned = core
-                .get_query_config_by_name(
-                    &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
-                )
-                .await
-                .unwrap();
-            let expected = core.get_config().queries[0]
-                .clone()
-                .with_assigned_id(handle.id().clone());
-            assert_eq!(assigned, expected);
-            assert!(core
-                .computation_control()
-                .unwrap()
-                .desired_snapshot()
-                .nodes
-                .iter()
-                .any(|node| node.descriptor.id() == handle.id()));
-            core.shutdown().await.unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn test_builder_provider_shadows_memory_backend_errors() {
-        use crate::indexes::config::{StorageBackendConfig, StorageBackendSpec};
-        use async_trait::async_trait;
-        use drasi_core::in_memory_index::in_memory_element_index::InMemoryElementIndex;
-        use drasi_core::in_memory_index::in_memory_future_queue::InMemoryFutureQueue;
-        use drasi_core::in_memory_index::in_memory_result_index::InMemoryResultIndex;
-        use drasi_core::interface::{CreatedIndexes, IndexSet, NoOpSessionControl};
-
-        // A persistent (non-volatile) provider injected under a name that is also
-        // declared as an in-memory backend must be rejected — silently turning a
-        // volatile backend into a persistent one is a misconfiguration.
-        struct MockPersistentPlugin;
-
-        #[async_trait]
-        impl IndexBackendPlugin for MockPersistentPlugin {
-            async fn create_indexes(
-                &self,
-                _query_id: &drasi_core_types::ComponentId,
-            ) -> std::result::Result<CreatedIndexes, drasi_core::interface::IndexError>
-            {
-                let element_index = Arc::new(InMemoryElementIndex::new());
-                Ok(CreatedIndexes {
-                    set: IndexSet {
-                        element_index: element_index.clone(),
-                        archive_index: element_index,
-                        result_index: Arc::new(InMemoryResultIndex::new()),
-                        future_queue: Arc::new(InMemoryFutureQueue::new()),
-                        session_control: Arc::new(NoOpSessionControl),
-                    },
-                    checkpoint_store: None,
-                    outbox_writer: None,
-                    live_results_writer: None,
-                })
-            }
-            async fn create_scoped_indexes(
-                &self,
-                _scope: &crate::StorageScope,
-                component_id: &crate::ComponentId,
-            ) -> std::result::Result<
-                drasi_core::interface::CreatedIndexes,
-                drasi_core::interface::IndexError,
-            > {
-                self.create_indexes(component_id).await
-            }
-
-            fn is_volatile(&self) -> bool {
-                false
-            }
-        }
-
-        let backend = StorageBackendConfig {
-            id: "mem".to_string(),
-            spec: StorageBackendSpec::Memory {
-                enable_archive: false,
-            },
-        };
-        let err = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
-            .add_storage_backend(backend)
-            .with_index_provider("mem", Arc::new(MockPersistentPlugin))
             .build()
             .await
-            .map(|_| ())
-            .expect_err("provider shadowing a declared memory backend should fail");
-        assert!(
-            err.to_string().contains("collides"),
-            "unexpected error: {err}"
-        );
+            .expect("named index provider should resolve");
+        let handle = core
+            .component_by_name(
+                &drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
+            )
+            .expect("declared query");
+        tokio::time::timeout(std::time::Duration::from_secs(5), handle.wait_created())
+            .await
+            .expect("query creation should settle")
+            .expect("query over a named index provider should be created");
+        core.shutdown().await.unwrap();
     }
 
     #[tokio::test]
     async fn test_with_default_index_provider_sets_default_backend() {
-        use async_trait::async_trait;
-        use drasi_core::in_memory_index::in_memory_element_index::InMemoryElementIndex;
-        use drasi_core::in_memory_index::in_memory_future_queue::InMemoryFutureQueue;
-        use drasi_core::in_memory_index::in_memory_result_index::InMemoryResultIndex;
-        use drasi_core::interface::{CreatedIndexes, IndexSet, NoOpSessionControl};
-
-        struct MockPersistentPlugin;
-
-        #[async_trait]
-        impl IndexBackendPlugin for MockPersistentPlugin {
-            async fn create_indexes(
-                &self,
-                _query_id: &drasi_core_types::ComponentId,
-            ) -> std::result::Result<CreatedIndexes, drasi_core::interface::IndexError>
-            {
-                let element_index = Arc::new(InMemoryElementIndex::new());
-                Ok(CreatedIndexes {
-                    set: IndexSet {
-                        element_index: element_index.clone(),
-                        archive_index: element_index,
-                        result_index: Arc::new(InMemoryResultIndex::new()),
-                        future_queue: Arc::new(InMemoryFutureQueue::new()),
-                        session_control: Arc::new(NoOpSessionControl),
-                    },
-                    checkpoint_store: None,
-                    outbox_writer: None,
-                    live_results_writer: None,
-                })
-            }
-            async fn create_scoped_indexes(
-                &self,
-                _scope: &crate::StorageScope,
-                component_id: &crate::ComponentId,
-            ) -> std::result::Result<
-                drasi_core::interface::CreatedIndexes,
-                drasi_core::interface::IndexError,
-            > {
-                self.create_indexes(component_id).await
-            }
-
-            fn is_volatile(&self) -> bool {
-                false
-            }
-        }
-
-        // A query with no explicit storage_backend should resolve to the default
+        // A query with no explicit storage_backend resolves to the default
         // provider injected via with_default_index_provider.
         let core = DrasiLibBuilder::new()
             .with_query_factory(crate::computation::v1::test_query_factory())
-            .with_default_index_provider("rocks", Arc::new(MockPersistentPlugin))
+            .with_default_index_provider(
+                "rocks",
+                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            )
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -1627,10 +1265,11 @@ mod tests {
             .await
             .expect("build with default index provider should succeed");
 
-        match core.config.index_factory.default_backend() {
+        match core.config.index_providers.default_backend() {
             Some(crate::indexes::StorageBackendRef::Named(name)) => assert_eq!(name, "rocks"),
             other => panic!("expected default Named(\"rocks\"), got {other:?}"),
         }
+        core.shutdown().await.unwrap();
     }
 
     #[test]

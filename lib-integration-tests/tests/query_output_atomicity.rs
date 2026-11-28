@@ -29,7 +29,6 @@ use async_trait::async_trait;
 use drasi_computation_contracts::QueryInputOrigin;
 use drasi_core::interface::{CheckpointKey, CheckpointStore, SourceCheckpoint};
 use drasi_core::models::ElementReference;
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::{ComponentStatus, ResultDiff};
 use drasi_lib::computation::v1::{
@@ -102,10 +101,7 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
         &drasi_core::ComponentId::try_new(QUERY_UUID).expect("fixture UUID"),
     )
     .await?;
-    let store = created
-        .checkpoint_store
-        .as_ref()
-        .context("checkpoint store")?;
+    let store = created.checkpoint_store().context("checkpoint store")?;
     let mut source_progress: Vec<_> = index_observation::native_source_checkpoints(store.as_ref())
         .await?
         .into_values()
@@ -124,8 +120,7 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
         ))
         .await?;
     let raw_outbox = created
-        .outbox_writer
-        .as_ref()
+        .outbox_writer()
         .context("outbox")?
         .read_from(
             &drasi_core::interface::OutputPartition::Component(
@@ -165,8 +160,7 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
         }
     }
     let live_rows = created
-        .live_results_writer
-        .as_ref()
+        .live_results_writer()
         .context("live results")?
         .read_snapshot(&drasi_core::ComponentId::try_new(QUERY_UUID).expect("fixture UUID"))
         .await?;
@@ -195,14 +189,14 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
             live_names.push(name.to_string());
         }
     }
-    created.set.session_control.begin().await?;
+    created.indexes().session_control.begin().await?;
     let graph_has_person = created
-        .set
+        .indexes()
         .element_index
         .get_element(&ElementReference::new(SOURCE_UUID, "p1"))
         .await?
         .is_some();
-    created.set.session_control.rollback()?;
+    created.indexes().session_control.rollback()?;
     drop(created);
     Ok(DurableObservation {
         source_sequence,
@@ -309,7 +303,7 @@ async fn build_feed_core(
         .with_index_provider(
             "rocks",
             Arc::new(index_observation::ObservedIndexProvider::new(
-                Arc::new(RocksDbIndexProvider::new(paths, false, false)),
+                lib_integration_tests::rocksdb_indexes(paths),
                 paths,
                 drasi_core::ComponentId::try_new(QUERY_UUID)?,
             )),

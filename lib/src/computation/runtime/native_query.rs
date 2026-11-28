@@ -456,7 +456,7 @@ impl Runtime {
             &publication.desired.id,
             Arc::from(self.config.id.as_str()),
             middleware.0.clone(),
-            self.config.index_factory.clone(),
+            self.config.index_providers.clone(),
             self.config.default_recovery_policy.unwrap_or_default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
             self.config.global_dispatch_buffer_capacity.unwrap_or(1_000),

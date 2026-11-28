@@ -17,40 +17,28 @@ use crate::{
     config::{ComponentId, ComponentName, DrasiLibConfig, RuntimeConfig},
     DrasiLib,
 };
-use std::{collections::HashMap, ops::Deref, sync::Arc};
+use std::{ops::Deref, sync::Arc};
 
 /// The same bare-library fixture used by manager scenarios, without the
 /// application builder's built-in topology source.
-pub(crate) async fn core(
-    indexes: Arc<crate::indexes::IndexFactory>,
-    middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
-    recovery: Option<crate::RecoveryPolicy>,
-) -> Arc<DrasiLib> {
-    let mut config = RuntimeConfig::new(
+pub(crate) async fn empty_core() -> Arc<DrasiLib> {
+    let config = RuntimeConfig::new(
         DrasiLibConfig {
             id: "test-instance".into(),
             allow_external_component_ids: true,
             ..Default::default()
         },
-        HashMap::new(),
-        recovery,
+        Default::default(),
         None,
     );
-    config.index_factory = indexes;
-    let mut core = DrasiLib::new_with_middleware(Arc::new(config), middleware);
+    let mut core = DrasiLib::new_with_middleware(
+        Arc::new(config),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    );
     core.register_query_factory(crate::computation::v1::test_query_factory())
         .expect("explicit reference factory");
     core.initialize().await.expect("computation fixture");
     Arc::new(core)
-}
-
-pub(crate) async fn empty_core() -> Arc<DrasiLib> {
-    core(
-        Arc::new(crate::indexes::IndexFactory::new(vec![], HashMap::new())),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-        None,
-    )
-    .await
 }
 
 pub(crate) struct SourceManager(pub Arc<DrasiLib>);
