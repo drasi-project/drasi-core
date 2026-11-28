@@ -28,8 +28,6 @@ mod tests {
     use crate::builder::Query;
     use crate::channels::{ComponentEvent, ComponentStatus, ComponentType};
     use crate::lib_core::DrasiLib;
-    use crate::reactions::tests::manager_tests::{create_test_mock_reaction, TestMockReaction};
-    use crate::sources::tests::TestMockSource;
 
     /// Default timeout for waiting on events.
     const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -145,9 +143,8 @@ mod tests {
         let core = create_test_core().await;
         let mut event_rx = core.subscribe_all_component_events();
 
-        let source = TestMockSource::fixture("test-src", false);
         let source_id = core
-            .add_source_fixture_with_handle(source)
+            .add_graph_source("test-src")
             .await
             .unwrap()
             .id()
@@ -400,18 +397,11 @@ mod tests {
 
         let mut event_rx = core.subscribe_all_component_events();
 
-        let reaction = TestMockReaction::fixture(
-            drasi_core_types::ComponentName::try_new("test-rxn").expect("fixture component name"),
-            vec![drasi_core_types::ComponentName::try_new("r-query")
-                .expect("fixture component name")],
-            false,
-        );
-        let reaction_id = core
-            .add_reaction_fixture_with_handle(reaction)
+        let (reaction, _reaction_output) = core
+            .add_graph_reaction("test-rxn", &["r-query"], false)
             .await
-            .unwrap()
-            .id()
-            .clone();
+            .unwrap();
+        let reaction_id = reaction.id().clone();
 
         // Collect the "added" event
         let events = collect_events_until(
@@ -521,13 +511,7 @@ mod tests {
         // --- Add all components ---
 
         // Add source
-        let source = TestMockSource::fixture("mc-src", false);
-        let source_id = core
-            .add_source_fixture_with_handle(source)
-            .await
-            .unwrap()
-            .id()
-            .clone();
+        let source_id = core.add_graph_source("mc-src").await.unwrap().id().clone();
         let src_added = collect_events_until(
             &mut event_rx,
             source_id.clone(),
@@ -566,18 +550,11 @@ mod tests {
         assert_eq!(qry_added[0].status, ComponentStatus::Added);
 
         // Add reaction (depends on query)
-        let reaction = TestMockReaction::fixture(
-            drasi_core_types::ComponentName::try_new("mc-rxn").expect("fixture component name"),
-            vec![drasi_core_types::ComponentName::try_new("mc-query")
-                .expect("fixture component name")],
-            false,
-        );
-        let reaction_id = core
-            .add_reaction_fixture_with_handle(reaction)
+        let (reaction, _reaction_output) = core
+            .add_graph_reaction("mc-rxn", &["mc-query"], false)
             .await
-            .unwrap()
-            .id()
-            .clone();
+            .unwrap();
+        let reaction_id = reaction.id().clone();
         let rxn_added = collect_events_until(
             &mut event_rx,
             reaction_id.clone(),
@@ -774,21 +751,18 @@ mod tests {
     #[tokio::test]
     async fn test_add_duplicate_source_fails() {
         let core = create_test_core().await;
-        let s1 = TestMockSource::fixture("dup-src", false);
-        core.add_source_fixture(s1).await.unwrap();
+        core.add_graph_source("dup-src").await.unwrap();
 
-        let s2 = TestMockSource::fixture("dup-src", false);
-        let result = core.add_source_fixture(s2).await;
+        let result = core.add_graph_source("dup-src").await;
         assert!(result.is_err(), "Adding duplicate source should fail");
     }
 
     #[tokio::test]
     async fn test_add_duplicate_query_fails() {
-        let source = TestMockSource::fixture("dup-q-src", false);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("dup-query-test")
-            .with_source_fixture(source)
+            .with_graph_source("dup-q-src")
             .build()
             .await
             .unwrap();
@@ -822,30 +796,18 @@ mod tests {
     #[tokio::test]
     async fn test_add_duplicate_reaction_fails() {
         let core = create_test_core().await;
-        let r1 = create_test_mock_reaction(
-            drasi_core_types::ComponentName::try_new("dup-rxn").expect("fixture component name"),
-            vec![],
-        );
-        core.add_reaction_fixture(r1).await.unwrap();
+        core.add_graph_reaction("dup-rxn", &[], false)
+            .await
+            .unwrap();
 
-        let r2 = create_test_mock_reaction(
-            drasi_core_types::ComponentName::try_new("dup-rxn").expect("fixture component name"),
-            vec![],
-        );
-        let result = core.add_reaction_fixture(r2).await;
+        let result = core.add_graph_reaction("dup-rxn", &[], false).await;
         assert!(result.is_err(), "Adding duplicate reaction should fail");
     }
 
     #[tokio::test]
     async fn test_start_already_running_source_fails() {
         let core = create_test_core().await;
-        let source = TestMockSource::fixture("run-src", false);
-        let source_id = core
-            .add_source_fixture_with_handle(source)
-            .await
-            .unwrap()
-            .id()
-            .clone();
+        let source_id = core.add_graph_source("run-src").await.unwrap().id().clone();
 
         let mut event_rx = core.subscribe_all_component_events();
         core.start_source_by_name(
@@ -877,8 +839,7 @@ mod tests {
     #[tokio::test]
     async fn test_stop_already_stopped_source_fails() {
         let core = create_test_core().await;
-        let source = TestMockSource::fixture("stop-src", false);
-        core.add_source_fixture(source).await.unwrap();
+        core.add_graph_source("stop-src").await.unwrap();
 
         // Source is in Stopped state; stopping again should fail
         let result = core
@@ -895,11 +856,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_remove_source_with_dependent_query_fails() {
-        let source = TestMockSource::fixture("dep-src", false);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("dep-test")
-            .with_source_fixture(source)
+            .with_graph_source("dep-src")
             .build()
             .await
             .unwrap();
@@ -932,11 +892,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_remove_query_with_dependent_reaction_fails() {
-        let source = TestMockSource::fixture("dep2-src", false);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("dep2-test")
-            .with_source_fixture(source)
+            .with_graph_source("dep2-src")
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("dep2-query")
@@ -955,13 +914,10 @@ mod tests {
             .await
             .unwrap();
 
-        let reaction = TestMockReaction::fixture(
-            drasi_core_types::ComponentName::try_new("dep2-rxn").expect("fixture component name"),
-            vec![drasi_core_types::ComponentName::try_new("dep2-query")
-                .expect("fixture component name")],
-            false,
-        );
-        core.add_reaction_fixture(reaction).await.unwrap();
+        let (_reaction, _reaction_output) = core
+            .add_graph_reaction("dep2-rxn", &["dep2-query"], false)
+            .await
+            .unwrap();
 
         // Query has a dependent reaction — removal should fail
         let result = core
@@ -1008,13 +964,7 @@ mod tests {
         let mut rx1 = core.subscribe_all_component_events();
         let mut rx2 = core.subscribe_all_component_events();
 
-        let source = TestMockSource::fixture("sub-src", false);
-        let source_id = core
-            .add_source_fixture_with_handle(source)
-            .await
-            .unwrap()
-            .id()
-            .clone();
+        let source_id = core.add_graph_source("sub-src").await.unwrap().id().clone();
 
         // Both receivers should get the "added" event
         let events1 = collect_events_until(

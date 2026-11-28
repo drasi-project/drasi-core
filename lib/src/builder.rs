@@ -1312,6 +1312,7 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_helpers::creation::BuilderFixtures;
     use crate::DrasiLib;
 
     // ==========================================================================
@@ -1454,12 +1455,7 @@ mod tests {
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("complex-server")
-            .with_source_factory(
-                drasi_core_types::ComponentName::try_new("source1")
-                    .expect("fixture component name"),
-                true,
-                |id| crate::sources::tests::TestMockSource::new(id.clone()),
-            )
+            .with_graph_source("source1")
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("query1")

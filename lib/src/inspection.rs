@@ -1034,135 +1034,7 @@ mod tests {
     use crate::channels::*;
     use crate::error::DrasiError;
     use crate::lib_core::DrasiLib;
-    use crate::sources::tests::TestMockSource;
     use crate::test_helpers::creation::{BuilderFixtures, CoreFixtures};
-
-    use async_trait::async_trait;
-    use std::collections::HashMap;
-
-    // ========================================================================
-    // Mock reaction for testing
-    // ========================================================================
-
-    struct TestMockReaction {
-        id: drasi_core_types::ComponentId,
-        queries: Vec<drasi_computation_contracts::ComponentReference>,
-        auto_start: bool,
-        status_handle: crate::component_graph::ComponentStatusHandle,
-    }
-
-    impl TestMockReaction {
-        fn fixture(
-            name: drasi_core_types::ComponentName,
-            queries: Vec<String>,
-            auto_start: bool,
-        ) -> crate::test_helpers::creation::ReactionFixture<Self> {
-            crate::test_helpers::creation::ReactionFixture::new(
-                name,
-                queries
-                    .into_iter()
-                    .map(|name| {
-                        crate::config::ComponentReference::by_name(
-                            drasi_core_types::ComponentName::try_new(name)
-                                .expect("fixture component name"),
-                        )
-                    })
-                    .collect(),
-                auto_start,
-                move |id, inputs| {
-                    Ok(Self::new(
-                        id,
-                        inputs
-                            .into_iter()
-                            .map(crate::config::ComponentReference::by_id)
-                            .collect(),
-                        auto_start,
-                    ))
-                },
-            )
-        }
-
-        fn new(
-            id: drasi_core_types::ComponentId,
-            queries: Vec<drasi_computation_contracts::ComponentReference>,
-            auto_start: bool,
-        ) -> Self {
-            let status_handle = crate::component_graph::ComponentStatusHandle::new(id.clone());
-            Self {
-                id,
-                queries,
-                auto_start,
-                status_handle,
-            }
-        }
-    }
-
-    #[async_trait]
-    impl crate::reactions::Reaction for TestMockReaction {
-        fn id(&self) -> &drasi_core_types::ComponentId {
-            &self.id
-        }
-
-        fn type_name(&self) -> &str {
-            "mock"
-        }
-
-        fn properties(&self) -> HashMap<String, serde_json::Value> {
-            HashMap::new()
-        }
-
-        fn query_inputs(&self) -> Vec<drasi_computation_contracts::ComponentReference> {
-            self.queries.clone()
-        }
-
-        fn auto_start(&self) -> bool {
-            self.auto_start
-        }
-
-        async fn bind_runtime_context(&self, context: crate::context::ReactionRuntimeContext) {
-            self.status_handle.wire(context.update_tx.clone()).await;
-        }
-
-        async fn start(&self) -> anyhow::Result<()> {
-            self.status_handle
-                .set_status(
-                    ComponentStatus::Starting,
-                    Some("Starting reaction".to_string()),
-                )
-                .await;
-            self.status_handle
-                .set_status(
-                    ComponentStatus::Running,
-                    Some("Reaction started".to_string()),
-                )
-                .await;
-            Ok(())
-        }
-
-        async fn stop(&self) -> anyhow::Result<()> {
-            self.status_handle
-                .set_status(
-                    ComponentStatus::Stopping,
-                    Some("Stopping reaction".to_string()),
-                )
-                .await;
-            self.status_handle
-                .set_status(
-                    ComponentStatus::Stopped,
-                    Some("Reaction stopped".to_string()),
-                )
-                .await;
-            Ok(())
-        }
-
-        async fn status(&self) -> ComponentStatus {
-            self.status_handle.get_status().await
-        }
-
-        async fn enqueue_query_result(&self, _result: QueryResult) -> anyhow::Result<()> {
-            Ok(())
-        }
-    }
 
     // ========================================================================
     // Helpers
@@ -1172,6 +1044,7 @@ mod tests {
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test")
+            .with_allow_external_component_ids(true)
             .build()
             .await
             .unwrap();
@@ -1180,16 +1053,16 @@ mod tests {
     }
 
     async fn build_with_source_and_query() -> DrasiLib {
-        let source = TestMockSource::fixture("test-source", true);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("test")
-            .with_source_fixture(source)
+            .with_graph_source("test-source")
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
                 )
                 .query("MATCH (n:Test) RETURN n")
+                .enable_bootstrap(false)
                 .from_input_by_name(
                     drasi_core_types::ComponentName::try_new("test-source")
                         .expect("fixture component name"),
@@ -1219,10 +1092,8 @@ mod tests {
     #[tokio::test]
     async fn list_sources_after_adding() {
         let core = build_and_start().await;
-        let s1 = TestMockSource::fixture("src-a", false);
-        let s2 = TestMockSource::fixture("src-b", false);
-        core.add_source_fixture(s1).await.unwrap();
-        core.add_source_fixture(s2).await.unwrap();
+        core.add_graph_source("src-a").await.unwrap();
+        core.add_graph_source("src-b").await.unwrap();
 
         let sources = core.list_sources().await.unwrap();
         assert_eq!(sources.len(), 2);
@@ -1240,9 +1111,13 @@ mod tests {
 
     #[tokio::test]
     async fn get_source_status_found() {
-        let core = build_and_start().await;
-        let source = TestMockSource::fixture("status-src", false);
-        core.add_source_fixture(source).await.unwrap();
+        let core = DrasiLib::builder()
+            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_id("test")
+            .with_graph_source("status-src")
+            .build()
+            .await
+            .unwrap();
 
         let status = core
             .get_source_status_by_name(
@@ -1338,12 +1213,7 @@ mod tests {
     #[tokio::test]
     async fn list_reactions_after_adding() {
         let core = build_with_source_and_query().await;
-        let reaction = TestMockReaction::fixture(
-            drasi_core_types::ComponentName::try_new("r1").expect("fixture component name"),
-            vec!["q1".into()],
-            false,
-        );
-        core.add_reaction_fixture(reaction).await.unwrap();
+        let (_reaction, _output) = core.add_graph_reaction("r1", &["q1"], false).await.unwrap();
 
         let reactions = core.list_reactions().await.unwrap();
         assert_eq!(reactions.len(), 1);
@@ -1360,12 +1230,7 @@ mod tests {
     #[tokio::test]
     async fn get_reaction_status_found() {
         let core = build_with_source_and_query().await;
-        let reaction = TestMockReaction::fixture(
-            drasi_core_types::ComponentName::try_new("r1").expect("fixture component name"),
-            vec!["q1".into()],
-            false,
-        );
-        core.add_reaction_fixture(reaction).await.unwrap();
+        let (_reaction, _output) = core.add_graph_reaction("r1", &["q1"], false).await.unwrap();
 
         let status = core
             .get_reaction_status_by_name(
@@ -1434,8 +1299,7 @@ mod tests {
     #[tokio::test]
     async fn subscribe_source_logs_returns_history_and_receiver() {
         let core = build_and_start().await;
-        let source = TestMockSource::fixture("log-src", false);
-        core.add_source_fixture(source).await.unwrap();
+        core.add_graph_source("log-src").await.unwrap();
 
         let (history, _receiver) = core
             .subscribe_source_logs_by_name(
@@ -1470,8 +1334,7 @@ mod tests {
     #[tokio::test]
     async fn subscribe_source_events_returns_history_and_receiver() {
         let core = build_and_start().await;
-        let source = TestMockSource::fixture("event-src", false);
-        core.add_source_fixture(source).await.unwrap();
+        core.add_graph_source("event-src").await.unwrap();
 
         let (history, _receiver) = core
             .subscribe_source_events_by_name(

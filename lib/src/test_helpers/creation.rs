@@ -211,6 +211,15 @@ pub(crate) trait CoreFixtures {
         ComponentHandle,
         tokio::sync::mpsc::Receiver<crate::computation::v1::InputEnvelope>,
     )>;
+    /// Add `sink`, whose input port is `input`, reading the outputs of `queries`.
+    async fn add_graph_sink(
+        &self,
+        name: &str,
+        queries: &[&str],
+        auto_start: bool,
+        sink: Box<dyn crate::computation::v1::EnvelopeSink>,
+        input: crate::computation::v1::Endpoint,
+    ) -> crate::Result<ComponentHandle>;
     /// Remove the referenced source and add `fixture` in its place.
     async fn replace_component_fixture(
         &self,
@@ -266,23 +275,38 @@ impl CoreFixtures for DrasiLib {
         ComponentHandle,
         tokio::sync::mpsc::Receiver<crate::computation::v1::InputEnvelope>,
     )> {
-        use crate::computation::v1::{
-            BoundedPipeConfig, ComponentBatch, EdgeDefinition, Endpoint, LifecyclePolicy, PortId,
-            QueryChangeCodec,
-        };
         let (reaction, receiver) = crate::application::ApplicationReaction::channel(
             ComponentId::generate(),
-            QueryChangeCodec::schema().descriptor().clone(),
+            crate::computation::v1::QueryChangeCodec::schema()
+                .descriptor()
+                .clone(),
             std::num::NonZeroUsize::new(64).expect("reaction capacity"),
         )
         .expect("application reaction");
         let reaction = reaction.with_properties(HashMap::new());
         let input = reaction.input();
+        let handle = self
+            .add_graph_sink(name, queries, auto_start, Box::new(reaction), input)
+            .await?;
+        Ok((handle, receiver))
+    }
+
+    async fn add_graph_sink(
+        &self,
+        name: &str,
+        queries: &[&str],
+        auto_start: bool,
+        sink: Box<dyn crate::computation::v1::EnvelopeSink>,
+        input: crate::computation::v1::Endpoint,
+    ) -> crate::Result<ComponentHandle> {
+        use crate::computation::v1::{
+            BoundedPipeConfig, ComponentBatch, EdgeDefinition, Endpoint, LifecyclePolicy, PortId,
+        };
         let mut batch = ComponentBatch::builder()
             .lifecycle_policy(input.component.clone(), LifecyclePolicy { auto_start })
             .sink(
                 ComponentName::try_new(name).expect("fixture component name"),
-                Box::new(reaction),
+                sink,
             );
         for query in queries {
             let query =
@@ -298,9 +322,7 @@ impl CoreFixtures for DrasiLib {
         self.add_components(batch.build().expect("reaction batch"))
             .await?;
         self.reconcile_desired_state().await?;
-        let handle =
-            self.component_by_name(&ComponentName::try_new(name).expect("fixture component name"))?;
-        Ok((handle, receiver))
+        self.component_by_name(&ComponentName::try_new(name).expect("fixture component name"))
     }
 
     async fn replace_component_fixture(

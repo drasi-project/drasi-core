@@ -181,7 +181,6 @@ impl DrasiLib {
 #[cfg(test)]
 mod tests {
     use crate::component_graph::ComponentKind;
-    use crate::sources::tests::TestMockSource;
     use crate::test_helpers::creation::BuilderFixtures;
     use crate::{DrasiLib, Query};
 
@@ -224,11 +223,10 @@ mod tests {
 
     #[tokio::test]
     async fn get_graph_with_components() {
-        let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("graph-test")
-            .with_source_fixture(source)
+            .with_graph_source("src1")
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -314,11 +312,10 @@ mod tests {
 
     #[tokio::test]
     async fn get_dependents_leaf_returns_empty() {
-        let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("leaf-test")
-            .with_source_fixture(source)
+            .with_graph_source("src1")
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -399,11 +396,10 @@ mod tests {
 
     #[tokio::test]
     async fn get_dependencies_source_has_none() {
-        let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("no-deps-test")
-            .with_source_fixture(source)
+            .with_graph_source("src1")
             .build()
             .await
             .unwrap();
@@ -423,11 +419,10 @@ mod tests {
 
     #[tokio::test]
     async fn can_remove_component_safe() {
-        let source = TestMockSource::fixture("src1", true);
         let core = DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
             .with_id("remove-safe")
-            .with_source_fixture(source)
+            .with_graph_source("src1")
             .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),

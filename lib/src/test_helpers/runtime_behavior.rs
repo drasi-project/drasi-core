@@ -468,45 +468,66 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
 
 #[tokio::test]
 async fn partially_started_native_instance_can_stop_its_successful_components() {
-    struct FailingSource(drasi_core_types::ComponentId);
+    use crate::computation::v1::{
+        ComponentBatch, ComponentDescriptor, ComputationComponent, EnvelopeSource,
+        GraphChangeCodec, LifecyclePolicy, OutputEnvelope, PipeRequirements, PortDescriptor,
+        PortDirection, PortId, StreamId,
+    };
+    struct FailingSource(ComponentDescriptor);
     #[async_trait::async_trait]
-    impl crate::Source for FailingSource {
-        fn id(&self) -> &drasi_core_types::ComponentId {
+    impl ComputationComponent for FailingSource {
+        fn description(&self) -> crate::computation::v1::ComponentDescription {
+            crate::computation::v1::ComponentDescription::undeclared()
+        }
+        fn descriptor(&self) -> &ComponentDescriptor {
             &self.0
         }
-        fn type_name(&self) -> &str {
-            "failure"
-        }
-        fn properties(&self) -> HashMap<String, serde_json::Value> {
-            HashMap::new()
-        }
-        async fn bind_runtime_context(&self, _: crate::SourceRuntimeContext) {}
-        async fn start(&self) -> anyhow::Result<()> {
+        async fn start(
+            &mut self,
+            _context: &crate::computation::v1::StartContext,
+        ) -> anyhow::Result<()> {
             anyhow::bail!("injected failure")
         }
-        async fn stop(&self) -> anyhow::Result<()> {
-            Ok(())
-        }
-        async fn status(&self) -> ComponentStatus {
-            ComponentStatus::Stopped
-        }
-        async fn subscribe(
-            &self,
-            _: crate::config::SourceSubscriptionSettings,
-        ) -> anyhow::Result<crate::channels::SubscriptionResponse> {
-            anyhow::bail!("failure source has no subscriptions")
-        }
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
+        crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
+        crate::passive_component_lifecycle!(@hook pause, PauseContext);
+        crate::passive_component_lifecycle!(@hook resume, ResumeContext);
+        crate::passive_component_lifecycle!(@hook stop, StopContext);
+        crate::passive_component_lifecycle!(@hook dispose, DisposeContext);
+    }
+    #[async_trait::async_trait]
+    impl EnvelopeSource for FailingSource {
+        async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+            std::future::pending().await
         }
     }
+    let id = drasi_core_types::ComponentId::generate();
+    let port = PortId::try_new("out").expect("source port");
+    let descriptor = ComponentDescriptor::try_new(
+        id.clone(),
+        vec![PortDescriptor::new(
+            port.clone(),
+            PortDirection::Output,
+            GraphChangeCodec::schema().descriptor().clone(),
+            PipeRequirements::default(),
+        )],
+    )
+    .expect("source descriptor")
+    .with_semantic_kind(crate::computation::v1::ComponentSemanticKind::Source);
+    let bad = ComponentBatch::builder()
+        .lifecycle_policy(id.clone(), LifecyclePolicy { auto_start: true })
+        .source(
+            drasi_core_types::ComponentName::try_new("bad").expect("fixture component name"),
+            Box::new(FailingSource(descriptor)),
+        )
+        .bind_stream(
+            crate::computation::v1::Endpoint::new(id.clone(), port),
+            StreamId::try_new(format!("{id}/out")).expect("source stream"),
+        )
+        .build()
+        .expect("failing source batch");
     let (builder, _good) = DrasiLib::builder()
         .with_query_factory(crate::computation::v1::test_query_factory())
-        .with_source_factory(
-            drasi_core_types::ComponentName::try_new("bad").expect("fixture component name"),
-            true,
-            |id| Ok(FailingSource(id.clone())),
-        )
+        .with_components(bad)
         .with_application_source("good");
     let core = builder
         .with_query(

@@ -1963,22 +1963,6 @@ async fn rejected_query_errors_retain_graph_owned_cleanup() {
     core.shutdown().await.unwrap();
 }
 
-mockall::mock! {
-    InventoryWal {}
-
-    #[async_trait]
-    impl crate::wal::WalProvider for InventoryWal {
-        async fn register(&self, scope: &crate::StorageScope, source_id: &ComponentId, config: crate::wal::WriteAheadLogConfig) -> std::result::Result<(), crate::wal::WalError>;
-        async fn append(&self, scope: &crate::StorageScope, source_id: &ComponentId, event: &drasi_core::models::SourceChange) -> std::result::Result<u64, crate::wal::WalError>;
-        async fn read_from(&self, scope: &crate::StorageScope, source_id: &ComponentId, sequence: u64) -> std::result::Result<Vec<(u64, drasi_core::models::SourceChange)>, crate::wal::WalError>;
-        async fn prune_up_to(&self, scope: &crate::StorageScope, source_id: &ComponentId, sequence: u64) -> std::result::Result<u64, crate::wal::WalError>;
-        async fn head_sequence(&self, scope: &crate::StorageScope, source_id: &ComponentId) -> std::result::Result<u64, crate::wal::WalError>;
-        async fn oldest_sequence(&self, scope: &crate::StorageScope, source_id: &ComponentId) -> std::result::Result<Option<u64>, crate::wal::WalError>;
-        async fn event_count(&self, scope: &crate::StorageScope, source_id: &ComponentId) -> std::result::Result<u64, crate::wal::WalError>;
-        async fn delete_wal(&self, scope: &crate::StorageScope, source_id: &ComponentId) -> std::result::Result<(), crate::wal::WalError>;
-    }
-}
-
 #[tokio::test]
 async fn configured_index_providers_are_borrowed_resources_with_the_original_handles() {
     let primary: Arc<dyn drasi_core::interface::IndexBackendPlugin> =

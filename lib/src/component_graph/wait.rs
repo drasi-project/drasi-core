@@ -62,18 +62,13 @@ pub async fn wait_for_status_by_name(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{sources::tests::TestMockSource, DrasiLib};
+    use crate::{test_helpers::creation::BuilderFixtures, DrasiLib};
     use std::time::Duration;
 
     async fn instance() -> DrasiLib {
         DrasiLib::builder()
             .with_query_factory(crate::computation::v1::test_query_factory())
-            .with_source_factory(
-                drasi_core_types::ComponentName::try_new("source-1")
-                    .expect("fixture component name"),
-                false,
-                |id| TestMockSource::with_auto_start(id.clone(), false),
-            )
+            .with_graph_source("source-1")
             .build()
             .await
             .unwrap()
