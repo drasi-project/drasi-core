@@ -620,6 +620,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-computation-secret-store-file"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-computation-source-sqlite"
 version = "0.11.3"
 dependencies = [
@@ -832,13 +844,11 @@ dependencies = [
  "drasi-query-common",
  "drasi-query-cypher",
  "drasi-query-gql",
- "drasi-reaction-common",
  "equivalent",
  "futures",
  "imbl",
  "log",
  "metrics",
- "ordered-float",
  "rmp-serde",
  "serde",
  "serde_bytes",
@@ -923,14 +933,6 @@ dependencies = [
  "peg",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "drasi-reaction-common"
-version = "0.11.3"
-dependencies = [
- "drasi-computation-contracts",
- "serde",
 ]
 
 [[package]]
@@ -2876,6 +2878,8 @@ dependencies = [
  "bytes",
  "drasi-computation-bootstrap-sqlite",
  "drasi-computation-contracts",
+ "drasi-computation-plugin-sdk",
+ "drasi-computation-secret-store-file",
  "drasi-computation-source-sqlite",
  "drasi-computation-transformer-query",
  "drasi-config-store-redb",

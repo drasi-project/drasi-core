@@ -6006,112 +6006,243 @@ authorize leaking the partial owner and constructing a second one.
 #### Resolve credentials and secrets explicitly
 
 Credentials are contextual authentication material; secrets are named values.
-`IdentityProvider` receives a `CredentialContext`, which can identify the
-destination host, port, or database. Validate that destination before returning
-its credential.
+Both come from provider plugins, which the host constructs and binds to the
+graph as resources:
 
-For application-controlled asynchronous credentials:
+| Provider category | Provider trait | Graph resource |
+|---|---|---|
+| `secretStore` | `SecretStore::get_secret(name)` returns a `SecretValue` | `SecretStore` role; resolves `secret:NAME` and `secret-json:NAME` references |
+| `identity` | `IdentityProvider::get_credentials(&CredentialRequest)` returns `Credentials` | `Identity` role; supplies credentials to components that declare them |
+
+Use a published provider, such as the file secret store
+(`drasi-computation-secret-store-file`, kind `drasi.file/secret-store`), or
+implement one with `drasi-computation-plugin-sdk` and link it into the
+application. An identity provider receives a `CredentialRequest`, whose
+properties can identify the destination `hostname`, `port`, `scope` or
+`audience`. Validate that destination before returning its credential:
 
 <!-- illustration: identity-provider -->
 ```rust
-use drasi_lib::identity::{ApplicationIdentityProvider, Credentials, IdentityProvider};
+use drasi_computation_plugin_sdk::{
+    ConfigDefinition, ConfigOption, ConfigType, CredentialRequest, Credentials, IdentityProvider,
+    IdentityProviderFactory, PluginDefinition, ProviderCategory, ProviderCreateRequest,
+    ProviderError, ProviderFactory, ProviderFactoryMetadata,
+};
 
-fn warehouse_identity(
-    secrets: Arc<dyn drasi_lib::SecretStoreProvider>,
-) -> Arc<dyn IdentityProvider> {
-    Arc::new(ApplicationIdentityProvider::new(move |context| {
-        let host = context.get("hostname").map(str::to_owned);
-        let secrets = secrets.clone();
-        async move {
-            ensure!(
-                host.as_deref() == Some("warehouse.internal"),
-                "unexpected credential destination"
-            );
-            Ok(Credentials::Token {
-                username: "stockroom".into(),
-                token: secrets.get_secret("warehouse-api-token").await?,
-            })
+struct WarehouseIdentity {
+    token: String,
+}
+
+#[async_trait]
+impl IdentityProvider for WarehouseIdentity {
+    async fn get_credentials(
+        &self,
+        request: &CredentialRequest,
+    ) -> std::result::Result<Credentials, ProviderError> {
+        if request.get("hostname") != Some("warehouse.internal") {
+            return Err(ProviderError::denied("unexpected credential destination"));
         }
-    }))
+        Ok(Credentials::Token {
+            username: "stockroom".into(),
+            token: self.token.clone(),
+            expires_at_ms: None,
+        })
+    }
+}
+
+struct WarehouseIdentityFactory;
+
+impl IdentityProviderFactory for WarehouseIdentityFactory {
+    fn metadata(&self) -> ProviderFactoryMetadata {
+        let token = ConfigOption::new(
+            "token",
+            ConfigType::String,
+            true,
+            "The warehouse API token.",
+        );
+        ProviderFactoryMetadata::new(
+            ImplementationIdentity::try_new("stockroom/warehouse-identity", "1")
+                .expect("valid provider kind"),
+            ProviderCategory::Identity,
+            1,
+            &ConfigDefinition::try_new([token.secret()]).expect("valid configuration"),
+        )
+    }
+
+    fn create(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<dyn IdentityProvider>> {
+        let token = request.configuration["token"]
+            .as_str()
+            .context("missing warehouse token")?;
+        Ok(Arc::new(WarehouseIdentity {
+            token: token.into(),
+        }))
+    }
+}
+
+fn warehouse_identity_plugin() -> anyhow::Result<PluginDefinition> {
+    PluginDefinition::new_with_providers(
+        "stockroom-identity",
+        "0.1.0",
+        vec![ProviderFactory::Identity(Arc::new(
+            WarehouseIdentityFactory,
+        ))],
+    )
 }
 ```
 
-`PasswordIdentityProvider` handles a fixed username/password.
-Fallible credential conversions distinguish password/token pairs from
-certificate/key material. Native factories should declare and use the specific
-identity resource they need; an instance default does not automatically wire
-every custom factory.
+`create` reads only the resolved configuration; readiness I/O belongs in the
+provider's `open` and cleanup in its `close`. `Credentials` is a username and
+password, a token with an optional expiry, or a certificate and key. A
+`ProviderError` names a reason (`notFound`, `denied`, `invalid` or
+`unavailable`); only `unavailable` is retryable, and its message must never
+contain secret material. `Debug` redacts credentials, secret values and
+provider configuration.
 
-For configuration, keep secrets as unresolved references:
+These examples require `drasi-computation-plugin-sdk` and
+`drasi-computation-secret-store-file`. The starter's development dependencies
+compile-check them.
+
+Register the plugins statically, construct named provider instances, and give
+the resulting resolver to the managed host:
+
+<!-- illustration: provider-instances -->
+```rust
+use drasi_computation_secret_store_file::FILE_SECRET_STORE;
+use drasi_host_sdk::{
+    computation::NativePlugin,
+    management::{HostManagementResources, ProviderSelector},
+    PluginRegistry,
+};
+
+let mut registry = PluginRegistry::new();
+registry.register_computation_plugin(NativePlugin::from_definition(
+    drasi_computation_secret_store_file::plugin()?,
+)?)?;
+registry.register_computation_plugin(NativePlugin::from_definition(
+    warehouse_identity_plugin()?,
+)?)?;
+let resources = HostManagementResources::new(
+    &registry,
+    Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+)?
+.with_provider_instance(
+    "secrets",
+    ProviderSelector::new(FILE_SECRET_STORE, 1)
+        .with_literal("path", secrets_file.to_string_lossy()),
+)
+.await?
+.with_provider_instance(
+    "warehouse-identity",
+    ProviderSelector::new("stockroom/warehouse-identity", 1).with_reference(
+        "token",
+        "secrets",
+        "secret:warehouse-api-token",
+        true,
+    ),
+)
+.await?;
+let core = DrasiLib::builder()
+    .with_management_resources(Arc::new(resources))
+    .build()
+    .await?;
+```
+
+`with_provider_instance` creates and opens each provider immediately; the
+instance stays open as long as the resolver. A secret store's own configuration
+may reference only the environment (`env:NAME`). Other providers may also
+reference secret stores registered before them, so the identity provider's
+`token` is resolved once from `secrets` when the provider is constructed.
+Rotating that token takes a new provider instance or a provider that re-reads
+its source.
+
+For component configuration, keep secrets as unresolved references:
 
 <!-- illustration: secret-reference -->
 ```rust
 let token = ConfigurationValue::Reference {
     resource: ResourceId::try_new("warehouse-secrets")?,
-    key: "warehouse-api-token".into(),
+    key: "secret:warehouse-api-token".into(),
     secret: true,
 };
 ```
 
-A secret configuration field requires a secret reference to a SecretStore
-resource, not a plaintext literal. Resolution also requires the correctly typed
-`ConfigurationResolverResource`, not merely a resource with a plausible name:
+`warehouse-secrets` is a declared `SecretStore` resource. Its saved recipe
+names a host instance, or a provider kind and configuration that the graph
+constructs for that resource and closes with it:
 
-<!-- illustration: secret-resolver -->
-```rust
-struct SecretReferences(Arc<dyn drasi_lib::SecretStoreProvider>);
-
-#[async_trait]
-impl ConfigurationResolver for SecretReferences {
-    fn validate_reference(&self, key: &str) -> anyhow::Result<()> {
-        ensure!(!key.is_empty(), "empty secret key");
-        Ok(())
-    }
-
-    async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
-        Ok(serde_json::Value::String(self.0.get_secret(key).await?))
-    }
-}
+```json
+{"kind": "secretStore", "provider": "secrets"}
 ```
 
-Wrap that resolver in `ConfigurationResolverResource` inside a SecretStore
-`ResourceHandle`. `validate_reference` is pure; `resolve` performs the lookup
-during construction. Resolved values are runtime configuration, not values to
-copy back into saved recipes or logs.
+A secret configuration field requires a secret reference to such a resource,
+not a plaintext literal. `secret:NAME` resolves to a string and
+`secret-json:NAME` to parsed JSON. Resolution also requires the correctly typed
+resource: the `secretStore` recipe produces a `ConfigurationResolverResource`
+around the Host SDK's `SecretStoreResolver`, while a `configuration` recipe
+resolves only environment values and its own local secrets. Each resolution is
+one provider request during construction, and the host caches nothing. A
+process-local batch can instead provide the `SecretStore` handle itself, as the
+persistent lesson does with `HostConfigurationResolver::with_secret`.
+Resolved values are runtime configuration, not values to copy back into saved
+recipes or logs.
 
 Changing a secret does not automatically refresh existing network connections.
 Define reconnect or refresh behavior in the component's lifecycle.
-Use a test memory secret store only when its volatility is acceptable.
 
-#### Refresh native credentials on each start
+#### Supply credentials to a component
 
-**Host profile: optional native activation credentials.** This is separate from
-the construction-time secret resolver above; it is not required by the managed
+**Host profile: optional identity resources.** This is separate from the
+construction-time secret references above; it is not required by the managed
 file lesson.
 
-Factories that declare `HostServices::activation_credentials` can bind the Host's
-`NativeIdentityResource` under their optional `identity` slot. The resource role
-is `Identity`, and its concrete type matters: another Identity resource is not
-interchangeable. Static applications can wrap their own `IdentityProvider`;
-Host and Server use a `nativeIdentity` recipe containing the already loaded
-provider's `PluginConfiguration`.
+A component receives credentials through an optional `identity` dependency of
+concrete type `drasi_host_sdk::computation::IdentityResource`; another Identity
+resource is not interchangeable. Declare it with an `identity` recipe that names
+the provider and an optional fixed context:
 
-This path resolves credentials on **every start**, not during component
-construction. Injected providers take precedence over configured providers;
-literal-only startup is unchanged when no identity resource is bound.
-Configured secret references remain references in saved definitions. The
-MySQL and SQL Server procedure factories supply their exact configured hostname
-and port; the Host provider returns bounded username/password or token data.
-Certificates, provider errors and oversized credentials are rejected before
-native startup, without falling back to literals or a previous credential.
+```json
+{"kind": "identity", "provider": "warehouse-identity", "context": {"audience": "warehouse"}}
+```
+
+The fixed context overrides properties that the component supplies. Static
+callers can bind the resource directly with
+`NativeFactory::create_component_with_identity(id, configuration, resource)`.
+The factory declares how the component receives credentials:
+
+| Factory declares | The component receives |
+|---|---|
+| `HostServices::activation_credentials` | Credentials for its configured hostname and port on every start and on an erasing dispose, through `StartContext::credentials()` |
+| `HostServices::credentials` | A `CredentialService` in `ServiceBindings::credentials`, for requests with its own bounded context from start until stop completes |
+
+The MySQL and SQL Server stored-procedure sinks, for example, declare
+start-time credentials for their configured endpoint. A long-running component
+refreshes an expiring token through the service instead:
+
+<!-- illustration: credential-request -->
+```rust
+let request = drasi_computation_plugin_sdk::CredentialRequest::new()
+    .with("hostname", "warehouse.internal")
+    .with("scope", "inventory.read");
+let (username, token) = service.request(request).await?.try_into_auth_pair()?;
+```
+
+A request has at most 32 properties, and at most four requests per component
+are in flight. The host caches nothing, so every request reaches the provider;
+a provider that issues tokens owns their cache. Outside the activation a
+request fails with `CredentialErrorKind::Closed`. `try_into_auth_pair` refuses
+certificate credentials with `UnsupportedCredentials`, so a component without
+certificate support fails its start with a clear, value-free error. Provider
+errors and oversized credentials are rejected without falling back to literals
+or a previous credential.
 
 Only private activation state receives the acquired values. The component's
 declared configuration, graph identity and saved recipe remain unchanged.
-Changing an ordinary `ConfigurationValue` secret reference alone does not enable
-this refresh behavior; use the explicit identity resource. It also does not
-reauthenticate an already open connection without the documented stop/start.
-See the [Host identity recipe](../../../components/host-sdk/README.md#identity-and-credentials).
-Consumer-wrapper factories currently reject this dependency rather than ignore it.
+Changing a `ConfigurationValue` secret reference does not refresh credentials;
+use the identity resource. Start-time credentials do not reauthenticate an
+already open connection without a stop and start. A coordinated source passes
+its identity dependency to the coordinator it creates; unpaired bootstrap
+providers receive no identity. See
+[Identity and credentials](../../../components/host-sdk/README.md#identity-and-credentials).
 
 **Summary.** Factories describe how to construct components; resource recipes
 describe how to obtain their real dependencies. Keep configuration, identity,
@@ -7184,7 +7315,8 @@ them together to `create` in `ServiceBindings`:
 | `consumer` | `Handled` sink | Delivery through the host's `DeliveryRunner`, which records each completed operation | Required |
 | `sink_batching` | Sink | Batches of inputs that the host collects, through `NativeSink::handle_batch` | — |
 | `bootstrap_coordination` | Source | A coordinator for its paired bootstrap providers, from `Factory::bootstrap_coordination` | — |
-| `activation_credentials` | Any | Credentials from an identity resource on each start and on an erasing dispose ([Refresh native credentials on each start](#refresh-native-credentials-on-each-start)) | Optional |
+| `activation_credentials` | Any | Credentials from an identity resource on each start and on an erasing dispose ([Supply credentials to a component](#supply-credentials-to-a-component)) | Optional |
+| `credentials` | Any | `CredentialService`, which requests credentials from an identity resource with a bounded context during an activation | Optional |
 
 A transformer that uses the host's indexed processing declares
 `Capabilities::indexed_processing` and always receives
@@ -7998,7 +8130,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
 | Attach or combine provider objects | `QueryBootstrapResource`, `ComputationBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/computation/v1/query_bootstrap.rs) |
 | Pair source-owned initialization | Paired provider node on the source's `bootstrap` input; [Host coordination](../../../components/host-sdk/README.md#native-source-bootstrap-coordination) |
-| Refresh native login credentials | `NativeIdentityResource`, `nativeIdentity`; [activation identity](../../../components/host-sdk/README.md#identity-and-credentials) |
+| Supply login credentials to a component | `IdentityProvider`, `IdentityResource`, `identity` recipe, `CredentialService`; [supply credentials](#supply-credentials-to-a-component) and [Host identity](../../../components/host-sdk/README.md#identity-and-credentials) |
 | Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/computation_input_progress.rs) |
 | Recover a result view | `QueryReplayTransformer`, `CheckpointedSink`, `ConsumerProgressStore` |
 | Complete consumer work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
