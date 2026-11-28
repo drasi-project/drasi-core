@@ -9,9 +9,9 @@ license = "Apache-2.0"
 [features]
 default = []
 otel-context = ["drasi-lib/otel-context", "drasi-computation-plugin-sdk/otel-context"]
-registry = ["oci-client", "tokio/fs", "x509-parser", "p256", "p384", "pem", "base64"]
-fetcher = ["reqwest", "url", "tokio/fs"]
-watcher = ["notify", "notify-debouncer-mini"]
+registry = ["dep:oci-client", "tokio/fs", "dep:x509-parser", "dep:p256", "dep:p384", "dep:pem", "dep:base64"]
+fetcher = ["dep:reqwest", "dep:url", "tokio/fs"]
+watcher = ["dep:notify", "dep:notify-debouncer-mini"]
 test-support = ["drasi-lib/test-support", "drasi-computation-plugin-sdk/test-support"]
 
 [dependencies]
