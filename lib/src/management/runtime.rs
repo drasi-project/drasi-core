@@ -216,6 +216,10 @@ struct Driver {
 
 struct PendingRealization {
     desired: DesiredTopology,
+    /// Removed components whose state this reconciliation erases. The erase
+    /// intent stays pending until the reconciliation commits, so a retry
+    /// after a failed attempt still erases.
+    deprovision: BTreeSet<ComponentId>,
     request: BoxFuture<'static, GraphResult<ReconciliationReport>>,
     bindings: Vec<Arc<crate::computation::instance::PendingComponents>>,
 }
@@ -1113,6 +1117,8 @@ impl Driver {
             .expect("owned reconciliation");
         if result.as_ref().is_ok_and(|report| report.committed) {
             self.applied = pending.desired;
+            self.pending_deprovision
+                .retain(|id| !pending.deprovision.contains(id));
         }
         let mut cleanup = Vec::new();
         for binding in pending.bindings {
@@ -1316,13 +1322,20 @@ impl Driver {
                 })
                 .map(|node| (node.descriptor.id().clone(), cancellation.clone()))
                 .collect();
+            // A component configured again is no longer being removed.
+            self.pending_deprovision.retain(|id| {
+                !desired
+                    .components
+                    .iter()
+                    .any(|node| node.descriptor.id() == id)
+            });
             let delete_owned_resources = self
                 .runtime
                 .prepare_owned_resource_deletion(&self.pending_deprovision)
                 .await?;
-            self.pending_deprovision.clear();
             self.pending_realization = Some(PendingRealization {
                 desired: next.clone(),
+                deprovision: self.pending_deprovision.clone(),
                 bindings: owners,
                 request: Box::pin(async move {
                     request_control

@@ -3102,7 +3102,6 @@ async fn committed_creation_failure_remains_addressable_for_awaited_cleanup() {
 }
 
 #[tokio::test]
-#[ignore = "gap: a retried removal loses its erase request (management clears pending_deprovision before the reconcile that fails)"]
 async fn failed_retirement_retains_the_actual_owner_for_deprovisioning() {
     let (old, old_control) = ControlledSource::fixture(
         drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
