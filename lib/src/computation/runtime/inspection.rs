@@ -787,6 +787,52 @@ impl Runtime {
         Ok(self.events.subscribe(id))
     }
 
+    /// The snapshot edges of `queries`' graph inputs: a query's inputs feed it
+    /// through data edges, not subscriptions, so each producer that is not
+    /// one of the query's own helpers feeds it and the query subscribes to it.
+    /// Subscribed pairs are reported with the subscriptions.
+    fn query_input_edges<'a>(
+        publication: &GraphRegistrySnapshot,
+        queries: impl IntoIterator<Item = &'a ComponentId>,
+    ) -> Vec<crate::component_graph::GraphEdge> {
+        use crate::component_graph::{GraphEdge, RelationshipKind};
+        let mut inputs = BTreeSet::new();
+        for query in queries {
+            let helpers = super::native_query::query_members(publication, query);
+            for edge in publication.desired.edges.iter() {
+                let producer = &edge.definition.from.component;
+                if &edge.definition.to.component == query
+                    && !helpers.contains_key(producer)
+                    && publication.desired.component_by_id(producer).is_some()
+                {
+                    inputs.insert((producer.clone(), query.clone()));
+                }
+            }
+        }
+        let mut edges = Vec::new();
+        for (from, to) in inputs {
+            if publication
+                .desired
+                .subscriptions
+                .iter()
+                .any(|subscription| subscription == &(from.clone(), to.clone()))
+            {
+                continue;
+            }
+            edges.push(GraphEdge {
+                from: GraphEntityId::Component(from.clone()),
+                to: GraphEntityId::Component(to.clone()),
+                relationship: RelationshipKind::Feeds,
+            });
+            edges.push(GraphEdge {
+                from: GraphEntityId::Component(to),
+                to: GraphEntityId::Component(from),
+                relationship: RelationshipKind::SubscribesTo,
+            });
+        }
+        edges
+    }
+
     pub(crate) async fn configuration_snapshot(
         &self,
     ) -> anyhow::Result<crate::config::snapshot::ConfigurationSnapshot> {
@@ -855,6 +901,9 @@ impl Runtime {
                 _ => {}
             }
         }
+        // Queries assembled outside the declared query path, such as by
+        // `computation_pipeline()`, are reported with their inputs too.
+        let mut assembled = BTreeSet::new();
         for node in publication
             .desired
             .nodes
@@ -863,6 +912,7 @@ impl Runtime {
         {
             let id = node.descriptor.id();
             if !snapshot.queries.iter().any(|query| &query.id == id) {
+                assembled.insert(id.clone());
                 snapshot
                     .queries
                     .push(crate::config::QueryConfigurationSnapshot {
@@ -878,6 +928,18 @@ impl Runtime {
                     &self.config.id,
                     &GraphEntityId::Component(id.clone()),
                 ));
+            }
+        }
+        snapshot
+            .edges
+            .extend(Self::query_input_edges(&publication, &assembled));
+        for (from, to) in publication.desired.subscriptions.iter() {
+            if assembled.contains(to) {
+                snapshot.edges.push(GraphEdge {
+                    from: GraphEntityId::Component(to.clone()),
+                    to: GraphEntityId::Component(from.clone()),
+                    relationship: RelationshipKind::SubscribesTo,
+                });
             }
         }
         Ok(snapshot)
@@ -917,40 +979,10 @@ impl Runtime {
                 &GraphEntityId::Component(id.clone()),
             ));
         }
-        // A query's graph inputs feed it through data edges, not subscriptions.
-        let mut inputs = BTreeSet::new();
-        for query in declared_queries.keys() {
-            let helpers = super::native_query::query_members(publication, query);
-            for edge in publication.desired.edges.iter() {
-                let producer = &edge.definition.from.component;
-                if &edge.definition.to.component == query
-                    && !helpers.contains_key(producer)
-                    && publication.desired.component_by_id(producer).is_some()
-                {
-                    inputs.insert((producer.clone(), query.clone()));
-                }
-            }
-        }
-        for (from, to) in &inputs {
-            if publication
-                .desired
-                .subscriptions
-                .iter()
-                .any(|subscription| subscription == &(from.clone(), to.clone()))
-            {
-                continue;
-            }
-            snapshot.edges.push(GraphEdge {
-                from: GraphEntityId::Component(from.clone()),
-                to: GraphEntityId::Component(to.clone()),
-                relationship: RelationshipKind::Feeds,
-            });
-            snapshot.edges.push(GraphEdge {
-                from: GraphEntityId::Component(to.clone()),
-                to: GraphEntityId::Component(from.clone()),
-                relationship: RelationshipKind::SubscribesTo,
-            });
-        }
+        snapshot.edges.extend(Self::query_input_edges(
+            publication,
+            declared_queries.keys(),
+        ));
         for (from, to) in publication.desired.subscriptions.iter() {
             snapshot.edges.push(GraphEdge {
                 from: GraphEntityId::Component(from.clone()),

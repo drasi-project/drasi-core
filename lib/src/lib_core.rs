@@ -1648,6 +1648,72 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn snapshot_includes_source_to_pipeline_query_edge() {
+            use crate::computation::v1::{ComponentId, Endpoint, PortId};
+            let core = build_core_with_components().await;
+            let source_id = core
+                .snapshot_configuration()
+                .await
+                .unwrap()
+                .sources
+                .iter()
+                .find(|source| source.name.as_str() == "pg-source")
+                .unwrap()
+                .id
+                .clone();
+            let query_id = ComponentId::generate();
+            let pipeline = core
+                .computation_pipeline()
+                .unwrap()
+                .native_source(Endpoint::new(
+                    source_id.clone(),
+                    PortId::try_new("out").unwrap(),
+                ))
+                .unwrap()
+                .query(
+                    Query::cypher(
+                        drasi_core_types::ComponentName::try_new("pipeline-query")
+                            .expect("fixture component name"),
+                    )
+                    .query("MATCH (n:Person) RETURN n.name")
+                    .enable_bootstrap(false)
+                    .from_input_by_id(source_id.clone())
+                    .auto_start(false)
+                    .build()
+                    .unwrap()
+                    .with_assigned_id(query_id.clone()),
+                );
+            core.add_components(pipeline.build().unwrap())
+                .await
+                .unwrap();
+
+            let snapshot = core.snapshot_configuration().await.unwrap();
+            assert!(snapshot.queries.iter().any(|query| query.id == query_id));
+            let edge = |from: &ComponentId, to: &ComponentId| {
+                snapshot
+                    .edges
+                    .iter()
+                    .filter(|e| {
+                        e.from == crate::computation::v1::GraphEntityId::Component(from.clone())
+                            && e.to == crate::computation::v1::GraphEntityId::Component(to.clone())
+                    })
+                    .map(|e| e.relationship.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                edge(&source_id, &query_id),
+                vec![crate::component_graph::RelationshipKind::Feeds],
+                "pg-source should feed the pipeline query"
+            );
+            assert_eq!(
+                edge(&query_id, &source_id),
+                vec![crate::component_graph::RelationshipKind::SubscribesTo],
+                "the pipeline query should subscribe to pg-source"
+            );
+            core.shutdown().await.unwrap();
+        }
+
+        #[tokio::test]
         async fn snapshot_json_round_trip() {
             let core = build_core_with_components().await;
 
