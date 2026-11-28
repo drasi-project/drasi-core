@@ -17,7 +17,7 @@
 //! reads service latencies from it, and the log sink prints each change.
 
 use anyhow::Result;
-use drasi_host_sdk::computation::NativePlugin;
+use drasi_host_sdk::computation::PluginLibrary;
 use drasi_lib::{computation::v1::*, DrasiLib, Query};
 use drasi_reaction_log::LOG_SINK;
 use drasi_source_otel::OTEL_SOURCE;
@@ -41,7 +41,7 @@ async fn main() -> Result<()> {
 
     let mut factories = FactoryRegistry::standard();
     for plugin in [drasi_source_otel::plugin()?, drasi_reaction_log::plugin()?] {
-        NativePlugin::from_definition(plugin)?.register_factories(&mut factories)?;
+        PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
     }
 
     // The Collector container reaches the source through the host's address,
@@ -68,7 +68,7 @@ async fn main() -> Result<()> {
         .with_allow_external_component_ids(true)
         .with_component_factories(factories.clone())
         .with_query_factory(
-            NativePlugin::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?,
+            PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?,
         )
         .with_components(
             ComponentBatch::builder()

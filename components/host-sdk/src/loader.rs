@@ -15,7 +15,7 @@
 //! Plugin loader — discovers and loads plugin libraries.
 //!
 //! The host loads one plugin family: libraries exporting the computation
-//! plugin ABI ([`COMPUTATION_ABI_FAMILY`], [`crate::computation::NativePlugin`]).
+//! plugin ABI ([`COMPUTATION_ABI_FAMILY`], [`crate::computation::PluginLibrary`]).
 //! Any other library fails with an "unsupported plugin ABI" error.
 
 use std::path::{Path, PathBuf};
@@ -55,7 +55,7 @@ pub struct LoadedPlugin {
     /// Path to the loaded plugin file.
     pub file_path: PathBuf,
     /// The plugin. Its library stays loaded for the process lifetime.
-    pub plugin: Arc<crate::computation::NativePlugin>,
+    pub plugin: Arc<crate::computation::PluginLibrary>,
 }
 
 /// The plugins one directory scan loaded, and the candidates that failed.

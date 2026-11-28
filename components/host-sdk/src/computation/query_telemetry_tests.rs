@@ -100,7 +100,7 @@ fn sdk_query_enabled_uses_host_policy_not_downgraded_v2_trace_flags() -> anyhow:
     ] {
         let (_graph, scope) = setup_settings(settings)?;
         let binding = scope
-            .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+            .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
             .expect("context binding");
         assert!(
             !binding.config.tracing,
@@ -113,7 +113,7 @@ fn sdk_query_enabled_uses_host_policy_not_downgraded_v2_trace_flags() -> anyhow:
     Ok(())
 }
 
-fn begin(binding: &NativeTelemetryBinding) -> anyhow::Result<QueryToken> {
+fn begin(binding: &PluginTelemetryBinding) -> anyhow::Result<QueryToken> {
     let frame = encode_telemetry(
         &QueryObservationRequest {
             kind: QueryObservationKind::Transaction,
@@ -142,7 +142,7 @@ fn query_tokens_reject_foreign_replay_and_release_capacity() -> anyhow::Result<(
     let (_graph, scope) = setup(true)?;
     let (v2, v4) = extensions();
     let binding = scope
-        .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
         .expect("binding");
     let token = begin(&binding)?;
     let mut foreign = token;
@@ -183,7 +183,7 @@ async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Re
     let (_graph, scope) = setup(true)?;
     let (v2, v4) = extensions();
     let binding = scope
-        .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
         .expect("binding");
     let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
     assert!(query.available());
@@ -197,7 +197,10 @@ async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Re
     let mut polls = 0;
     guard
         .scope(std::future::poll_fn(|cx| {
-            assert!(NativeQueryScope::current().is_some(), "host scope restored");
+            assert!(
+                QueryTransactionScope::current().is_some(),
+                "host scope restored"
+            );
             assert!(
                 QueryTelemetry::capture().unwrap().enabled(),
                 "plugin binding restored"
@@ -212,7 +215,7 @@ async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Re
         }))
         .await?;
     assert_eq!(polls, 2);
-    assert!(NativeQueryScope::current().is_none());
+    assert!(QueryTransactionScope::current().is_none());
     guard.finish(QueryObservationOutcome::Success, None)?;
     guard.finish(QueryObservationOutcome::Success, None)?;
     assert!(binding.state.queries.lock().unwrap().entries.is_empty());
@@ -237,8 +240,10 @@ async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Re
     }
     impl Drop for PendingDrop {
         fn drop(&mut self) {
-            self.0
-                .store(NativeQueryScope::current().is_some(), Ordering::Release);
+            self.0.store(
+                QueryTransactionScope::current().is_some(),
+                Ordering::Release,
+            );
         }
     }
     let cancelled = query
@@ -264,17 +269,17 @@ fn query_scope_allows_nested_map_callbacks_and_rejects_busy_handle() -> anyhow::
     let (_graph, scope) = setup(true)?;
     let (v2, v4) = extensions();
     let binding = scope
-        .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
         .expect("binding");
     let token = begin(&binding)?;
     struct Callback<'a> {
-        binding: &'a NativeTelemetryBinding,
+        binding: &'a PluginTelemetryBinding,
         token: QueryToken,
     }
     unsafe extern "C" fn invoke(state: *mut c_void) -> abi::Status {
         transport::status_boundary(|| {
             let state = unsafe { &*state.cast::<Callback<'_>>() };
-            assert!(NativeQueryScope::current().is_some());
+            assert!(QueryTransactionScope::current().is_some());
             // This must not deadlock on the token-map lock held by the scope.
             let nested = begin(state.binding).map_err(Failure::from)?;
             assert_ne!(nested.lease, state.token.lease);
@@ -340,7 +345,7 @@ fn nested_sdk_scopes_reject_reentry_without_blocking() -> anyhow::Result<()> {
             let (_graph, scope) = setup(true)?;
             let (v2, v4) = extensions();
             let binding = scope
-                .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+                .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
                 .expect("binding");
             let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
             let mut first = query
@@ -386,7 +391,7 @@ fn sdk_scope_admits_other_threads_and_defers_finish_until_they_leave() -> anyhow
     let (_graph, scope) = setup(true)?;
     let (v2, v4) = extensions();
     let binding = scope
-        .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
         .expect("binding");
     let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
     let mut guard = query
@@ -402,7 +407,7 @@ fn sdk_scope_admits_other_threads_and_defers_finish_until_they_leave() -> anyhow
     // thread while the initiating transform is polled on another thread.
     let mut work = guard.scope(std::future::poll_fn(move |_| {
         entered
-            .send(NativeQueryScope::current().is_some())
+            .send(QueryTransactionScope::current().is_some())
             .expect("test thread waits for the worker");
         released
             .recv_timeout(std::time::Duration::from_secs(5))
@@ -418,7 +423,7 @@ fn sdk_scope_admits_other_threads_and_defers_finish_until_they_leave() -> anyhow
     });
     let worker_scope = worker_entered.recv_timeout(std::time::Duration::from_secs(5))?;
     let mut shared = false;
-    let entered_here = guard.in_scope(&mut || shared = NativeQueryScope::current().is_some());
+    let entered_here = guard.in_scope(&mut || shared = QueryTransactionScope::current().is_some());
     let finished = guard.finish(QueryObservationOutcome::Success, None);
     let open_while_entered = binding.state.queries.lock().unwrap().entries.len();
     release.send(())?;
@@ -449,7 +454,7 @@ fn query_scope_releases_retirement_gates_before_foreign_callbacks() -> anyhow::R
             let mut binding = Some(
                 scope
                     .in_scope(|| {
-                        NativeTelemetryBinding::capture_query(Some(v2), Some(v4), "query")
+                        PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query")
                     })?
                     .expect("binding"),
             );
@@ -500,7 +505,7 @@ fn missing_query_extension_is_optional_unless_explicitly_required() -> anyhow::R
     let (_graph, scope) = setup(false)?;
     let (v2, _) = extensions();
     let binding = scope
-        .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), None, "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), None, "query"))?
         .expect("legacy binding");
     let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
     assert!(!query.enabled());
@@ -516,7 +521,7 @@ fn missing_query_extension_is_optional_unless_explicitly_required() -> anyhow::R
     })?;
     let (_required_graph, required_scope) = setup(true)?;
     assert!(required_scope
-        .in_scope(|| NativeTelemetryBinding::capture_query(Some(v2), None, "query"))
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), None, "query"))
         .is_err());
     Ok(())
 }
@@ -593,7 +598,7 @@ impl sdk::Factory for QueryFactory {
 fn v4_export_does_not_claim_query_factory_instrumentation() -> anyhow::Result<()> {
     for instrumented in [false, true] {
         let plugin =
-            crate::computation::NativePlugin::from_definition(sdk::PluginDefinition::new(
+            crate::computation::PluginLibrary::from_definition(sdk::PluginDefinition::new(
                 "query-probe",
                 "1",
                 vec![Arc::new(QueryFactory(instrumented))],

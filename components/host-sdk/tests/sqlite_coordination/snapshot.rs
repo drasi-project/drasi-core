@@ -7,7 +7,7 @@ use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_host_sdk::computation::{
-    NativeBootstrapProxy, NativeSourceBootstrapProgress, NativeSourceBootstrapResource,
+    PluginBootstrapProxy, PluginSourceBootstrapProgress, PluginSourceBootstrapResource,
 };
 use futures_util::StreamExt;
 
@@ -26,9 +26,9 @@ fn coordinated(path: &Path, port: u16) -> Value {
 }
 
 struct Paired {
-    source: NativeComponentProxy,
-    provider: Arc<NativeBootstrapProxy>,
-    coordinator: Arc<NativeSourceBootstrapResource>,
+    source: PluginComponentProxy,
+    provider: Arc<PluginBootstrapProxy>,
+    coordinator: Arc<PluginSourceBootstrapResource>,
 }
 
 /// The source and its query's paired provider, both opened from the
@@ -40,14 +40,14 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
         id(SOURCE_ID),
         settings.clone(),
         scope(),
-        NativeSourceBootstrapProgress::Single(owner.clone()),
+        PluginSourceBootstrapProgress::Single(owner.clone()),
     )?;
     let mut source = factory.create_component_with_source_bootstrap(
         id(SOURCE_ID),
         settings,
         scope(),
         coordinator.clone(),
-        NativeSourceBootstrapProgress::Single(owner.clone()),
+        PluginSourceBootstrapProgress::Single(owner.clone()),
     )?;
     source.initialize(&lifecycle_ctx::initialize()).await?;
     let provider = bootstrap_factory(drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP)?
@@ -69,7 +69,7 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
 async fn paired(
     settings: Value,
     owner: Arc<QuerySourceProgress>,
-) -> Result<(NativeComponentProxy, Arc<NativeBootstrapProxy>)> {
+) -> Result<(PluginComponentProxy, Arc<PluginBootstrapProxy>)> {
     let paired = pair(settings, owner).await?;
     Ok((paired.source, paired.provider))
 }
@@ -85,7 +85,7 @@ trait SnapshotObserver: Send + Sync {
 
 /// Forwards every operation to the actual paired provider.
 struct Observed<O> {
-    inner: Arc<NativeBootstrapProxy>,
+    inner: Arc<PluginBootstrapProxy>,
     observer: O,
 }
 
@@ -506,7 +506,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
             settings.clone(),
             scope(),
             coordinator.clone(),
-            NativeSourceBootstrapProgress::Single(owner.clone()),
+            PluginSourceBootstrapProgress::Single(owner.clone()),
         )
     };
     let error = match replacement() {

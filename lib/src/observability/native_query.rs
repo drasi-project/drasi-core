@@ -17,7 +17,7 @@ use std::{
 /// Transient attribution for one native query transaction. Capturing this scope
 /// never retains a storage owner or starts a processing span.
 #[derive(Clone)]
-pub struct NativeQueryScope(Arc<TransactionScope>);
+pub struct QueryTransactionScope(Arc<TransactionScope>);
 
 struct TransactionScope {
     owner: Arc<ComponentObservations>,
@@ -62,7 +62,7 @@ pub(super) fn query_input(
         root.input();
         return Ok(());
     }
-    let Some(transaction) = NativeQueryScope::current()
+    let Some(transaction) = QueryTransactionScope::current()
         .filter(|transaction| std::ptr::eq(transaction.0.owner.as_ref(), owner))
     else {
         return Ok(());
@@ -79,7 +79,7 @@ pub(super) fn query_input(
 }
 
 thread_local! {
-    static CURRENT: RefCell<Option<NativeQueryScope>> = const { RefCell::new(None) };
+    static CURRENT: RefCell<Option<QueryTransactionScope>> = const { RefCell::new(None) };
     static CURRENT_ROOT: RefCell<Option<Arc<QueryRoot>>> = const { RefCell::new(None) };
 }
 
@@ -103,7 +103,7 @@ impl Drop for CurrentRootGuard {
     }
 }
 
-struct CurrentGuard(Option<NativeQueryScope>);
+struct CurrentGuard(Option<QueryTransactionScope>);
 
 impl Drop for CurrentGuard {
     fn drop(&mut self) {
@@ -111,7 +111,7 @@ impl Drop for CurrentGuard {
     }
 }
 
-impl NativeQueryScope {
+impl QueryTransactionScope {
     /// Capture only the transaction being accepted on this thread. Independent
     /// operations and empty scheduled probes cannot inherit a prior transaction.
     pub fn current() -> Option<Self> {
@@ -178,7 +178,7 @@ impl NativeQueryScope {
 }
 
 struct NativeQueryObserver {
-    scope: NativeQueryScope,
+    scope: QueryTransactionScope,
 }
 
 struct UnarmedObservation(TelemetryLifetime);
@@ -256,7 +256,7 @@ impl drasi_core::computation::QueryObserver for NativeQueryObserver {
 pub(super) struct RuntimeQueryObservation {
     owner: Arc<ComponentObservations>,
     lifetime: TelemetryLifetime,
-    transaction: Option<NativeQueryScope>,
+    transaction: Option<QueryTransactionScope>,
     observation: Option<OperationObservation>,
     scope: ExecutionScope,
     phase_detail: bool,
@@ -283,7 +283,7 @@ impl RuntimeQueryObservation {
             .with_context(parent.clone())
             .with_adapter(owner.telemetry().context_adapter().cloned());
         let transaction = if request.kind == QueryObservationKind::Transaction {
-            Some(NativeQueryScope(Arc::new(TransactionScope {
+            Some(QueryTransactionScope(Arc::new(TransactionScope {
                 owner: owner.clone(),
                 lifetime: lifetime.clone(),
                 scope: scope.clone(),
@@ -296,7 +296,7 @@ impl RuntimeQueryObservation {
                 armed: AtomicBool::new(false),
             })))
         } else {
-            NativeQueryScope::current()
+            QueryTransactionScope::current()
                 .filter(|transaction| Arc::ptr_eq(&transaction.0.owner, &owner))
         };
         let observation = owner
@@ -398,7 +398,7 @@ impl QueryObservation for RuntimeQueryObservation {
             CurrentRootGuard(CURRENT_ROOT.with(|current| current.replace(Some(root.clone()))))
         });
         if self.root.is_some() {
-            if let Some(transaction) = NativeQueryScope::current()
+            if let Some(transaction) = QueryTransactionScope::current()
                 .filter(|transaction| Arc::ptr_eq(&transaction.0.owner, &self.owner))
             {
                 transaction.select_root(&self.context(), self.root.clone())?;

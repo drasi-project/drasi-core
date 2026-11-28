@@ -71,7 +71,7 @@ impl ComputationBootstrapProvider for Bootstrap {
     }
 }
 
-type Query = drasi_host_sdk::computation::NativeComponentProxy;
+type Query = drasi_host_sdk::computation::PluginComponentProxy;
 
 /// A started persistent query from the continuous query plugin, bootstrapped
 /// from [`Bootstrap`], with its activation continuation completed.
@@ -81,7 +81,7 @@ async fn query(
     changed: bool,
     recovery: QueryRecoveryPolicy,
 ) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
@@ -113,7 +113,7 @@ async fn query(
         provider,
     )?;
     query.bind_bootstrap_provider(Arc::new(
-        drasi_host_sdk::computation::NativeBootstrapResource(Arc::new(Bootstrap)),
+        drasi_host_sdk::computation::PluginBootstrapResource(Arc::new(Bootstrap)),
     ))?;
     query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;
@@ -212,7 +212,7 @@ async fn native_query_rejects_unqualified_garnet_without_touching_storage() -> R
     let redis = shared_tests::redis_helpers::setup_redis().await;
     let result = async {
         let provider = Arc::new(GarnetComputationProvider::new(redis.url(), false));
-        let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
             drasi_transformer_query::plugin()?,
         )?;
         let factory = plugin

@@ -41,7 +41,7 @@ Direct native-plugin Cargo commands need `make build-test-plugins` first.
 The shared preparation script uses Cargo's actual target directory and
 platform library naming; native tests load `debug/plugins/`, not ordinary
 `debug/` artifacts. Test fixture libraries live in `debug/plugins/examples/`.
-Explicit `DRASI_NATIVE_PLUGIN_DIR`, `DRASI_HOST_TEST_PLUGINS_DIR` and fixture-path
+Explicit `DRASI_PLUGIN_DIR`, `DRASI_HOST_TEST_PLUGINS_DIR` and fixture-path
 overrides remain available for intentional alternative builds; unset stale
 overrides for a normal run.
 

@@ -141,11 +141,11 @@ impl SnapshotConsumer for Sink {
     }
 }
 
-type Query = drasi_host_sdk::computation::NativeComponentProxy;
+type Query = drasi_host_sdk::computation::PluginComponentProxy;
 
 /// A volatile query from the continuous query plugin, driven directly.
 async fn producer(capacity: usize) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin

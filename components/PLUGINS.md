@@ -92,7 +92,7 @@ engine and query-language parsers.
 Use the same command with another dynamic component's package name. Without
 `dynamic-plugin`, its Rust `plugin()` definition is available without exporting
 the C entrypoint. Pass that definition to
-`drasi_host_sdk::computation::NativePlugin::from_definition(...)` to register the
+`drasi_host_sdk::computation::PluginLibrary::from_definition(...)` to register the
 same validated processing/bootstrap factories without loading a library file.
 The two bridge endpoint crates retain their existing static
 hosting contract: register the chosen crate's `factory()` in a normal

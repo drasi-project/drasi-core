@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::computation::NativePlugin;
+use crate::computation::PluginLibrary;
 use drasi_contracts::{
     ConsumerProgressUpdates, ConsumerProgressView, SourceProgressUpdates, SourceProgressView,
 };
@@ -457,11 +457,11 @@ fn progress(
     shared: bool,
     single: &Arc<QuerySourceProgress>,
     group: &Arc<ConsumerProgressSet>,
-) -> NativeSourceBootstrapProgress {
+) -> PluginSourceBootstrapProgress {
     if shared {
-        NativeSourceBootstrapProgress::Shared(group.clone())
+        PluginSourceBootstrapProgress::Shared(group.clone())
     } else {
-        NativeSourceBootstrapProgress::Single(single.clone())
+        PluginSourceBootstrapProgress::Single(single.clone())
     }
 }
 
@@ -483,8 +483,8 @@ fn readers_active(state: &State, active: bool) {
 async fn coordination_matrix() -> anyhow::Result<()> {
     for shared in [false, true] {
         let state = Arc::new(State::default());
-        let source = NativePlugin::from_definition(source_definition(shared, state.clone())?)?;
-        let paired = NativePlugin::from_definition(paired_definition()?)?;
+        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
+        let paired = PluginLibrary::from_definition(paired_definition()?)?;
         let factory = &source.factories()[0];
         let query = owner("query");
         let other = owner("other");
@@ -525,7 +525,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
             table.release.unwrap()(table.context);
         }
         let foreign_plugin =
-            NativePlugin::from_definition(source_definition(shared, Arc::new(State::default()))?)?;
+            PluginLibrary::from_definition(source_definition(shared, Arc::new(State::default()))?)?;
         let foreign_error = foreign_plugin.factories()[0]
             .create_component_with_source_bootstrap(
                 ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
@@ -809,8 +809,8 @@ async fn bootstrap_coordination_multi_thread() -> anyhow::Result<()> {
 async fn replacement_matrix() -> anyhow::Result<()> {
     for shared in [false, true] {
         let state = Arc::new(State::default());
-        let source = NativePlugin::from_definition(source_definition(shared, state.clone())?)?;
-        let paired = NativePlugin::from_definition(paired_definition()?)?;
+        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
+        let paired = PluginLibrary::from_definition(paired_definition()?)?;
         let query = owner("query");
         let group = Arc::new(ConsumerProgressSet::new(
             "graph",
@@ -912,8 +912,8 @@ async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fen
     for shared in [false, true] {
         for phase in ["unprepared", "prepared", "failed-stop", "cancelled-stop"] {
             let state = Arc::new(State::default());
-            let source = NativePlugin::from_definition(source_definition(shared, state.clone())?)?;
-            let paired = NativePlugin::from_definition(paired_definition()?)?;
+            let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
+            let paired = PluginLibrary::from_definition(paired_definition()?)?;
             let query = owner("query");
             let group = Arc::new(ConsumerProgressSet::new(
                 "graph",
@@ -983,7 +983,7 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
             "cancelled-stop",
         ] {
             let state = Arc::new(State::default());
-            let source = NativePlugin::from_definition(source_definition(shared, state.clone())?)?;
+            let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
             let query = owner("query");
             let group = Arc::new(ConsumerProgressSet::new(
                 "graph",
@@ -1087,8 +1087,8 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
 async fn rejected_replacement_matrix() -> anyhow::Result<()> {
     for shared in [false, true] {
         let state = Arc::new(State::default());
-        let source = NativePlugin::from_definition(source_definition(shared, state.clone())?)?;
-        let paired = NativePlugin::from_definition(paired_definition()?)?;
+        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
+        let paired = PluginLibrary::from_definition(paired_definition()?)?;
         let query = owner("query");
         let group = Arc::new(ConsumerProgressSet::new(
             "graph",
@@ -1162,8 +1162,8 @@ async fn bootstrap_coordination_rejected_replacement_preserves_original_multi_th
 async fn bootstrap_coordination_shared_queries_keep_independent_provider_leases(
 ) -> anyhow::Result<()> {
     let state = Arc::new(State::default());
-    let source = NativePlugin::from_definition(source_definition(true, state.clone())?)?;
-    let paired = NativePlugin::from_definition(paired_definition()?)?;
+    let source = PluginLibrary::from_definition(source_definition(true, state.clone())?)?;
+    let paired = PluginLibrary::from_definition(paired_definition()?)?;
     let left = owner("left");
     let right = owner("right");
     let group = Arc::new(ConsumerProgressSet::new(
@@ -1175,7 +1175,7 @@ async fn bootstrap_coordination_shared_queries_keep_independent_provider_leases(
         ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
         json!({}),
         scope(0),
-        NativeSourceBootstrapProgress::Shared(group),
+        PluginSourceBootstrapProgress::Shared(group),
     )?;
     let open = |owner: &Arc<QuerySourceProgress>| {
         paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -1290,7 +1290,7 @@ async fn bootstrap_coordination_stop_keeps_every_subscription_until_cleanup() ->
 {
     for shared in [false, true] {
         let state = Arc::new(State::default());
-        let source = NativePlugin::from_definition(source_definition(shared, state.clone())?)?;
+        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
         let query = owner("query");
         let group = Arc::new(ConsumerProgressSet::new(
             "graph",

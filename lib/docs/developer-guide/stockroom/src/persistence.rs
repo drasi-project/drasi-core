@@ -5,7 +5,7 @@ use super::*;
 use drasi_core::{
     computation::ComputationIndexProvider, interface::FailureMode, models::ElementValue,
 };
-use drasi_host_sdk::{computation::NativePlugin, management::HostConfigurationResolver};
+use drasi_host_sdk::{computation::PluginLibrary, management::HostConfigurationResolver};
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
@@ -330,9 +330,9 @@ impl PersistentStockroom {
         let progress = Arc::new(QuerySourceProgress::new(GRAPH, component_id(757))?);
         // ANCHOR: sqlite-plugins
         let mut factories = FactoryRegistry::standard();
-        NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
+        PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
-        NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)?
+        PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
         let source_factory = factories
             .get_by_name(drasi_source_sqlite::SQLITE_REPLAY, Some("1"))?

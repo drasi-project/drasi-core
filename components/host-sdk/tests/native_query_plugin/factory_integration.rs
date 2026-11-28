@@ -140,7 +140,7 @@ async fn builder(
     }
     let mut registry = drasi_host_sdk::PluginRegistry::new();
     registry.register_computation_plugin(
-        drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_host_sdk::computation::PluginLibrary::from_definition(
             drasi_index_rocksdb::computation::plugin()?,
         )?,
     )?;

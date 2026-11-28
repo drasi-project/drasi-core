@@ -70,7 +70,7 @@ The continuous-query wrapper has the distinct implementation name
 `drasi.query/continuous`, because its authoring schema differs
 from the raw plugin factory's schema.
 
-`NativePlugin::register_factories` and
+`PluginLibrary::register_factories` and
 `PluginRegistry::computation_factory_registry` include that supported authoring
 identity as well as the raw native factories. Saved specifications can therefore
 be reconstructed and inspected through the same registry. Registration alone
@@ -83,7 +83,7 @@ queries on instances without a selected factory. No new YAML query-factory field
 or automatic installation of an unpublished query plugin is implied. Programmatic
 Server hosts can supply `DrasiServerBuilder::with_query_factory`.
 
-Statically linked hosts can use `NativePlugin::from_definition(plugin()?)?` and
+Statically linked hosts can use `PluginLibrary::from_definition(plugin()?)?` and
 register the same factory through the validated native ABI. `drasi-lib` itself
 does not depend on the Host SDK or bundle a query plugin.
 
@@ -410,7 +410,7 @@ continue after restart or replacement.
 
 The Host can bind the existing graph-owned `QueryResultsCatalog` before
 registration/activation with
-`NativeComponentProxy::bind_query_catalog(catalog, dispatch_mode, capacity)`.
+`PluginComponentProxy::bind_query_catalog(catalog, dispatch_mode, capacity)`.
 Register that same catalogue as the resource of a `QueryResultsOutletFactory`
 component and connect the query's `out` port to the outlet. Merely exposing
 native read providers does not create a subscription path.
@@ -468,9 +468,9 @@ Scheduled-work processing remains separate work.
 
 Ordinary authoring passes the selected provider/publication mode to the native
 factory. A raw indexed query uses `publication: "non_atomic"` together with
-`NativeFactory::create_component_with_processing_publication(...,
+`PluginComponentFactory::create_component_with_processing_publication(...,
 QueryPublicationMode::NonAtomic)`. A declared graph binds
-`NativeProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic)`.
+`PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic)`.
 The default remains atomic; incomplete or mismatched bindings are errors, never
 automatic downgrades.
 
@@ -502,7 +502,7 @@ exit, provider-backed reset, numeric generation, timers, replay and deletion.
 
 The indexed factory opts into the Host's `committed_input_progress` capability.
 Embedded native callers obtain its `SourceProgressView` from
-`NativeComponentProxy::committed_input_progress()`. This is a read of the actual
+`PluginComponentProxy::committed_input_progress()`. This is a read of the actual
 processing owner's checkpoints, not the graph's volatile handled-input tracker
 or a same-named substitute.
 

@@ -13,7 +13,7 @@ for plugin in [
     drasi_source_bridge::plugin()?,
     drasi_reaction_bridge::plugin()?,
 ] {
-    NativePlugin::from_definition(plugin)?.register_factories(&mut registry)?;
+    PluginLibrary::from_definition(plugin)?.register_factories(&mut registry)?;
 }
 ```
 
@@ -108,7 +108,7 @@ absent:
 | `mappingDirectory` | sink, required exactly for the durable profile | Directory of the sender's mapping file (below). |
 
 A host builds a component specification from the factory
-(`NativeFactory::specification(id, configuration)`). The only resource
+(`PluginComponentFactory::specification(id, configuration)`). The only resource
 dependency is the durable source's `admission`: a `StateStore` `QosChannel`,
 which the Host binds as the source's admission service. Factories validate the
 component UUID against `senderEndpoint`/`receiverEndpoint`, the instance scope,

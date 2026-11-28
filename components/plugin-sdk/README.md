@@ -842,7 +842,7 @@ construction only; `PluginComponent::configuration` must still return every
 field, including secret ones, because it is what reconstruction uses, and secret
 values must never be logged.
 
-`NativeFactory::configuration_schema()` produces the shared JSON Schema used by
+`PluginComponentFactory::configuration_schema()` produces the shared JSON Schema used by
 Server's kind-schema API, version-qualified `configurationSchemas` metadata and
 OpenAPI definitions. A factory without the extension retains its original
 field/type schema and reports that detailed descriptions are unavailable.
@@ -871,7 +871,7 @@ identity, so declare the factory first; text is length-bounded and free of contr
 characters. The SDK build embeds the placeholders `dev`/`dev-build` unless built in
 the release profile or with `DRASI_EMBED_GIT_SHA`/`DRASI_EMBED_BUILD_TIMESTAMP`
 set; `with_build_info` overrides them. The Host reads the extension for linked and
-loaded plugins (`NativePlugin::info`, `presentation`, `factory_presentation`,
+loaded plugins (`PluginLibrary::info`, `presentation`, `factory_presentation`,
 `build_info`) and during metadata-only scans (`scan_plugin_metadata`,
 `read_plugin_metadata`). A library without it loads without presentation or build
 information; a malformed one, or one naming an undeclared factory, is refused.
@@ -1006,7 +1006,7 @@ host-owned. Dropping the stream releases its reader, and component stop revokes
 pending reads. Errors remain errors, including after streaming has begun.
 
 The native SSE sink uses this interface. The Host resource is a
-`NativeOutputSnapshotsResource`, an immutable allow-list and limits policy bound
+`PluginOutputSnapshotsResource`, an immutable allow-list and limits policy bound
 as the factory's `output_snapshots` dependency. The native factory combines it
 with the graph's actual output catalogue when it creates the binding. Snapshot
 callbacks enter the owning host runtime while being polled; no Tokio handle,
@@ -1031,7 +1031,7 @@ component must never infer its producer from payloads or stream spelling; a
 sink needing several outputs per producer names them by alias (see the
 `SinkOutputs::from_inputs` helper in `drasi-contracts`). Programmatic
 construction outside a graph passes the bindings to
-`NativeFactory::create_component_with_inputs`.
+`PluginComponentFactory::create_component_with_inputs`.
 
 Alternatively, a sink or transformer can set
 `Capabilities::input_binding_updates`, implement `PluginInputBindings::bind_inputs`
@@ -1334,7 +1334,7 @@ plugin supplies only a `transformer::TransformerLogic`. See the
 An ordinary transformer may declare `capabilities.indexed_processing` and
 receive `HostProcessing` in `ServiceBindings::processing`, always bound when
 declared. The
-graph must bind a host `NativeProcessingResource::new(provider)` as its
+graph must bind a host `PluginProcessingResource::new(provider)` as its
 `processing` dependency.
 For committed-progress components, the factory prepares the actual provider
 before the graph captures its recovery contract, without activating native
@@ -1378,7 +1378,7 @@ The host serializes commit/publication for this opt-in path and publishes no
 staged cursor. The existing progress limits apply: 1 MiB, 4,096 combined
 checkpoint/transport entries, and the source-position byte bound.
 
-`NativeComponentProxy::committed_input_progress()` exposes the standard
+`PluginComponentProxy::committed_input_progress()` exposes the standard
 `SourceProgressView` without I/O or a forwarding task. Recovery is visible with
 `recovered: true` and `ready: false`; successful component startup separately
 enables readiness/admission. Failed or cancelled work fences the view without
@@ -1448,7 +1448,7 @@ Cancellation/failure retains the owner's existing fencing/cleanup rules.
 Factories that also declare `non_atomic_publication` can accept an explicitly
 selected persistent non-atomic profile. Direct constructors use
 `create_component_with_processing_publication`; graph resources use
-`NativeProcessingResource::with_publication`. This is not an implicit fallback
+`PluginProcessingResource::with_publication`. This is not an implicit fallback
 when atomic qualification fails, and it cannot join a shared transaction group.
 
 For phased publication, `run_deferred_progress` commits evaluation/input state
@@ -1558,9 +1558,9 @@ pending observations before releasing storage. The common `CommittedSchedule`
 and `FutureWakeup` policy is also used by the linked and native query paths.
 Clock changes affect physical eligibility, not input timestamps or provenance.
 
-For Host construction, bind a `NativeProcessingResource::new(provider)` as the
+For Host construction, bind a `PluginProcessingResource::new(provider)` as the
 factory's `processing` dependency. Direct construction can use
-`NativeFactory::create_component_with_processing_resource(id, config, scope,
+`PluginComponentFactory::create_component_with_processing_resource(id, config, scope,
 &resource)`. An explicit `PhysicalClock` can be supplied with
 `resource.with_scheduling_clock(clock)` for controlled-clock operation. Only
 scheduled-processing factories accept that clock; query test controls keep
@@ -1586,7 +1586,7 @@ envelope wire version 1 and the independent legacy plugin ABI are unchanged.
 The stateful delayed-emission transformer in
 [`host-sdk/tests/fixtures/native_scheduling.rs`](../host-sdk/tests/fixtures/native_scheduling.rs)
 exercises this contract without a query evaluator. The standalone
-[`native_scheduling`](../host-sdk/tests/native_scheduling.rs) tests use actual
+[`scheduling`](../host-sdk/tests/scheduling.rs) tests use actual
 RocksDB storage, both Tokio flavors, static native tables and a separately built
 library. They cover due output without new input, rollback,
 replacement/cancellation and real process exits before/after request and
@@ -1607,11 +1607,11 @@ A consumer is always constructed with the Host's delivery service bound.
 
 The Host owns the existing `DeliveryRunner`, its bounded progress records,
 transaction and cleanup. The runner makes one attempt per delivery; the graph
-retries a failed delivery in place. `NativeFactory::create_consumer` accepts the
+retries a failed delivery in place. `PluginComponentFactory::create_consumer` accepts the
 actual `ComputationIndexProvider`, `DeliveryOptions` and stable graph/component
 scope.
 Graph factory construction instead requires exactly one `consumer` dependency:
-an `IndexBackend` resource holding `NativeConsumerResource { provider, options }`.
+an `IndexBackend` resource holding `PluginConsumerResource { provider, options }`.
 The resource is managed through the graph's existing dependency lifecycle; no
 provider handle crosses the ABI. Requested failure survival is checked against
 the constructed indexes, not a backend name. Server recipes are a separate layer.
@@ -1772,9 +1772,9 @@ Metadata-only inspection validates the advertised extension table without
 calling the plugin entry point; catalogue discovery happens during loading.
 The Host publishes each bootstrap factory as a graph factory with the
 `BootstrapProvider` role; see "Bootstrap ports and provider components".
-The Host SDK exposes the negotiated `NativePlugin::bootstrap_factories()`.
+The Host SDK exposes the negotiated `PluginLibrary::bootstrap_factories()`.
 Plugin-side factories return `PluginBootstrapProvider`; only the host-side
-`NativeBootstrapFactory::create_provider` returns a real
+`PluginBootstrapFactory::create_provider` returns a real
 `ComputationBootstrapProvider`. Factories only configure providers: preparation
 and snapshot work remain consumer-owned sessions.
 
@@ -1871,7 +1871,7 @@ configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
   provider and every later request fails PANICKED.
 - Index providers are static-only: they need the `indexes` feature (which links
   `drasi-core`) and `ExportedPlugin::new` refuses them. Hosts link them with
-  `NativePlugin::from_definition`, which takes them out with
+  `PluginLibrary::from_definition`, which takes them out with
   `PluginDefinition::split_index_providers`. Because the Host constructs the
   factory, it may hold Host objects such as a shared memory budget.
 

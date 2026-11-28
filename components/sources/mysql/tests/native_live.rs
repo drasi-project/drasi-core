@@ -733,7 +733,7 @@ pub(crate) struct LiveQuery {
     provider: std::sync::Arc<dyn drasi_core::computation::ComputationIndexProvider>,
     // Present except while a reconfiguration replaces it: a query's progress
     // owner accepts one writer at a time.
-    proxy: Option<drasi_host_sdk::computation::NativeComponentProxy>,
+    proxy: Option<drasi_host_sdk::computation::PluginComponentProxy>,
     initialized: bool,
     // A rejected bootstrap binding, reported when the query starts.
     rejected: Option<anyhow::Error>,
@@ -765,9 +765,9 @@ impl LiveQuery {
     fn construct(
         settings: &LiveQuerySettings,
         provider: &std::sync::Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-    ) -> Result<drasi_host_sdk::computation::NativeComponentProxy> {
+    ) -> Result<drasi_host_sdk::computation::PluginComponentProxy> {
         use drasi_lib::computation::v1::{ComputationQueryLanguage, QueryRecoveryPolicy};
-        let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
             drasi_transformer_query::plugin()?,
         )?;
         let factory = plugin
@@ -813,7 +813,7 @@ impl LiveQuery {
         )?;
         if let Some(bootstrap) = &settings.bootstrap {
             query.bind_bootstrap_provider(std::sync::Arc::new(
-                drasi_host_sdk::computation::NativeBootstrapResource(bootstrap.clone()),
+                drasi_host_sdk::computation::PluginBootstrapResource(bootstrap.clone()),
             ))?;
         }
         Ok(query)
@@ -875,7 +875,7 @@ impl LiveQuery {
     }
 
     /// The plugin component for a graph, which initializes and starts it.
-    pub(crate) fn into_component(self) -> drasi_host_sdk::computation::NativeComponentProxy {
+    pub(crate) fn into_component(self) -> drasi_host_sdk::computation::PluginComponentProxy {
         self.proxy.expect("configured query")
     }
 
@@ -923,7 +923,7 @@ impl LiveQuery {
 }
 
 impl std::ops::Deref for LiveQuery {
-    type Target = drasi_host_sdk::computation::NativeComponentProxy;
+    type Target = drasi_host_sdk::computation::PluginComponentProxy;
 
     fn deref(&self) -> &Self::Target {
         self.proxy.as_ref().expect("configured query")
@@ -980,7 +980,7 @@ impl LiveResults {
 /// The query plugin's `QueryConfig` authoring factory.
 pub(crate) fn plugin_query_factory(
 ) -> Result<std::sync::Arc<dyn drasi_lib::computation::v1::ComponentFactory>> {
-    drasi_host_sdk::computation::NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .query_factory()
 }
 
@@ -1265,7 +1265,7 @@ async fn native_factory_and_direct_sources_deliver_transactions_through_graph_pi
                 &database.settings,
                 "changes",
                 "native-mysql",
-                drasi_host_sdk::computation::NativeSourceBootstrapProgress::Single(owner.clone()),
+                drasi_host_sdk::computation::PluginSourceBootstrapProgress::Single(owner.clone()),
             )?;
             anyhow::ensure!(providers.len() == 1, "one paired provider per owner");
             Some(providers.remove(0).1)

@@ -24,7 +24,7 @@ use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use database::Database;
 use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::{self, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginLibrary};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, num::NonZeroUsize, path::PathBuf, sync::Arc, time::Duration};
@@ -50,7 +50,7 @@ fn endpoint(value: &str, port: &str) -> Endpoint {
     Endpoint::new(id(value), PortId::try_new(port).expect("port"))
 }
 
-fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
+fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     if !dynamic {
         return [
             drasi_source_mssql::plugin()?,
@@ -58,10 +58,10 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
             drasi_reaction_storedproc_mssql::plugin()?,
         ]
         .into_iter()
-        .map(NativePlugin::from_definition)
+        .map(PluginLibrary::from_definition)
         .collect();
     }
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe()?
             .parent()
@@ -111,12 +111,12 @@ fn sink_settings(db: &Database, extra: Value) -> Value {
 /// (stream `items/out`) from the source fields of `configuration`, bound to
 /// `owner`. The read-only snapshot serves `items` from the session.
 fn bootstrap_provider(
-    bootstrap: &computation::NativeBootstrapFactory,
+    bootstrap: &computation::PluginBootstrapFactory,
     query: ComponentId,
     configuration: Value,
     scope: drasi_plugin_sdk::Scope,
     owner: Option<Arc<QuerySourceProgress>>,
-) -> Result<Arc<computation::NativeBootstrapProxy>> {
+) -> Result<Arc<computation::PluginBootstrapProxy>> {
     if !bootstrap.requires_source_bootstrap() {
         return bootstrap.create_provider(
             query,
@@ -139,12 +139,12 @@ fn bootstrap_provider(
         object.remove("labels");
         object.insert("stream".into(), json!(stream("items")));
     }
-    let plugin = computation::NativePlugin::from_definition(drasi_source_mssql::plugin()?)?;
+    let plugin = computation::PluginLibrary::from_definition(drasi_source_mssql::plugin()?)?;
     let coordinator = plugin.factories()[0].create_source_bootstrap(
         id("items"),
         source,
         scope.clone(),
-        computation::NativeSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
+        computation::PluginSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
             ComponentBatch::GRAPH_ID,
             id("items"),
             [owner.clone()],
@@ -165,7 +165,7 @@ fn provider_config(settings: &Value, own: Value) -> Value {
 /// secret reference resolved by the fixture's secret store (key
 /// `password`), which `secrets` returns.
 fn source_specification(
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
     settings: &Value,
 ) -> Result<(ComponentSpecification, BTreeMap<String, Value>)> {
     let mut literal = settings.clone();
@@ -203,10 +203,10 @@ fn consumer_options() -> DeliveryOptions {
 /// input progress (in the returned directory, which must outlive the proxy),
 /// the sink owns the destination cursor.
 async fn create_sink(
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
     id: ComponentId,
     configuration: Value,
-) -> Result<(computation::NativeConsumerProxy, tempfile::TempDir)> {
+) -> Result<(computation::PluginConsumerProxy, tempfile::TempDir)> {
     let inputs = sink_inputs::inputs_for(&configuration);
     let state = tempfile::Builder::new()
         .prefix("native-mssql-consumer-")
@@ -284,12 +284,12 @@ impl QueryRows {
 
 /// The statically linked continuous query plugin, defined once so that every
 /// declaration of a test uses the same actual factories.
-fn query_plugin() -> Result<Arc<NativePlugin>> {
-    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+fn query_plugin() -> Result<Arc<PluginLibrary>> {
+    static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -301,7 +301,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
 }
 
 /// The query plugin's indexed query factory.
-fn indexed_query_factory() -> Result<Arc<computation::NativeFactory>> {
+fn indexed_query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
     query_plugin()?
         .factories()
         .iter()
@@ -310,7 +310,7 @@ fn indexed_query_factory() -> Result<Arc<computation::NativeFactory>> {
         .context("indexed query factory")
 }
 
-fn result_reader(query: &computation::NativeComponentProxy) -> Result<QueryRows> {
+fn result_reader(query: &computation::PluginComponentProxy) -> Result<QueryRows> {
     Ok(QueryRows::new(
         query
             .output_readers()
@@ -393,7 +393,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
             Arc::new(InMemoryComputationProvider),
             Some(owners[index].clone()),
         )?;
-        query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(bootstrap)))?;
+        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
         results.push(result_reader(&query)?);
         queries.push(query);
     }

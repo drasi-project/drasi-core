@@ -11,8 +11,8 @@ import unittest
 SCRIPT = Path(__file__).with_name("build-test-plugins.sh").resolve()
 NATIVE = {"drasi-reaction-capture", "drasi-source-counter"}
 FIXTURES = {
-    "native_recovery", "native_consumer_progress_metadata",
-    "native_bootstrap_coordination_metadata", "native_bootstrap_coordination_partial",
+    "native_recovery", "consumer_progress_metadata_fixture",
+    "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
     "native_activation_credentials", "native_custom_query", "native_scheduling",
     "native_worker_failure", "instance_host_fixture",
 }
@@ -56,8 +56,8 @@ if "--lib" in args:
     artifact(package.replace("-", "_"))
 elif package == "drasi-host-sdk":
     assert "--examples" in args
-    for name in ("native_recovery", "native_consumer_progress_metadata",
-                 "native_bootstrap_coordination_metadata", "native_bootstrap_coordination_partial",
+    for name in ("native_recovery", "consumer_progress_metadata_fixture",
+                 "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
                  "native_activation_credentials", "native_custom_query", "native_scheduling",
                  "native_worker_failure"):
         artifact(name, True)

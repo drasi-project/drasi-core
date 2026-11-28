@@ -515,7 +515,7 @@ impl sdk::Factory for Factory {
 }
 
 struct Fixture {
-    plugin: Arc<NativePlugin>,
+    plugin: Arc<PluginLibrary>,
     created: Created,
 }
 
@@ -534,13 +534,13 @@ fn definition(kind: Kind, created: &Created) -> anyhow::Result<sdk::PluginDefini
 fn fixture(kind: Kind) -> anyhow::Result<Fixture> {
     let created = Created::default();
     Ok(Fixture {
-        plugin: NativePlugin::from_definition(definition(kind, &created)?)?,
+        plugin: PluginLibrary::from_definition(definition(kind, &created)?)?,
         created,
     })
 }
 
 impl Fixture {
-    fn try_create(&self, name: &str) -> anyhow::Result<(NativeComponentProxy, Arc<Shared>)> {
+    fn try_create(&self, name: &str) -> anyhow::Result<(PluginComponentProxy, Arc<Shared>)> {
         let id = component_id(match name {
             "source" => 1,
             "component" => 2,
@@ -571,7 +571,7 @@ impl Fixture {
         Ok((proxy, shared))
     }
 
-    async fn create(&self, name: &str) -> anyhow::Result<(NativeComponentProxy, Arc<Shared>)> {
+    async fn create(&self, name: &str) -> anyhow::Result<(PluginComponentProxy, Arc<Shared>)> {
         let (mut proxy, shared) = self.try_create(name)?;
         proxy
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -698,7 +698,7 @@ async fn declarations_must_match_registrations_and_declared_outputs() -> anyhow:
 
 fn raw_open(
     table: &abi::output_reads::PluginOutputReadsV2,
-    proxy: &NativeComponentProxy,
+    proxy: &PluginComponentProxy,
     port: &str,
     capability: u32,
 ) -> Result<abi::output_reads::OutputReadHandle, sdk::transport::Failure> {
@@ -1743,7 +1743,7 @@ fn raw_follow_table() -> anyhow::Result<abi::output_follow::PluginOutputFollowV2
 
 fn raw_follow_provider(
     table: &abi::output_follow::PluginOutputFollowV2,
-    proxy: &NativeComponentProxy,
+    proxy: &PluginComponentProxy,
 ) -> anyhow::Result<RawProvider> {
     let mut provider = RawProvider::null();
     unsafe {

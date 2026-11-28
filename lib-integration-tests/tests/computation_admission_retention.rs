@@ -12,7 +12,7 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::computation::{
-    IndexProviderRequest, NativePlugin, ProviderCreateRequest, ProviderScope,
+    IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
 };
 use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource,
@@ -49,7 +49,7 @@ fn change(name: &str) -> SourceChange {
 }
 
 async fn indexes(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    let plugin = NativePlugin::from_definition(drasi_index_rocksdb::computation::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_index_rocksdb::computation::plugin()?)?;
     let entry = plugin
         .index_providers()
         .first()

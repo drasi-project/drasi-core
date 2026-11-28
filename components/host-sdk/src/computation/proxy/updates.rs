@@ -67,7 +67,7 @@ macro_rules! unchanged {
     };
 }
 
-impl NativeComponentProxy {
+impl PluginComponentProxy {
     fn update_implementation(&self) -> anyhow::Result<ImplementationIdentity> {
         Ok(if self.query_construction.is_some() {
             crate::computation::query::continuous_query_implementation(
@@ -467,7 +467,7 @@ impl NativeComponentProxy {
 }
 
 #[async_trait]
-impl ComponentManagement for NativeComponentProxy {
+impl ComponentManagement for PluginComponentProxy {
     fn assess(
         &self,
         current: &ComponentSpecification,

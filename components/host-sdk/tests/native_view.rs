@@ -18,7 +18,9 @@ use drasi_contracts::{
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{self, NativeComponentProxy, NativeFactory, NativePlugin};
+use drasi_host_sdk::computation::{
+    self, PluginComponentFactory, PluginComponentProxy, PluginLibrary,
+};
 use drasi_lib::computation::v1::{ComputationComponent, Transformer};
 use drasi_plugin_sdk::Scope;
 use serde_json::{json, Value};
@@ -28,8 +30,8 @@ const PACKAGE: &str = "drasi-transformer-view";
 const FACTORY: &str = "drasi.standard/view";
 const VIEW_ID: &str = "f178dc35-4d59-52b1-bf05-c7168dd497a1";
 
-fn load() -> Result<Arc<NativePlugin>> {
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+fn load() -> Result<Arc<PluginLibrary>> {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe()?
             .parent()
@@ -46,14 +48,14 @@ fn load() -> Result<Arc<NativePlugin>> {
     ));
     anyhow::ensure!(
         library.is_file(),
-        "missing {}; first run make build-test-plugins (or set DRASI_NATIVE_PLUGIN_DIR)",
+        "missing {}; first run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
         library.display()
     );
     computation::load(&library).with_context(|| format!("load {}", library.display()))
 }
 
 /// A view over in-memory host stores, so it runs the volatile profile.
-fn create(factory: &NativeFactory, configuration: Value) -> Result<NativeComponentProxy> {
+fn create(factory: &PluginComponentFactory, configuration: Value) -> Result<PluginComponentProxy> {
     factory.create_component_with_processing(
         ComponentId::try_new(VIEW_ID)?,
         configuration,
@@ -101,7 +103,7 @@ fn input(change: SourceChange, sequence: u64) -> Result<InputEnvelope> {
     })
 }
 
-fn snapshot_provider(view: &NativeComponentProxy) -> Result<Arc<dyn SnapshotProvider>> {
+fn snapshot_provider(view: &PluginComponentProxy) -> Result<Arc<dyn SnapshotProvider>> {
     let readers = view.output_readers();
     readers.validate(view.descriptor())?;
     assert_eq!(readers.ports().len(), 1);
@@ -139,7 +141,7 @@ fn assert_snapshot(snapshot: &OutputSnapshot, expected: &[Element], sequence: u6
 }
 
 async fn process(
-    view: &mut NativeComponentProxy,
+    view: &mut PluginComponentProxy,
     change: SourceChange,
     sequence: u64,
 ) -> Result<(Vec<SourceChange>, OutputCursor)> {

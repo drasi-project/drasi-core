@@ -154,10 +154,10 @@ async fn native_query_observes_only_evaluation_and_actual_session_commit() {
     let mut observer = None;
     transaction
         .in_scope(&mut || {
-            observer = NativeQueryScope::current().unwrap().observer();
+            observer = QueryTransactionScope::current().unwrap().observer();
         })
         .unwrap();
-    assert!(NativeQueryScope::current().is_none());
+    assert!(QueryTransactionScope::current().is_none());
     let observer = observer.unwrap();
     let memory = InMemoryComputationProvider
         .create_indexes("native", &crate::test_helpers::named_component_id("query"))
@@ -238,7 +238,7 @@ async fn native_query_commit_arming_is_consumed_and_polling_roots_does_not_rearm
     let mut observer = None;
     transaction
         .in_scope(&mut || {
-            observer = NativeQueryScope::current().unwrap().observer();
+            observer = QueryTransactionScope::current().unwrap().observer();
         })
         .unwrap();
     let observer = observer.unwrap();
@@ -277,7 +277,7 @@ async fn native_query_commit_arming_is_consumed_and_polling_roots_does_not_rearm
             expected
         );
     }
-    assert!(NativeQueryScope::current().is_none());
+    assert!(QueryTransactionScope::current().is_none());
     assert!(metrics
         .histogram("drasi.query.engine.duration", &[])
         .is_empty());
@@ -302,7 +302,7 @@ async fn native_query_events_cancellation_and_retirement_reuse_the_existing_owne
     let mut evaluation = None;
     transaction
         .in_scope(&mut || {
-            observer = NativeQueryScope::current().unwrap().observer();
+            observer = QueryTransactionScope::current().unwrap().observer();
             evaluation = binding
                 .begin_query_observation(&native_request(QueryObservationKind::Evaluate))
                 .unwrap();
@@ -388,7 +388,7 @@ async fn native_query_bootstrap_root_reuse_does_not_capture_its_first_transactio
         let mut observer = None;
         transaction
             .in_scope(&mut || {
-                observer = NativeQueryScope::current().unwrap().observer();
+                observer = QueryTransactionScope::current().unwrap().observer();
                 if root.is_none() {
                     request.kind = QueryObservationKind::Bootstrap;
                     root = binding.begin_query_observation(&request).unwrap();
@@ -410,7 +410,7 @@ async fn native_query_bootstrap_root_reuse_does_not_capture_its_first_transactio
             .unwrap();
         tokio::time::advance(Duration::from_secs(1)).await;
         commit.finish(true, None);
-        assert!(NativeQueryScope::current().is_none());
+        assert!(QueryTransactionScope::current().is_none());
     }
     native_finish(root.as_mut().unwrap().as_mut());
     assert_eq!(

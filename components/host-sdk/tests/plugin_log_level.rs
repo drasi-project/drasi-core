@@ -12,7 +12,7 @@ mod hooks;
 use anyhow::{Context, Result};
 use drasi_contracts::{InputBinding, OutputEndpoint};
 use drasi_core::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
-use drasi_host_sdk::computation::{self, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginLibrary};
 use drasi_lib::computation::v1::*;
 use serde_json::json;
 use std::{
@@ -46,7 +46,7 @@ fn take_records() -> Vec<(log::Level, String)> {
     std::mem::take(&mut *RECORDS.lock().expect("records"))
 }
 
-fn library(package: &str) -> Result<Arc<NativePlugin>> {
+fn library(package: &str) -> Result<Arc<PluginLibrary>> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -60,7 +60,7 @@ fn library(package: &str) -> Result<Arc<NativePlugin>> {
     } else {
         workspace.join(target)
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     let path = directory.join(format!(

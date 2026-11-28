@@ -109,8 +109,8 @@ jobs:
         run: |
           set -euo pipefail
           make build-test-plugins
-          export DRASI_NATIVE_PLUGIN_DIR="$PWD/target/debug/plugins"
-          export DRASI_INSTANCE_HOST_FIXTURE="$DRASI_NATIVE_PLUGIN_DIR/examples/libinstance_host_fixture.so"
+          export DRASI_PLUGIN_DIR="$PWD/target/debug/plugins"
+          export DRASI_INSTANCE_HOST_FIXTURE="$DRASI_PLUGIN_DIR/examples/libinstance_host_fixture.so"
           test -s "$DRASI_INSTANCE_HOST_FIXTURE"
           cargo llvm-cov clean --profraw-only
           cargo llvm-cov --locked --workspace \
@@ -215,12 +215,12 @@ jobs:
             native_package_args+=(-p "$package")
           done <<< "$native_packages"
           make build-test-plugins
-          export DRASI_NATIVE_PLUGIN_DIR="$PWD/target/debug/plugins"
-          export DRASI_NATIVE_RECOVERY_PLUGIN="$DRASI_NATIVE_PLUGIN_DIR/examples/libnative_recovery.so"
-          export DRASI_HOST_TEST_PLUGINS_DIR="$DRASI_NATIVE_PLUGIN_DIR"
+          export DRASI_PLUGIN_DIR="$PWD/target/debug/plugins"
+          export DRASI_NATIVE_RECOVERY_PLUGIN="$DRASI_PLUGIN_DIR/examples/libnative_recovery.so"
+          export DRASI_HOST_TEST_PLUGINS_DIR="$DRASI_PLUGIN_DIR"
           test -s "$DRASI_NATIVE_RECOVERY_PLUGIN"
           while IFS= read -r package; do
-            test -s "$DRASI_NATIVE_PLUGIN_DIR/lib${package//-/_}.so"
+            test -s "$DRASI_PLUGIN_DIR/lib${package//-/_}.so"
           done <<< "$native_packages"
           cargo llvm-cov clean --profraw-only
           cargo llvm-cov --locked \

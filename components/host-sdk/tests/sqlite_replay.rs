@@ -9,7 +9,7 @@
 use anyhow::{Context, Result};
 use drasi_core::computation::ComputationIndexProvider;
 use drasi_host_sdk::computation::{
-    NativeComponentProxy, NativeFactory, NativePlugin, NativeServices,
+    PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginServices,
 };
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
@@ -61,8 +61,8 @@ fn free_port() -> Result<u16> {
 }
 
 /// The statically linked standard SQLite source factory of `kind`.
-fn factory(kind: &str) -> Result<Arc<NativeFactory>> {
-    NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
+fn factory(kind: &str) -> Result<Arc<PluginComponentFactory>> {
+    PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == kind)
@@ -100,8 +100,8 @@ fn progress() -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new(GRAPH, id(QUERY_ID)).expect("query progress"))
 }
 /// The statically linked continuous query plugin's indexed query factory.
-fn query_factory() -> Result<Arc<NativeFactory>> {
-    NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
+fn query_factory() -> Result<Arc<PluginComponentFactory>> {
+    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
@@ -109,7 +109,7 @@ fn query_factory() -> Result<Arc<NativeFactory>> {
         .context("indexed query factory")
 }
 /// An initialized plugin query whose committed input progress is `progress`.
-async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<NativeComponentProxy> {
+async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
     let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
         path.join("query"),
         RocksIndexOptions::new(
@@ -140,12 +140,12 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Native
 async fn source(
     configuration: Value,
     progress: Arc<QuerySourceProgress>,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let mut source = factory(drasi_source_sqlite::SQLITE_REPLAY)?.create_component_with_services(
         id(SOURCE_ID),
         configuration,
         scope(),
-        NativeServices {
+        PluginServices {
             source_progress: Some(progress),
             ..Default::default()
         },
@@ -153,13 +153,13 @@ async fn source(
     source.initialize(&hooks::initialize_ctx()).await?;
     Ok(source)
 }
-async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
+async fn next(source: &mut PluginComponentProxy) -> Result<OutputEnvelope> {
     timeout(DEADLINE, source.next())
         .await??
         .context("source ended")
 }
 async fn apply(
-    query: &mut NativeComponentProxy,
+    query: &mut PluginComponentProxy,
     output: OutputEnvelope,
 ) -> Result<Vec<OutputEnvelope>> {
     let result = query
@@ -172,7 +172,7 @@ async fn apply(
     query.delivery_completed(&result).await?;
     Ok(result)
 }
-async fn rows(query: &NativeComponentProxy) -> Vec<Value> {
+async fn rows(query: &PluginComponentProxy) -> Vec<Value> {
     let snapshot = query
         .output_readers()
         .ports()

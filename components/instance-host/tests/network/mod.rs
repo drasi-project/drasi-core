@@ -648,7 +648,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         )
         .await?;
         let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
-        let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+        let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
             drasi_reaction_bridge::plugin()?,
         )?;
         let specification = plugin.factories()[0]

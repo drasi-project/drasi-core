@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_host_sdk::computation::{
-    NativeBootstrapProxy, NativeSourceBootstrapProgress, NativeSourceBootstrapResource,
+    PluginBootstrapProxy, PluginSourceBootstrapProgress, PluginSourceBootstrapResource,
 };
 use drasi_lib::DrasiLib;
 use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig};
@@ -30,8 +30,8 @@ struct Graph {
     catalog: Option<QueryResultsCatalog>,
     progress: Arc<QuerySourceProgress>,
     bootstrap_state: Arc<dyn BootstrapState>,
-    provider: Arc<NativeBootstrapProxy>,
-    _coordinator: Arc<NativeSourceBootstrapResource>,
+    provider: Arc<PluginBootstrapProxy>,
+    _coordinator: Arc<PluginSourceBootstrapResource>,
     received: Arc<Mutex<Vec<ChangeEnvelope>>>,
     changed: Arc<Notify>,
     url: String,
@@ -179,14 +179,14 @@ impl Graph {
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
             configuration.clone(),
             scope.clone(),
-            NativeSourceBootstrapProgress::Single(progress.clone()),
+            PluginSourceBootstrapProgress::Single(progress.clone()),
         )?;
         let source = source_factory.create_component_with_source_bootstrap(
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
             configuration,
             scope.clone(),
             coordinator.clone(),
-            NativeSourceBootstrapProgress::Single(progress.clone()),
+            PluginSourceBootstrapProgress::Single(progress.clone()),
         )?;
         let bootstrap_plugin = computation::load(sqlite::bootstrap_library())?;
         let bootstrap_factory = bootstrap_plugin
@@ -212,7 +212,7 @@ impl Graph {
             }),
             None => provider.clone(),
         };
-        query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bound)))?;
+        query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bound)))?;
         query.prepare_processing().await?;
         let query = core
             .add_computation_component(

@@ -157,7 +157,7 @@ let coordinator = source_factory.create_source_bootstrap(
     source_id.clone(),
     source_configuration.clone(),
     scope.clone(),
-    NativeSourceBootstrapProgress::Single(actual_query_progress.clone()),
+    PluginSourceBootstrapProgress::Single(actual_query_progress.clone()),
 )?;
 let snapshot = bootstrap_plugin.bootstrap_factories()[0].create_paired_query_provider(
     query_id,

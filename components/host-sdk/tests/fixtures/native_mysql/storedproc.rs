@@ -50,7 +50,7 @@ pub(crate) fn declare_delivery(
             resource("delivery"),
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(computation::NativeConsumerResource {
+                Arc::new(computation::PluginConsumerResource {
                     provider: rocks(path)?,
                     options: delivery_options(),
                 }),
@@ -61,7 +61,7 @@ pub(crate) fn declare_delivery(
 /// The flat sink specification: literal fields, the password as a secret
 /// reference to `sink-password`, and the delivery dependency.
 pub(crate) fn sink_specification(
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
     settings: &Value,
 ) -> Result<ComponentSpecification> {
     let mut literal = settings.clone();
@@ -84,11 +84,11 @@ pub(crate) fn sink_specification(
 }
 
 pub(crate) async fn consumer(
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
     component: &str,
     configuration: Value,
     path: &Path,
-) -> Result<computation::NativeConsumerProxy> {
+) -> Result<computation::PluginConsumerProxy> {
     let inputs = sink_inputs::inputs_for(&configuration);
     let mut consumer = factory
         .create_consumer_with_inputs(
@@ -148,7 +148,7 @@ fn settings(database: &Database, template: &str) -> Value {
     settings
 }
 
-fn factory(native: &[Arc<NativePlugin>]) -> Result<Arc<computation::NativeFactory>> {
+fn factory(native: &[Arc<PluginLibrary>]) -> Result<Arc<computation::PluginComponentFactory>> {
     native[2]
         .factories()
         .iter()
@@ -178,7 +178,7 @@ async fn rows_of(database: &Database, component: &str) -> Result<String> {
 /// failing procedure rolls back with its operation.
 pub(crate) async fn procedure_lifecycle(
     database: &Database,
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let wait = input("left", 1, &[item(900, "held")])?;
@@ -268,7 +268,10 @@ pub(crate) async fn procedure_lifecycle(
 
 /// More than 4 096 changes in one input, delivered one transaction per
 /// operation with the cursor tracking the completed prefix.
-async fn large_input(database: &Database, factory: &computation::NativeFactory) -> Result<()> {
+async fn large_input(
+    database: &Database,
+    factory: &computation::PluginComponentFactory,
+) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let changes: Vec<_> = (1..=5000).map(|id| item(id, "bulk")).collect();
     let large = input("left", 10, &changes)?;
@@ -305,7 +308,7 @@ async fn large_input(database: &Database, factory: &computation::NativeFactory) 
 /// resumes there; a lost local ledger replays without duplicate effects.
 async fn partial_failure_replay(
     database: &Database,
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
 ) -> Result<()> {
     database
         .sql(
@@ -374,7 +377,7 @@ async fn partial_failure_replay(
 /// reconnects inside the same activation.
 async fn reconnect_after_kill(
     database: &Database,
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut sink = consumer(
@@ -410,7 +413,10 @@ async fn reconnect_after_kill(
 }
 
 /// Erase removes only this owner's rows and is idempotent.
-async fn erase_twice(database: &Database, factory: &computation::NativeFactory) -> Result<()> {
+async fn erase_twice(
+    database: &Database,
+    factory: &computation::PluginComponentFactory,
+) -> Result<()> {
     let directory = tempfile::tempdir()?;
     for (component, sequence) in [("erased-procedures", 40), ("kept-procedures", 41)] {
         let mut sink = consumer(
@@ -450,7 +456,10 @@ async fn erase_twice(database: &Database, factory: &computation::NativeFactory) 
 }
 
 /// `maxStreams` bounds the streams one owner may hold.
-async fn stream_capacity(database: &Database, factory: &computation::NativeFactory) -> Result<()> {
+async fn stream_capacity(
+    database: &Database,
+    factory: &computation::PluginComponentFactory,
+) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut configuration = settings(database, CALL);
     configuration["maxStreams"] = json!(1);
@@ -603,7 +612,7 @@ fn volatile_input(incarnation: &str, sequence: u64, id: i64, value: &str) -> Res
 /// atLeastOnce`; a new run starts a fresh cursor on the same stream row.
 async fn volatile_queries(
     database: &Database,
-    factory: &Arc<computation::NativeFactory>,
+    factory: &Arc<computation::PluginComponentFactory>,
 ) -> Result<()> {
     const FIRST: &str = "6d1c2f0e-0d8b-4f43-9a5e-2a3b8c1d0e01";
     const SECOND: &str = "6d1c2f0e-0d8b-4f43-9a5e-2a3b8c1d0e02";
@@ -707,7 +716,7 @@ impl EnvelopeSource for IdleFeed {
 /// stay in the graph. With `deliveryGuarantee: atLeastOnce` the edge binds.
 async fn graph_refuses_volatile_queries(
     database: &Database,
-    factory: &Arc<computation::NativeFactory>,
+    factory: &Arc<computation::PluginComponentFactory>,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let build = |mut configuration: Value| -> Result<ComputationGraph> {
@@ -767,7 +776,7 @@ async fn graph_refuses_volatile_queries(
                 resource("delivery"),
                 ResourceHandle::new(
                     ResourceRole::IndexBackend,
-                    Arc::new(computation::NativeConsumerResource {
+                    Arc::new(computation::PluginConsumerResource {
                         provider: rocks(&directory.path().join("delivery"))?,
                         options: delivery_options(),
                     }),

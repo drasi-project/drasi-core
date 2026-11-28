@@ -30,7 +30,7 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::computation::{
-    self, NativeComponentProxy, NativeFactory, NativePlugin, NativeProcessingResource,
+    self, PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginProcessingResource,
 };
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
@@ -42,7 +42,7 @@ use tokio::sync::{mpsc, Notify};
 
 #[path = "fixtures/native_scheduling.rs"]
 mod fixture;
-#[path = "native_scheduling/restart.rs"]
+#[path = "scheduling/restart.rs"]
 mod restart;
 
 const GRAPH: &str = "native-scheduling";
@@ -82,7 +82,7 @@ fn library() -> Result<PathBuf> {
         .parent()
         .and_then(Path::parent)
         .context("test target directory")?;
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| debug.join("plugins"));
     let library = directory.join("examples").join(format!(
@@ -98,11 +98,11 @@ fn library() -> Result<PathBuf> {
     Ok(library)
 }
 
-fn factory(loaded: bool) -> Result<Arc<NativeFactory>> {
+fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
     let plugin = if loaded {
         computation::load(library()?)?
     } else {
-        NativePlugin::from_definition(fixture::plugin()?)?
+        PluginLibrary::from_definition(fixture::plugin()?)?
     };
     plugin
         .factories()
@@ -129,7 +129,7 @@ async fn create(
     clock: Arc<Clock>,
     fail_input: bool,
     fail_due: bool,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let mut component = factory(loaded)?.create_component_with_processing_resource(
         component_id()?,
         json!({"delay_ms":1000, "fail_input":fail_input, "fail_due":fail_due}),
@@ -138,7 +138,7 @@ async fn create(
             graph_id: GRAPH.into(),
             generation: 1,
         },
-        &NativeProcessingResource::new(provider).with_scheduling_clock(clock),
+        &PluginProcessingResource::new(provider).with_scheduling_clock(clock),
     )?;
     component
         .initialize(&crate::hooks::initialize_ctx())
@@ -633,7 +633,7 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
             ResourceHandle::new(
                 ResourceRole::StateStore,
                 Arc::new(
-                    NativeProcessingResource::new(provider).with_scheduling_clock(clock.clone()),
+                    PluginProcessingResource::new(provider).with_scheduling_clock(clock.clone()),
                 ),
             ),
         )?

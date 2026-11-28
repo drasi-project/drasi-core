@@ -59,7 +59,7 @@ pub const OUT_PORT: &str = "out";
 pub struct MockSourceFactory;
 
 /// The plugin definition, for static registration
-/// (`NativePlugin::from_definition`) or the dynamic export.
+/// (`PluginLibrary::from_definition`) or the dynamic export.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,

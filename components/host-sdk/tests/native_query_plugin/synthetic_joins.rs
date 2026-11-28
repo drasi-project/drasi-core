@@ -4,7 +4,7 @@
 use super::*;
 use drasi_contracts::{QueryJoinConfig, QueryJoinKeyConfig};
 use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::NativeFactory;
+use drasi_host_sdk::computation::PluginComponentFactory;
 
 const JOIN_QUERY: &str = "MATCH (o:orders)-[:PLACED_BY]->(c:customers) RETURN o.id AS order_id, o.amount AS amount, c.name AS customer";
 
@@ -30,7 +30,7 @@ fn join_settings() -> Vec<QueryJoinConfig> {
     .collect()
 }
 
-fn plugin_factory(implementation: &str) -> Result<Arc<NativeFactory>> {
+fn plugin_factory(implementation: &str) -> Result<Arc<PluginComponentFactory>> {
     computation::load(library())?
         .factories()
         .iter()
@@ -409,7 +409,7 @@ async fn synthetic_join_auto_reset_preserves_completed_coordinator_ownership() -
     .await?
 }
 
-fn file_bootstrap(database: &Path, generation: u64) -> Result<Arc<NativeBootstrapProxy>> {
+fn file_bootstrap(database: &Path, generation: u64) -> Result<Arc<PluginBootstrapProxy>> {
     let plugin = computation::load(sqlite::bootstrap_library())?;
     let factory = plugin
         .bootstrap_factories()
@@ -441,7 +441,7 @@ async fn synthetic_join_file_provider_uses_the_same_core_builder() -> Result<()>
         Arc::new(InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(file_bootstrap(
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_bootstrap(
         &database, 1,
     )?)))?;
     query.start(&crate::hooks::start_ctx()).await?;
@@ -467,7 +467,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
         provider(&indexes)?,
     )?;
     original.initialize(&crate::hooks::initialize_ctx()).await?;
-    original.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(file_bootstrap(
+    original.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_bootstrap(
         &database, 1,
     )?)))?;
     original.start(&crate::hooks::start_ctx()).await?;
@@ -491,7 +491,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
         provider(&indexes)?,
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(file_bootstrap(
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_bootstrap(
         &database, 2,
     )?)))?;
     query.start(&crate::hooks::start_ctx()).await?;

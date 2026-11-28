@@ -20,7 +20,7 @@ use std::{
 pub(super) mod fixture;
 
 struct Fixture {
-    plugin: Arc<NativePlugin>,
+    plugin: Arc<PluginLibrary>,
     probe: extern "C" fn(u32) -> u64,
     reset: extern "C" fn(),
     /// The statically linked copy, whose `fixture::SERVICE` tests can drive.
@@ -39,7 +39,7 @@ fn fixtures() -> anyhow::Result<Vec<Fixture>> {
         Some(path) => workspace.join(path),
         None => workspace.join("target"),
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     let path = directory.join("examples").join(format!(
@@ -56,7 +56,7 @@ fn fixtures() -> anyhow::Result<Vec<Fixture>> {
     drop(library);
     Ok(vec![
         Fixture {
-            plugin: NativePlugin::from_definition(fixture::definition()?)?,
+            plugin: PluginLibrary::from_definition(fixture::definition()?)?,
             probe: fixture::drasi_activation_fixture_probe,
             reset: fixture::drasi_activation_fixture_reset,
             linked: true,
@@ -101,7 +101,7 @@ impl Provider {
     /// The provider as a statically linked identity plugin, through the same
     /// provider tables as a loaded one.
     async fn resource_with(&self, context: BTreeMap<String, String>) -> Arc<IdentityResource> {
-        let plugin = NativePlugin::from_definition(
+        let plugin = PluginLibrary::from_definition(
             sdk::PluginDefinition::new_with_providers(
                 "controlled-identity",
                 "1",
@@ -121,7 +121,7 @@ impl Provider {
 
 /// Create and open the plugin's only provider with `configuration`.
 async fn create_provider(
-    plugin: &NativePlugin,
+    plugin: &PluginLibrary,
     configuration: Value,
 ) -> anyhow::Result<Arc<ProviderProxy>> {
     let factory = &plugin.provider_factories()[0];
@@ -743,10 +743,10 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     let secrets_path = directory.path().join("secrets.json");
     std::fs::write(&secrets_path, r#"{"database-user":"provider-user"}"#)?;
     let mut registry = PluginRegistry::new();
-    registry.register_computation_plugin(NativePlugin::from_definition(
+    registry.register_computation_plugin(PluginLibrary::from_definition(
         drasi_identity_test_fixture::plugin()?,
     )?)?;
-    registry.register_computation_plugin(NativePlugin::from_definition(
+    registry.register_computation_plugin(PluginLibrary::from_definition(
         drasi_secret_store_file::plugin()?,
     )?)?;
     let resolver = HostManagementResources::new(
@@ -952,7 +952,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
 /// limited in flight.
 async fn on_demand_matrix() -> anyhow::Result<()> {
     use futures_util::FutureExt as _;
-    let identity = NativePlugin::from_definition(drasi_identity_test_fixture::plugin()?)?;
+    let identity = PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?;
     for fixture in fixtures()? {
         (fixture.reset)();
         let factory = &fixture.plugin.factories()[0];

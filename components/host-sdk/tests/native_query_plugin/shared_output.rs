@@ -5,7 +5,7 @@ use super::*;
 use std::num::NonZeroUsize;
 
 pub(super) async fn observation(
-    query: &NativeComponentProxy,
+    query: &PluginComponentProxy,
 ) -> Result<drasi_contracts::QueryOutputObservation> {
     query
         .output_readers()
@@ -19,7 +19,7 @@ pub(super) async fn observation(
 }
 
 async fn follow(
-    query: &NativeComponentProxy,
+    query: &PluginComponentProxy,
     capacity: usize,
 ) -> Result<(OutputSnapshot, Box<dyn OutputFollow>)> {
     let readers = query.output_readers();

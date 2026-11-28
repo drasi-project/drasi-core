@@ -38,7 +38,7 @@ impl Gate {
 }
 
 pub(super) struct PausedProvider {
-    pub(super) inner: Arc<drasi_host_sdk::computation::NativeBootstrapProxy>,
+    pub(super) inner: Arc<drasi_host_sdk::computation::PluginBootstrapProxy>,
     pub(super) gate: Arc<Gate>,
 }
 
@@ -103,7 +103,7 @@ fn query(
     text: &str,
     generation: u64,
     bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let mut query = factory()?.create_component_with_processing(
         component_id()?,
         json!({"query":text,"bootstrap":true,"recovery":"auto_reset"}),
@@ -111,7 +111,7 @@ fn query(
         super::super::provider(indexes)?,
     )?;
     if let Some(bootstrap) = bootstrap {
-        query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bootstrap)))?;
+        query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap)))?;
     }
     Ok(query)
 }
@@ -278,7 +278,7 @@ async fn indexed_bootstrap_prepared_refresh_obeys_recovery_policy() -> Result<()
         super::super::provider(&indexes)?,
     )?;
     strict.initialize(&crate::hooks::initialize_ctx()).await?;
-    strict.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(Arc::new(
+    strict.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(Arc::new(
         PausedProvider {
             inner: file_provider(&database, 2)?,
             gate: gate.clone(),

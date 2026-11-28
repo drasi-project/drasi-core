@@ -1780,14 +1780,14 @@ runtime is retired:
   identity are removed; `FactoryRegistry::standard()` no longer contains a
   query factory. `ContinuousQueryFactory::with_constructor` remains: it is the
   `QueryConfig` authoring shell host-sdk wraps around the query plugin
-  (`NativePlugin::query_factory`, `drasi.query/continuous`).
+  (`PluginLibrary::query_factory`, `drasi.query/continuous`).
 - `ContinuousQueryTransformer` is no longer public. It survives only as a
   `#[cfg(test)]` fixture (`computation::v1::test_query_factory()`,
   implementation `drasi.test/query`) because drasi-lib's own unit tests cannot
   load the plugin; its exclusive support code is compiled only for tests.
 - Tests, examples and the developer guide use the query plugin
   (`drasi-transformer-query`, loaded statically with host-sdk
-  `NativePlugin::from_definition`). lib/tests use `tests/query_support`;
+  `PluginLibrary::from_definition`). lib/tests use `tests/query_support`;
   lib-integration-tests use `lib_integration_tests::query_factory()`.
 - DrasiLib's `middleware-*` features and `DrasiLib::default_middleware_registry()`
   / `DrasiLib::middleware_registry()` are removed: the query plugin owns
@@ -2104,7 +2104,7 @@ it:
   Conditional requirements (`ConfigCondition`,
   `ConfigDefinition::try_with_conditions`) and form hints (`ConfigUi`, published
   as `x-ui:*`) are part of the same declaration, and
-  `configuration_json_schema`/`NativeFactory::configuration_schema()` render
+  `configuration_json_schema`/`PluginComponentFactory::configuration_schema()` render
   them as nested `properties`, `items`/`additionalProperties`, `if`/`then` and
   `x-ui:*` (`plugin-sdk/src/configuration.rs` tests).
 - Resolved: references at any depth. `ConfigurationValue::Object` and `Array`
@@ -2550,7 +2550,7 @@ still construct coordinated providers outside the graph
 `host-sdk/tests/native_mysql_components.rs`,
 `host-sdk/tests/fixtures/native_mysql`, `host-sdk/tests/fixtures/native_mssql`)
 to the paired path: create the source's coordinator
-(`NativeFactory::create_source_bootstrap`) and open providers with
+(`PluginComponentFactory::create_source_bootstrap`) and open providers with
 `create_paired_query_provider`, or wire the provider node into the graph.
 
 Done for configuration: the standalone PostgreSQL snapshot is flat camelCase
@@ -6000,7 +6000,7 @@ Host waits on the independent `WORKER_FAILURE` operation through
 `ComputationComponent::worker_failures` while the node processes, so the node
 fails within a bounded time as a retryable `Processing` failure, withdraws its
 readiness, and Retry starts it cleanly
-(`drasi-core/components/host-sdk/tests/native_worker_failure.rs`, loaded on both
+(`drasi-core/components/host-sdk/tests/worker_failure.rs`, loaded on both
 Tokio flavours; `drasi-core/lib/tests/computation_worker_failures.rs`). Workers
 started with plain `tokio::spawn` remain unobserved until joined.
 
@@ -6105,7 +6105,7 @@ profile. **Effort:** Medium.
 
 Scheduled (timer-driven) work is qualified separately for queries and for a
 standalone non-query transformer
-(`drasi-core/components/host-sdk/tests/native_scheduling.rs`, which states it is
+(`drasi-core/components/host-sdk/tests/scheduling.rs`, which states it is
 not this profile). No test runs both in one persistent application, so it is
 unproven that their checkpoints, pending work and outputs recover consistently
 together.

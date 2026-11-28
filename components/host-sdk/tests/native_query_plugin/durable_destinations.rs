@@ -218,7 +218,7 @@ impl Fixture {
                 indexes,
                 ResourceHandle::new(
                     ResourceRole::StateStore,
-                    Arc::new(computation::NativeProcessingResource::new(provider(
+                    Arc::new(computation::PluginProcessingResource::new(provider(
                         &root.join("query"),
                     )?)),
                 ),

@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use axum::{routing::get, Json, Router};
 use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::{self, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginLibrary};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
@@ -66,8 +66,8 @@ async fn rows(results: &Arc<dyn SnapshotProvider>) -> Result<Vec<Value>> {
 }
 
 /// The statically linked continuous query plugin's indexed query factory.
-fn query_factory() -> Result<Arc<computation::NativeFactory>> {
-    NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
+fn query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
+    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
@@ -264,7 +264,7 @@ impl EnvelopeSink for Output {
     }
 }
 
-fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
+fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     if !dynamic {
         return [
             drasi_source_postgres::plugin()?,
@@ -273,7 +273,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
             drasi_bootstrap_http::plugin()?,
         ]
         .into_iter()
-        .map(NativePlugin::from_definition)
+        .map(PluginLibrary::from_definition)
         .collect();
     }
     [
@@ -287,8 +287,8 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
     .collect()
 }
 
-fn load_plugin(name: &str) -> Result<Arc<NativePlugin>> {
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+fn load_plugin(name: &str) -> Result<Arc<PluginLibrary>> {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe()?
             .parent()
@@ -366,7 +366,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
             id("stocks"),
             database.flat(json!({"stream":stream("stocks")})),
             scope.clone(),
-            drasi_host_sdk::computation::NativeSourceBootstrapProgress::Shared(Arc::new(
+            drasi_host_sdk::computation::PluginSourceBootstrapProgress::Shared(Arc::new(
                 ConsumerProgressSet::new(ComponentBatch::GRAPH_ID, id("stocks"), [owner.clone()])?,
             )),
         )?;
@@ -401,7 +401,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
             }),
             query_scope, Arc::new(InMemoryComputationProvider), Some(owner.clone()),
         )?;
-        query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(composite.clone())))?;
+        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(composite.clone())))?;
         let results = query
             .output_readers()
             .ports()
@@ -629,7 +629,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         let plugin = if dynamic {
             load_plugin("bootstrap_postgres")?
         } else {
-            NativePlugin::from_definition(drasi_bootstrap_postgres::plugin()?)?
+            PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?
         };
         let factory = plugin
             .bootstrap_factories()
@@ -640,7 +640,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
             })
             .context("standalone PostgreSQL bootstrap")?
             .clone();
-        let provider = Arc::new(computation::NativeBootstrapNodeFactory::new(factory));
+        let provider = Arc::new(computation::PluginBootstrapNodeFactory::new(factory));
         let mut spec = provider.specification_from_config(id("snapshot"), json!({
             "host":"127.0.0.1", "port": database.port, "database":"postgres", "user":"snapshot_reader",
             "sslMode":"disable", "tables":["stocks"], "maxDurationMs":20000

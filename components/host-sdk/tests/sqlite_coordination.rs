@@ -11,7 +11,8 @@
 use anyhow::{Context, Result};
 use drasi_core::computation::ComputationIndexProvider;
 use drasi_host_sdk::computation::{
-    NativeBootstrapFactory, NativeComponentProxy, NativeFactory, NativePlugin, NativeServices,
+    PluginBootstrapFactory, PluginComponentFactory, PluginComponentProxy, PluginLibrary,
+    PluginServices,
 };
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
@@ -136,9 +137,9 @@ fn scope() -> drasi_plugin_sdk::Scope {
 /// The statically linked plugin, defined once so that every source and
 /// provider of a test belongs to the same actual factories.
 fn plugin(
-    cell: &'static std::sync::OnceLock<Arc<NativePlugin>>,
-    define: fn() -> Result<Arc<NativePlugin>>,
-) -> Result<Arc<NativePlugin>> {
+    cell: &'static std::sync::OnceLock<Arc<PluginLibrary>>,
+    define: fn() -> Result<Arc<PluginLibrary>>,
+) -> Result<Arc<PluginLibrary>> {
     if let Some(plugin) = cell.get() {
         return Ok(plugin.clone());
     }
@@ -146,10 +147,10 @@ fn plugin(
     Ok(cell.get_or_init(|| plugin).clone())
 }
 
-fn source_factory(kind: &str) -> Result<Arc<NativeFactory>> {
-    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+fn source_factory(kind: &str) -> Result<Arc<PluginComponentFactory>> {
+    static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        NativePlugin::from_definition(drasi_source_sqlite::plugin()?)
+        PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)
     })?
     .factories()
     .iter()
@@ -158,10 +159,10 @@ fn source_factory(kind: &str) -> Result<Arc<NativeFactory>> {
     .with_context(|| format!("SQLite source factory {kind}"))
 }
 
-fn bootstrap_factory(kind: &str) -> Result<Arc<NativeBootstrapFactory>> {
-    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+fn bootstrap_factory(kind: &str) -> Result<Arc<PluginBootstrapFactory>> {
+    static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)
+        PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)
     })?
     .bootstrap_factories()
     .iter()
@@ -178,13 +179,13 @@ fn progress() -> Arc<QuerySourceProgress> {
 async fn replay_source(
     config: Value,
     progress: Arc<QuerySourceProgress>,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let mut source = source_factory(drasi_source_sqlite::SQLITE_REPLAY)?
         .create_component_with_services(
             id(SOURCE_ID),
             config,
             scope(),
-            NativeServices {
+            PluginServices {
                 source_progress: Some(progress),
                 ..Default::default()
             },
@@ -198,7 +199,7 @@ async fn replay_source(
 async fn shared_source(
     config: Value,
     consumers: Arc<ConsumerProgressSet>,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let mut source = source_factory(drasi_source_sqlite::SQLITE_SHARED)?
         .create_component_with_consumer_progress(id(SOURCE_ID), config, scope(), consumers)?;
     source.initialize(&lifecycle_ctx::initialize()).await?;
@@ -210,7 +211,7 @@ async fn shared_source(
 /// configuration; [`rows`] reads its committed result set as of the last
 /// start or applied transaction.
 pub(crate) struct Query {
-    proxy: Option<NativeComponentProxy>,
+    proxy: Option<PluginComponentProxy>,
     path: std::path::PathBuf,
     owner: Arc<QuerySourceProgress>,
     configuration: Value,
@@ -252,7 +253,7 @@ impl Query {
         Ok(query)
     }
 
-    fn create(&self) -> Result<NativeComponentProxy> {
+    fn create(&self) -> Result<PluginComponentProxy> {
         let provider: Arc<dyn ComputationIndexProvider> =
             Arc::new(RocksDbComputationProvider::new(
                 &self.path,
@@ -282,7 +283,7 @@ impl Query {
         let mut proxy = self.create().expect("bootstrapped query construction");
         proxy
             .bind_bootstrap_provider(Arc::new(
-                drasi_host_sdk::computation::NativeBootstrapResource(provider),
+                drasi_host_sdk::computation::PluginBootstrapResource(provider),
             ))
             .expect("query bootstrap provider binding");
         self.proxy = Some(proxy);
@@ -328,29 +329,29 @@ impl Query {
         Ok(())
     }
 
-    fn proxy_mut(&mut self) -> &mut NativeComponentProxy {
+    fn proxy_mut(&mut self) -> &mut PluginComponentProxy {
         self.proxy.as_mut().expect("constructed query")
     }
 }
 
 impl std::ops::Deref for Query {
-    type Target = NativeComponentProxy;
-    fn deref(&self) -> &NativeComponentProxy {
+    type Target = PluginComponentProxy;
+    fn deref(&self) -> &PluginComponentProxy {
         self.proxy.as_ref().expect("constructed query")
     }
 }
 
 impl std::ops::DerefMut for Query {
-    fn deref_mut(&mut self) -> &mut NativeComponentProxy {
+    fn deref_mut(&mut self) -> &mut PluginComponentProxy {
         self.proxy_mut()
     }
 }
 
 /// The statically linked continuous query plugin's indexed query factory.
-fn query_factory() -> Result<Arc<NativeFactory>> {
-    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+fn query_factory() -> Result<Arc<PluginComponentFactory>> {
+    static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        NativePlugin::from_definition(drasi_transformer_query::plugin()?)
+        PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
     })?
     .factories()
     .iter()
@@ -376,7 +377,7 @@ async fn query_with_recovery(
     )
 }
 
-async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
+async fn next(source: &mut PluginComponentProxy) -> Result<OutputEnvelope> {
     timeout(Duration::from_secs(3), source.next())
         .await??
         .context("source ended")

@@ -8,7 +8,7 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::output_reads::WireQueryObservation;
 
-impl NativeQueryProvider {
+impl PluginQueryProvider {
     pub(super) fn require_recovery(&self) -> Result<(), OutputReadError> {
         if !self.recovery_views {
             return Err(invalid("query recovery views were not negotiated"));
@@ -57,7 +57,7 @@ impl NativeQueryProvider {
 }
 
 #[async_trait]
-impl QueryRecoveryReader for NativeQueryProvider {
+impl QueryRecoveryReader for PluginQueryProvider {
     async fn recovery_head(&self) -> Result<QueryRecoveryHead, OutputReadError> {
         let observation = self.query_recovery_observation().await?;
         Ok(QueryRecoveryHead {

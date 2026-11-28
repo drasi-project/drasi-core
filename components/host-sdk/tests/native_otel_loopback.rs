@@ -13,7 +13,7 @@ mod hooks;
 
 use anyhow::{Context, Result};
 use drasi_core::models::SourceChange;
-use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::computation::v1::*;
 use drasi_source_otel::proto::collector::metrics::v1::{
     metrics_service_client::MetricsServiceClient, ExportMetricsServiceRequest,
@@ -41,7 +41,7 @@ const PACKAGE: &str = "drasi-source-otel";
 const SOURCE_ID: &str = "2f6c7a52-8d2e-5b0b-9a51-3c1e0f4b7d19";
 const TOKEN: &str = "0123456789abcdef-token";
 
-fn plugin() -> Result<Arc<NativePlugin>> {
+fn plugin() -> Result<Arc<PluginLibrary>> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -55,7 +55,7 @@ fn plugin() -> Result<Arc<NativePlugin>> {
     } else {
         workspace.join(target)
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     let path = directory.join(format!(
@@ -82,7 +82,7 @@ fn plugin() -> Result<Arc<NativePlugin>> {
     Ok(plugin)
 }
 
-fn source(configuration: Value) -> Result<NativeComponentProxy> {
+fn source(configuration: Value) -> Result<PluginComponentProxy> {
     let plugin = plugin()?;
     plugin.factories()[0].create_component_with_inputs(
         ComponentId::try_new(SOURCE_ID)?,
@@ -165,7 +165,7 @@ fn bearer<T>(message: T) -> tonic::Request<T> {
 
 /// Receives changes until `count` have arrived, checking the volatile
 /// producer identity of every envelope.
-async fn receive(source: &mut NativeComponentProxy, count: usize) -> Result<Vec<SourceChange>> {
+async fn receive(source: &mut PluginComponentProxy, count: usize) -> Result<Vec<SourceChange>> {
     let mut changes = Vec::new();
     while changes.len() < count {
         let output = tokio::time::timeout(DEADLINE, source.next())

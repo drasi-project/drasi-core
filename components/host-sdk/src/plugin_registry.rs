@@ -29,7 +29,7 @@ use std::sync::Arc;
 /// at runtime. The registry should be wrapped in `Arc<RwLock<PluginRegistry>>` for
 /// thread-safe access.
 pub struct PluginRegistry {
-    computation_plugins: std::collections::BTreeMap<String, Arc<crate::computation::NativePlugin>>,
+    computation_plugins: std::collections::BTreeMap<String, Arc<crate::computation::PluginLibrary>>,
     /// Monotonically increasing counter incremented on every mutation.
     /// Used by OpenAPI cache invalidation and other version-sensitive consumers.
     version: u64,
@@ -51,7 +51,7 @@ impl PluginRegistry {
 
     pub fn register_computation_plugin(
         &mut self,
-        plugin: Arc<crate::computation::NativePlugin>,
+        plugin: Arc<crate::computation::PluginLibrary>,
     ) -> anyhow::Result<Vec<crate::plugin_types::PluginKindEntry>> {
         let id = computation_plugin_id(plugin.metadata());
         anyhow::ensure!(
@@ -94,7 +94,7 @@ impl PluginRegistry {
     /// Registered native plugins, including their negotiated configuration details.
     pub fn computation_plugins(
         &self,
-    ) -> impl Iterator<Item = &Arc<crate::computation::NativePlugin>> {
+    ) -> impl Iterator<Item = &Arc<crate::computation::PluginLibrary>> {
         self.computation_plugins.values()
     }
 
@@ -136,13 +136,13 @@ impl PluginRegistry {
 
     pub fn computation_consumer_metadata(
         &self,
-    ) -> Vec<crate::computation::NativeConsumerFactoryMetadata> {
+    ) -> Vec<crate::computation::PluginConsumerFactoryMetadata> {
         self.computation_plugins
             .values()
             .flat_map(|plugin| {
                 plugin.factories().iter().filter_map(|factory| {
                     factory.consumer_mode().map(|mode| {
-                        crate::computation::NativeConsumerFactoryMetadata {
+                        crate::computation::PluginConsumerFactoryMetadata {
                             implementation: factory.metadata().implementation.clone(),
                             mode,
                         }
@@ -154,8 +154,8 @@ impl PluginRegistry {
 
     pub fn computation_bootstrap_factories(
         &self,
-    ) -> anyhow::Result<crate::computation::NativeBootstrapFactories> {
-        let mut factories = crate::computation::NativeBootstrapFactories::new();
+    ) -> anyhow::Result<crate::computation::PluginBootstrapFactories> {
+        let mut factories = crate::computation::PluginBootstrapFactories::new();
         for plugin in self.computation_plugins.values() {
             for factory in plugin.bootstrap_factories() {
                 anyhow::ensure!(
@@ -241,7 +241,7 @@ impl PluginRegistry {
 /// bootstrap factories and provider factories. A factory's presentation
 /// falls back, field by field, to the plugin's own presentation.
 fn computation_kind_entries(
-    plugin: &crate::computation::NativePlugin,
+    plugin: &crate::computation::PluginLibrary,
 ) -> Vec<crate::plugin_types::PluginKindEntry> {
     use crate::plugin_types::{PluginCategory, PluginKindEntry};
     let entry = |category: PluginCategory,

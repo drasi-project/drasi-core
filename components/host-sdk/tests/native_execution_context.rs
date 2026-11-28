@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{self, NativeFactory, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginLibrary};
 use drasi_lib::{
     computation::v1::*,
     observability::{
@@ -67,7 +67,7 @@ fn fixture(base: bool) -> PathBuf {
     ))
 }
 
-fn load(base: bool) -> Result<Arc<NativePlugin>> {
+fn load(base: bool) -> Result<Arc<PluginLibrary>> {
     let path = fixture(base);
     anyhow::ensure!(path.is_file(),
         "missing fixture {}; run cargo build -p drasi-plugin-sdk --examples --features otel-context --locked",
@@ -75,7 +75,7 @@ fn load(base: bool) -> Result<Arc<NativePlugin>> {
     computation::load(path)
 }
 
-fn factory(plugin: &NativePlugin, kind: &str) -> Arc<NativeFactory> {
+fn factory(plugin: &PluginLibrary, kind: &str) -> Arc<PluginComponentFactory> {
     plugin
         .factories()
         .iter()
@@ -160,7 +160,7 @@ impl EnvelopeSink for Collector {
     }
 }
 
-async fn pipeline(plugin: &NativePlugin, instance: &str, seed: u8, sampled: bool) -> Result<()> {
+async fn pipeline(plugin: &PluginLibrary, instance: &str, seed: u8, sampled: bool) -> Result<()> {
     let source = factory(plugin, "source");
     let middle = factory(plugin, "transformer");
     let contexts = Arc::new(Mutex::new(Vec::new()));
@@ -231,7 +231,7 @@ async fn pipeline(plugin: &NativePlugin, instance: &str, seed: u8, sampled: bool
     Ok(())
 }
 
-async fn batch_and_cancellation(plugin: &NativePlugin) -> Result<()> {
+async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
     let scope = ExecutionScope::new(context(51, true))
         .with_adapter(Some(Arc::new(OpenTelemetryContextAdapter)));
     let mut sink = scope.in_scope(|| {
@@ -288,7 +288,7 @@ async fn batch_and_cancellation(plugin: &NativePlugin) -> Result<()> {
     Ok(())
 }
 
-async fn graph_created_native_batch(plugin: &NativePlugin, sampled: bool) -> Result<()> {
+async fn graph_created_native_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()> {
     struct BatchSource {
         descriptor: ComponentDescriptor,
         outputs: std::collections::VecDeque<OutputEnvelope>,

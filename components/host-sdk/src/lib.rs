@@ -18,7 +18,7 @@
 //!
 //! This crate provides:
 //! - [`PluginLoader`] — scan directories and load plugin libraries of the
-//!   computation plugin ABI ([`computation::NativePlugin`])
+//!   computation plugin ABI ([`computation::PluginLibrary`])
 //! - [`PluginRegistry`] — the registered plugins and their factories
 //! - [`PluginLifecycleManager`] — runtime loading with plugin events
 //! - Host management resources, OCI registry resolution, fetching and lockfiles

@@ -292,10 +292,10 @@ impl ComputationService for PluginService {
     }
 }
 
-struct NativeFactory(FactoryDescriptor);
+struct PluginComponentFactory(FactoryDescriptor);
 
 #[async_trait]
-impl ComponentFactory for NativeFactory {
+impl ComponentFactory for PluginComponentFactory {
     fn describe(
         &self,
         _context: &drasi_lib::computation::v1::ConstructionContext,
@@ -398,7 +398,7 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
 #[tokio::test]
 async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()> {
     let file = OwnedFile::new()?;
-    let factory = Arc::new(NativeFactory(FactoryDescriptor {
+    let factory = Arc::new(PluginComponentFactory(FactoryDescriptor {
         implementation: ImplementationIdentity::try_new("identity/native-service", "1")?,
         role: ComponentRole::Service,
         configuration_version: 1,

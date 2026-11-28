@@ -273,7 +273,7 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
         Arc::new(drasi_core::computation::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(Arc::new(
+    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(Arc::new(
         ScopedBootstrap,
     ))))?;
     query
@@ -380,7 +380,7 @@ async fn unscoped_bootstrap_uses_input_pipeline() -> Result<()> {
         Arc::new(drasi_core::computation::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(Arc::new(
+    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(Arc::new(
         UnscopedBootstrap,
     ))))?;
     query

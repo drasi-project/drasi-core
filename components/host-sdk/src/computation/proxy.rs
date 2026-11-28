@@ -35,23 +35,23 @@ enum ReplyPayload {
     Contextual(Vec<u8>),
 }
 
-pub(super) struct NativeReply {
+pub(super) struct PluginReply {
     payload: ReplyPayload,
     contexts: Option<Vec<ExecutionContext>>,
     timing_unavailable: bool,
 }
 
-impl std::fmt::Debug for NativeReply {
+impl std::fmt::Debug for PluginReply {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("NativeReply")
+            .debug_struct("PluginReply")
             .field("payload_bytes", &self.len())
             .field("contexts", &self.contexts.as_ref().map(Vec::len))
             .finish()
     }
 }
 
-impl NativeReply {
+impl PluginReply {
     fn decode(
         bytes: ReceivedBytes,
         contextual: bool,
@@ -123,7 +123,7 @@ impl NativeReply {
     }
 }
 
-impl Deref for NativeReply {
+impl Deref for PluginReply {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
         match &self.payload {
@@ -133,28 +133,28 @@ impl Deref for NativeReply {
     }
 }
 
-pub(super) struct NativeOperation {
+pub(super) struct PluginOperation {
     operation: OperationFuture,
     contextual: bool,
     timing: Option<Arc<super::timing::HostBridge>>,
     timing_gap: bool,
 }
 
-impl Future for NativeOperation {
-    type Output = std::result::Result<NativeReply, Failure>;
+impl Future for PluginOperation {
+    type Output = std::result::Result<PluginReply, Failure>;
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let contextual = self.contextual;
         let timing = self.timing.clone();
         let gap = self.timing_gap;
         Pin::new(&mut self.operation).poll(cx).map(|result| {
-            result.and_then(|bytes| NativeReply::decode(bytes, contextual, timing.as_deref(), gap))
+            result.and_then(|bytes| PluginReply::decode(bytes, contextual, timing.as_deref(), gap))
         })
     }
 }
 
 mod updates;
 
-pub(super) fn native_failure_disposition(error: &Failure) -> FailureDisposition {
+pub(super) fn plugin_failure_disposition(error: &Failure) -> FailureDisposition {
     if error.code == abi::status::FAILED && error.retryable {
         FailureDisposition::Retryable
     } else {
@@ -164,8 +164,8 @@ pub(super) fn native_failure_disposition(error: &Failure) -> FailureDisposition 
 
 fn operation_failure(error: Failure) -> anyhow::Error {
     ComponentOperationError::new(
-        native_failure_disposition(&error),
-        native_operation_cause(error),
+        plugin_failure_disposition(&error),
+        plugin_operation_cause(error),
     )
     .into()
 }
@@ -176,7 +176,7 @@ fn lifecycle_failure(error: Failure) -> anyhow::Error {
     let kind = match error.code {
         abi::status::UNSUPPORTED => Some(LifecycleErrorKind::Unsupported),
         abi::status::CANCELLED => Some(LifecycleErrorKind::Cancelled),
-        _ if native_failure_disposition(&error) == FailureDisposition::Retryable => {
+        _ if plugin_failure_disposition(&error) == FailureDisposition::Retryable => {
             Some(LifecycleErrorKind::Retryable)
         }
         _ => None,
@@ -190,7 +190,7 @@ fn lifecycle_failure(error: Failure) -> anyhow::Error {
 
 /// The host-side cause of a native failure. A sink's delivery classification
 /// is restored as the typed [`DeliveryFailure`] the graph acts on.
-pub(super) fn native_operation_cause(error: Failure) -> anyhow::Error {
+pub(super) fn plugin_operation_cause(error: Failure) -> anyhow::Error {
     if error.code == abi::status::PANICKED {
         ComponentPanic::new(error).into()
     } else if let Some(class) = error.delivery {
@@ -205,7 +205,7 @@ mod failure_tests {
     use super::*;
 
     #[test]
-    fn native_terminal_status_cannot_be_made_retryable_by_its_flag() {
+    fn terminal_status_cannot_be_made_retryable_by_its_flag() {
         for (code, retryable, expected) in [
             (abi::status::FAILED, true, FailureDisposition::Retryable),
             (abi::status::FAILED, false, FailureDisposition::Terminal),
@@ -332,7 +332,7 @@ impl RemoteComponent {
         code: u32,
         input: &[u8],
         transaction: Option<&abi::Transaction>,
-    ) -> anyhow::Result<NativeOperation> {
+    ) -> anyhow::Result<PluginOperation> {
         self.begin_inputs(code, input, &[], transaction)
     }
 
@@ -342,7 +342,7 @@ impl RemoteComponent {
         input: &[u8],
         contexts: &[ExecutionContext],
         transaction: Option<&abi::Transaction>,
-    ) -> anyhow::Result<NativeOperation> {
+    ) -> anyhow::Result<PluginOperation> {
         self.ensure_open(code)?;
         let operation = self.begin_contextual(
             code,
@@ -364,7 +364,7 @@ impl RemoteComponent {
         input: &[u8],
         contexts: &[ExecutionContext],
         transaction: Option<&abi::Transaction>,
-    ) -> anyhow::Result<NativeOperation> {
+    ) -> anyhow::Result<PluginOperation> {
         if self.retiring.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire) {
             return Err(operation_failure(Failure::closed()));
         }
@@ -432,7 +432,7 @@ impl RemoteComponent {
         base: abi::telemetry::Begin,
         extension: Option<abi::telemetry::Begin>,
         timing_allowed: bool,
-    ) -> anyhow::Result<NativeOperation> {
+    ) -> anyhow::Result<PluginOperation> {
         anyhow::ensure!(
             input.len() <= abi::MAX_MESSAGE_BYTES,
             "native operation input exceeds size limit"
@@ -483,7 +483,7 @@ impl RemoteComponent {
                 ))
                 .map_err(operation_failure)?;
             }
-            return Ok(NativeOperation {
+            return Ok(PluginOperation {
                 operation: unsafe { OperationFuture::new(operation) }.map_err(operation_failure)?,
                 contextual: true,
                 timing: Some(timing.clone()),
@@ -530,7 +530,7 @@ impl RemoteComponent {
                 &mut operation,
             ))
             .map_err(operation_failure)?;
-            Ok(NativeOperation {
+            Ok(PluginOperation {
                 operation: OperationFuture::new(operation).map_err(operation_failure)?,
                 contextual: requested,
                 timing: None,
@@ -574,7 +574,7 @@ impl RemoteComponent {
             let _ = operation.cancellation.cancel();
         }
     }
-    pub(super) async fn call(&self, code: u32, input: &[u8]) -> anyhow::Result<NativeReply> {
+    pub(super) async fn call(&self, code: u32, input: &[u8]) -> anyhow::Result<PluginReply> {
         self.begin(code, input, None)?
             .await
             .map_err(operation_failure)
@@ -584,7 +584,7 @@ impl RemoteComponent {
         code: u32,
         input: &[u8],
         contexts: &[ExecutionContext],
-    ) -> anyhow::Result<NativeReply> {
+    ) -> anyhow::Result<PluginReply> {
         self.begin_inputs(code, input, contexts, None)?
             .await
             .map_err(operation_failure)
@@ -656,9 +656,9 @@ impl Drop for RemoteComponent {
 
 /// A real native graph component. Role-specific calls are checked at both ends;
 /// unsupported interfaces return errors rather than falling back to legacy roles.
-pub struct NativeComponentProxy {
+pub struct PluginComponentProxy {
     pub(super) inner: Arc<RemoteComponent>,
-    telemetry_binding: Option<super::telemetry::NativeTelemetryBinding>,
+    telemetry_binding: Option<super::telemetry::PluginTelemetryBinding>,
     descriptor: ComponentDescriptor,
     /// The plugin's own declaration for this instance (its factory's pure
     /// describer), forwarded unchanged.
@@ -693,8 +693,8 @@ pub struct NativeComponentProxy {
     source_coordinator: Option<SourceCoordinator>,
     graph_control: Option<ComponentControl>,
     bootstrap_replay: std::collections::VecDeque<InputEnvelope>,
-    source_schema: Option<Arc<super::source_schema::NativeSourceSchemaReader>>,
-    output_reads: Option<super::output_reads::NativeOutputReads>,
+    source_schema: Option<Arc<super::source_schema::PluginSourceSchemaReader>>,
+    output_reads: Option<super::output_reads::PluginOutputReads>,
     state_reads: std::collections::BTreeMap<PortId, drasi_plugin_sdk::wire::StateReadMode>,
     query_descriptions: std::collections::BTreeMap<PortId, drasi_contracts::QueryDescription>,
     query_api: Option<Arc<QueryApi>>,
@@ -719,14 +719,14 @@ pub struct NativeComponentProxy {
 }
 
 pub(super) struct SourceCoordinator {
-    pub(super) coordinator: Arc<super::NativeSourceBootstrapResource>,
+    pub(super) coordinator: Arc<super::PluginSourceBootstrapResource>,
     pub(super) owned: bool,
     _registration: super::bootstrap_coordination::SourceCoordinatorRegistration,
 }
 
 impl SourceCoordinator {
     pub(super) fn new(
-        coordinator: Arc<super::NativeSourceBootstrapResource>,
+        coordinator: Arc<super::PluginSourceBootstrapResource>,
         owned: bool,
         graph: Option<drasi_lib::computation::v1::OutputCatalogue>,
     ) -> anyhow::Result<Self> {
@@ -739,7 +739,7 @@ impl SourceCoordinator {
 }
 
 struct StopState {
-    operation: Option<NativeOperation>,
+    operation: Option<PluginOperation>,
     completed: bool,
     cleanup_complete: bool,
 }
@@ -756,7 +756,7 @@ impl Default for StopState {
 
 #[derive(Default)]
 struct RetirementState {
-    operation: Option<NativeOperation>,
+    operation: Option<PluginOperation>,
     completed: bool,
 }
 
@@ -785,7 +785,7 @@ pub(super) struct BoundConsumerProgress {
 
 #[cfg(test)]
 mod consumer_position_tests {
-    use super::super::{tests::consumer_progress_fixture as fixture, NativePlugin};
+    use super::super::{tests::consumer_progress_fixture as fixture, PluginLibrary};
     use super::*;
     use drasi_contracts::MAX_SOURCE_POSITION_BYTES;
     use drasi_plugin_sdk as sdk;
@@ -794,7 +794,7 @@ mod consumer_position_tests {
     #[tokio::test(flavor = "current_thread")]
     async fn consumer_progress_input_policy_is_independent_of_pending_processing_and_component_lifetime(
     ) -> anyhow::Result<()> {
-        let linked = NativePlugin::from_definition(sdk::PluginDefinition::new(
+        let linked = PluginLibrary::from_definition(sdk::PluginDefinition::new(
             "fixture/consumer-positions",
             "1",
             fixture::factories(),
@@ -907,9 +907,9 @@ mod consumer_position_tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn consumer_progress_comparison_panic_quarantines_pending_native_processing(
+    async fn consumer_progress_comparison_panic_quarantines_pending_processing(
     ) -> anyhow::Result<()> {
-        let plugin = NativePlugin::from_definition(sdk::PluginDefinition::new(
+        let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
             "fixture/position-panic",
             "1",
             fixture::factories(),
@@ -968,7 +968,7 @@ mod consumer_position_tests {
     }
 }
 
-impl NativeComponentProxy {
+impl PluginComponentProxy {
     pub(super) fn with_timing_extension(
         self,
         extension: Option<abi::telemetry::PluginTelemetryV3>,
@@ -1096,7 +1096,7 @@ impl NativeComponentProxy {
     }
     pub(super) fn with_telemetry_binding(
         mut self,
-        binding: Option<super::telemetry::NativeTelemetryBinding>,
+        binding: Option<super::telemetry::PluginTelemetryBinding>,
     ) -> Self {
         self.telemetry_binding = binding;
         self
@@ -1104,7 +1104,7 @@ impl NativeComponentProxy {
 
     pub(super) fn with_bootstrap(
         mut self,
-        resource: Arc<super::NativeBootstrapResource>,
+        resource: Arc<super::PluginBootstrapResource>,
     ) -> anyhow::Result<Self> {
         self.bind_bootstrap_provider(resource)?;
         Ok(self)
@@ -1114,7 +1114,7 @@ impl NativeComponentProxy {
     /// provider must retain this proxy's exact local processing-progress owner.
     pub fn bind_bootstrap_provider(
         &mut self,
-        resource: Arc<super::NativeBootstrapResource>,
+        resource: Arc<super::PluginBootstrapResource>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.activated && self.bootstrap.is_none(),
@@ -1129,7 +1129,7 @@ impl NativeComponentProxy {
     // activation. Both must still validate against the actual processing owner.
     fn install_bootstrap_provider(
         &mut self,
-        resource: Arc<super::NativeBootstrapResource>,
+        resource: Arc<super::PluginBootstrapResource>,
     ) -> anyhow::Result<()> {
         let scope = self.construction_scope.as_ref().ok_or_else(|| {
             anyhow::anyhow!("bootstrap requires the actual component construction scope")
@@ -1158,7 +1158,7 @@ impl NativeComponentProxy {
     ) -> anyhow::Result<Self> {
         self.source_schema = extension
             .map(|extension| {
-                super::source_schema::NativeSourceSchemaReader::bind(
+                super::source_schema::PluginSourceSchemaReader::bind(
                     &self.inner,
                     extension,
                     self.metadata.role,
@@ -1175,7 +1175,7 @@ impl NativeComponentProxy {
         extension: Option<abi::output_reads::PluginOutputReadsV2>,
         follow: Option<abi::output_follow::PluginOutputFollowV2>,
     ) -> anyhow::Result<Self> {
-        self.output_reads = super::output_reads::NativeOutputReads::bind(
+        self.output_reads = super::output_reads::PluginOutputReads::bind(
             extension,
             follow,
             &self.inner,
@@ -1198,7 +1198,7 @@ impl NativeComponentProxy {
                 "query API requires one declared query output"
             );
             if let Some(reader) = queries.into_iter().next() {
-                self.query_api = Some(QueryApi::from_native_reader(
+                self.query_api = Some(QueryApi::from_reader(
                     self.descriptor.id().clone(),
                     reader,
                     self.processing_progress_owner(),
@@ -1371,7 +1371,7 @@ impl NativeComponentProxy {
             .query_api
             .as_ref()
             .context("native component does not expose a query read capability")?;
-        self.query_api = Some(api.with_native_result_catalog(catalog, mode, capacity)?);
+        self.query_api = Some(api.with_graph_result_catalog(catalog, mode, capacity)?);
         Ok(())
     }
 
@@ -1401,13 +1401,13 @@ impl NativeComponentProxy {
                 .bind_transport(counter.clone())?;
         }
         if let Some(config) = &construction.configuration {
-            self.query_api = Some(api.with_native_configuration(
+            self.query_api = Some(api.with_graph_configuration(
                 config.clone(),
                 construction.catalog.clone(),
                 construction.default_dispatch_capacity,
             )?);
         } else if let Some(catalog) = &construction.catalog {
-            self.query_api = Some(api.with_native_result_catalog(
+            self.query_api = Some(api.with_graph_result_catalog(
                 catalog.clone(),
                 drasi_lib::DispatchMode::Channel,
                 construction.default_dispatch_capacity,
@@ -1524,10 +1524,7 @@ impl NativeComponentProxy {
         if let Some(binding) = &self.telemetry_binding {
             binding.reset_processing_context()?;
         }
-        let _query_timer = self
-            .query_api
-            .as_ref()
-            .map(|api| api.native_operation_timer());
+        let _query_timer = self.query_api.as_ref().map(|api| api.operation_timer());
         let progress_call = self
             .processing
             .as_ref()
@@ -1570,7 +1567,7 @@ impl NativeComponentProxy {
         }
         self.pending = result.pending;
         if let Some(api) = &self.query_api {
-            api.observe_native_progress(&outputs, observation.as_ref())?;
+            api.observe_progress(&outputs, observation.as_ref())?;
             if let Some(reads) = self.output_reads.as_ref().filter(|_| observation.is_some()) {
                 reads.published();
             }
@@ -1594,7 +1591,7 @@ impl NativeComponentProxy {
         )?;
         wire::encode(&wire::Envelope::input(input, &self.codec)?)
     }
-    pub(super) fn into_transactional(self) -> anyhow::Result<NativeTransactionalProxy> {
+    pub(super) fn into_transactional(self) -> anyhow::Result<PluginTransactionalProxy> {
         anyhow::ensure!(
             self.bindings.input_progress.is_none(),
             "graph-owned volatile input progress cannot be used inside a transaction"
@@ -1622,7 +1619,7 @@ impl NativeComponentProxy {
         };
         let input = schema(PortDirection::Input)?;
         let output = schema(PortDirection::Output)?;
-        Ok(NativeTransactionalProxy {
+        Ok(PluginTransactionalProxy {
             component: self,
             input,
             output,
@@ -1659,7 +1656,7 @@ impl ControlHandler for BootstrapControl {
     }
 }
 
-impl NativeComponentProxy {
+impl PluginComponentProxy {
     /// Bind graph bootstrap: a transformer with connected bootstrap inputs
     /// reads its snapshot from them. A query's bootstrap resource is its
     /// component-wide seed and replaces them; without either it keeps a
@@ -1698,13 +1695,13 @@ impl NativeComponentProxy {
             }
             _ => return Ok(()),
         };
-        self.install_bootstrap_provider(Arc::new(super::NativeBootstrapResource(provider)))?;
+        self.install_bootstrap_provider(Arc::new(super::PluginBootstrapResource(provider)))?;
         self.graph_bootstrap_bound = true;
         Ok(())
     }
 }
 
-impl Drop for NativeComponentProxy {
+impl Drop for PluginComponentProxy {
     fn drop(&mut self) {
         if let Some(schema) = self.source_schema.take() {
             schema.retire();
@@ -1721,7 +1718,7 @@ impl Drop for NativeComponentProxy {
 }
 
 #[async_trait]
-impl ComputationComponent for NativeComponentProxy {
+impl ComputationComponent for PluginComponentProxy {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
         self.description.clone()
     }
@@ -1862,7 +1859,7 @@ impl ComputationComponent for NativeComponentProxy {
         }
     }
     fn worker_failures(&self) -> Option<Arc<dyn WorkerFailures>> {
-        Some(Arc::new(NativeWorkerFailures(self.inner.clone())))
+        Some(Arc::new(PluginWorkerFailures(self.inner.clone())))
     }
     fn control_handler(&self) -> Option<Arc<dyn ControlHandler>> {
         let native = self
@@ -2097,7 +2094,7 @@ impl ComputationComponent for NativeComponentProxy {
                 }
             }
             if let Some(api) = &self.query_api {
-                api.initialize_native_progress().await?;
+                api.initialize_progress().await?;
             }
             Ok::<(), anyhow::Error>(())
         }
@@ -2350,7 +2347,7 @@ impl ComputationComponent for NativeComponentProxy {
     }
 }
 
-impl NativeComponentProxy {
+impl PluginComponentProxy {
     /// Retain an accepted DISPOSE across caller cancellation; a retry polls it.
     async fn run_dispose(&mut self, request: &LifecycleRequest) -> anyhow::Result<()> {
         let state = self.disposal.get_mut();
@@ -2396,7 +2393,7 @@ impl NativeComponentProxy {
     }
 }
 #[async_trait]
-impl EnvelopeSource for NativeComponentProxy {
+impl EnvelopeSource for PluginComponentProxy {
     fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
         self.bindings
             .progress
@@ -2443,7 +2440,7 @@ impl EnvelopeSource for NativeComponentProxy {
     }
 }
 #[async_trait]
-impl Transformer for NativeComponentProxy {
+impl Transformer for PluginComponentProxy {
     fn processing_context(&self) -> Option<ExecutionContext> {
         self.telemetry_binding
             .as_ref()
@@ -2560,7 +2557,7 @@ impl Transformer for NativeComponentProxy {
         self.metadata
             .capabilities
             .wakeups
-            .then(|| Arc::new(NativeWakeup(self.inner.clone())) as Arc<dyn WakeupSource>)
+            .then(|| Arc::new(PluginWakeup(self.inner.clone())) as Arc<dyn WakeupSource>)
     }
     async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
         if !self.pending && self.bootstrap_replay.is_empty() {
@@ -2583,7 +2580,7 @@ impl Transformer for NativeComponentProxy {
     }
 }
 #[async_trait]
-impl EnvelopeSink for NativeComponentProxy {
+impl EnvelopeSink for PluginComponentProxy {
     fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
         let Some(extension) = &self.batching else {
             return Ok(None);
@@ -2675,7 +2672,7 @@ fn delivery_cause(error: anyhow::Error) -> anyhow::Error {
     }
 }
 #[async_trait]
-impl SnapshotConsumer for NativeComponentProxy {
+impl SnapshotConsumer for PluginComponentProxy {
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.metadata
@@ -2695,16 +2692,16 @@ impl SnapshotConsumer for NativeComponentProxy {
     }
 }
 #[async_trait]
-impl ComputationService for NativeComponentProxy {
+impl ComputationService for PluginComponentProxy {
     async fn run(&mut self) -> anyhow::Result<()> {
         self.inner.unit(abi::operation::RUN, &[]).await
     }
 }
 /// Waits on the plugin's independent WORKER_FAILURE operation while the graph
 /// processes the component.
-pub(super) struct NativeWorkerFailures(pub(super) Arc<RemoteComponent>);
+pub(super) struct PluginWorkerFailures(pub(super) Arc<RemoteComponent>);
 #[async_trait]
-impl WorkerFailures for NativeWorkerFailures {
+impl WorkerFailures for PluginWorkerFailures {
     async fn wait(&self) -> anyhow::Error {
         match self.0.unit(abi::operation::WORKER_FAILURE, &[]).await {
             Err(error) if !no_worker_failure(&error) => error,
@@ -2725,9 +2722,9 @@ fn no_worker_failure(error: &anyhow::Error) -> bool {
             )
         })
 }
-struct NativeWakeup(Arc<RemoteComponent>);
+struct PluginWakeup(Arc<RemoteComponent>);
 #[async_trait]
-impl WakeupSource for NativeWakeup {
+impl WakeupSource for PluginWakeup {
     async fn wait(&self) -> anyhow::Result<()> {
         self.0.unit(abi::operation::WAKE_WAIT, &[]).await
     }
@@ -2736,13 +2733,13 @@ impl WakeupSource for NativeWakeup {
     }
 }
 
-pub(super) struct NativeTransactionalProxy {
-    component: NativeComponentProxy,
+pub(super) struct PluginTransactionalProxy {
+    component: PluginComponentProxy,
     input: Arc<Schema>,
     output: Arc<Schema>,
 }
 #[async_trait]
-impl ComputationComponent for NativeTransactionalProxy {
+impl ComputationComponent for PluginTransactionalProxy {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
         self.component.description()
     }
@@ -2784,7 +2781,7 @@ impl ComputationComponent for NativeTransactionalProxy {
     }
 }
 #[async_trait]
-impl Transformer for NativeTransactionalProxy {
+impl Transformer for PluginTransactionalProxy {
     fn processing_context(&self) -> Option<ExecutionContext> {
         self.component.processing_context()
     }
@@ -2801,7 +2798,7 @@ impl Transformer for NativeTransactionalProxy {
     }
 }
 #[async_trait]
-impl TransactionalTransformer for NativeTransactionalProxy {
+impl TransactionalTransformer for PluginTransactionalProxy {
     fn transaction_input_schema(&self) -> Arc<Schema> {
         self.input.clone()
     }

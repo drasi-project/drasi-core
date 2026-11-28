@@ -89,7 +89,7 @@ impl Child {
         graph: &Graph,
         indexes: Arc<dyn ComputationIndexProvider>,
         input: BootstrapInput,
-        factory: Arc<NativeFactory>,
+        factory: Arc<PluginComponentFactory>,
         configuration: serde_json::Value,
     ) -> Result<Self> {
         let scope = Scope {
@@ -116,7 +116,7 @@ impl Child {
                 progress.clone(),
                 Duration::from_secs(5),
             )?;
-            query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bootstrap)))?;
+            query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap)))?;
         }
         let handle = graph
             .core

@@ -29,12 +29,12 @@ use std::{
 mod tests;
 
 /// Actual graph-owned progress owners retained by a source coordinator.
-pub enum NativeSourceBootstrapProgress {
+pub enum PluginSourceBootstrapProgress {
     Single(Arc<QuerySourceProgress>),
     Shared(Arc<ConsumerProgressSet>),
 }
 
-impl NativeSourceBootstrapProgress {
+impl PluginSourceBootstrapProgress {
     fn validate(&self, request: &CreateRequest) -> anyhow::Result<()> {
         let scope = request
             .scope
@@ -75,12 +75,12 @@ enum Bindings {
 }
 
 impl Bindings {
-    fn new(owners: &NativeSourceBootstrapProgress) -> anyhow::Result<Self> {
+    fn new(owners: &PluginSourceBootstrapProgress) -> anyhow::Result<Self> {
         Ok(match owners {
-            NativeSourceBootstrapProgress::Single(owner) => {
+            PluginSourceBootstrapProgress::Single(owner) => {
                 Self::Single(ProgressBinding::new(owner))
             }
-            NativeSourceBootstrapProgress::Shared(owners) => {
+            PluginSourceBootstrapProgress::Shared(owners) => {
                 let consumers = ConsumerProgressBinding::new(owners)?;
                 // This only activates a capability. It reads no snapshot and starts no I/O.
                 consumers.activate()?.complete();
@@ -145,21 +145,21 @@ struct Lifecycle {
 /// open against final retirement. A paired bootstrap provider node, connected to
 /// the source's bootstrap input, binds the coordinator of the source that relays
 /// its session; see [`Self::registered`].
-pub struct NativeSourceBootstrapResource {
+pub struct PluginSourceBootstrapResource {
     request: CreateRequest,
     protocol: BootstrapProtocol,
     raw: BootstrapCoordinatorHandle,
     _plugin: Arc<PluginOwner>,
     factory_state: usize,
-    owners: NativeSourceBootstrapProgress,
+    owners: PluginSourceBootstrapProgress,
     identity: Option<Arc<super::IdentityResource>>,
     lifecycle: Mutex<Lifecycle>,
     stop: tokio::sync::Mutex<Option<OperationFuture>>,
-    _telemetry: Option<super::telemetry::NativeTelemetryBinding>,
+    _telemetry: Option<super::telemetry::PluginTelemetryBinding>,
 }
 
-unsafe impl Send for NativeSourceBootstrapResource {}
-unsafe impl Sync for NativeSourceBootstrapResource {}
+unsafe impl Send for PluginSourceBootstrapResource {}
+unsafe impl Sync for PluginSourceBootstrapResource {}
 
 struct CoordinatorReleaseGuard {
     raw: Option<BootstrapCoordinatorHandle>,
@@ -211,15 +211,15 @@ unsafe fn coordinator_table(
     Ok(table)
 }
 
-impl NativeSourceBootstrapResource {
+impl PluginSourceBootstrapResource {
     pub(super) fn create(
         request: CreateRequest,
-        owners: NativeSourceBootstrapProgress,
+        owners: PluginSourceBootstrapProgress,
         extension: PluginBootstrapCoordinationV1,
         factory_state: *mut c_void,
         plugin: Arc<PluginOwner>,
         identity: Option<Arc<super::IdentityResource>>,
-        telemetry: Option<super::telemetry::NativeTelemetryBinding>,
+        telemetry: Option<super::telemetry::PluginTelemetryBinding>,
     ) -> anyhow::Result<Arc<Self>> {
         owners.validate(&request)?;
         let bindings = Bindings::new(&owners)?;
@@ -337,9 +337,9 @@ impl NativeSourceBootstrapResource {
         self.validate_source_request(request)?;
         anyhow::ensure!(
             match (&self.owners, single, shared) {
-                (NativeSourceBootstrapProgress::Single(actual), Some(owner), None) =>
+                (PluginSourceBootstrapProgress::Single(actual), Some(owner), None) =>
                     Arc::ptr_eq(actual, owner),
-                (NativeSourceBootstrapProgress::Shared(actual), None, Some(owner)) =>
+                (PluginSourceBootstrapProgress::Shared(actual), None, Some(owner)) =>
                     Arc::ptr_eq(actual, owner),
                 _ => false,
             },
@@ -396,7 +396,7 @@ impl NativeSourceBootstrapResource {
 }
 
 #[async_trait]
-impl ResourceCleanup for NativeSourceBootstrapResource {
+impl ResourceCleanup for PluginSourceBootstrapResource {
     async fn shutdown(&self) -> anyhow::Result<()> {
         {
             let mut lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
@@ -444,14 +444,14 @@ impl ResourceCleanup for NativeSourceBootstrapResource {
     }
 }
 
-impl Drop for NativeSourceBootstrapResource {
+impl Drop for PluginSourceBootstrapResource {
     fn drop(&mut self) {
         unsafe { (*self.raw.vtable).release.expect("validated")(self.raw.state) };
     }
 }
 
 struct QueryBinding {
-    coordinator: Arc<NativeSourceBootstrapResource>,
+    coordinator: Arc<PluginSourceBootstrapResource>,
     open: Vec<u8>,
     metadata: Vec<u8>,
     revoked: AtomicBool,
@@ -543,7 +543,7 @@ type DirectoryKey = (String, String, ComponentId);
 /// same graph.
 struct DirectoryEntry {
     graph: Option<OutputCatalogue>,
-    coordinator: Weak<NativeSourceBootstrapResource>,
+    coordinator: Weak<PluginSourceBootstrapResource>,
 }
 
 impl DirectoryEntry {
@@ -570,7 +570,7 @@ fn directory() -> &'static Mutex<BTreeMap<DirectoryKey, Vec<DirectoryEntry>>> {
 /// Removes a source's coordinator from the directory when the source is dropped.
 pub(super) struct SourceCoordinatorRegistration {
     key: DirectoryKey,
-    coordinator: Weak<NativeSourceBootstrapResource>,
+    coordinator: Weak<PluginSourceBootstrapResource>,
 }
 
 impl Drop for SourceCoordinatorRegistration {
@@ -589,7 +589,7 @@ impl Drop for SourceCoordinatorRegistration {
     }
 }
 
-impl NativeSourceBootstrapResource {
+impl PluginSourceBootstrapResource {
     /// Publishes this coordinator as its source's coordinator in `graph`. A
     /// replacement source instance in the same graph supersedes its
     /// predecessor's entry.
@@ -648,10 +648,10 @@ impl NativeSourceBootstrapResource {
     /// consumers.
     pub fn owner_for(&self, consumer: &ComponentId) -> Option<Arc<QuerySourceProgress>> {
         match &self.owners {
-            NativeSourceBootstrapProgress::Single(owner) => {
+            PluginSourceBootstrapProgress::Single(owner) => {
                 (owner.component_id() == consumer).then(|| owner.clone())
             }
-            NativeSourceBootstrapProgress::Shared(owners) => owners.owners().get(consumer).cloned(),
+            PluginSourceBootstrapProgress::Shared(owners) => owners.owners().get(consumer).cloned(),
         }
     }
 }

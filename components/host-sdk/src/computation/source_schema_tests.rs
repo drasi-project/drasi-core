@@ -127,7 +127,7 @@ fn definition(reader: Arc<Reader>) -> anyhow::Result<sdk::PluginDefinition> {
 
 async fn source_schema_matrix() -> anyhow::Result<()> {
     let state = Arc::new(Reader::default());
-    let plugin = NativePlugin::from_definition(definition(state.clone())?)?;
+    let plugin = PluginLibrary::from_definition(definition(state.clone())?)?;
     let mut source = plugin.factories()[0].create_component(
         ComponentId::try_new("feaea727-66a5-5a02-b022-8c47b3173cca")?,
         json!({}),
@@ -269,14 +269,14 @@ unsafe extern "C" fn invalid_extension() -> *const abi::source_schema::PluginSou
 
 #[test]
 fn source_schema_extension_is_optional_and_validated() -> anyhow::Result<()> {
-    let old = unsafe { NativePlugin::from_entry_points(metadata, entry)? };
+    let old = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
     let source = old.factories()[0].create_component(
         ComponentId::try_new("feaea727-66a5-5a02-b022-8c47b3173cca")?,
         json!({}),
     )?;
     assert!(source.source_schema_reader().is_none());
     assert!(unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             metadata,
             entry,
             crate::computation::EntryPoints {

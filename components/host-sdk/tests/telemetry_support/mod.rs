@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 use anyhow::{Context, Result};
-use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::{computation::v1::*, observability::*};
 use drasi_plugin_sdk::{abi, transport, wire};
 use std::{sync::Arc, time::Duration};
@@ -19,7 +19,7 @@ pub use metrics::RecordingMetrics;
 
 pub const PROBE_ID: &str = "45b5d856-324e-4d9d-9e97-28db6168f7cf";
 
-pub fn load() -> Result<Arc<NativePlugin>> {
+pub fn load() -> Result<Arc<PluginLibrary>> {
     let path = fixture("telemetry_fixture");
     anyhow::ensure!(
         path.is_file(),
@@ -74,10 +74,10 @@ pub fn binding(
 }
 
 pub fn create(
-    plugin: &NativePlugin,
+    plugin: &PluginLibrary,
     binding: &PluginTelemetry,
     absolute: u64,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     ExecutionScope::new(Default::default())
         .with_component(binding.config().scope.clone(), binding.config().generation)
         .with_plugin_telemetry(Some(binding.clone()))
@@ -89,7 +89,7 @@ pub fn create(
         })
 }
 
-pub async fn run(component: &mut NativeComponentProxy, parent: ExecutionContext) -> Result<()> {
+pub async fn run(component: &mut PluginComponentProxy, parent: ExecutionContext) -> Result<()> {
     ExecutionScope::new(parent).scope(component.run()).await
 }
 

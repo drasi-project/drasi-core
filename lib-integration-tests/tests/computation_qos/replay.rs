@@ -226,7 +226,7 @@ async fn output_replay_survives_real_process_exit_at_commit() -> Result<()> {
     Ok(())
 }
 
-type Query = drasi_host_sdk::computation::NativeComponentProxy;
+type Query = drasi_host_sdk::computation::PluginComponentProxy;
 
 async fn query(path: &Path) -> Result<Query> {
     let mut query = unstarted_query(path, QueryOptions::default()).await?;
@@ -238,7 +238,7 @@ async fn query(path: &Path) -> Result<Query> {
 /// A persistent query from the continuous query plugin.
 async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
     let provider = lib_integration_tests::rocksdb_indexes(path);
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
@@ -550,7 +550,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
         )
         .await?;
         producer.bind_bootstrap_provider(Arc::new(
-            drasi_host_sdk::computation::NativeBootstrapResource(Arc::new(BindingBootstrap(
+            drasi_host_sdk::computation::PluginBootstrapResource(Arc::new(BindingBootstrap(
                 calls.clone(),
             ))),
         ))?;

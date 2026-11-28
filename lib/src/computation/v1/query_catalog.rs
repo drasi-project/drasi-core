@@ -1044,12 +1044,12 @@ mod tests {
             entered: tokio::sync::Notify::new(),
             release: tokio::sync::Notify::new(),
         });
-        let api = QueryApi::from_native_reader(
+        let api = QueryApi::from_reader(
             crate::test_helpers::component_id(46),
             provider.clone(),
             None,
         )?
-        .with_native_result_catalog(catalog.clone(), crate::DispatchMode::Channel, 1)?;
+        .with_graph_result_catalog(catalog.clone(), crate::DispatchMode::Channel, 1)?;
         Ok((query, catalog, api, provider))
     }
 

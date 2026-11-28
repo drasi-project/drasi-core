@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_contracts::GraphChangeBatch;
-use drasi_host_sdk::computation::{NativeOutputSnapshotsResource, OutputSelector};
+use drasi_host_sdk::computation::{OutputSelector, PluginOutputSnapshotsResource};
 use drasi_reaction_sse::SSE_SINK;
 use std::collections::BTreeMap;
 
@@ -17,7 +17,7 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
         "corsAllowedOrigins": ["*"],
     });
     let mut sink = if statically_linked {
-        let plugin = NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?;
         network_component(
             &plugin.factories()[0],
             ComponentId::try_new(NETWORK_SINK_ID)?,
@@ -153,7 +153,7 @@ async fn native_sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup(
         });
         let mut sink = if linked {
             network_component(
-                &NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?.factories()[0],
+                &PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?.factories()[0],
                 ComponentId::try_new(NETWORK_SINK_ID)?,
                 config,
             )?
@@ -226,7 +226,7 @@ fn native_sse_output_snapshot_policy_rejects_invalid_limits_and_duplicates() -> 
         output(RESULT_QUERY_ID, Some("out"))?,
         output(RESULT_QUERY_ID, Some("errors"))?,
     ];
-    assert!(NativeOutputSnapshotsResource::new(second_port, Duration::from_secs(1), 1).is_ok());
+    assert!(PluginOutputSnapshotsResource::new(second_port, Duration::from_secs(1), 1).is_ok());
     for (outputs, timeout, readers) in [
         (vec![], Duration::from_secs(1), 1),
         (
@@ -249,7 +249,7 @@ fn native_sse_output_snapshot_policy_rejects_invalid_limits_and_duplicates() -> 
             1025,
         ),
     ] {
-        assert!(NativeOutputSnapshotsResource::new(outputs, timeout, readers).is_err());
+        assert!(PluginOutputSnapshotsResource::new(outputs, timeout, readers).is_err());
     }
     Ok(())
 }
@@ -304,12 +304,12 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         let source_port = free_port()?;
         let sse_port = free_port()?;
         let source_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_source_http::plugin()?)?
+            PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {
             plugin(HTTP_SOURCE)?
         };
         let sse_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?
+            PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
             plugin(SSE_SINK)?
         };
@@ -324,7 +324,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                 let catalog_id = ResourceId::try_new("catalog")?;
                 let snapshots_id = ResourceId::try_new("snapshots")?;
                 let catalog = QueryResultsCatalog::new(graph_id.clone())?;
-                let snapshots = Arc::new(NativeOutputSnapshotsResource::new(
+                let snapshots = Arc::new(PluginOutputSnapshotsResource::new(
                     [OutputSelector::new(
                         query_id.clone(),
                         Some(PortId::try_new("out")?),
@@ -689,12 +689,12 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         let (facilities_port, rooms_port, ui_port, mirror_port) =
             (free_port()?, free_port()?, free_port()?, free_port()?);
         let source_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_source_http::plugin()?)?
+            PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {
             plugin(HTTP_SOURCE)?
         };
         let sink_plugin = if statically_linked {
-            NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?
+            PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
             plugin(SSE_SINK)?
         };

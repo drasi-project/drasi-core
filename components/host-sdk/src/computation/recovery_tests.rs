@@ -42,7 +42,7 @@ fn limits() -> SourceTransactionLimits {
         max_duration_ms: NonZeroU64::new(5000).unwrap(),
     }
 }
-fn request(factory: &NativeFactory, configuration: serde_json::Value) -> CreateRequest {
+fn request(factory: &PluginComponentFactory, configuration: serde_json::Value) -> CreateRequest {
     CreateRequest {
         inputs: Vec::new(),
         activation_credentials_bound: false,
@@ -69,7 +69,7 @@ fn named_id(value: &str) -> ComponentId {
 }
 
 /// The test-only recovery fixture library (`tests/fixtures/native_recovery.rs`).
-pub(crate) fn recovery_fixture() -> Result<Arc<super::super::NativePlugin>> {
+pub(crate) fn recovery_fixture() -> Result<Arc<super::super::PluginLibrary>> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -83,7 +83,7 @@ pub(crate) fn recovery_fixture() -> Result<Arc<super::super::NativePlugin>> {
             Some(path) => workspace.join(path),
             None => workspace.join("target"),
         };
-        let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+        let directory = std::env::var_os("DRASI_PLUGIN_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| target.join("debug/plugins"));
         directory.join("examples").join(format!(
@@ -102,13 +102,13 @@ pub(crate) fn recovery_fixture() -> Result<Arc<super::super::NativePlugin>> {
 const REST_TOKEN: &str = "native-recovery-rest-token";
 
 /// The separately built standard SQLite source library's replaying factory.
-fn sqlite_replay_factory() -> Result<Arc<NativeFactory>> {
+fn sqlite_replay_factory() -> Result<Arc<PluginComponentFactory>> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
         .unwrap();
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             match std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from) {
@@ -156,7 +156,7 @@ fn sqlite_configuration(path: &Path, rest_port: Option<u16>) -> serde_json::Valu
 }
 /// A plugin query on persistent indexes under `path` whose committed input
 /// owner is `progress`.
-async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<NativeComponentProxy> {
+async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
     let limits = limits();
     super::super::tests::bootstrap_node_tests::indexed_query_factory()
         .create_component_with_processing_owner(
@@ -206,7 +206,7 @@ async fn execute(port: u16, statements: &[&str]) -> Result<()> {
         .collect::<Vec<_>>();
     sql(port, serde_json::json!({ "execute": statements })).await
 }
-async fn next(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
+async fn next(source: &mut PluginComponentProxy) -> Result<OutputEnvelope> {
     tokio::time::timeout(TIMEOUT, source.next())
         .await??
         .context("SQLite source ended")
@@ -718,9 +718,9 @@ unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
 unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecoveryV1 {
     export().recovery()
 }
-fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::NativePlugin>> {
+fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrary>> {
     if !recovery_enabled {
-        return super::super::NativePlugin::from_definition(sdk::PluginDefinition::new(
+        return super::super::PluginLibrary::from_definition(sdk::PluginDefinition::new(
             "fixture/progress",
             "1",
             vec![Arc::new(ProbeFactory(false))],
@@ -728,7 +728,7 @@ fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::NativePlugin
         )?);
     }
     unsafe {
-        super::super::NativePlugin::from_entry_points_with(
+        super::super::PluginLibrary::from_entry_points_with(
             metadata,
             entry,
             super::super::loader::EntryPoints {
@@ -963,7 +963,7 @@ fn native_recovery_rejects_malformed_extension_before_plugin_entry() {
     for index in 0..5 {
         CASE.store(index, Ordering::Relaxed);
         assert!(unsafe {
-            super::super::NativePlugin::from_entry_points_with(
+            super::super::PluginLibrary::from_entry_points_with(
                 metadata,
                 must_not_enter,
                 super::super::loader::EntryPoints {

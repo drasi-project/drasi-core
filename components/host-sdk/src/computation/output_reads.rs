@@ -7,7 +7,7 @@
 //! independent of pending `next`/`transform` work. A provider keeps no reference
 //! to the component; a fence ends reads on stop, restart and release.
 
-use super::proxy::{native_operation_cause, RemoteComponent};
+use super::proxy::{plugin_operation_cause, RemoteComponent};
 mod recovery;
 mod transfer;
 use anyhow::Context as _;
@@ -184,7 +184,7 @@ pub(super) fn failure_error(failure: Failure) -> OutputReadError {
             failure.message
         )),
         ext::status::NOT_ACTIVE | abi::status::BUSY => OutputReadError::NotReady(failure.message),
-        _ => OutputReadError::Failed(native_operation_cause(failure)),
+        _ => OutputReadError::Failed(plugin_operation_cause(failure)),
     }
 }
 
@@ -237,10 +237,10 @@ impl Reader {
     }
 }
 
-struct NativeProjector(Reader, SchemaDescriptor, Option<GraphProducerIdentity>);
+struct PluginProjector(Reader, SchemaDescriptor, Option<GraphProducerIdentity>);
 
 #[async_trait::async_trait]
-impl StateProjector for NativeProjector {
+impl StateProjector for PluginProjector {
     fn cut_namespace(&self) -> Option<&GraphProducerIdentity> {
         self.2.as_ref()
     }
@@ -405,10 +405,10 @@ impl Context {
     }
 }
 
-struct NativeSnapshotProvider(Reader);
+struct PluginSnapshotProvider(Reader);
 
 #[async_trait]
-impl SnapshotProvider for NativeSnapshotProvider {
+impl SnapshotProvider for PluginSnapshotProvider {
     async fn snapshot(&self) -> Result<OutputSnapshot, OutputReadError> {
         match self.0.transfer(ext::operation::SNAPSHOT, &[], None).await? {
             transfer::Read::Snapshot(snapshot) => Ok(snapshot),
@@ -419,10 +419,10 @@ impl SnapshotProvider for NativeSnapshotProvider {
     }
 }
 
-struct NativeReplayProvider(Reader);
+struct PluginReplayProvider(Reader);
 
 #[async_trait]
-impl ReplayProvider for NativeReplayProvider {
+impl ReplayProvider for PluginReplayProvider {
     async fn committed_head(&self) -> Result<OutputCursor, OutputReadError> {
         let bytes = self.0.read(ext::operation::COMMITTED_HEAD, &[]).await?;
         self.0.head_from(&bytes)
@@ -442,14 +442,14 @@ impl ReplayProvider for NativeReplayProvider {
     }
 }
 
-struct NativeQueryProvider {
+struct PluginQueryProvider {
     reader: Reader,
     description: RwLock<drasi_contracts::QueryDescription>,
     observations: bool,
     recovery_views: bool,
 }
 
-impl NativeQueryProvider {
+impl PluginQueryProvider {
     fn current_description(&self) -> Result<drasi_contracts::QueryDescription, OutputReadError> {
         self.description
             .read()
@@ -554,7 +554,7 @@ impl NativeQueryProvider {
 }
 
 #[async_trait]
-impl drasi_contracts::QueryViewProvider for NativeQueryProvider {
+impl drasi_contracts::QueryViewProvider for PluginQueryProvider {
     fn description(&self) -> drasi_contracts::QueryDescription {
         self.description
             .read()
@@ -654,13 +654,13 @@ impl drasi_contracts::QueryViewProvider for NativeQueryProvider {
 }
 
 /// A proxy's captured providers and their retirement fence.
-pub(super) struct NativeOutputReads {
+pub(super) struct PluginOutputReads {
     fence: Arc<Fence>,
     readers: OutputReaders,
-    queries: std::collections::BTreeMap<PortId, Arc<NativeQueryProvider>>,
+    queries: std::collections::BTreeMap<PortId, Arc<PluginQueryProvider>>,
 }
 
-impl NativeOutputReads {
+impl PluginOutputReads {
     /// Open exactly the providers factory metadata declares. A declared provider
     /// the constructed component does not serve fails construction.
     #[allow(clippy::too_many_arguments)]
@@ -720,9 +720,9 @@ impl NativeOutputReads {
                     capability,
                     &mut raw,
                 ))
-                .map_err(native_operation_cause)?;
+                .map_err(plugin_operation_cause)?;
             }
-            let handle = unsafe { ReadHandle::new(raw) }.map_err(native_operation_cause)?;
+            let handle = unsafe { ReadHandle::new(raw) }.map_err(plugin_operation_cause)?;
             Ok::<_, anyhow::Error>(Reader { handle, context })
         };
         let mut readers = OutputReaders::new();
@@ -733,7 +733,7 @@ impl NativeOutputReads {
                 continue;
             }
             let reader = open(port, ext::capability::SNAPSHOT, OutputCapability::Snapshot)?;
-            readers = readers.with_snapshot(port.clone(), Arc::new(NativeSnapshotProvider(reader)));
+            readers = readers.with_snapshot(port.clone(), Arc::new(PluginSnapshotProvider(reader)));
         }
         for (port, input) in &capabilities.output_projections {
             if let Some(StateReadMode::Projected { cut_namespace }) = state_reads.get(port) {
@@ -759,17 +759,17 @@ impl NativeOutputReads {
                 readers = readers.with_projection(
                     port.clone(),
                     input.clone(),
-                    Arc::new(NativeProjector(reader, schema, cut_namespace.clone())),
+                    Arc::new(PluginProjector(reader, schema, cut_namespace.clone())),
                 );
             }
         }
         for port in &capabilities.output_replays {
             let reader = open(port, ext::capability::REPLAY, OutputCapability::Replay)?;
-            readers = readers.with_replay(port.clone(), Arc::new(NativeReplayProvider(reader)));
+            readers = readers.with_replay(port.clone(), Arc::new(PluginReplayProvider(reader)));
         }
         for port in &capabilities.output_follows {
             let extension = follow.context("native output follow was not negotiated")?;
-            let provider = super::output_follow::NativeFollowProvider::open(
+            let provider = super::output_follow::PluginFollowProvider::open(
                 extension,
                 component,
                 port,
@@ -784,7 +784,7 @@ impl NativeOutputReads {
                 .context("native query output omitted its construction description")?
                 .clone();
             let reader = open(port, ext::capability::QUERY, OutputCapability::Snapshot)?;
-            let provider = Arc::new(NativeQueryProvider {
+            let provider = Arc::new(PluginQueryProvider {
                 reader,
                 description: RwLock::new(description),
                 observations: capabilities.query_observations,
@@ -883,9 +883,9 @@ mod tests {
     use std::{borrow::Cow, collections::BTreeMap, sync::atomic::AtomicUsize};
 
     #[test]
-    fn native_update_fence_blocks_reads_until_metadata_is_refreshed() -> anyhow::Result<()> {
+    fn update_fence_blocks_reads_until_metadata_is_refreshed() -> anyhow::Result<()> {
         let fence = Arc::new(Fence::new());
-        let readers = NativeOutputReads {
+        let readers = PluginOutputReads {
             fence: fence.clone(),
             readers: OutputReaders::default(),
             queries: BTreeMap::new(),
@@ -986,9 +986,9 @@ mod tests {
         .unwrap()
     }
 
-    fn query_provider() -> NativeQueryProvider {
+    fn query_provider() -> PluginQueryProvider {
         let (reader, _) = reader(Vec::new(), OutputCapability::Snapshot);
-        NativeQueryProvider {
+        PluginQueryProvider {
             reader,
             observations: false,
             recovery_views: false,

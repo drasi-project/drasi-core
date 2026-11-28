@@ -94,7 +94,7 @@ async fn transformed_bootstrap(
         scope.clone(),
         Arc::new(drasi_core::computation::InMemoryComputationProvider),
     )?;
-    mapper.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bootstrap.clone())))?;
+    mapper.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap.clone())))?;
     assert_ne!(
         mapper.descriptor().semantic_kind(),
         Some(ComponentSemanticKind::Query)

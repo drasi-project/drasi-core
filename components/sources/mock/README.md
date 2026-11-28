@@ -12,7 +12,7 @@ cargo build -p drasi-source-mock --features dynamic-plugin
 
 Without `dynamic-plugin`, `drasi_source_mock::plugin()` registers
 the same factories statically
-(`drasi_host_sdk::computation::NativePlugin::from_definition`).
+(`drasi_host_sdk::computation::PluginLibrary::from_definition`).
 
 | `dataType.type` | Emits on its `out` port |
 |---|---|

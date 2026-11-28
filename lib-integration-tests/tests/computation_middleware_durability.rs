@@ -100,7 +100,7 @@ fn source_input(sequence: u64, update: bool, raw_metadata: bool) -> Result<Input
     })
 }
 
-type Query = drasi_host_sdk::computation::NativeComponentProxy;
+type Query = drasi_host_sdk::computation::PluginComponentProxy;
 
 async fn persistent_query(path: &std::path::Path) -> Result<Query> {
     persistent_query_named(
@@ -117,7 +117,7 @@ async fn persistent_query_named(
     id: ComponentId,
     output_stream: StreamId,
 ) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin

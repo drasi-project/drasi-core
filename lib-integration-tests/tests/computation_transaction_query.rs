@@ -32,7 +32,7 @@ fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
 }
 
-type Query = drasi_host_sdk::computation::NativeComponentProxy;
+type Query = drasi_host_sdk::computation::PluginComponentProxy;
 
 /// A started persistent query from the continuous query plugin, configured as
 /// the host configures one from its execution settings.
@@ -45,7 +45,7 @@ async fn plugin_query(
     execution: &QueryExecutionSettings,
     progress: Option<Arc<QuerySourceProgress>>,
 ) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin

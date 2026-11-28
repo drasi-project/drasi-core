@@ -91,7 +91,7 @@ impl drasi_plugin_sdk::SecretStore for MemorySecretsFactory {
 async fn host_resources(secrets: MemorySecrets) -> Result<HostManagementResources> {
     let mut registry = PluginRegistry::new();
     registry.register_computation_plugin(
-        drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_host_sdk::computation::PluginLibrary::from_definition(
             drasi_plugin_sdk::PluginDefinition::new_with_providers(
                 "reconstruction-secrets",
                 "1",

@@ -147,7 +147,7 @@ impl EnvelopeSource for ReleasedSource {
 }
 
 fn graph(
-    plugin: &[Arc<NativePlugin>],
+    plugin: &[Arc<PluginLibrary>],
     group: &Arc<SharedStorageGroup>,
     channels: &[Arc<QosChannel>; 2],
     sequence: u64,
@@ -179,7 +179,7 @@ fn graph(
 }
 
 fn graph_with_sinks(
-    plugin: &[Arc<NativePlugin>],
+    plugin: &[Arc<PluginLibrary>],
     storage: ResourceHandle,
     channels: &[Arc<QosChannel>; 2],
     input: ChangeEnvelope,
@@ -255,7 +255,7 @@ fn graph_with_sinks(
     Ok(builder.build()?)
 }
 
-pub(super) fn consumer_plugin() -> Result<Arc<NativePlugin>> {
+pub(super) fn consumer_plugin() -> Result<Arc<PluginLibrary>> {
     let path = std::env::var_os("DRASI_NATIVE_RECOVERY_PLUGIN")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -264,7 +264,7 @@ pub(super) fn consumer_plugin() -> Result<Arc<NativePlugin>> {
                 Some(path) => workspace().join(path),
                 None => workspace().join("target"),
             };
-            let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+            let directory = std::env::var_os("DRASI_PLUGIN_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| target.join("debug/plugins"));
             directory.join("examples").join(format!(

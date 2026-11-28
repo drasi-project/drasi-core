@@ -4,7 +4,7 @@
 //! A revocable RPC mailbox, not an owned/erased TransactionContext. The only
 //! transaction borrow lives in serve() and is dropped with the host step future.
 
-use super::proxy::NativeComponentProxy;
+use super::proxy::PluginComponentProxy;
 use drasi_core::models::{Element, ElementReference, ElementValue};
 use drasi_lib::computation::v1::{BinaryEnvelopeCodec, ChangeEnvelope, TransactionContext};
 use drasi_plugin_abi as abi;
@@ -205,7 +205,7 @@ unsafe extern "C" fn request(
 }
 
 pub(super) async fn run(
-    component: &NativeComponentProxy,
+    component: &PluginComponentProxy,
     input: ChangeEnvelope,
     context: &TransactionContext<'_>,
 ) -> anyhow::Result<ChangeEnvelope> {
@@ -228,7 +228,7 @@ pub(super) async fn run(
     tokio::pin!(operation);
     let result = tokio::select! {
         biased;
-        result = &mut operation => result.map_err(super::proxy::native_operation_cause),
+        result = &mut operation => result.map_err(super::proxy::plugin_operation_cause),
         result = scope.serve(&handler) => {
             result?;
             unreachable!("request service never completes successfully")

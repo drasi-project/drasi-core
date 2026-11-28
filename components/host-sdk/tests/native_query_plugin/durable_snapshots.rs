@@ -23,7 +23,7 @@ fn node(id: u64, value: serde_json::Value, time: u64) -> Element {
     }
 }
 
-fn reader(query: &NativeComponentProxy) -> Result<Arc<dyn SnapshotProvider>> {
+fn reader(query: &PluginComponentProxy) -> Result<Arc<dyn SnapshotProvider>> {
     query
         .output_readers()
         .ports()

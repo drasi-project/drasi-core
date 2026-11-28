@@ -117,7 +117,7 @@ fn snapshot_max_readers() -> usize {
 /// graph's shared port resolution when a read is opened.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeOutputSelector {
+pub struct OutputSnapshotSelector {
     pub component: ComponentId,
     #[serde(default)]
     pub port: Option<PortId>,
@@ -128,15 +128,15 @@ pub struct NativeOutputSelector {
 /// policy with the constructing graph's actual output catalogue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeOutputSnapshotsConfig {
-    pub outputs: Vec<NativeOutputSelector>,
+pub struct OutputSnapshotsConfig {
+    pub outputs: Vec<OutputSnapshotSelector>,
     #[serde(default = "snapshot_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "snapshot_max_readers")]
     pub max_readers: usize,
 }
 
-impl NativeOutputSnapshotsConfig {
+impl OutputSnapshotsConfig {
     pub fn validate(
         &self,
         specification: &ResourceSpecification,
@@ -154,8 +154,8 @@ impl NativeOutputSnapshotsConfig {
         Ok(())
     }
 
-    fn policy(&self) -> Result<crate::computation::NativeOutputSnapshotsResource> {
-        crate::computation::NativeOutputSnapshotsResource::new(
+    fn policy(&self) -> Result<crate::computation::PluginOutputSnapshotsResource> {
+        crate::computation::PluginOutputSnapshotsResource::new(
             self.outputs.iter().map(|output| {
                 crate::computation::OutputSelector::new(
                     output.component.clone(),

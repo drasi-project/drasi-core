@@ -171,7 +171,7 @@ use drasi_lib::{ComponentName, DrasiLib, Query};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // The continuous query plugin, linked statically.
-    let query_plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let query_plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     // A ComponentBatch with a source named "sensors" and its sinks, built from
@@ -1292,7 +1292,7 @@ providers and secret-store, identity and index providers are **computation
 plugins**. A plugin publishes factories with
 [`drasi-plugin-sdk`](../components/plugin-sdk/README.md);
 a host loads it as a shared library or links it statically
-(`NativePlugin::from_definition`) through the
+(`PluginLibrary::from_definition`) through the
 [Host SDK](../components/host-sdk/README.md). Plugins in this repository are in
 the [`components`](../components/PLUGINS.md) type folders,
 with guides for writing [sources](../components/sources/SOURCE-GUIDE.md),

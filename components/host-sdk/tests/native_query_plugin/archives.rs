@@ -22,7 +22,7 @@ fn archive_provider(path: &Path) -> Result<Arc<RocksDbComputationProvider>> {
     )))
 }
 
-async fn snapshot(query: &NativeComponentProxy) -> Result<BTreeMap<Box<str>, VariableValue>> {
+async fn snapshot(query: &PluginComponentProxy) -> Result<BTreeMap<Box<str>, VariableValue>> {
     let readers = query.output_readers();
     let snapshot = readers
         .ports()

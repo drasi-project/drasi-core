@@ -236,9 +236,9 @@ async fn fixture(
     implemented: bool,
     control: bool,
     reads: bool,
-) -> anyhow::Result<(NativeComponentProxy, Arc<State>)> {
+) -> anyhow::Result<(PluginComponentProxy, Arc<State>)> {
     let state = Arc::new(State::default());
-    let plugin = NativePlugin::from_definition(sdk::PluginDefinition::new(
+    let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "deprovision-test",
         "1",
         vec![Arc::new(Factory {

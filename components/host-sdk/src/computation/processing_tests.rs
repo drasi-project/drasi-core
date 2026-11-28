@@ -926,7 +926,7 @@ fn native_indexed_processing_drop_uses_its_host_runtime_outside_a_runtime() -> a
     Ok(())
 }
 
-async fn loaded_plugin_case(plugin: &NativePlugin) -> anyhow::Result<()> {
+async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let factory = plugin
         .factories()
         .iter()
@@ -1046,7 +1046,7 @@ async fn loaded_plugin_case(plugin: &NativePlugin) -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_indexed_processing_linked_plugin_uses_host_transaction() -> anyhow::Result<()> {
-    let plugin = NativePlugin::from_definition(sdk::PluginDefinition::new(
+    let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "processing-fixture",
         "1",
         vec![Arc::new(super::processing_fixture::Factory)],
@@ -1152,7 +1152,7 @@ async fn graph_case() -> anyhow::Result<()> {
             resource,
             ResourceHandle::new(
                 ResourceRole::StateStore,
-                Arc::new(NativeProcessingResource::new(provider.clone())),
+                Arc::new(PluginProcessingResource::new(provider.clone())),
             ),
         )?
         .source(

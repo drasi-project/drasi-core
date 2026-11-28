@@ -8,7 +8,7 @@ mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
-use drasi_host_sdk::computation::{self, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginLibrary};
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
@@ -182,7 +182,7 @@ fn source_configuration(settings: &Value, mode: Value) -> Value {
 /// The managed source definition: literal fields, the password as a secret
 /// reference to `source-password`.
 fn source_specification(
-    factory: &computation::NativeFactory,
+    factory: &computation::PluginComponentFactory,
     settings: &Value,
     mode: Value,
 ) -> Result<ComponentSpecification> {
@@ -217,11 +217,11 @@ fn bootstrap_configuration(settings: &Value) -> Value {
 /// `changes`) from `settings`, bound to `owner`; it requires an owner. The
 /// standalone snapshot serves `source` and its stream from the session.
 fn bootstrap_provider(
-    bootstrap: &computation::NativeBootstrapFactory,
+    bootstrap: &computation::PluginBootstrapFactory,
     query: ComponentId,
     configuration: Value,
     owner: Option<Arc<QuerySourceProgress>>,
-) -> Result<Arc<computation::NativeBootstrapProxy>> {
+) -> Result<Arc<computation::PluginBootstrapProxy>> {
     if !bootstrap.requires_source_bootstrap() {
         return bootstrap.create_provider(
             query,
@@ -245,7 +245,7 @@ fn bootstrap_provider(
         }
         _ => (drasi_source_mysql::MYSQL_SHARED_CHANGES, true),
     };
-    let plugin = computation::NativePlugin::from_definition(drasi_source_mysql::plugin()?)?;
+    let plugin = computation::PluginLibrary::from_definition(drasi_source_mysql::plugin()?)?;
     let factory = plugin
         .factories()
         .iter()
@@ -256,13 +256,13 @@ fn bootstrap_provider(
         mode["persistent"] = json!(owner.snapshot().persistent);
     }
     let progress = if shared {
-        computation::NativeSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
+        computation::PluginSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
             ComponentBatch::GRAPH_ID,
             id("source"),
             [owner.clone()],
         )?))
     } else {
-        computation::NativeSourceBootstrapProgress::Single(owner.clone())
+        computation::PluginSourceBootstrapProgress::Single(owner.clone())
     };
     let coordinator = factory.create_source_bootstrap(
         id("source"),
@@ -289,7 +289,7 @@ fn source_key() -> SourceProgressKey {
     SourceProgressKey::Source(id("source"))
 }
 
-fn libraries(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
+fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     if !dynamic {
         return [
             drasi_source_mysql::plugin()?,
@@ -297,10 +297,10 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
             drasi_reaction_storedproc_mysql::plugin()?,
         ]
         .into_iter()
-        .map(NativePlugin::from_definition)
+        .map(PluginLibrary::from_definition)
         .collect();
     }
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe()?
             .parent()
@@ -385,12 +385,12 @@ fn rows(results: &QueryRows) -> Result<Vec<Value>> {
 
 /// The statically linked continuous query plugin, defined once so that every
 /// declaration of a test uses the same actual factories.
-fn query_plugin() -> Result<Arc<NativePlugin>> {
-    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+fn query_plugin() -> Result<Arc<PluginLibrary>> {
+    static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -410,7 +410,7 @@ fn plugin_query(
     owner: Option<Arc<QuerySourceProgress>>,
     transactions: Option<SourceTransactionLimits>,
     bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
-) -> Result<(computation::NativeComponentProxy, QueryRows)> {
+) -> Result<(computation::PluginComponentProxy, QueryRows)> {
     let mut configuration = json!({
         "query": definition.query,
         "stream": definition.output_stream,
@@ -437,7 +437,7 @@ fn plugin_query(
             owner,
         )?;
     if let Some(provider) = bootstrap {
-        query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(provider)))?;
+        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(provider)))?;
     }
     let reader = query
         .output_readers()
@@ -799,7 +799,7 @@ fn output_stream(label: &str) -> StreamId {
 fn query_branch(
     builder: ComponentBatchBuilder,
     label: &str,
-    query: computation::NativeComponentProxy,
+    query: computation::PluginComponentProxy,
     sender: mpsc::Sender<ChangeEnvelope>,
     input: Box<dyn PipeProvider>,
 ) -> Result<ComponentBatchBuilder> {
@@ -864,7 +864,7 @@ struct TrackedGraph {
 
 async fn tracked_graph(
     database: &Database,
-    native: &[Arc<NativePlugin>],
+    native: &[Arc<PluginLibrary>],
     path: &Path,
     mode: TrackedMode,
     gate: Arc<Semaphore>,

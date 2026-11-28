@@ -12,12 +12,12 @@ use drasi_lib::{computation::v1::*, management::ManagementResourceResolver};
 use serde::{Deserialize, Serialize};
 
 mod durability;
-mod native;
+mod plugin_services;
 mod providers;
 mod references;
 mod time_merge;
 pub use durability::SourceDurability;
-pub use native::{ConsumerProgressConfig, NativeOutputSelector, NativeOutputSnapshotsConfig};
+pub use plugin_services::{ConsumerProgressConfig, OutputSnapshotSelector, OutputSnapshotsConfig};
 use providers::{InstanceResource, ProviderInstance};
 pub use providers::{ProviderReference, ProviderSelector, ENVIRONMENT_RESOLVER};
 pub use references::ConfigurationReferences;
@@ -79,8 +79,8 @@ enum Recipe {
     },
     SharedQos(SharedQosConfig),
     SourceTimeMergeStorage(SourceTimeMergeStorageConfig),
-    PluginConsumer(NativeConsumerConfig),
-    HostOutputSnapshots(NativeOutputSnapshotsConfig),
+    ConsumerDelivery(ConsumerDeliveryConfig),
+    OutputSnapshots(OutputSnapshotsConfig),
     ConsumerProgress(ConsumerProgressConfig),
     Middleware,
     QueryMiddleware,
@@ -233,12 +233,12 @@ pub struct HostManagementResources {
 /// Durable consumer settings; the actual provider is a declared graph dependency.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NativeConsumerConfig {
+pub struct ConsumerDeliveryConfig {
     pub failure_scope: drasi_core::interface::FailureMode,
     pub max_streams: NonZeroUsize,
     pub receipts_per_stream: NonZeroUsize,
 }
-impl NativeConsumerConfig {
+impl ConsumerDeliveryConfig {
     pub fn options(&self) -> DeliveryOptions {
         DeliveryOptions {
             scope: RecoveryScope::Failure(self.failure_scope),
@@ -279,15 +279,15 @@ impl NativeConsumerConfig {
         );
         Ok(ResourceHandle::new(
             ResourceRole::IndexBackend,
-            Arc::new(crate::computation::NativeConsumerResource {
-                provider: native::consumer_provider(instance, graph, provider),
+            Arc::new(crate::computation::PluginConsumerResource {
+                provider: plugin_services::consumer_provider(instance, graph, provider),
                 options: self.options(),
             }),
         ))
     }
 }
 
-impl NativeConsumerConfig {
+impl ConsumerDeliveryConfig {
     pub fn validate_dependencies(
         &self,
         specification: &ResourceSpecification,
@@ -660,10 +660,10 @@ impl ManagementResourceResolver for HostManagementResources {
                 .cloned()
                 .unwrap_or_default();
             match serde_json::from_value(configuration.clone())? {
-                Recipe::PluginConsumer(config) => {
+                Recipe::ConsumerDelivery(config) => {
                     config.validate_dependencies(resource, &dependencies)?
                 }
-                Recipe::HostOutputSnapshots(config) => config.validate(resource, &dependencies)?,
+                Recipe::OutputSnapshots(config) => config.validate(resource, &dependencies)?,
                 Recipe::ConsumerProgress(config) => config.validate(resource, &dependencies)?,
                 Recipe::SourceProgress { indexes, .. } => {
                     validate_source_progress(resource, &indexes, &dependencies)?
@@ -732,7 +732,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .map_or(true, |entry| !entry.metadata().volatile),
                 Recipe::SharedStorage { .. }
                 | Recipe::SharedQos(_)
-                | Recipe::PluginConsumer(_)
+                | Recipe::ConsumerDelivery(_)
                 | Recipe::SourceTimeMergeStorage(_) => true,
                 Recipe::Qos {
                     provider, recovery, ..
@@ -778,13 +778,13 @@ impl ManagementResourceResolver for HostManagementResources {
                 .resolve(specification, dependencies, &self.factories)
                 .await;
         }
-        if let Recipe::PluginConsumer(config) = recipe {
+        if let Recipe::ConsumerDelivery(config) = recipe {
             return config.resolve(instance, graph, specification, dependencies);
         }
         if let Recipe::SourceTimeMergeStorage(config) = recipe {
             return config.resolve(instance, graph, specification, dependencies);
         }
-        if let Recipe::HostOutputSnapshots(config) = recipe {
+        if let Recipe::OutputSnapshots(config) = recipe {
             return config.resolve(specification, dependencies);
         }
         if let Recipe::ConsumerProgress(config) = recipe {
@@ -922,11 +922,13 @@ impl ManagementResourceResolver for HostManagementResources {
                 SharedStorageGroup::new(graph, component, indexes)?.resource()
             }
             Recipe::SharedQos(_) => unreachable!("shared QoS resolved with dependencies"),
-            Recipe::PluginConsumer(_) => unreachable!("native consumer resolved with dependencies"),
+            Recipe::ConsumerDelivery(_) => {
+                unreachable!("native consumer resolved with dependencies")
+            }
             Recipe::SourceTimeMergeStorage(_) => {
                 unreachable!("time merge storage resolved with dependencies")
             }
-            Recipe::HostOutputSnapshots(_) => {
+            Recipe::OutputSnapshots(_) => {
                 unreachable!("native output snapshots resolved separately")
             }
             Recipe::ConsumerProgress(_) => {

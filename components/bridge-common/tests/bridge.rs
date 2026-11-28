@@ -32,7 +32,7 @@ use drasi_index_rocksdb::{
 use drasi_lib::computation::v1::*;
 
 use drasi_bridge_common::*;
-use drasi_host_sdk::computation::{NativeFactory, NativePlugin};
+use drasi_host_sdk::computation::{PluginComponentFactory, PluginLibrary};
 
 /// The bridge failure inside a sink or lifecycle error, which also carries the
 /// graph's delivery-failure or lifecycle classification.
@@ -65,10 +65,10 @@ enum Link {
 impl Link {
     const ALL: [Link; 2] = [Link::Static, Link::Loaded];
 
-    fn plugin(self, role: ComponentRole) -> Result<Arc<NativePlugin>> {
+    fn plugin(self, role: ComponentRole) -> Result<Arc<PluginLibrary>> {
         let source = role == ComponentRole::Source;
         match self {
-            Link::Static => NativePlugin::from_definition(if source {
+            Link::Static => PluginLibrary::from_definition(if source {
                 drasi_source_bridge::plugin()?
             } else {
                 drasi_reaction_bridge::plugin()?
@@ -80,7 +80,7 @@ impl Link {
                     drasi_reaction_bridge::PLUGIN_ID
                 };
                 static LOADED: std::sync::OnceLock<
-                    std::sync::Mutex<BTreeMap<&'static str, Arc<NativePlugin>>>,
+                    std::sync::Mutex<BTreeMap<&'static str, Arc<PluginLibrary>>>,
                 > = std::sync::OnceLock::new();
                 let mut loaded = LOADED
                     .get_or_init(Default::default)
@@ -107,7 +107,7 @@ impl Link {
         }
     }
 
-    fn factory(self, role: ComponentRole) -> Result<Arc<NativeFactory>> {
+    fn factory(self, role: ComponentRole) -> Result<Arc<PluginComponentFactory>> {
         let plugin = self.plugin(role)?;
         let factory = plugin.factories()[0].clone();
         let expected = if role == ComponentRole::Source {
@@ -140,7 +140,7 @@ impl Link {
     }
 }
 
-/// Honours `CARGO_TARGET_DIR` and `DRASI_NATIVE_PLUGIN_DIR` as
+/// Honours `CARGO_TARGET_DIR` and `DRASI_PLUGIN_DIR` as
 /// `build-test-plugins` does.
 fn library_directory() -> PathBuf {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -156,7 +156,7 @@ fn library_directory() -> PathBuf {
     } else {
         workspace.join(target)
     };
-    std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"))
 }

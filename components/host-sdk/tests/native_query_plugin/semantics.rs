@@ -12,7 +12,7 @@ async fn semantics() -> Result<()> {
         let plugin = if loaded {
             computation::load(library())?
         } else {
-            computation::NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
+            computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         };
         let factory = plugin
             .factories()

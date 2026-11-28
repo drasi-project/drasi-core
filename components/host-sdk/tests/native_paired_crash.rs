@@ -83,8 +83,8 @@ use drasi_core::{
     models::{Element, ElementReference},
 };
 use drasi_host_sdk::computation::{
-    self, NativeBootstrapFactory, NativeBootstrapNodeFactory, NativePlugin,
-    NativeSourceBootstrapResource,
+    self, PluginBootstrapFactory, PluginBootstrapNodeFactory, PluginLibrary,
+    PluginSourceBootstrapResource,
 };
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
@@ -570,11 +570,11 @@ impl ResourceCleanup for FaultProvider {
 
 /// The provider node for the paired bootstrap factory, connected to the
 /// source's bootstrap input. Each session resolves the coordinator the source
-/// owns, exactly as `NativeBootstrapNodeFactory` does; the child wraps the
+/// owns, exactly as `PluginBootstrapNodeFactory` does; the child wraps the
 /// provider with its exit points.
 struct ProviderNode {
-    node: NativeBootstrapNodeFactory,
-    bootstrap: Arc<NativeBootstrapFactory>,
+    node: PluginBootstrapNodeFactory,
+    bootstrap: Arc<PluginBootstrapFactory>,
     faults: Option<Arc<Faults>>,
 }
 
@@ -617,7 +617,7 @@ impl ComponentFactory for ProviderNode {
         let running = context.output_catalogue().clone();
         let sessions: BootstrapProviderFactory = Arc::new(move |request| {
             let origin = request.origin().clone();
-            let source = NativeSourceBootstrapResource::registered(
+            let source = PluginSourceBootstrapResource::registered(
                 &scope.instance_id,
                 &scope.graph_id,
                 &request.consumer,
@@ -1048,8 +1048,8 @@ fn replay(base: &BTreeMap<i64, String>, envelopes: &[Delivered]) -> Result<BTree
 // The graph
 // ---------------------------------------------------------------------------
 
-fn load(name: &str) -> Result<Arc<NativePlugin>> {
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+fn load(name: &str) -> Result<Arc<PluginLibrary>> {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe()?
             .parent()
@@ -1245,7 +1245,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     source.dependencies = BTreeMap::from([("source_progress".into(), vec![resource("progress")])]);
 
     let provider = Arc::new(ProviderNode {
-        node: NativeBootstrapNodeFactory::new(bootstrap.clone()),
+        node: PluginBootstrapNodeFactory::new(bootstrap.clone()),
         bootstrap,
         faults: faults.clone(),
     });
@@ -1386,7 +1386,7 @@ fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
     if let Some(factory) = FACTORY.get() {
         return Ok(factory.clone());
     }
-    let factory = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?
     .query_factory()?;

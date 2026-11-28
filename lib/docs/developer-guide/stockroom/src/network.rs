@@ -16,7 +16,7 @@ fn load_factory(
     directory: &Path,
     package: &str,
     implementation: &str,
-) -> anyhow::Result<Arc<drasi_host_sdk::computation::NativeFactory>> {
+) -> anyhow::Result<Arc<drasi_host_sdk::computation::PluginComponentFactory>> {
     let path = library(directory, package);
     let plugin = drasi_host_sdk::computation::load(&path)
         .with_context(|| format!("load trusted native library {}", path.display()))?;

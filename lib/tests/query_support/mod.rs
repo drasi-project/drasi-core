@@ -9,7 +9,7 @@
 use std::sync::{Arc, OnceLock};
 
 use drasi_core::computation::ComputationIndexProvider;
-use drasi_host_sdk::computation::NativePlugin;
+use drasi_host_sdk::computation::PluginLibrary;
 use drasi_lib::computation::v1::{
     ComponentFactory, ComponentName, ComponentSpecification, ComputationGraphBuilder,
     ContinuousQueryDefinition, FactoryRegistry, GraphResult, ImplementationIdentity,
@@ -17,10 +17,10 @@ use drasi_lib::computation::v1::{
     ResourceSpecification,
 };
 
-fn plugin() -> &'static Arc<NativePlugin> {
-    static PLUGIN: OnceLock<Arc<NativePlugin>> = OnceLock::new();
+fn plugin() -> &'static Arc<PluginLibrary> {
+    static PLUGIN: OnceLock<Arc<PluginLibrary>> = OnceLock::new();
     PLUGIN.get_or_init(|| {
-        NativePlugin::from_definition(
+        PluginLibrary::from_definition(
             drasi_transformer_query::plugin().expect("query plugin definition"),
         )
         .expect("query plugin ABI")

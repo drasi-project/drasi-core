@@ -41,10 +41,10 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
         vec![GraphChangeCodec::schema()],
     )
 }
-fn plugin() -> anyhow::Result<Arc<NativePlugin>> {
-    NativePlugin::from_definition(definition()?)
+fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
+    PluginLibrary::from_definition(definition()?)
 }
-fn factory(plugin: &NativePlugin, role: ComponentRole) -> Arc<NativeFactory> {
+fn factory(plugin: &PluginLibrary, role: ComponentRole) -> Arc<PluginComponentFactory> {
     plugin
         .factories()
         .iter()
@@ -59,7 +59,7 @@ fn factory(plugin: &NativePlugin, role: ComponentRole) -> Arc<NativeFactory> {
         .unwrap()
         .clone()
 }
-fn sink_factory(plugin: &NativePlugin, completion: SinkCompletion) -> Arc<NativeFactory> {
+fn sink_factory(plugin: &PluginLibrary, completion: SinkCompletion) -> Arc<PluginComponentFactory> {
     plugin
         .factories()
         .iter()
@@ -87,10 +87,10 @@ fn owners() -> Arc<ConsumerProgressSet> {
     )
 }
 fn create(
-    factory: &NativeFactory,
+    factory: &PluginComponentFactory,
     mode: &str,
     progress: Arc<ConsumerProgressSet>,
-) -> anyhow::Result<NativeComponentProxy> {
+) -> anyhow::Result<PluginComponentProxy> {
     factory.create_component_with_consumer_progress(
         id(749),
         json!({"mode": mode}),
@@ -109,7 +109,7 @@ fn command(kind: &str, payload: Value) -> anyhow::Result<Vec<u8>> {
         },
     })
 }
-async fn control(proxy: &NativeComponentProxy, kind: &str, payload: Value) -> anyhow::Result<()> {
+async fn control(proxy: &PluginComponentProxy, kind: &str, payload: Value) -> anyhow::Result<()> {
     proxy
         .inner
         .unit(abi::operation::CONTROL, &command(kind, payload)?)
@@ -127,7 +127,7 @@ fn closed(error: &anyhow::Error) {
     );
 }
 /// A plugin query on in-memory indexes whose committed input owner is `owner`.
-fn query(owner: Arc<QuerySourceProgress>) -> anyhow::Result<NativeComponentProxy> {
+fn query(owner: Arc<QuerySourceProgress>) -> anyhow::Result<PluginComponentProxy> {
     plugin_query(GRAPH, owner, "MATCH (n:Item) RETURN n.value AS value", 8)
 }
 
@@ -136,7 +136,7 @@ fn plugin_query(
     owner: Arc<QuerySourceProgress>,
     text: &str,
     outbox_capacity: usize,
-) -> anyhow::Result<NativeComponentProxy> {
+) -> anyhow::Result<PluginComponentProxy> {
     super::bootstrap_node_tests::indexed_query_factory().create_component_with_processing_owner(
         owner.component_id().clone(),
         json!({
@@ -365,7 +365,7 @@ async fn consumer_progress_rejects_missing_substituted_conflicting_and_mutating_
 }
 
 async fn failed_and_cancelled_lifecycle_requires_successful_cleanup(
-    plugin: Arc<NativePlugin>,
+    plugin: Arc<PluginLibrary>,
 ) -> anyhow::Result<()> {
     let factory = factory(plugin.as_ref(), ComponentRole::Source);
     for mode in [
@@ -577,7 +577,7 @@ fn consumer_progress_input_policy_cannot_be_exported_without_its_required_bindin
             .into())
         }
     }
-    let plugin = NativePlugin::from_definition(sdk::PluginDefinition::new(
+    let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "fixture/unbound-position",
         "1",
         vec![Arc::new(Factory)],
@@ -737,7 +737,7 @@ fn consumer_progress_malformed_extension_rejects_before_entry() {
         &TABLE
     }
     assert!(unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             metadata,
             entry,
             crate::computation::EntryPoints {
@@ -919,7 +919,7 @@ async fn standalone_transaction_capable_factories_keep_volatile_handling_separat
 ) -> anyhow::Result<()> {
     for plugin in [
         super::plugin(),
-        NativePlugin::from_definition(super::definition()?)?,
+        PluginLibrary::from_definition(super::definition()?)?,
     ] {
         let factory = plugin
             .factories()
@@ -1196,7 +1196,7 @@ mod graph_fanout {
     }
 
     async fn graph_case(
-        native: &NativePlugin,
+        native: &PluginLibrary,
         instance: &str,
         binding: BindingCase,
     ) -> anyhow::Result<()> {

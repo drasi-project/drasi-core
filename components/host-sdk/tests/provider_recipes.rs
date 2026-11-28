@@ -15,7 +15,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_host_sdk::{
-    computation::{self, NativePlugin, ProviderCategory},
+    computation::{self, PluginLibrary, ProviderCategory},
     management::{HostConfigurationResolver, HostManagementResources, ProviderSelector},
     PluginCategory, PluginRegistry,
 };
@@ -38,13 +38,13 @@ fn workspace() -> PathBuf {
 }
 
 /// A staged dynamic library; see `make build-test-plugins`.
-fn load(package: &str) -> Result<Arc<NativePlugin>> {
+fn load(package: &str) -> Result<Arc<PluginLibrary>> {
     let target = match std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from) {
         Some(path) if path.is_absolute() => path,
         Some(path) => workspace().join(path),
         None => workspace().join("target"),
     };
-    let path = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let path = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"))
         .join(format!(
@@ -62,7 +62,7 @@ fn load(package: &str) -> Result<Arc<NativePlugin>> {
 }
 
 /// The file secret store and test identity provider, linked or loaded.
-fn provider_plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
+fn provider_plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     Ok(if dynamic {
         vec![
             load("drasi-secret-store-file")?,
@@ -70,8 +70,8 @@ fn provider_plugins(dynamic: bool) -> Result<Vec<Arc<NativePlugin>>> {
         ]
     } else {
         vec![
-            NativePlugin::from_definition(drasi_secret_store_file::plugin()?)?,
-            NativePlugin::from_definition(drasi_identity_test_fixture::plugin()?)?,
+            PluginLibrary::from_definition(drasi_secret_store_file::plugin()?)?,
+            PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?,
         ]
     })
 }
@@ -81,7 +81,7 @@ fn registry(dynamic: bool) -> Result<PluginRegistry> {
     for plugin in provider_plugins(dynamic)? {
         registry.register_computation_plugin(plugin)?;
     }
-    registry.register_computation_plugin(NativePlugin::from_definition(
+    registry.register_computation_plugin(PluginLibrary::from_definition(
         drasi_index_rocksdb::computation::plugin()?,
     )?)?;
     Ok(registry)
@@ -163,7 +163,7 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         kinds.extend(registry.register_computation_plugin(plugin)?);
     }
     kinds.extend(
-        registry.register_computation_plugin(NativePlugin::from_definition(
+        registry.register_computation_plugin(PluginLibrary::from_definition(
             drasi_index_rocksdb::computation::plugin()?,
         )?)?,
     );
@@ -194,7 +194,7 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         ))],
     )?;
     assert!(registry
-        .register_computation_plugin(NativePlugin::from_definition(duplicate)?)
+        .register_computation_plugin(PluginLibrary::from_definition(duplicate)?)
         .is_err());
     assert_eq!(registry.provider_metadata().len(), 3);
     Ok(())
@@ -482,7 +482,7 @@ impl sdk::SecretStoreFactory for ScriptedStore {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unavailable_secrets_retry_panics_damage_and_retirement_closes() -> Result<()> {
     let mut registry = PluginRegistry::new();
-    let plugin = NativePlugin::from_definition(sdk::PluginDefinition::new_with_providers(
+    let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new_with_providers(
         "scripted-secrets",
         "1",
         vec![sdk::ProviderFactory::SecretStore(Arc::new(ScriptedStore))],
@@ -558,7 +558,7 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
     }
     let mut registry = PluginRegistry::new();
     for version in ["1", "2"] {
-        registry.register_computation_plugin(NativePlugin::from_definition(
+        registry.register_computation_plugin(PluginLibrary::from_definition(
             sdk::PluginDefinition::new_with_providers(
                 format!("versioned-{version}"),
                 "1",
@@ -599,7 +599,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
     use drasi_core::computation::ComputationIndexProvider as _;
     let directory = tempfile::tempdir()?;
     let mut registry = PluginRegistry::new();
-    registry.register_computation_plugin(NativePlugin::from_definition(
+    registry.register_computation_plugin(PluginLibrary::from_definition(
         drasi_index_rocksdb::computation::plugin()?,
     )?)?;
     let resolver = HostManagementResources::new(&registry, middleware())?

@@ -8,7 +8,7 @@ cross-process Rust resource interface.
 The portless native service factory `drasi.host/local-child`, implementation
 version `"1"` and configuration version `1`, owns a **local process**. The
 `drasi.bridge/source` and `drasi.bridge/sink` plugins are linked statically
-(`NativePlugin::from_definition`) and carry data. Supervision relationships do not define the data-flow graph.
+(`PluginLibrary::from_definition`) and carry data. Supervision relationships do not define the data-flow graph.
 
 ## Configuration and persistent identity
 

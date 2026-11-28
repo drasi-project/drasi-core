@@ -71,7 +71,7 @@ Next to component and bootstrap factories, a native plugin can publish
 category (`secretStore`, `identity` or `indexes`), a configuration version and
 a described configuration schema. The loader reads secret-store and identity
 factories from the `drasi_computation_plugin_providers_v1` extension, for a
-loaded library and for `NativePlugin::from_definition` alike. Index providers
+loaded library and for `PluginLibrary::from_definition` alike. Index providers
 are in-process only: `from_definition` links them directly and a loaded
 library cannot publish them.
 
@@ -143,7 +143,7 @@ Factories declaring `HostServices::activation_credentials` or
 `HostServices::credentials` accept an optional `identity` dependency of
 concrete type `computation::IdentityResource`, for sources, transformers,
 sinks and consumers alike. Static callers can also use
-`NativeFactory::create_component_with_identity(id, configuration, resource)`.
+`PluginComponentFactory::create_component_with_identity(id, configuration, resource)`.
 No provider object crosses the native boundary; in-process providers are
 statically linked plugins.
 
@@ -167,9 +167,9 @@ Unpaired bootstrap providers receive no identity.
 
 Native consumer-v1 factories use the Host's existing `DeliveryRunner`, not a
 plugin-owned progress store. Programmatic construction uses
-`NativeFactory::create_consumer`; graph factory specifications require exactly
+`PluginComponentFactory::create_consumer`; graph factory specifications require exactly
 one `consumer` dependency, an `IndexBackend` resource whose handle contains
-`NativeConsumerResource { provider, options }`. Scope comes from the graph.
+`PluginConsumerResource { provider, options }`. Scope comes from the graph.
 External completion and transactional state/completion are distinct persisted
 modes; neither upgrades acceptance-only sinks or promises external exactly-once
 effects. Ordinary factories require no delivery resource and acquire no ledger.
@@ -177,7 +177,7 @@ See the [native consumer contract](../plugin-sdk/README.md#optional-host-owned-c
 for lifecycle, storage, retry and handler restrictions.
 
 Managed construction uses a graph-owned `IndexBackend` recipe:
-`{"kind":"nativeConsumer","failureScope":"processRestart","maxStreams":16,
+`{"kind":"consumerDelivery","failureScope":"processRestart","maxStreams":16,
 "receiptsPerStream":64}`. Its `resource_dependencies` must name exactly one actual
 index-provider resource. The runner makes one attempt per delivery; a failed
 operation keeps the completed prefix and the graph retries the input in place
@@ -202,7 +202,7 @@ capability does not prevent tracking its separately constructed standalone
 instances. An instance with this tracker cannot be converted into a transaction
 participant. Omitting it preserves the ordinary fast path.
 
-`NativeFactory::create_component_with_input_progress(id, configuration, scope,
+`PluginComponentFactory::create_component_with_input_progress(id, configuration, scope,
 input_owner, optional_consumer_set)` provides programmatic construction.
 An upstream-facing input owner and downstream `consumer_progress` readers are
 different resources and may coexist on a transformer. Only the latter crosses
@@ -212,7 +212,7 @@ Native source/transformer factories advertising `consumer_progress_v1` require
 one `consumer_progress` dependency: a `Checkpoint` resource containing the actual
 `Arc<ConsumerProgressSet>`, not names, a synthetic aggregate or a single-owner
 wrapper. Programmatic construction uses
-`NativeFactory::create_component_with_consumer_progress(id, configuration, scope, set)`.
+`PluginComponentFactory::create_component_with_consumer_progress(id, configuration, scope, set)`.
 Graph/producer identity and exact plugin-side reader binding are checked.
 Single-owner progress and source admission cannot be supplied alongside this
 binding. Non-opt-in factories keep their existing construction and processing.
@@ -292,7 +292,7 @@ No application SQL read/write API is added to DrasiLib or the native ABI.
 
 The Host negotiates `output_reads_v2` and `output_follow_v2` only for factories
 that declare `output_snapshots`, `output_replays` or `output_follows`, and opens
-exactly the declared providers at construction. `NativeComponentProxy` exposes
+exactly the declared providers at construction. `PluginComponentProxy` exposes
 them through `ComputationComponent::output_readers()` as real shared
 `SnapshotProvider`, `ReplayProvider` and `SnapshotFollowProvider` objects; no
 executor, row store or graph is created. Reads never use the component's data
@@ -309,7 +309,7 @@ when the last provider reference is dropped.
 ## Native port format selection
 
 When a plugin factory opts in (it declares `Capabilities::port_formats` or an
-optional object `ports` configuration field), `NativeFactory`
+optional object `ports` configuration field), `PluginComponentFactory`
 resolves the literal `ports` configuration against the plugin's own declared
 schemas and nothing else. `specification`/`specification_from_config` describe the
 selected ports before construction; `validate` and the graph's definition check
@@ -322,7 +322,7 @@ plugin SDK's "Optional per-port format selection".
 ## Native bootstrap provider nodes
 
 Each loaded bootstrap factory is registered as a graph component factory,
-`NativeBootstrapNodeFactory`, with the `BootstrapProvider` role. A provider node
+`PluginBootstrapNodeFactory`, with the `BootstrapProvider` role. A provider node
 has one `snapshot` bootstrap output and no live ports. Connect it to a source's
 `bootstrap` input, or directly to a query's or transformer's `bootstrap` input
 as a local provider. `PluginRegistry` exposes `computation_bootstrap_factories()`
@@ -374,7 +374,7 @@ Sources negotiating `bootstrap_coordination_v1` may share their actual engine
 with a separately loaded paired bootstrap factory. This is not a SQL or general
 service API, and there is no coordinator resource or recipe to declare. The
 source coordinates: when a provider is connected to its `bootstrap` input, the
-source creates its library's coordinator (`NativeSourceBootstrapResource`) from
+source creates its library's coordinator (`PluginSourceBootstrapResource`) from
 its own `source_progress` or `consumer_progress` owners and registers it for its
 instance, graph and component. Registrations are scoped to the running graph, so
 parallel runtimes that reuse instance and component IDs never share a
@@ -411,10 +411,10 @@ Retained subscriptions remain usable through
 failed or cancelled coordinator cleanup and are revoked only at final retirement.
 
 Programmatic assembly outside a graph may still use
-`NativeFactory::create_source_bootstrap(...)`,
+`PluginComponentFactory::create_source_bootstrap(...)`,
 `create_component_with_source_bootstrap(...)`, and
-`NativeBootstrapFactory::create_paired_query_provider(...)` with
-`NativeSourceBootstrapProgress::{Single, Shared}` owners.
+`PluginBootstrapFactory::create_paired_query_provider(...)` with
+`PluginSourceBootstrapProgress::{Single, Shared}` owners.
 
 The focused Host coordination tests cover both progress modes, both Tokio runtime
 flavors, real malformed/partial library discovery, constructor callback counters,
@@ -423,8 +423,8 @@ retained-provider replacement, dropped cleanup obligations, and subscription ret
 Build the discovery fixtures before running this suite:
 
 ```sh
-cargo build -p drasi-host-sdk --example native_bootstrap_coordination_metadata \
-  --example native_bootstrap_coordination_partial
+cargo build -p drasi-host-sdk --example bootstrap_coordination_metadata_fixture \
+  --example bootstrap_coordination_partial_fixture
 cargo test -p drasi-host-sdk --lib bootstrap_coordination
 ```
 
@@ -623,7 +623,7 @@ A host uses this crate to:
 
 | Module | Description |
 |---|---|
-| `computation` | Loaded plugins (`NativePlugin`), factory and component proxies, providers, bootstrap and consumer support |
+| `computation` | Loaded plugins (`PluginLibrary`), factory and component proxies, providers, bootstrap and consumer support |
 | `loader` | `PluginLoader` and `PluginLoaderConfig` — discovers and loads plugins from a directory; `scan_plugin_metadata` reads metadata without loading components |
 | `plugin_registry` | `PluginRegistry` — registered plugins and the registries derived from them |
 | `lifecycle` | `PluginLifecycleManager` — runtime loading with `PluginEvent`s |
@@ -696,7 +696,7 @@ graph envelopes contain fully owned local values. JSON storage uses its own
 v1 envelope definition. Both representations preserve event-local controls,
 annotations and lineage.
 
-`NativeFactory` implements the existing `ComponentFactory` and, for explicitly
+`PluginComponentFactory` implements the existing `ComponentFactory` and, for explicitly
 opted-in factories, `TransactionalTransformerFactory`. Its `specification(id,
 configuration)` helper builds an exact graph recipe with plugin provenance;
 `create_component` is configuration-only. Proxies implement the real native

@@ -3,7 +3,7 @@
 
 use super::non_atomic_store::SplitOutputProvider;
 use super::*;
-use drasi_host_sdk::computation::NativeBootstrapResource;
+use drasi_host_sdk::computation::PluginBootstrapResource;
 
 pub(super) const CRASH_PHASE: &str = "DRASI_QUERY_NON_ATOMIC_CRASH_PHASE";
 
@@ -12,7 +12,7 @@ fn split_query(
     provider: Arc<SplitOutputProvider>,
     generation: u64,
     recovery: &str,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let mut query = factory()?.create_component_with_processing_publication(
         component_id()?,
         json!({
@@ -26,7 +26,7 @@ fn split_query(
         None,
         QueryPublicationMode::NonAtomic,
     )?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(
         super::bootstrap::file_provider(database, generation)?,
     )))?;
     Ok(query)
@@ -48,7 +48,7 @@ fn live_input() -> Result<InputEnvelope> {
     )
 }
 
-fn query(path: &Path, generation: u64) -> Result<NativeComponentProxy> {
+fn query(path: &Path, generation: u64) -> Result<PluginComponentProxy> {
     factory()?.create_component_with_processing_publication(
         component_id()?,
         json!({"query": QUERY, "publication": "non_atomic"}),

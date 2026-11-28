@@ -435,10 +435,10 @@ async fn invalid_bootstrap_watermarks_fail_before_reading_or_publishing_snapshot
 #[tokio::test]
 async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
     use drasi_host_sdk::computation::{
-        IndexProviderRequest, NativePlugin, ProviderCreateRequest, ProviderScope,
+        IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
     };
     let directory = tempfile::tempdir().expect("temp");
-    let plugin = NativePlugin::from_definition(
+    let plugin = PluginLibrary::from_definition(
         drasi_index_rocksdb::computation::plugin().expect("RocksDB plugin definition"),
     )
     .expect("RocksDB plugin");

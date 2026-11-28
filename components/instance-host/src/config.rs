@@ -23,7 +23,7 @@ pub const MAX_HIERARCHY_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NativePlugin {
+pub struct PluginLibrary {
     /// An exact library path, not a directory to discover or execute.
     pub path: PathBuf,
     /// Optional content pin, checked before loading any executable metadata.
@@ -154,7 +154,7 @@ pub struct HostConfig {
     /// Stable, private directory exclusively locked by this instance process.
     pub state_dir: PathBuf,
     #[serde(default)]
-    pub plugins: Vec<NativePlugin>,
+    pub plugins: Vec<PluginLibrary>,
     #[serde(default)]
     pub desired: DesiredInstance,
     #[serde(default)]

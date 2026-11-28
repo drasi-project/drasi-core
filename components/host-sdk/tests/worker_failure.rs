@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{self, NativeFactory, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginLibrary};
 use drasi_lib::computation::v1::*;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -46,7 +46,7 @@ fn library() -> Result<PathBuf> {
         .parent()
         .and_then(Path::parent)
         .context("test target directory")?;
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| debug.join("plugins"));
     let library = directory.join("examples").join(format!(
@@ -62,11 +62,11 @@ fn library() -> Result<PathBuf> {
     Ok(library)
 }
 
-fn factory(loaded: bool) -> Result<Arc<NativeFactory>> {
+fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
     let plugin = if loaded {
         computation::load(library()?)?
     } else {
-        NativePlugin::from_definition(fixture::plugin()?)?
+        PluginLibrary::from_definition(fixture::plugin()?)?
     };
     plugin
         .factories()

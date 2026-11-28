@@ -20,7 +20,7 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use drasi_instance_host::{
-    config::{ConfigurationStorage, NativePlugin},
+    config::{ConfigurationStorage, PluginLibrary},
     protocol::{OperationPhase, OperationStatus},
     ChildPhase, ControlClient, ControlCommand, ControlReply, Credentials, HostConfig,
     HostObservation, HostPhase, StopStage, SupervisorFactory,
@@ -271,7 +271,7 @@ fn native(
     start_ms: u64,
     stop_ms: u64,
 ) -> Result<()> {
-    config.plugins.push(NativePlugin {
+    config.plugins.push(PluginLibrary {
         path: fixture()?,
         sha256: None,
     });
@@ -589,7 +589,7 @@ fn plugin_allowlist_failure_remains_an_observable_host_not_a_ready_listening_soc
 {
     let directory = Directory::new()?;
     let mut config = HostConfig::empty("bad-plugin", directory.join("a"));
-    config.plugins.push(NativePlugin {
+    config.plugins.push(PluginLibrary {
         path: directory.join("not-a-plugin.dylib"),
         sha256: None,
     });
@@ -795,7 +795,7 @@ fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
         _ => anyhow::bail!("unknown native test implementation {implementation}"),
     };
     let executable = PathBuf::from(env!("CARGO_BIN_EXE_drasi-instance-host"));
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| executable.parent().unwrap().join("plugins"));
     let path = directory.join(format!(
@@ -821,7 +821,7 @@ fn standard(
 ) -> Result<()> {
     let (package, plugin) = standard_plugin(implementation)?;
     if !config.plugins.iter().any(|value| value.path == plugin) {
-        config.plugins.push(NativePlugin {
+        config.plugins.push(PluginLibrary {
             path: plugin,
             sha256: None,
         });
@@ -937,7 +937,7 @@ fn bridge(
             value.sender_endpoint.clone(),
         )
     };
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(definition)?;
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(definition)?;
     let specification = plugin.factories()[0].specification(id, serde_json::to_value(value)?)?;
     add(config, name, specification);
     if role == ComponentRole::Source {

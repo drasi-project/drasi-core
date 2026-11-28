@@ -11,9 +11,9 @@ use axum::{
 use drasi_plugin_sdk::Scope;
 use futures_util::{StreamExt, TryStreamExt};
 
-pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<NativePlugin>> {
+pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrary>> {
     if linked {
-        return NativePlugin::from_definition(match kind {
+        return PluginLibrary::from_definition(match kind {
             HTTP_SOURCE => drasi_source_http::plugin()?,
             GRPC_SOURCE => drasi_source_grpc::plugin()?,
             HTTP_SINK => drasi_reaction_http::plugin()?,
@@ -33,7 +33,7 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<NativePlugin
     } else {
         workspace().join(target)
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     computation::load(directory.join(format!(
@@ -48,7 +48,7 @@ pub(super) fn family_component(
     id: &str,
     config: Value,
     linked: bool,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     network_component(
         &family_plugin(kind, linked)?.factories()[0],
         ComponentId::try_new(id)?,

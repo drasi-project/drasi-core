@@ -1655,7 +1655,7 @@ protocol in its `*-common` crate.
 A coordination-capable native source declares
 `HostServices::bootstrap_coordination` together with exactly one progress mode:
 single-owner `source_progress` or group `consumer_progress`. The Host creates the
-library's coordinator, a `NativeSourceBootstrapResource`, from the source's own
+library's coordinator, a `PluginSourceBootstrapResource`, from the source's own
 progress owners through the `bootstrap_coordination_v1` extension, and keeps it
 for the source's lifetime. The coordinator constructs the source with the same
 progress binding. There is no coordinator resource to declare and no
@@ -1772,7 +1772,7 @@ a successful claim needs explicit completion.
 This service requires a complete atomic persistent bundle and process-restart
 durability; RocksDB is the qualified backend, not no-op memory or an independent
 non-atomic writer. The
-[loaded scheduling fixture and restart cases](../../components/host-sdk/tests/native_scheduling.rs)
+[loaded scheduling fixture and restart cases](../../components/host-sdk/tests/scheduling.rs)
 cover both Tokio runtimes. They do not establish the
 [mixed application profile](computation-graph-remaining-work.md#cw-82) or
 exactly-once external delivery.
@@ -2312,7 +2312,7 @@ those owners and its original typed cause, while unrelated hooks can still run
 under a small cleanup budget. Do not launch all stop hooks concurrently, and do
 not serialize unrelated cleanup behind one failed branch.
 
-At the native boundary, `NativeComponentProxy` keeps an accepted STOP operation
+At the native boundary, `PluginComponentProxy` keeps an accepted STOP operation
 across cancelled and timed-out waits and fences new component and control work.
 A retry polls that operation rather than starting another stop. Its reader
 bindings stay active while accepted SQL or HTTP work drains, and retire only
@@ -2893,7 +2893,7 @@ handovers, not durable consumers.
 A separate, read-only **output-snapshot service**
 (`HostServices::output_snapshot_reads`) lets an opted-in sink or transformer read
 an allowed set of outputs through `HostOutputSnapshots`.
-`NativeOutputSnapshotsResource` supplies the Host's endpoint allow-list and
+`PluginOutputSnapshotsResource` supplies the Host's endpoint allow-list and
 limits, and construction binds it to the output catalogue. The service streams
 validated full records from one captured snapshot, one bounded operation at a
 time. It grants neither graph ownership nor writes, and it does not establish an

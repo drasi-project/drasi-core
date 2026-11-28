@@ -42,6 +42,6 @@ cargo test -p drasi-source-postgres --test native_transactions -- --ignored --te
 
 The live suite needs a Docker-compatible runtime (Podman works). It runs the
 source, bootstrap and stored-procedure components through both the static
-definitions and the built libraries; set `DRASI_NATIVE_PLUGIN_DIR` for a
+definitions and the built libraries; set `DRASI_PLUGIN_DIR` for a
 non-default library directory. A missing library fails the suite rather than
 skipping it.

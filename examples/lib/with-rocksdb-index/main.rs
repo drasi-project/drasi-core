@@ -63,7 +63,7 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::computation::{
-    IndexProviderRequest, NativePlugin, ProviderCreateRequest, ProviderScope,
+    IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
 };
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{computation::v1::*, DrasiLib};
@@ -152,10 +152,10 @@ async fn main() -> Result<()> {
 
     let mut factories = FactoryRegistry::standard();
     for plugin in [drasi_source_http::plugin()?, drasi_reaction_log::plugin()?] {
-        NativePlugin::from_definition(plugin)?.register_factories(&mut factories)?;
+        PluginLibrary::from_definition(plugin)?.register_factories(&mut factories)?;
     }
     let query_factory =
-        NativePlugin::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?;
+        PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?;
     let batch = components(&factories, query_factory.clone(), &indexes, &journal)?;
 
     // =========================================================================
@@ -184,7 +184,7 @@ async fn main() -> Result<()> {
 }
 
 async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    let rocksdb = NativePlugin::from_definition(drasi_index_rocksdb::computation::plugin()?)?;
+    let rocksdb = PluginLibrary::from_definition(drasi_index_rocksdb::computation::plugin()?)?;
     let entry = rocksdb
         .index_providers()
         .first()

@@ -29,7 +29,7 @@ fn component_id(value: u128) -> ComponentId {
 
 /// The `QueryConfig` authoring factory of the continuous query plugin.
 fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::computation::NativePlugin::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .query_factory()
 }
 

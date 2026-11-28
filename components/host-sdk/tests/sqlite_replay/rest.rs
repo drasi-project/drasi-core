@@ -18,7 +18,7 @@ fn volatile(path: &Path, port: u16) -> Value {
         "pageSize": 64, "restApi": true, "restPort": port,
     })
 }
-async fn create(kind: &str, configuration: Value) -> Result<NativeComponentProxy> {
+async fn create(kind: &str, configuration: Value) -> Result<PluginComponentProxy> {
     let mut source = factory(kind)?.create_component(id(SOURCE_ID), configuration)?;
     source.initialize(&hooks::initialize_ctx()).await?;
     Ok(source)

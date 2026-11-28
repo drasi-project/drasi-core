@@ -6,7 +6,7 @@ use crate::lifecycle_ctx;
 use super::*;
 use async_trait::async_trait;
 use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::NativeFactory;
+use drasi_host_sdk::computation::PluginComponentFactory;
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
     DrasiLib,
@@ -199,10 +199,13 @@ fn id(value: u128) -> ComponentId {
 fn stream() -> StreamId {
     StreamId::try_new("changes").expect("test stream")
 }
-fn factory(plugins: &libraries::Plugins) -> Result<Arc<NativeFactory>> {
+fn factory(plugins: &libraries::Plugins) -> Result<Arc<PluginComponentFactory>> {
     factory_for(plugins, SharedOutput::Rows)
 }
-fn factory_for(plugins: &libraries::Plugins, output: SharedOutput) -> Result<Arc<NativeFactory>> {
+fn factory_for(
+    plugins: &libraries::Plugins,
+    output: SharedOutput,
+) -> Result<Arc<PluginComponentFactory>> {
     let name = match output {
         SharedOutput::Rows => drasi_source_postgres::POSTGRES_SHARED_ROWS,
         SharedOutput::Transactions => drasi_source_postgres::POSTGRES_SHARED_TRANSACTIONS,
@@ -991,7 +994,7 @@ async fn shared_partial_feedback_and_reconnect_filter_queued_duplicates() -> Res
 }
 
 async fn receive(
-    source: &mut drasi_host_sdk::computation::NativeComponentProxy,
+    source: &mut drasi_host_sdk::computation::PluginComponentProxy,
 ) -> Result<OutputEnvelope> {
     tokio::time::timeout(Duration::from_secs(8), source.next())
         .await??

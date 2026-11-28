@@ -293,11 +293,11 @@ impl<'a> PluginResolver<'a> {
 
     /// The binary filename the artifact declares.
     fn derive_filename(&self, ann: &BTreeMap<String, String>) -> Result<String> {
-        native_filename(ann)
+        plugin_filename(ann)
     }
 }
 
-fn native_filename(annotations: &BTreeMap<String, String>) -> Result<String> {
+fn plugin_filename(annotations: &BTreeMap<String, String>) -> Result<String> {
     let filename = annotations
         .get(annotations::FILENAME)
         .context("plugin artifact omitted its filename")?;
@@ -324,16 +324,16 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn native_artifact_filenames_preserve_custom_crate_names_but_not_paths() {
+    fn artifact_filenames_preserve_custom_crate_names_but_not_paths() {
         let valid = std::collections::BTreeMap::from([(
             annotations::FILENAME.into(),
-            "libdrasi_custom_native_fixture.dylib".into(),
+            "libdrasi_custom_fixture.dylib".into(),
         )]);
         assert_eq!(
-            native_filename(&valid).unwrap(),
-            "libdrasi_custom_native_fixture.dylib"
+            plugin_filename(&valid).unwrap(),
+            "libdrasi_custom_fixture.dylib"
         );
-        assert!(native_filename(&Default::default()).is_err());
+        assert!(plugin_filename(&Default::default()).is_err());
         for filename in [
             "",
             "..",
@@ -346,7 +346,7 @@ mod tests {
         ] {
             let annotations =
                 std::collections::BTreeMap::from([(annotations::FILENAME.into(), filename.into())]);
-            assert!(native_filename(&annotations).is_err(), "{filename:?}");
+            assert!(plugin_filename(&annotations).is_err(), "{filename:?}");
         }
     }
 

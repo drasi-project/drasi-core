@@ -554,7 +554,7 @@ Do not enable `dynamic-plugin` when compiling the test host. Loopback tests use
 public `computation::load` to load the separately built native libraries. Each
 must export exactly the selected component. Missing binaries fail explicitly.
 By default tests use the platform libraries in `target/debug`; set
-`CARGO_TARGET_DIR` to select another build directory or `DRASI_NATIVE_PLUGIN_DIR`
+`CARGO_TARGET_DIR` to select another build directory or `DRASI_PLUGIN_DIR`
 to select an explicit directory of separately built libraries.
 
 Use `.dylib` on macOS, `.so` on Linux or `.dll` on Windows. These loopback

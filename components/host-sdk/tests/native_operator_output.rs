@@ -14,7 +14,7 @@ mod hooks;
 use anyhow::{Context, Result};
 use drasi_contracts::{InputBinding, OutputEndpoint};
 use drasi_core::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
-use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::computation::v1::*;
 use serde_json::{json, Value};
 use std::{
@@ -65,7 +65,7 @@ fn records(target: &str) -> Vec<(log::Level, String)> {
         .collect()
 }
 
-fn library(package: &str) -> Result<Arc<NativePlugin>> {
+fn library(package: &str) -> Result<Arc<PluginLibrary>> {
     install_host_logger();
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -80,7 +80,7 @@ fn library(package: &str) -> Result<Arc<NativePlugin>> {
     } else {
         workspace.join(target)
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     let path = directory.join(format!(
@@ -97,7 +97,7 @@ fn library(package: &str) -> Result<Arc<NativePlugin>> {
     computation::load(path)
 }
 
-fn create(plugin: &NativePlugin, configuration: Value) -> Result<NativeComponentProxy> {
+fn create(plugin: &PluginLibrary, configuration: Value) -> Result<PluginComponentProxy> {
     let factory = &plugin.factories()[0];
     let inputs = if factory.metadata().capabilities.binds_inputs {
         vec![InputBinding {

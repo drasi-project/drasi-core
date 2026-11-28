@@ -587,7 +587,7 @@ async fn graph_case(factory_created: bool, initialize: bool) -> Result<()> {
                 &database.settings,
                 "changes",
                 &graph_id,
-                drasi_host_sdk::computation::NativeSourceBootstrapProgress::Shared(
+                drasi_host_sdk::computation::PluginSourceBootstrapProgress::Shared(
                     consumers.clone(),
                 ),
             )? {

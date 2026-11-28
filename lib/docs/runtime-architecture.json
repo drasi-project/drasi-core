@@ -47595,7 +47595,7 @@
       "fields": [
         {
           "name": "0",
-          "declaration": "Option < NativeQueryScope >",
+          "declaration": "Option < QueryTransactionScope >",
           "variant": "",
           "line": 106,
           "condition": ""
@@ -47627,7 +47627,7 @@
       "fields": [
         {
           "name": "scope",
-          "declaration": "NativeQueryScope",
+          "declaration": "QueryTransactionScope",
           "variant": "",
           "line": 181,
           "condition": ""
@@ -47635,7 +47635,7 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_query::NativeQueryScope",
+      "name": "drasi_lib::observability::native_query::QueryTransactionScope",
       "kind": "struct",
       "file": "lib/src/observability/native_query.rs",
       "line": 17,
@@ -47710,7 +47710,7 @@
         },
         {
           "name": "transaction",
-          "declaration": "Option < NativeQueryScope >",
+          "declaration": "Option < QueryTransactionScope >",
           "variant": "",
           "line": 259,
           "condition": ""
@@ -88487,7 +88487,7 @@
     },
     {
       "from": "drasi_lib::observability::native_query::CurrentGuard",
-      "to": "drasi_lib::observability::native_query::NativeQueryScope",
+      "to": "drasi_lib::observability::native_query::QueryTransactionScope",
       "field": "0",
       "variant": "",
       "cardinality": "0..1",
@@ -88507,7 +88507,7 @@
     },
     {
       "from": "drasi_lib::observability::native_query::NativeQueryObserver",
-      "to": "drasi_lib::observability::native_query::NativeQueryScope",
+      "to": "drasi_lib::observability::native_query::QueryTransactionScope",
       "field": "scope",
       "variant": "",
       "cardinality": "1",
@@ -88516,7 +88516,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_query::NativeQueryScope",
+      "from": "drasi_lib::observability::native_query::QueryTransactionScope",
       "to": "drasi_lib::observability::native_query::TransactionScope",
       "field": "0",
       "variant": "",
@@ -88577,7 +88577,7 @@
     },
     {
       "from": "drasi_lib::observability::native_query::RuntimeQueryObservation",
-      "to": "drasi_lib::observability::native_query::NativeQueryScope",
+      "to": "drasi_lib::observability::native_query::QueryTransactionScope",
       "field": "transaction",
       "variant": "",
       "cardinality": "0..1",

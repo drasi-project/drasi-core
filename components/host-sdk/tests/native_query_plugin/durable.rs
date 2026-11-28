@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::{NativeComponentProxy, NativeFactory};
+use drasi_host_sdk::computation::{PluginComponentFactory, PluginComponentProxy};
 use drasi_plugin_sdk::Scope;
 use std::path::Path;
 
@@ -59,7 +59,7 @@ fn metadata_checkpoint(name: &str) -> drasi_core::interface::CheckpointKey {
     drasi_core::interface::CheckpointKey::Metadata(name.to_owned())
 }
 
-fn factory() -> Result<Arc<NativeFactory>> {
+fn factory() -> Result<Arc<PluginComponentFactory>> {
     let plugin = computation::load(library())?;
     plugin
         .factories()
@@ -88,7 +88,7 @@ fn scope(generation: u64) -> Scope {
     }
 }
 
-fn create(path: &Path, text: &str, generation: u64) -> Result<NativeComponentProxy> {
+fn create(path: &Path, text: &str, generation: u64) -> Result<PluginComponentProxy> {
     factory()?.create_component_with_processing(
         component_id()?,
         json!({"query":text, "stream":format!("{COMPONENT}/out")}),
@@ -523,7 +523,7 @@ async fn process_exit_and_graph_replay() -> Result<()> {
             resource,
             ResourceHandle::new(
                 ResourceRole::StateStore,
-                Arc::new(computation::NativeProcessingResource::new(provider(
+                Arc::new(computation::PluginProcessingResource::new(provider(
                     directory.path(),
                 )?)),
             ),

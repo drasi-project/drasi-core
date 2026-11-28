@@ -129,7 +129,7 @@ impl Harness {
                     indexes.clone(),
                     Some(owners[index].clone()),
                 )?;
-            query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(
+            query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(
                 provider,
             )))?;
             results.push(crate::result_reader(&query)?);

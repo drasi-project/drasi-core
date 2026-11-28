@@ -727,7 +727,7 @@ checked before instances are used. Artifact resolution compares native ABI
 compatibility independently of the legacy SDK/core/lib Rust package versions.
 
 Native factories retain implementation/plugin versions and configuration
-schemas. `NativeFactory::specification` supplies the graph definition, and
+schemas. `PluginComponentFactory::specification` supplies the graph definition, and
 `PluginRegistry::computation_factory_registry` combines native factories with
 the standard graph factories. The graph owns scheduling and cancellation;
 operations cross the boundary as poll/wake/cancel handles and owned serialized

@@ -143,8 +143,8 @@ fn emission(reader: &Reader, sequence: u64, transport: u64) -> anyhow::Result<Ou
 async fn retained_native_reader_uses_updated_capacity_without_replacing_api_or_metrics(
 ) -> anyhow::Result<()> {
     let (id, reader) = reader(true)?;
-    let api = QueryApi::from_native_reader(id, reader.clone(), None)?;
-    api.initialize_native_progress().await?;
+    let api = QueryApi::from_reader(id, reader.clone(), None)?;
+    api.initialize_progress().await?;
     let output = api.output.clone();
     let metrics = api.output_metrics().unwrap();
     let progress = api.native_progress.clone();
@@ -153,11 +153,9 @@ async fn retained_native_reader_uses_updated_capacity_without_replacing_api_or_m
     observation.outbox_size = 20;
     observation.oldest_sequence = Some(1);
     let emitted = [emission(&reader, 20, 20)?];
-    assert!(api
-        .observe_native_progress(&emitted, Some(&observation))
-        .is_err());
+    assert!(api.observe_progress(&emitted, Some(&observation)).is_err());
     reader.capacity.store(32, Ordering::Release);
-    api.observe_native_progress(&emitted, Some(&observation))?;
+    api.observe_progress(&emitted, Some(&observation))?;
     assert_eq!(metrics.snapshot().outbox_size, 20);
     assert_eq!(api.generation().await?, 9);
     assert!(Arc::ptr_eq(&output, &api.output));
@@ -170,8 +168,8 @@ async fn retained_native_reader_uses_updated_capacity_without_replacing_api_or_m
 async fn native_generation_remains_observable_without_reopening_stopped_read_services(
 ) -> anyhow::Result<()> {
     let (id, reader) = reader(false)?;
-    let api = QueryApi::from_native_reader(id, reader.clone(), None)?;
-    api.initialize_native_progress().await?;
+    let api = QueryApi::from_reader(id, reader.clone(), None)?;
+    api.initialize_progress().await?;
     assert!(api.output_metrics().is_none());
     assert_eq!(api.generation().await?, 9);
     reader.active.store(false, Ordering::Release);
@@ -193,8 +191,8 @@ async fn native_generation_remains_observable_without_reopening_stopped_read_ser
 async fn native_initial_gauges_use_canonical_metadata_without_fetching_rows() -> anyhow::Result<()>
 {
     let (id, reader) = reader(true)?;
-    let api = QueryApi::from_native_reader(id, reader.clone(), None)?;
-    api.initialize_native_progress().await?;
+    let api = QueryApi::from_reader(id, reader.clone(), None)?;
+    api.initialize_progress().await?;
     let metrics = api.output_metrics().expect("negotiated statistics");
     let initialized = metrics.snapshot();
     assert_eq!(initialized.live_results_count, 13);
@@ -213,10 +211,10 @@ async fn native_initial_gauges_use_canonical_metadata_without_fetching_rows() ->
 #[tokio::test]
 async fn replay_and_noop_do_not_advance_or_regress_native_metrics() -> anyhow::Result<()> {
     let (id, reader) = reader(true)?;
-    let api = QueryApi::from_native_reader(id, reader.clone(), None)?;
-    api.initialize_native_progress().await?;
+    let api = QueryApi::from_reader(id, reader.clone(), None)?;
+    api.initialize_progress().await?;
     let mut observation = reader.query_observation().await?;
-    api.observe_native_progress(
+    api.observe_progress(
         &[emission(&reader, 6, 50)?, emission(&reader, 7, 51)?],
         Some(&observation),
     )?;
@@ -234,9 +232,9 @@ async fn replay_and_noop_do_not_advance_or_regress_native_metrics() -> anyhow::R
     observation.cursor = observation.cursor.at_sequence(8);
     observation.oldest_sequence = Some(7);
     let output = emission(&reader, 8, 52)?;
-    api.observe_native_progress(std::slice::from_ref(&output), Some(&observation))?;
-    api.observe_native_progress(&[output], Some(&observation))?;
-    api.observe_native_progress(&[], None)?;
+    api.observe_progress(std::slice::from_ref(&output), Some(&observation))?;
+    api.observe_progress(&[output], Some(&observation))?;
+    api.observe_progress(&[], None)?;
     let current = api.metrics.snapshot();
     assert_eq!(current.result_seq_advances, 1);
     assert_eq!(current.outbox_latest_seq, 8);
@@ -249,8 +247,8 @@ async fn replay_and_noop_do_not_advance_or_regress_native_metrics() -> anyhow::R
 #[tokio::test]
 async fn malformed_native_observations_cannot_change_metrics() -> anyhow::Result<()> {
     let (id, reader) = reader(true)?;
-    let api = QueryApi::from_native_reader(id.clone(), reader.clone(), None)?;
-    api.initialize_native_progress().await?;
+    let api = QueryApi::from_reader(id.clone(), reader.clone(), None)?;
+    api.initialize_progress().await?;
     let before = api.metrics.snapshot();
     let observation = reader.query_observation().await?;
     let output = [emission(&reader, 7, 50)?];
@@ -287,15 +285,11 @@ async fn malformed_native_observations_cannot_change_metrics() -> anyhow::Result
     )?;
     invalid.push(value);
     for invalid in invalid {
-        assert!(api
-            .observe_native_progress(&output, Some(&invalid))
-            .is_err());
+        assert!(api.observe_progress(&output, Some(&invalid)).is_err());
         assert_eq!(api.metrics.snapshot(), before);
     }
-    assert!(api.observe_native_progress(&output, None).is_err());
-    assert!(api
-        .observe_native_progress(&[], Some(&observation))
-        .is_err());
+    assert!(api.observe_progress(&output, None).is_err());
+    assert!(api.observe_progress(&[], Some(&observation)).is_err());
     assert_eq!(api.metrics.snapshot(), before);
     Ok(())
 }

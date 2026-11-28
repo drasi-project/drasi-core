@@ -15,7 +15,7 @@ struct Graph {
 
 async fn graph(
     database: &Database,
-    plugins: &[Arc<NativePlugin>],
+    plugins: &[Arc<PluginLibrary>],
     source_settings: Value,
     bootstrap_settings: Option<(Value, Vec<String>)>,
     query_text: &str,
@@ -33,7 +33,7 @@ async fn graph(
 
 async fn graph_mode(
     database: &Database,
-    plugins: &[Arc<NativePlugin>],
+    plugins: &[Arc<PluginLibrary>],
     source_settings: Value,
     bootstrap_settings: Option<(Value, Vec<String>)>,
     query_text: &str,

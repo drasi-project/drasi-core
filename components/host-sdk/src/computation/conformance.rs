@@ -3,7 +3,7 @@
 
 //! Runs the plugin SDK conformance kit against a built dynamic library.
 //!
-//! [`LoadedTarget`] drives each component through [`NativeComponentProxy`],
+//! [`LoadedTarget`] drives each component through [`PluginComponentProxy`],
 //! the same proxy a host graph uses, so every hook, envelope and error crosses
 //! the exported C ABI:
 //!
@@ -17,7 +17,7 @@
 //! Live update application stays linked-only; assessment, lifecycle, dispose
 //! and configuration scenarios all run loaded.
 
-use super::{load, NativeComponentProxy, NativeFactory, NativePlugin};
+use super::{load, PluginComponentFactory, PluginComponentProxy, PluginLibrary};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::lifecycle::{
@@ -38,8 +38,8 @@ use std::{path::Path, sync::Arc};
 
 /// A conformance target backed by one factory of a loaded dynamic library.
 pub struct LoadedTarget {
-    factory: Arc<NativeFactory>,
-    _plugin: Arc<NativePlugin>,
+    factory: Arc<PluginComponentFactory>,
+    _plugin: Arc<PluginLibrary>,
 }
 
 impl LoadedTarget {
@@ -52,7 +52,7 @@ impl LoadedTarget {
     }
 
     /// Selects the factory implementing `name` from an already loaded plugin.
-    pub fn select(plugin: Arc<NativePlugin>, name: &str) -> Result<Self> {
+    pub fn select(plugin: Arc<PluginLibrary>, name: &str) -> Result<Self> {
         let factory = plugin
             .factories()
             .iter()
@@ -65,7 +65,7 @@ impl LoadedTarget {
         })
     }
 
-    pub fn factory(&self) -> &Arc<NativeFactory> {
+    pub fn factory(&self) -> &Arc<PluginComponentFactory> {
         &self.factory
     }
 }
@@ -114,7 +114,7 @@ impl ConformanceTarget for LoadedTarget {
     }
 }
 
-struct Loaded(NativeComponentProxy);
+struct Loaded(PluginComponentProxy);
 
 // The proxy carries the plugin's classified lifecycle error across the ABI
 // inside its `anyhow` chain; `LifecycleError::from` recovers the kind.

@@ -10,7 +10,7 @@ mod scenarios;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::{NativeFactory, NativePlugin};
+use drasi_host_sdk::computation::{PluginComponentFactory, PluginLibrary};
 use drasi_lib::application::ApplicationReaction;
 use drasi_lib::{
     computation::v1::*,
@@ -76,11 +76,11 @@ fn resource(name: &str) -> Result<ResourceId> {
 
 /// The `QueryConfig` authoring factory of the continuous query plugin.
 fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
-    NativePlugin::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
+    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
 }
 
-fn arithmetic_factory() -> Result<Arc<NativeFactory>> {
-    let plugin = NativePlugin::from_definition(drasi_transformer_arithmetic::plugin()?)?;
+fn arithmetic_factory() -> Result<Arc<PluginComponentFactory>> {
+    let plugin = PluginLibrary::from_definition(drasi_transformer_arithmetic::plugin()?)?;
     plugin
         .factories()
         .iter()
@@ -222,7 +222,7 @@ async fn run(
 ) -> Result<()> {
     let settings = config.settings()?;
     let source = config.source();
-    let source_plugin = NativePlugin::from_definition(if source == "postgres" {
+    let source_plugin = PluginLibrary::from_definition(if source == "postgres" {
         drasi_source_postgres::plugin()?
     } else {
         drasi_source_http::plugin()?

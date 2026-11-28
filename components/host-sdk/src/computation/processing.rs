@@ -70,13 +70,13 @@ impl Drop for CleanupAttempt {
 
 /// A provider owned by the graph, never a provider or storage pointer supplied
 /// by the native library.
-pub struct NativeProcessingResource {
+pub struct PluginProcessingResource {
     provider: Arc<dyn ComputationIndexProvider>,
     publication: drasi_lib::computation::v1::QueryPublicationMode,
     scheduling_clock: Option<Arc<dyn drasi_contracts::PhysicalClock>>,
 }
 
-impl NativeProcessingResource {
+impl PluginProcessingResource {
     pub fn new(provider: Arc<dyn ComputationIndexProvider>) -> Self {
         Self {
             provider,
@@ -989,7 +989,7 @@ unsafe extern "C" fn run(
         unsafe { work.retain.expect("validated")(work.context) };
         let work = Work(work, kind);
         let execution_scope = drasi_lib::observability::ExecutionScope::capture();
-        let observer = drasi_lib::observability::NativeQueryScope::current()
+        let observer = drasi_lib::observability::QueryTransactionScope::current()
             .and_then(|scope| scope.observer());
         let (start, started) = tokio::sync::oneshot::channel();
         let task = OperationTask(runtime.spawn(execution_scope.scope(async move {

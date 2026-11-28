@@ -12,7 +12,7 @@ mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
-use drasi_host_sdk::computation::{NativeComponentProxy, NativePlugin, NativeServices};
+use drasi_host_sdk::computation::{PluginComponentProxy, PluginLibrary, PluginServices};
 use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
 use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::{self as sdk};
@@ -149,7 +149,7 @@ fn input(sequence: u64) -> Result<InputEnvelope> {
     })
 }
 
-async fn sink(plugin: &NativePlugin, directory: &Path) -> Result<NativeComponentProxy> {
+async fn sink(plugin: &PluginLibrary, directory: &Path) -> Result<PluginComponentProxy> {
     let id = ComponentId::try_new(SINK_ID)?;
     let state = ComponentState::open(&provider(directory), GRAPH, &id).await?;
     let mut sink = plugin.factories()[0].create_component_with_services(
@@ -160,7 +160,7 @@ async fn sink(plugin: &NativePlugin, directory: &Path) -> Result<NativeComponent
             graph_id: GRAPH.into(),
             generation: 1,
         },
-        NativeServices {
+        PluginServices {
             state: Some(state),
             ..Default::default()
         },
@@ -172,7 +172,7 @@ async fn sink(plugin: &NativePlugin, directory: &Path) -> Result<NativeComponent
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sink_state_survives_reconstruction_and_an_erasing_disposal_removes_it() -> Result<()> {
-    let plugin = NativePlugin::from_definition(sdk::PluginDefinition::new(
+    let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "probe/component-state",
         "1",
         vec![Arc::new(Factory)],

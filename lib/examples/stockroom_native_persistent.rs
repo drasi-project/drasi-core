@@ -287,7 +287,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     // guide:end
     let admission = SourceAdmission::new(incoming.clone(), PortId::try_new("out")?).await?;
     // The continuous query plugin, loaded statically.
-    let query_factory = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let query_factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?
     .query_factory()?;

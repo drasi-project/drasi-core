@@ -122,7 +122,7 @@ async fn a_native_query_bootstraps_from_an_upstream_native_query_snapshot() -> R
                 resource,
                 ResourceHandle::new(
                     ResourceRole::StateStore,
-                    Arc::new(computation::NativeProcessingResource::new(Arc::new(
+                    Arc::new(computation::PluginProcessingResource::new(Arc::new(
                         drasi_core::computation::InMemoryComputationProvider,
                     ))),
                 ),

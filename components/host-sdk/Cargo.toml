@@ -143,19 +143,19 @@ crate-type = ["cdylib"]
 test = false
 
 [[example]]
-name = "native_consumer_progress_metadata"
-path = "tests/fixtures/native_consumer_progress_metadata.rs"
+name = "consumer_progress_metadata_fixture"
+path = "tests/fixtures/consumer_progress_metadata_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 
 [[example]]
-name = "native_bootstrap_coordination_metadata"
-path = "tests/fixtures/native_bootstrap_coordination_metadata.rs"
+name = "bootstrap_coordination_metadata_fixture"
+path = "tests/fixtures/bootstrap_coordination_metadata_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 
 [[example]]
-name = "native_bootstrap_coordination_partial"
-path = "tests/fixtures/native_bootstrap_coordination_partial.rs"
+name = "bootstrap_coordination_partial_fixture"
+path = "tests/fixtures/bootstrap_coordination_partial_fixture.rs"
 crate-type = ["cdylib"]
 test = false

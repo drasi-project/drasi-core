@@ -15,17 +15,17 @@ use drasi_plugin_sdk::{
 use libloading::Library;
 use std::{path::Path, sync::Arc};
 
-use super::{NativeBootstrapFactory, NativeFactory};
+use super::{PluginBootstrapFactory, PluginComponentFactory};
 
-pub struct NativePlugin {
+pub struct PluginLibrary {
     metadata: PluginMetadata,
-    factories: Vec<Arc<NativeFactory>>,
-    bootstrap_factories: Vec<Arc<NativeBootstrapFactory>>,
+    factories: Vec<Arc<PluginComponentFactory>>,
+    bootstrap_factories: Vec<Arc<PluginBootstrapFactory>>,
     providers: Vec<Arc<super::ProviderFactoryProxy>>,
     index_providers: Vec<Arc<super::IndexProviderEntry>>,
     info: Option<drasi_plugin_sdk::PluginInfo>,
 }
-impl NativePlugin {
+impl PluginLibrary {
     /// Link an in-process SDK plugin through the same validated catalogue and
     /// operation tables used for a separately loaded native library. Index
     /// providers, which are static-only, are linked directly.
@@ -134,10 +134,10 @@ impl NativePlugin {
     pub fn build_info(&self) -> Option<&drasi_plugin_sdk::BuildInfo> {
         Some(&self.info.as_ref()?.build)
     }
-    pub fn factories(&self) -> &[Arc<NativeFactory>] {
+    pub fn factories(&self) -> &[Arc<PluginComponentFactory>] {
         &self.factories
     }
-    pub fn bootstrap_factories(&self) -> &[Arc<NativeBootstrapFactory>] {
+    pub fn bootstrap_factories(&self) -> &[Arc<PluginBootstrapFactory>] {
         &self.bootstrap_factories
     }
     /// Secret-store and identity provider factories.
@@ -175,7 +175,7 @@ impl NativePlugin {
             }
         }
         for factory in &self.bootstrap_factories {
-            next.register(Arc::new(super::NativeBootstrapNodeFactory::new(
+            next.register(Arc::new(super::PluginBootstrapNodeFactory::new(
                 factory.clone(),
             )))?;
         }
@@ -300,7 +300,7 @@ impl NativePlugin {
             // declaration; the extension tables were required at load.
             let services = &metadata.capabilities.services;
             factories.push(Arc::new(unsafe {
-                NativeFactory::new(
+                PluginComponentFactory::new(
                     metadata.clone(),
                     handle,
                     plugin.clone(),
@@ -360,7 +360,7 @@ impl NativePlugin {
                     None
                 };
                 bootstrap_factories.push(Arc::new(
-                    NativeBootstrapFactory::new(
+                    PluginBootstrapFactory::new(
                         metadata,
                         index,
                         extension,
@@ -467,7 +467,7 @@ struct Extensions {
 
 /// Load a native library. Accepted and rejected native candidates are pinned once
 /// identified; user code/OS loader initializers are trusted in-process code.
-pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Arc<NativePlugin>> {
+pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Arc<PluginLibrary>> {
     try_load(path)?.ok_or_else(|| {
         anyhow::anyhow!("library does not export the native computation plugin family")
     })
@@ -475,7 +475,7 @@ pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Arc<NativePlugin>> {
 
 /// None means neither native symbol exists. A partial/malformed native family
 /// returns Err and must never be interpreted as a legacy plugin registration.
-pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<NativePlugin>>> {
+pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
     let library =
         Arc::new(unsafe { Library::new(path.as_ref()) }.with_context(|| {
             format!("load native plugin candidate {}", path.as_ref().display())
@@ -483,7 +483,9 @@ pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<NativePlugi
     try_load_library(library)
 }
 
-pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<Arc<NativePlugin>>> {
+pub(crate) fn try_load_library(
+    library: Arc<Library>,
+) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
     let activation_credentials = unsafe {
         library.get::<abi::activation_credentials::Entry>(abi::activation_credentials::SYMBOL)
     }
@@ -599,7 +601,7 @@ pub(crate) fn try_load_library(library: Arc<Library>) -> anyhow::Result<Option<A
     let entry =
         entry.ok_or_else(|| anyhow::anyhow!("native computation entry symbol is missing"))?;
     Ok(Some(unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             metadata,
             entry,
             EntryPoints {
@@ -1441,7 +1443,7 @@ mod activation_credentials_tests {
             });
             let entered = std::cell::Cell::new(false);
             let result = unsafe {
-                NativePlugin::from_exports(
+                PluginLibrary::from_exports(
                     || export.metadata(),
                     |out| {
                         entered.set(true);
@@ -1478,7 +1480,7 @@ mod bootstrap_coordination_tests {
         } else {
             workspace.join(target)
         };
-        let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+        let directory = std::env::var_os("DRASI_PLUGIN_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| target.join("debug/plugins"));
         let path = directory.join("examples").join(format!(
@@ -1496,7 +1498,7 @@ mod bootstrap_coordination_tests {
     #[test]
     fn bootstrap_coordination_real_discovery_rejects_malformed_without_entry() -> anyhow::Result<()>
     {
-        let library = fixture("native_bootstrap_coordination_metadata")?;
+        let library = fixture("bootstrap_coordination_metadata_fixture")?;
         let entered =
             unsafe { library.get::<unsafe extern "C" fn() -> u8>(b"drasi_fixture_entered\0")? };
         assert_eq!(unsafe { entered() }, 0);
@@ -1515,7 +1517,7 @@ mod bootstrap_coordination_tests {
 
     #[test]
     fn bootstrap_coordination_partial_family_never_falls_back() -> anyhow::Result<()> {
-        let library = fixture("native_bootstrap_coordination_partial")?;
+        let library = fixture("bootstrap_coordination_partial_fixture")?;
         assert!(try_read_metadata(library.clone()).is_err());
         assert!(try_load_library(library).is_err());
         Ok(())
@@ -1569,7 +1571,7 @@ mod bootstrap_coordination_tests {
             assert!(unsafe { read_bootstrap_coordination(Some(&invalid), &manifest) }.is_err());
             let entered = std::cell::Cell::new(false);
             let result = unsafe {
-                NativePlugin::from_exports(
+                PluginLibrary::from_exports(
                     || export.metadata(),
                     |out| {
                         entered.set(true);
@@ -1610,7 +1612,7 @@ mod declared_extension_tests {
             )?)?;
         let entered = std::cell::Cell::new(false);
         let error = unsafe {
-            NativePlugin::from_exports(
+            PluginLibrary::from_exports(
                 || export.metadata(),
                 |out| {
                     entered.set(true);
@@ -1627,7 +1629,7 @@ mod declared_extension_tests {
         );
         assert!(!entered.get());
         let plugin = unsafe {
-            NativePlugin::from_exports(
+            PluginLibrary::from_exports(
                 || export.metadata(),
                 |out| export.entry(out),
                 Extensions {
@@ -1689,17 +1691,17 @@ mod consumer_progress_tests {
         } else {
             workspace.join(target)
         };
-        let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+        let directory = std::env::var_os("DRASI_PLUGIN_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| target.join("debug/plugins"));
         let path = directory.join("examples").join(format!(
-            "{}native_consumer_progress_metadata{}",
+            "{}consumer_progress_metadata_fixture{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX,
         ));
         anyhow::ensure!(
             path.is_file(),
-            "first run make build-test-plugins (missing native_consumer_progress_metadata fixture)"
+            "first run make build-test-plugins (missing consumer_progress_metadata_fixture fixture)"
         );
         let library = Arc::new(unsafe { Library::new(path)? });
         let entered =

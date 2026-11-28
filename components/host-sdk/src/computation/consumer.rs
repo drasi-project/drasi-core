@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{
-    proxy::{NativeComponentProxy, RemoteComponent},
+    proxy::{PluginComponentProxy, RemoteComponent},
     transaction::{RequestScope, TransactionRequests},
 };
 use async_trait::async_trait;
@@ -24,12 +24,12 @@ use std::{num::NonZeroUsize, sync::Arc};
 
 /// Actual graph-owned delivery binding; neither the provider nor its options
 /// are exposed to the plugin. Ordinary sinks do not require this resource.
-pub type NativeConsumerResource = ConsumerDeliveryResource;
+pub type PluginConsumerResource = ConsumerDeliveryResource;
 
 /// Opt-in native sink whose progress/transactions remain owned by DeliveryRunner.
 /// No consumer ledger or request machinery is constructed by ordinary factories.
-pub struct NativeConsumerProxy {
-    component: NativeComponentProxy,
+pub struct PluginConsumerProxy {
+    component: PluginComponentProxy,
     extension: PluginConsumerV1,
     mode: ConsumerMode,
     scope: DeliveryScope,
@@ -48,7 +48,7 @@ pub struct NativeConsumerProxy {
     cleanup_required: bool,
     disposing: bool,
 }
-impl NativeConsumerProxy {
+impl PluginConsumerProxy {
     /// Attach the plugin's declaration for this instance. An external
     /// consumer may declare `PermanentFailurePolicy::Skip`: it then settles
     /// each undeliverable operation itself (recording the skip with its
@@ -113,7 +113,7 @@ impl NativeConsumerProxy {
         }
     }
     pub(super) async fn new(
-        component: NativeComponentProxy,
+        component: PluginComponentProxy,
         extension: PluginConsumerV1,
         mode: ConsumerMode,
         scope: Scope,
@@ -216,7 +216,7 @@ impl NativeConsumerProxy {
         Ok(())
     }
 }
-impl Drop for NativeConsumerProxy {
+impl Drop for PluginConsumerProxy {
     fn drop(&mut self) {
         if let Some(cleanup) = &self.pending_cleanup {
             cleanup.cancel();
@@ -297,7 +297,7 @@ fn codec(schemas: &[Arc<Schema>]) -> anyhow::Result<EnvelopeCodec> {
     Ok(codec)
 }
 #[async_trait]
-impl ComputationComponent for NativeConsumerProxy {
+impl ComputationComponent for PluginConsumerProxy {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
         self.component.description()
     }
@@ -395,7 +395,7 @@ impl ComputationComponent for NativeConsumerProxy {
     }
 }
 #[async_trait]
-impl ComponentManagement for NativeConsumerProxy {
+impl ComponentManagement for PluginConsumerProxy {
     fn assess(
         &self,
         current: &ComponentSpecification,
@@ -429,7 +429,7 @@ impl ComponentManagement for NativeConsumerProxy {
     }
 }
 #[async_trait]
-impl EnvelopeSink for NativeConsumerProxy {
+impl EnvelopeSink for PluginConsumerProxy {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }
@@ -534,7 +534,7 @@ fn missing_identity(guarantee: DeliveryGuarantee, error: anyhow::Error) -> anyho
     }
 }
 
-impl NativeConsumerProxy {
+impl PluginConsumerProxy {
     /// Exactly-once delivery through the host `DeliveryRunner` ledger, keyed
     /// on the producer's durable identity.
     async fn deliver_exactly_once(&mut self, input: &InputEnvelope) -> anyhow::Result<()> {
@@ -675,7 +675,7 @@ impl Batch {
         let generation: u64 = wire::decode(
             &operation
                 .await
-                .map_err(super::proxy::native_operation_cause)?,
+                .map_err(super::proxy::plugin_operation_cause)?,
         )?;
         anyhow::ensure!(
             generation != 0,
@@ -723,7 +723,7 @@ fn begin(
     input: &[u8],
     contexts: &[drasi_lib::observability::ExecutionContext],
     context: Option<&abi::Transaction>,
-) -> anyhow::Result<super::proxy::NativeOperation> {
+) -> anyhow::Result<super::proxy::PluginOperation> {
     component.begin_consumer(extension, code, input, contexts, context)
 }
 #[async_trait]
@@ -740,7 +740,7 @@ impl DeliveryHandler for Batch {
         anyhow::ensure!(
             operation
                 .await
-                .map_err(super::proxy::native_operation_cause)?
+                .map_err(super::proxy::plugin_operation_cause)?
                 .is_empty(),
             "native consumer handling returned unexpected data"
         );
@@ -776,7 +776,7 @@ impl TransactionalDeliveryHandler for Batch {
         tokio::pin!(operation);
         let result = tokio::select! {
             biased;
-            result = &mut operation => result.map_err(super::proxy::native_operation_cause),
+            result = &mut operation => result.map_err(super::proxy::plugin_operation_cause),
             result = scope.serve(&handler) => {
                 result?;
                 unreachable!("request service never completes successfully")
@@ -801,7 +801,7 @@ mod tests {
     use serde_json::json;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn native_consumer_rejects_forged_content_stale_batches_and_oversized_controls(
+    async fn consumer_rejects_forged_content_stale_batches_and_oversized_controls(
     ) -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let plugin = plugin()?;
@@ -913,7 +913,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn native_consumer_active_call_blocks_batch_retirement_and_cancel_fences_reuse(
+    async fn consumer_active_call_blocks_batch_retirement_and_cancel_fences_reuse(
     ) -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let plugin = plugin()?;

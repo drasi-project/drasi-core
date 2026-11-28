@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_host_sdk::computation::{NativeOutputSnapshotsResource, NativePlugin, OutputSelector};
+use drasi_host_sdk::computation::{OutputSelector, PluginLibrary, PluginOutputSnapshotsResource};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
@@ -33,7 +33,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 
 /// The statically linked continuous query plugin's `QueryConfig` factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
-    NativePlugin::from_definition(
+    PluginLibrary::from_definition(
         drasi_transformer_query::plugin().expect("query plugin definition"),
     )
     .expect("query plugin")
@@ -399,9 +399,9 @@ async fn start_sink(
     sse_port: u16,
     max_readers: usize,
     allowed: &[(&str, Option<&str>)],
-) -> Result<drasi_host_sdk::computation::NativeComponentProxy> {
-    let plugin = NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?;
-    let policy = Arc::new(NativeOutputSnapshotsResource::new(
+) -> Result<drasi_host_sdk::computation::PluginComponentProxy> {
+    let plugin = PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?;
+    let policy = Arc::new(PluginOutputSnapshotsResource::new(
         allowed
             .iter()
             .map(|(component, port)| {
@@ -648,7 +648,7 @@ async fn snapshot_readers_are_bounded_and_a_sink_without_the_capability_answers_
 
         // Without the capability bound there is no snapshot, and no empty one.
         let bare_port = free_port()?;
-        let plugin = NativePlugin::from_definition(drasi_reaction_sse::plugin()?)?;
+        let plugin = PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?;
         let mut unbound = sink_inputs::create(
             &plugin.factories()[0],
             component_id("unbound"),

@@ -3,7 +3,7 @@
 `drasi-identity-test-fixture` publishes the hermetic identity
 provider `drasi.test/identity` (implementation `"1"`, configuration version
 `1`) for tests of identity binding, activation credentials and on-demand
-credentials. It loads statically (`NativePlugin::from_definition(plugin()?)`)
+credentials. It loads statically (`PluginLibrary::from_definition(plugin()?)`)
 or dynamically (build with `--features dynamic-plugin`). It is not published.
 
 | Field | Type | Default | Description |

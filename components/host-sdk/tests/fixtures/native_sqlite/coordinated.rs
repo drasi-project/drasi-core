@@ -3,8 +3,8 @@
 
 use super::*;
 use drasi_host_sdk::computation::{
-    NativeBootstrapFactory, NativeBootstrapNodeFactory, NativeSourceBootstrapProgress,
-    NativeSourceBootstrapResource,
+    PluginBootstrapFactory, PluginBootstrapNodeFactory, PluginSourceBootstrapProgress,
+    PluginSourceBootstrapResource,
 };
 use futures_util::StreamExt;
 use std::collections::BTreeMap;
@@ -117,11 +117,11 @@ type Superseded = Arc<std::sync::Mutex<Vec<Arc<dyn ComputationBootstrapProvider>
 
 /// A graph bootstrap provider node for the paired SQLite factory, connected
 /// to the source's bootstrap input. Each session resolves the coordinator the
-/// source owns, exactly as `NativeBootstrapNodeFactory` does, and adds the
+/// source owns, exactly as `PluginBootstrapNodeFactory` does, and adds the
 /// fixture's snapshot gates and superseded providers.
 struct PairedProviderNode {
-    node: NativeBootstrapNodeFactory,
-    bootstrap: Arc<NativeBootstrapFactory>,
+    node: PluginBootstrapNodeFactory,
+    bootstrap: Arc<PluginBootstrapFactory>,
     gates: BTreeMap<ComponentId, Arc<SnapshotGate>>,
     supersede_stopped: bool,
     superseded: Superseded,
@@ -174,7 +174,7 @@ impl ComponentFactory for PairedProviderNode {
         let sessions: BootstrapProviderFactory = Arc::new(move |request| {
             let origin = request.origin().clone();
             let labels = request.labels.clone();
-            let source = NativeSourceBootstrapResource::registered(
+            let source = PluginSourceBootstrapResource::registered(
                 &scope.instance_id,
                 &scope.graph_id,
                 &request.consumer,
@@ -367,7 +367,7 @@ async fn graph_with_options(
     )]);
     let superseded = Superseded::default();
     let provider = Arc::new(PairedProviderNode {
-        node: NativeBootstrapNodeFactory::new(bootstrap.clone()),
+        node: PluginBootstrapNodeFactory::new(bootstrap.clone()),
         bootstrap: bootstrap.clone(),
         gates: options
             .gates
@@ -713,9 +713,9 @@ async fn binding_identity_and_retirement() -> Result<()> {
             )?);
             let binding = || {
                 if shared {
-                    NativeSourceBootstrapProgress::Shared(group.clone())
+                    PluginSourceBootstrapProgress::Shared(group.clone())
                 } else {
-                    NativeSourceBootstrapProgress::Single(owner.clone())
+                    PluginSourceBootstrapProgress::Single(owner.clone())
                 }
             };
             let factory = plugins
@@ -819,13 +819,13 @@ async fn binding_identity_and_retirement() -> Result<()> {
                 "duplicate paired provider acquired the same member"
             );
             let substitute = if shared {
-                NativeSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
+                PluginSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
                     ComponentBatch::GRAPH_ID,
                     id("source"),
                     [owner.clone()],
                 )?))
             } else {
-                NativeSourceBootstrapProgress::Single(Arc::new(QuerySourceProgress::new(
+                PluginSourceBootstrapProgress::Single(Arc::new(QuerySourceProgress::new(
                     ComponentBatch::GRAPH_ID,
                     id("first"),
                 )?))

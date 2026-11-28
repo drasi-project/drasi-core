@@ -38,12 +38,12 @@ const HELD: u8 = 2;
 const RETIRED: u8 = 3;
 
 /// Immutable factory discovery from the existing loaded-plugin registry.
-pub type NativeBootstrapFactories = std::collections::BTreeMap<
+pub type PluginBootstrapFactories = std::collections::BTreeMap<
     drasi_lib::computation::v1::ImplementationIdentity,
-    Arc<NativeBootstrapFactory>,
+    Arc<PluginBootstrapFactory>,
 >;
 
-pub struct NativeBootstrapFactory {
+pub struct PluginBootstrapFactory {
     telemetry: Option<abi::telemetry::PluginTelemetryV2>,
     metadata: BootstrapFactoryMetadata,
     index: u32,
@@ -52,7 +52,7 @@ pub struct NativeBootstrapFactory {
     codec: Arc<BinaryEnvelopeCodec>,
     coordination: Option<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
 }
-impl NativeBootstrapFactory {
+impl PluginBootstrapFactory {
     pub(super) fn new(
         metadata: BootstrapFactoryMetadata,
         index: u32,
@@ -133,7 +133,7 @@ impl NativeBootstrapFactory {
         scope: Option<Scope>,
         progress: Option<Arc<QuerySourceProgress>>,
         session: BootstrapSession,
-    ) -> anyhow::Result<Arc<NativeBootstrapProxy>> {
+    ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
         self.create_bound_provider(id, configuration, scope, progress, None, None, session)
     }
     /// Construct a provider bound to the named component's actual host scope.
@@ -144,7 +144,7 @@ impl NativeBootstrapFactory {
         scope: Scope,
         progress: Option<Arc<QuerySourceProgress>>,
         session: BootstrapSession,
-    ) -> anyhow::Result<Arc<NativeBootstrapProxy>> {
+    ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
         let query_scope = Some((scope.clone(), id.clone()));
         self.create_bound_provider(
             id,
@@ -164,9 +164,9 @@ impl NativeBootstrapFactory {
         configuration: serde_json::Value,
         scope: Scope,
         progress: Arc<QuerySourceProgress>,
-        source: Arc<super::NativeSourceBootstrapResource>,
+        source: Arc<super::PluginSourceBootstrapResource>,
         labels: Option<BootstrapLabels>,
-    ) -> anyhow::Result<Arc<NativeBootstrapProxy>> {
+    ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
         let query_scope = Some((scope.clone(), id.clone()));
         self.create_bound_provider(
             id,
@@ -186,9 +186,9 @@ impl NativeBootstrapFactory {
         scope: Option<Scope>,
         progress: Option<Arc<QuerySourceProgress>>,
         query_scope: Option<(Scope, ComponentId)>,
-        source: Option<Arc<super::NativeSourceBootstrapResource>>,
+        source: Option<Arc<super::PluginSourceBootstrapResource>>,
         session: BootstrapSession,
-    ) -> anyhow::Result<Arc<NativeBootstrapProxy>> {
+    ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
         session.validate()?;
         let request = CreateRequest {
             inputs: Vec::new(),
@@ -249,7 +249,7 @@ impl NativeBootstrapFactory {
                 )
             })
             .transpose()?;
-        let telemetry_binding = super::telemetry::NativeTelemetryBinding::capture(
+        let telemetry_binding = super::telemetry::PluginTelemetryBinding::capture(
             self.telemetry,
             self.metadata.implementation.name.as_ref(),
         )?;
@@ -287,7 +287,7 @@ impl NativeBootstrapFactory {
                 && vtable.cancel_snapshot.is_some(),
             "incomplete native bootstrap provider table"
         );
-        Ok(Arc::new(NativeBootstrapProxy {
+        Ok(Arc::new(PluginBootstrapProxy {
             inner: Arc::new(Remote {
                 raw,
                 _telemetry: telemetry_binding,
@@ -311,7 +311,7 @@ impl NativeBootstrapFactory {
 
 struct Remote {
     raw: BootstrapHandle,
-    _telemetry: Option<super::telemetry::NativeTelemetryBinding>,
+    _telemetry: Option<super::telemetry::PluginTelemetryBinding>,
     _plugin: Arc<PluginOwner>,
     progress: Option<Arc<QuerySourceProgress>>,
     _binding: Option<ProgressBinding>,
@@ -363,11 +363,11 @@ impl Remote {
                     state.map_or(std::ptr::null(), |state| state),
                     &mut raw,
                 ))
-                .map_err(super::proxy::native_operation_cause)?;
+                .map_err(super::proxy::plugin_operation_cause)?;
             }
             Ok(())
         })?;
-        unsafe { OperationFuture::new(raw).map_err(super::proxy::native_operation_cause) }
+        unsafe { OperationFuture::new(raw).map_err(super::proxy::plugin_operation_cause) }
     }
     fn cancel(&self) {
         self.cancel_snapshot(0);
@@ -430,7 +430,7 @@ impl Remote {
             tokio::pin!(operation);
             let result = tokio::select! {
                 biased;
-                result = &mut operation => result.map_err(super::proxy::native_operation_cause),
+                result = &mut operation => result.map_err(super::proxy::plugin_operation_cause),
                 result = requests.serve(&handler) => {
                     result?;
                     unreachable!("scoped request service does not complete successfully")
@@ -443,7 +443,7 @@ impl Remote {
         } else {
             self.begin(code, 0, None)?
                 .await
-                .map_err(super::proxy::native_operation_cause)?
+                .map_err(super::proxy::plugin_operation_cause)?
         };
         let decoded = wire::decode(&bytes)?;
         Ok((decoded, guard))
@@ -521,7 +521,7 @@ impl RequestHandler for StateRequests<'_> {
     }
 }
 
-pub struct NativeBootstrapProxy {
+pub struct PluginBootstrapProxy {
     inner: Arc<Remote>,
     codec: Arc<BinaryEnvelopeCodec>,
     pending: Mutex<Option<bool>>,
@@ -529,13 +529,13 @@ pub struct NativeBootstrapProxy {
     stopping: tokio::sync::Mutex<Option<(OperationFuture, CallGuard)>>,
     query_scope: Option<(Scope, ComponentId)>,
 }
-impl Drop for NativeBootstrapProxy {
+impl Drop for PluginBootstrapProxy {
     fn drop(&mut self) {
         self.inner.cancel();
         self.inner.revoke_bindings();
     }
 }
-impl NativeBootstrapProxy {
+impl PluginBootstrapProxy {
     pub fn source_progress(&self) -> Option<&Arc<QuerySourceProgress>> {
         self.inner.progress.as_ref()
     }
@@ -551,7 +551,7 @@ impl NativeBootstrapProxy {
         // Keep both its operation and acquisition fence until a later waiter joins it.
         let result = (&mut stopping.as_mut().expect("accepted stop").0).await;
         let (_, mut guard) = stopping.take().expect("accepted stop");
-        let bytes = result.map_err(super::proxy::native_operation_cause)?;
+        let bytes = result.map_err(super::proxy::plugin_operation_cause)?;
         wire::decode::<()>(&bytes)?;
         *self
             .pending
@@ -619,7 +619,7 @@ impl NativeBootstrapProxy {
     }
 }
 #[async_trait]
-impl ComputationBootstrapProvider for NativeBootstrapProxy {
+impl ComputationBootstrapProvider for PluginBootstrapProxy {
     fn freeze_for_retirement(&self) -> anyhow::Result<Box<dyn BootstrapRetirement>> {
         let mut guard = self.inner.guard()?;
         guard.completed = true;
@@ -719,7 +719,7 @@ impl ComputationBootstrapProvider for NativeBootstrapProxy {
 }
 
 #[async_trait]
-impl drasi_lib::computation::v1::ResourceCleanup for NativeBootstrapProxy {
+impl drasi_lib::computation::v1::ResourceCleanup for PluginBootstrapProxy {
     async fn shutdown(&self) -> anyhow::Result<()> {
         // A held provider already completed stop. Atomically revoke that lease
         // so terminal cleanup cannot be blocked by unknown commit confirmation.
@@ -790,7 +790,7 @@ impl Stream for SnapshotStream {
         };
         self.operation = None;
         let result = result
-            .map_err(super::proxy::native_operation_cause)
+            .map_err(super::proxy::plugin_operation_cause)
             .and_then(|bytes| self.decode(bytes));
         if let Some(mut guard) = self.guard.take() {
             guard.completed = result.is_ok();

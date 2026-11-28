@@ -107,8 +107,8 @@ impl sdk::PluginTransformer for Transformer {
     }
 }
 
-fn plugin(received: Arc<Received>) -> anyhow::Result<Arc<NativePlugin>> {
-    NativePlugin::from_definition(sdk::PluginDefinition::new(
+fn plugin(received: Arc<Received>) -> anyhow::Result<Arc<PluginLibrary>> {
+    PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "fixture/combined-services",
         "1",
         vec![Arc::new(Factory(received))],
@@ -116,8 +116,8 @@ fn plugin(received: Arc<Received>) -> anyhow::Result<Arc<NativePlugin>> {
     )?)
 }
 
-fn processing() -> Arc<super::super::NativeProcessingResource> {
-    Arc::new(super::super::NativeProcessingResource::new(Arc::new(
+fn processing() -> Arc<super::super::PluginProcessingResource> {
+    Arc::new(super::super::PluginProcessingResource::new(Arc::new(
         InMemoryComputationProvider,
     )))
 }
@@ -145,7 +145,7 @@ fn declared_services_are_bound_together_through_one_create() -> anyhow::Result<(
         component_id(PRODUCER),
         json!({}),
         scope(),
-        NativeServices {
+        PluginServices {
             processing: Some(processing()),
             consumer_progress: Some(consumers()?),
             ..Default::default()
@@ -175,7 +175,7 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
             component_id(PRODUCER),
             json!({}),
             scope(),
-            NativeServices {
+            PluginServices {
                 processing: Some(processing()),
                 ..Default::default()
             },
@@ -191,7 +191,7 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
             component_id(PRODUCER),
             json!({}),
             scope(),
-            NativeServices {
+            PluginServices {
                 processing: Some(processing()),
                 consumer_progress: Some(consumers()?),
                 source_progress: Some(Arc::new(QuerySourceProgress::new(

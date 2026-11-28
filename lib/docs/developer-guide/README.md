@@ -325,7 +325,7 @@ they need not be separately loaded libraries. Each `DrasiLib` owns one graph.
 
 Stockroom runs its queries through the continuous query plugin
 (`drasi-transformer-query`), loaded statically with
-`NativePlugin::from_definition`; `DrasiLib` has no built-in query runtime.
+`PluginLibrary::from_definition`; `DrasiLib` has no built-in query runtime.
 Ordinary Source/Query/Reaction applications explicitly register the plugin's
 query factory with `with_query_factory`, `register_query_factory` or pipeline
 `query_factory`.
@@ -3599,9 +3599,9 @@ with the instance's factory registry:
 <!-- excerpt: stockroom/src/persistence.rs#sqlite-plugins -->
 ```rust
 let mut factories = FactoryRegistry::standard();
-NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
+PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
     .register_factories(&mut factories)?;
-NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)?
+PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)?
     .register_factories(&mut factories)?;
 let source_factory = factories
     .get_by_name(drasi_source_sqlite::SQLITE_REPLAY, Some("1"))?
@@ -4114,7 +4114,7 @@ undeclared facts satisfy no requirement. Add a provider node to a
 `ComponentBatch` with `component(name, specification, factory)`, where the
 factory's `create` returns `ConstructedComponent::bootstrap_provider`. For a
 loaded bootstrap library, that factory is the Host SDK's
-[`NativeBootstrapNodeFactory`](../../../components/host-sdk/README.md#native-bootstrap-provider-nodes).
+[`PluginBootstrapNodeFactory`](../../../components/host-sdk/README.md#native-bootstrap-provider-nodes).
 
 #### Follow one bootstrap session
 
@@ -6106,16 +6106,16 @@ the resulting resolver to the managed host:
 ```rust
 use drasi_secret_store_file::FILE_SECRET_STORE;
 use drasi_host_sdk::{
-    computation::NativePlugin,
+    computation::PluginLibrary,
     management::{HostManagementResources, ProviderSelector},
     PluginRegistry,
 };
 
 let mut registry = PluginRegistry::new();
-registry.register_computation_plugin(NativePlugin::from_definition(
+registry.register_computation_plugin(PluginLibrary::from_definition(
     drasi_secret_store_file::plugin()?,
 )?)?;
-registry.register_computation_plugin(NativePlugin::from_definition(
+registry.register_computation_plugin(PluginLibrary::from_definition(
     warehouse_identity_plugin()?,
 )?)?;
 let resources = HostManagementResources::new(
@@ -6203,7 +6203,7 @@ the provider and an optional fixed context:
 
 The fixed context overrides properties that the component supplies. Static
 callers can bind the resource directly with
-`NativeFactory::create_component_with_identity(id, configuration, resource)`.
+`PluginComponentFactory::create_component_with_identity(id, configuration, resource)`.
 The factory declares how the component receives credentials:
 
 | Factory declares | The component receives |
@@ -7400,8 +7400,8 @@ signatures belong to those references, not to the application data model.
 A plugin serves initial data through bootstrap provider nodes
 ([Connect a bootstrap provider](#connect-a-bootstrap-provider)). It exports a
 `BootstrapFactory` for each kind of provider. The Host SDK wraps each loaded
-bootstrap factory in a provider-node factory (`NativeBootstrapNodeFactory`), and
-`NativePlugin::register_factories` registers those beside the library's
+bootstrap factory in a provider-node factory (`PluginBootstrapNodeFactory`), and
+`PluginLibrary::register_factories` registers those beside the library's
 component factories. A provider node's `snapshot` output connects over a
 bootstrap edge to a source's `bootstrap` input, which relays each session, or
 directly to one query or transformer as its local provider
@@ -7426,7 +7426,7 @@ source declares `HostServices::bootstrap_coordination`. Connect a paired
 provider node to its source's `bootstrap` input; it cannot be a local provider.
 The graph supplies a provider's served source and the requesting query's labels
 from the graph relation, never from configuration. Without a graph edge,
-`NativeBootstrapFactory::create_query_provider` builds an unpaired provider that
+`PluginBootstrapFactory::create_query_provider` builds an unpaired provider that
 one query can use as an attached provider object. The
 [bootstrap provider standard](../../../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
 defines each declaration and binding check.
@@ -7616,7 +7616,7 @@ fn load_factory(
     directory: &Path,
     package: &str,
     implementation: &str,
-) -> anyhow::Result<Arc<drasi_host_sdk::computation::NativeFactory>> {
+) -> anyhow::Result<Arc<drasi_host_sdk::computation::PluginComponentFactory>> {
     let path = library(directory, package);
     let plugin = drasi_host_sdk::computation::load(&path)
         .with_context(|| format!("load trusted native library {}", path.display()))?;
@@ -7634,8 +7634,8 @@ fn load_factory(
 
 This excerpt requires the Host SDK dependency and the `library` path helper
 in that file. `computation::load` opens the library, installs the host's logger
-in it, validates its metadata and ABI version, and returns a `NativePlugin`
-that lists its factories. The selected `NativeFactory` creates validated
+in it, validates its metadata and ABI version, and returns a `PluginLibrary`
+that lists its factories. The selected `PluginComponentFactory` creates validated
 specifications that retain plugin provenance and exact configuration.
 
 A native plugin is trusted in-process code, not a sandbox: loading a library
@@ -7747,7 +7747,7 @@ Each native component family is its own crate and library; build and load only
 the libraries a graph uses. The
 [component catalogue](../../../components/PLUGINS.md) lists
 every crate and its build command. A crate's `plugin()` definition can also be
-linked statically with `drasi_host_sdk::computation::NativePlugin::from_definition`,
+linked statically with `drasi_host_sdk::computation::PluginLibrary::from_definition`,
 which validates it like a loaded library. Choose a factory by its identity and
 supported mode, not by package name alone.
 
@@ -7998,10 +7998,10 @@ bridge components. From the `drasi-core` root on Linux or macOS:
 
 ```sh
 cargo build --locked --lib -p drasi-source-counter -p drasi-transformer-arithmetic -p drasi-reaction-capture --features dynamic-plugin
-DRASI_NATIVE_PLUGIN_DIR="$PWD/target/debug" cargo test --locked -p drasi-instance-host --test processes real_bidirectional_native_data_drains_through_native_cuts_before_process_exit -- --exact --test-threads=1
+DRASI_PLUGIN_DIR="$PWD/target/debug" cargo test --locked -p drasi-instance-host --test processes real_bidirectional_native_data_drains_through_native_cuts_before_process_exit -- --exact --test-threads=1
 ```
 
-If you set `CARGO_TARGET_DIR`, point `DRASI_NATIVE_PLUGIN_DIR` at its `debug`
+If you set `CARGO_TARGET_DIR`, point `DRASI_PLUGIN_DIR` at its `debug`
 directory instead. The fixture starts a parent and an owned child, sends
 counter records to the child, adds 10 there, and returns the records to the
 parent's capture sink. It requests shutdown while traffic is flowing and
@@ -8141,7 +8141,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Declare native host services | `Capabilities::services`, `HostServices`, `ServiceBindings`; [host services](#declare-host-services) |
 | Serve bootstrap data from a plugin | `BootstrapFactory`, `QuiescentBootstrapProvider`, `DurableBootstrapProvider`, `PairedBootstrapFactory`; [plugin bootstrap providers](#serve-bootstrap-data-from-a-plugin) |
 | Own native plugin workers | `ActivationScope`, `PauseGate`, `passive_lifecycle!`, `drasi_contracts::workers`; [owned workers](#keep-background-work-owned) |
-| Load native libraries | `drasi_host_sdk::computation::load`, `NativePlugin`, `NativeFactory::specification`; [network.rs](stockroom/src/network.rs) and [Host SDK](../../../components/host-sdk/README.md#native-computationgraph-plugins) |
+| Load native libraries | `drasi_host_sdk::computation::load`, `PluginLibrary`, `PluginComponentFactory::specification`; [network.rs](stockroom/src/network.rs) and [Host SDK](../../../components/host-sdk/README.md#native-computationgraph-plugins) |
 | Test a native plugin | `drasi_plugin_sdk::testing` (`SourceConformance`, `SinkConformance`), `drasi_host_sdk::computation::conformance::LoadedTarget`; [conformance kit](#test-a-plugin-with-the-conformance-kit) |
 | Choose a native integration | [Native component catalogue](../../../components/PLUGINS.md); [integration tables](#available-native-integrations) |
 | Host independent processes | [Instance host](../../../components/instance-host/README.md) and [bridges](../../../components/bridge-common/README.md) |

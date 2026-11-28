@@ -8,7 +8,7 @@ Link it statically through the host SDK, or load the library built with the
 `dynamic-plugin` feature (`libdrasi_reaction_bridge`):
 
 ```rust,ignore
-NativePlugin::from_definition(drasi_reaction_bridge::plugin()?)?
+PluginLibrary::from_definition(drasi_reaction_bridge::plugin()?)?
     .register_factories(&mut registry)?;
 ```
 

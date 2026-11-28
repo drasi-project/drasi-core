@@ -765,13 +765,13 @@ fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> 
 
 // ANCHOR: query-plugin
 /// The continuous query plugin, loaded statically once per process.
-fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::computation::NativePlugin>> {
-    static PLUGIN: std::sync::OnceLock<Arc<drasi_host_sdk::computation::NativePlugin>> =
+fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::computation::PluginLibrary>> {
+    static PLUGIN: std::sync::OnceLock<Arc<drasi_host_sdk::computation::PluginLibrary>> =
         std::sync::OnceLock::new();
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())

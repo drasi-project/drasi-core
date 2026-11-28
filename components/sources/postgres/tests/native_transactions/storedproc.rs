@@ -10,7 +10,7 @@ use super::libraries::{
     Plugins,
 };
 use super::*;
-use drasi_host_sdk::computation::NativeConsumerProxy;
+use drasi_host_sdk::computation::PluginConsumerProxy;
 use drasi_reaction_storedproc_postgres::{create_table_sql, ProgressTable};
 use serde_json::{json, Value};
 
@@ -24,7 +24,7 @@ async fn consumer(
     graph: &str,
     component: u128,
     settings: Value,
-) -> Result<NativeConsumerProxy> {
+) -> Result<PluginConsumerProxy> {
     plugins.sink.factories()[0]
         .create_consumer_with_inputs(
             component_id(component),
@@ -43,7 +43,7 @@ async fn started(
     graph: &str,
     component: u128,
     settings: Value,
-) -> Result<NativeConsumerProxy> {
+) -> Result<PluginConsumerProxy> {
     let mut consumer = consumer(plugins, path, graph, component, settings).await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
@@ -59,7 +59,7 @@ fn input(output: &OutputEnvelope) -> InputEnvelope {
 }
 
 /// The linked sink driven by a real host `DeliveryRunner`. The Host SDK's
-/// `NativeConsumerProxy` refuses every later `handle` after a failed one until
+/// `PluginConsumerProxy` refuses every later `handle` after a failed one until
 /// Stop and Start; this drives the plugin's own `DeliveryHandler` to prove the
 /// sink itself recovers without a restart.
 struct Linked {

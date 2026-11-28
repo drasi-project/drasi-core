@@ -15,12 +15,12 @@ use futures_util::StreamExt;
 use super::proxy::RemoteComponent;
 
 /// An existing provider, not an output snapshot or a fabricated source cursor.
-pub struct NativeBootstrapResource(pub Arc<dyn ComputationBootstrapProvider>);
+pub struct PluginBootstrapResource(pub Arc<dyn ComputationBootstrapProvider>);
 
 type CleanupOperation = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 
 pub(super) struct BootstrapBinding {
-    resource: Arc<NativeBootstrapResource>,
+    resource: Arc<PluginBootstrapResource>,
     input: PortId,
     cleanup_required: bool,
     stopping: tokio::sync::Mutex<Option<CleanupOperation>>,
@@ -53,7 +53,7 @@ impl BootstrapState for FreshRead {
 
 impl BootstrapBinding {
     pub(super) fn new(
-        resource: Arc<NativeBootstrapResource>,
+        resource: Arc<PluginBootstrapResource>,
         input: PortId,
         profile: BootstrapAcceptance,
         scope: &Scope,

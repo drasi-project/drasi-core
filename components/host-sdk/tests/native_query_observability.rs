@@ -6,7 +6,7 @@ use drasi_core::{
     computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::{computation::v1::*, observability::*};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -37,7 +37,7 @@ fn library() -> PathBuf {
     ))
 }
 
-fn plugin() -> Result<Arc<NativePlugin>> {
+fn plugin() -> Result<Arc<PluginLibrary>> {
     let path = library();
     anyhow::ensure!(
         path.is_file(),
@@ -111,12 +111,12 @@ fn binding(graph: &ComputationGraph, instance: &str) -> Result<ExecutionScope> {
 }
 
 fn create(
-    plugin: &NativePlugin,
+    plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
     provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
     volatile: bool,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     create_with_text(
         plugin,
         execution,
@@ -128,13 +128,13 @@ fn create(
 }
 
 fn create_with_text(
-    plugin: &NativePlugin,
+    plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
     provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
     volatile: bool,
     text: &str,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let factory = plugin
         .factories()
         .iter()
@@ -332,7 +332,7 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
         Arc::new(InMemoryComputationProvider),
     ))?;
     let bootstrap = Arc::new(Bootstrap(std::sync::atomic::AtomicUsize::new(0)));
-    query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(
+    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(
         bootstrap.clone(),
     )))?;
     query.initialize(&hooks::initialize_ctx()).await?;
@@ -830,7 +830,7 @@ mod traces {
                 drasi_plugin_sdk::Scope { instance_id: "bootstrap-traces".into(), graph_id: "query-observations".into(), generation: 1 },
                 Arc::new(InMemoryComputationProvider),
             ))?;
-            query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(Arc::new(
+            query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(Arc::new(
                 Bootstrap(std::sync::atomic::AtomicUsize::new(0)),
             ))))?;
             query.initialize(&hooks::initialize_ctx()).await?;
@@ -989,7 +989,7 @@ mod traces {
                     resource,
                     ResourceHandle::new(
                         ResourceRole::StateStore,
-                        Arc::new(computation::NativeProcessingResource::new(Arc::new(
+                        Arc::new(computation::PluginProcessingResource::new(Arc::new(
                             InMemoryComputationProvider,
                         ))),
                     ),

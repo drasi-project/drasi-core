@@ -9,7 +9,7 @@ use super::retained_recovery::replay;
 use super::*;
 use drasi_contracts::QueryRecoveryReader;
 use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::NativeBootstrapResource;
+use drasi_host_sdk::computation::PluginBootstrapResource;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 const TEXT: &str = "MATCH (p:Person) RETURN p.name AS name";
@@ -43,7 +43,7 @@ fn envelope(envelope: ChangeEnvelope) -> InputEnvelope {
 }
 
 /// A volatile plugin query, created in `generation` and started.
-async fn query(capacity: usize, generation: u64) -> Result<NativeComponentProxy> {
+async fn query(capacity: usize, generation: u64) -> Result<PluginComponentProxy> {
     let mut query = factory()?.create_component_with_processing(
         component_id()?,
         json!({
@@ -59,7 +59,7 @@ async fn query(capacity: usize, generation: u64) -> Result<NativeComponentProxy>
 }
 
 /// Start `query` and complete its activation continuation.
-async fn start(query: &mut NativeComponentProxy) -> Result<()> {
+async fn start(query: &mut PluginComponentProxy) -> Result<()> {
     query.start(&crate::hooks::start_ctx()).await?;
     while query.has_pending_emissions() {
         let output = query.continue_transform().await?;
@@ -70,7 +70,7 @@ async fn start(query: &mut NativeComponentProxy) -> Result<()> {
 
 /// Evaluate one change and confirm its delivery; return its one output.
 async fn emit(
-    query: &mut NativeComponentProxy,
+    query: &mut PluginComponentProxy,
     sequence: u64,
     name: &str,
 ) -> Result<ChangeEnvelope> {
@@ -80,7 +80,7 @@ async fn emit(
     Ok(output.into_iter().next().expect("one output").envelope)
 }
 
-fn reader(query: &NativeComponentProxy) -> Result<Arc<dyn QueryRecoveryReader>> {
+fn reader(query: &PluginComponentProxy) -> Result<Arc<dyn QueryRecoveryReader>> {
     query
         .query_api()
         .context("query API")?
@@ -578,7 +578,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
         scope(1),
         Arc::new(InMemoryComputationProvider),
     )?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(Arc::new(
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(Arc::new(
         MutableBootstrap(rows.clone()),
     ))))?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
@@ -806,7 +806,7 @@ impl ComputationBootstrapProvider for Seeded {
 }
 
 /// A started volatile query bootstrapped from [`Seeded`].
-async fn seeded() -> Result<NativeComponentProxy> {
+async fn seeded() -> Result<PluginComponentProxy> {
     let mut query = factory()?.create_component_with_processing(
         component_id()?,
         json!({
@@ -816,7 +816,7 @@ async fn seeded() -> Result<NativeComponentProxy> {
         scope(1),
         Arc::new(InMemoryComputationProvider),
     )?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(Arc::new(Seeded))))?;
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(Arc::new(Seeded))))?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     Ok(query)
 }

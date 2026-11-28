@@ -122,7 +122,7 @@ impl BindingState {
     }
 }
 
-pub(super) struct NativeTelemetryBinding {
+pub(super) struct PluginTelemetryBinding {
     state: Arc<BindingState>,
     extension: PluginTelemetryV2,
     config: PluginTelemetryConfig,
@@ -130,7 +130,7 @@ pub(super) struct NativeTelemetryBinding {
     query: Option<PluginTelemetryV4>,
 }
 
-impl Drop for NativeTelemetryBinding {
+impl Drop for PluginTelemetryBinding {
     fn drop(&mut self) {
         if let Err(error) = self.state.lifetime.revoke(|| {}) {
             log::error!("Revoking native telemetry callbacks: {error}");
@@ -158,7 +158,7 @@ impl Drop for NativeTelemetryBinding {
     }
 }
 
-impl NativeTelemetryBinding {
+impl PluginTelemetryBinding {
     pub(super) fn capture(
         extension: Option<PluginTelemetryV2>,
         kind: &str,
@@ -396,7 +396,7 @@ impl NativeTelemetryBinding {
 }
 
 pub(super) fn scope<T>(
-    binding: Option<&NativeTelemetryBinding>,
+    binding: Option<&PluginTelemetryBinding>,
     work: impl FnOnce() -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     match binding {

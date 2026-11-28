@@ -166,11 +166,11 @@ limited like the event routes. See
 [DESIGN.md](DESIGN.md#snapshot-handover) for using it with a live stream.
 
 Bind the factory's optional `output_snapshots` dependency to a
-`NativeOutputSnapshotsResource`, an immutable allow-list and limits policy:
+`PluginOutputSnapshotsResource`, an immutable allow-list and limits policy:
 
 ```json
 {
-  "kind": "nativeOutputSnapshots",
+  "kind": "outputSnapshots",
   "outputs": [{"component": "warehouse.alerts", "port": "out"}],
   "timeoutMs": 300000,
   "maxReaders": 16

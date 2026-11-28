@@ -12,7 +12,7 @@
 use anyhow::{Context, Result};
 use drasi_contracts::lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode};
 use drasi_core::models::{Element, ElementValue, SourceChange};
-use drasi_host_sdk::computation::{self, conformance::LoadedTarget, NativePlugin};
+use drasi_host_sdk::computation::{self, conformance::LoadedTarget, PluginLibrary};
 use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::{contexts::scope, SourceConformance};
@@ -38,13 +38,13 @@ fn workspace() -> PathBuf {
 }
 
 /// The staged dynamic library; see `make build-test-plugins`.
-fn plugin() -> Result<Arc<NativePlugin>> {
+fn plugin() -> Result<Arc<PluginLibrary>> {
     let target = match std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from) {
         Some(path) if path.is_absolute() => path,
         Some(path) => workspace().join(path),
         None => workspace().join("target"),
     };
-    let path = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let path = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"))
         .join(format!(
@@ -55,7 +55,7 @@ fn plugin() -> Result<Arc<NativePlugin>> {
         ));
     anyhow::ensure!(
         path.is_file(),
-        "missing native plugin at {}; run make build-test-plugins (or set DRASI_NATIVE_PLUGIN_DIR)",
+        "missing native plugin at {}; run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
         path.display()
     );
     computation::load(&path).with_context(|| format!("load {}", path.display()))
@@ -78,7 +78,7 @@ fn element(change: &SourceChange) -> Result<&Element> {
     }
 }
 
-async fn next(source: &mut computation::NativeComponentProxy) -> Result<OutputEnvelope> {
+async fn next(source: &mut computation::PluginComponentProxy) -> Result<OutputEnvelope> {
     tokio::time::timeout(Duration::from_secs(10), EnvelopeSource::next(source))
         .await
         .context("next timed out")??
@@ -273,7 +273,7 @@ async fn loaded_source_refuses_invalid_configuration_and_cancelled_start() -> Re
 }
 
 async fn bootstrap(
-    plugin: &NativePlugin,
+    plugin: &PluginLibrary,
     labels: Option<BootstrapLabels>,
 ) -> Result<Vec<SourceChange>> {
     let factory = plugin

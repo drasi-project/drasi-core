@@ -46,7 +46,7 @@ fn library() -> PathBuf {
             .join("../..")
             .join(target)
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     directory.join(format!(
@@ -800,7 +800,7 @@ async fn graph_query(
             ResourceHandle::new(
                 ResourceRole::StateStore,
                 Arc::new(
-                    computation::NativeProcessingResource::new(provider)
+                    computation::PluginProcessingResource::new(provider)
                         .with_publication(publication),
                 ),
             ),

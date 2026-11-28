@@ -20,7 +20,7 @@ use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
     models::{Element, SourceChange},
 };
-use drasi_host_sdk::computation::{self, NativeComponentProxy, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::computation::v1::*;
 use drasi_network_common::proto::{reaction, source};
 use serde_json::{json, Value};
@@ -67,7 +67,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
     static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();
     FACTORY
         .get_or_init(|| {
-            NativePlugin::from_definition(
+            PluginLibrary::from_definition(
                 drasi_transformer_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
@@ -83,7 +83,7 @@ fn workspace() -> PathBuf {
         .expect("workspace")
         .to_owned()
 }
-fn plugin(kind: &str) -> Result<Arc<NativePlugin>> {
+fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     let package = match kind {
         HTTP_SOURCE => "drasi-source-http",
         GRPC_SOURCE => "drasi-source-grpc",
@@ -93,7 +93,7 @@ fn plugin(kind: &str) -> Result<Arc<NativePlugin>> {
         "drasi.standard/log" => "drasi-reaction-log",
         _ => anyhow::bail!("unknown native component {kind}"),
     };
-    static PLUGINS: OnceLock<Mutex<HashMap<String, Arc<NativePlugin>>>> = OnceLock::new();
+    static PLUGINS: OnceLock<Mutex<HashMap<String, Arc<PluginLibrary>>>> = OnceLock::new();
     let mut plugins = PLUGINS
         .get_or_init(Mutex::default)
         .lock()
@@ -109,7 +109,7 @@ fn plugin(kind: &str) -> Result<Arc<NativePlugin>> {
     } else {
         workspace().join(target)
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     let path = directory.join(format!(
@@ -143,10 +143,10 @@ fn plugin(kind: &str) -> Result<Arc<NativePlugin>> {
     Ok(plugin)
 }
 fn network_component(
-    factory: &drasi_host_sdk::computation::NativeFactory,
+    factory: &drasi_host_sdk::computation::PluginComponentFactory,
     id: ComponentId,
     configuration: Value,
-) -> Result<NativeComponentProxy> {
+) -> Result<PluginComponentProxy> {
     let mut inputs = Vec::new();
     if factory.metadata().capabilities.binds_inputs {
         if let Some(outputs) = configuration.get("outputs") {
@@ -165,7 +165,7 @@ fn network_component(
     factory.create_component_with_inputs(id, configuration, inputs)
 }
 
-fn component(kind: &str, id: &str, config: Value) -> Result<NativeComponentProxy> {
+fn component(kind: &str, id: &str, config: Value) -> Result<PluginComponentProxy> {
     let plugin = plugin(kind)?;
     network_component(
         plugin
@@ -307,7 +307,7 @@ fn source_value(envelope: &ChangeEnvelope) -> Result<i64> {
         _ => anyhow::bail!("missing integer value"),
     }
 }
-async fn next_output(source: &mut NativeComponentProxy) -> Result<OutputEnvelope> {
+async fn next_output(source: &mut PluginComponentProxy) -> Result<OutputEnvelope> {
     let output = tokio::time::timeout(DEADLINE, source.next())
         .await??
         .context("unexpected EOF")?;
@@ -318,7 +318,7 @@ async fn next_output(source: &mut NativeComponentProxy) -> Result<OutputEnvelope
     assert_eq!(progress.sequence(), output.envelope.system().sequence());
     Ok(output)
 }
-async fn next(source: &mut NativeComponentProxy) -> Result<ChangeEnvelope> {
+async fn next(source: &mut PluginComponentProxy) -> Result<ChangeEnvelope> {
     Ok(next_output(source).await?.envelope)
 }
 

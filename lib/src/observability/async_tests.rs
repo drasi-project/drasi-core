@@ -213,7 +213,7 @@ async fn native_query_actual_commit_selects_the_late_root_without_evaluator_cont
         let mut observer = None;
         transaction
             .in_scope(&mut || {
-                observer = NativeQueryScope::current().unwrap().observer();
+                observer = QueryTransactionScope::current().unwrap().observer();
             })
             .unwrap();
         let observer = observer.unwrap();
@@ -236,7 +236,7 @@ async fn native_query_actual_commit_selects_the_late_root_without_evaluator_cont
                                 .unwrap();
                             observation
                                 .in_scope(&mut || {
-                                    assert!(NativeQueryScope::current().is_some());
+                                    assert!(QueryTransactionScope::current().is_some());
                                     if kind == QueryObservationKind::PrepareOutput {
                                         assert_eq!(
                                             ExecutionContext::current().trace(),
@@ -252,7 +252,7 @@ async fn native_query_actual_commit_selects_the_late_root_without_evaluator_cont
                     .unwrap();
             })
             .unwrap();
-        assert!(NativeQueryScope::current().is_none());
+        assert!(QueryTransactionScope::current().is_none());
         assert!(ExecutionContext::current().is_empty());
         let mut commit = observer.start(QueryOperation::Commit, None).unwrap();
         commit.finish(true, None);
@@ -276,7 +276,10 @@ async fn native_query_actual_commit_selects_the_late_root_without_evaluator_cont
             .unwrap();
         empty
             .in_scope(&mut || {
-                let observer = NativeQueryScope::current().unwrap().observer().unwrap();
+                let observer = QueryTransactionScope::current()
+                    .unwrap()
+                    .observer()
+                    .unwrap();
                 let mut probe = observer.start(QueryOperation::Commit, None).unwrap();
                 probe.finish(true, None);
             })
@@ -349,7 +352,7 @@ async fn native_query_bootstrap_detail_and_unsampled_phase_filters_match_referen
                             );
                             drop(observation);
                         }
-                        let observer = NativeQueryScope::current().unwrap().observer();
+                        let observer = QueryTransactionScope::current().unwrap().observer();
                         assert_eq!(observer.is_some(), !bootstrap);
                         if let Some(observer) = observer {
                             let mut commit = observer
@@ -395,10 +398,10 @@ async fn native_query_bootstrap_inputs_follow_retained_root_after_transaction_re
             .unwrap();
         finish_query(transaction.as_mut());
         drop(transaction);
-        assert!(NativeQueryScope::current().is_none());
+        assert!(QueryTransactionScope::current().is_none());
         let mut root = root.unwrap();
         root.in_scope(&mut || {
-            assert!(NativeQueryScope::current().is_none());
+            assert!(QueryTransactionScope::current().is_none());
             for _ in 0..3 {
                 binding
                     .query_observation_event(QueryObservationEvent::Input {

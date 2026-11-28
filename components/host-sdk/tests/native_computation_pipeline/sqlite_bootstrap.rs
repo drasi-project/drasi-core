@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::NativeBootstrapProxy;
+use drasi_host_sdk::computation::PluginBootstrapProxy;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::Scope;
 use futures_util::{StreamExt, TryStreamExt};
@@ -12,7 +12,7 @@ const KIND: &str = "drasi.sqlite/file-bootstrap";
 const INSTANCE: &str = "native-file-bootstrap";
 const REST_TOKEN: &str = "sqlite-bootstrap-rest-token";
 
-fn plugin() -> Result<Arc<NativePlugin>> {
+fn plugin() -> Result<Arc<PluginLibrary>> {
     let path = plugin_path(KIND);
     anyhow::ensure!(
         path.is_file(),
@@ -46,7 +46,7 @@ fn session() -> drasi_plugin_sdk::BootstrapSession {
     )
 }
 
-fn provider(plugin: &NativePlugin, path: &Path) -> Result<Arc<NativeBootstrapProxy>> {
+fn provider(plugin: &PluginLibrary, path: &Path) -> Result<Arc<PluginBootstrapProxy>> {
     file_factory(plugin)?.create_provider(
         id("query"),
         configuration(path),
@@ -60,7 +60,7 @@ fn provider(plugin: &NativePlugin, path: &Path) -> Result<Arc<NativeBootstrapPro
     )
 }
 
-fn file_factory(plugin: &NativePlugin) -> Result<&Arc<computation::NativeBootstrapFactory>> {
+fn file_factory(plugin: &PluginLibrary) -> Result<&Arc<computation::PluginBootstrapFactory>> {
     plugin
         .bootstrap_factories()
         .iter()
@@ -84,7 +84,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         ),
         ("drasi.sqlite/shared-bootstrap".to_owned(), (true, true)),
     ]);
-    let inventory = |factory: &Arc<computation::NativeBootstrapFactory>| {
+    let inventory = |factory: &Arc<computation::PluginBootstrapFactory>| {
         let metadata = factory.metadata();
         assert_eq!(metadata.implementation.version.as_ref(), "1");
         assert_eq!(metadata.configuration_version, 1);
@@ -149,7 +149,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     let library = unsafe { libloading::Library::new(plugin_path(KIND))? };
     let metadata = unsafe { *library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL)? };
     let entry = unsafe { *library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL)? };
-    let rejected = unsafe { NativePlugin::from_entry_points(metadata, entry) };
+    let rejected = unsafe { PluginLibrary::from_entry_points(metadata, entry) };
     assert!(
         rejected.is_err(),
         "an empty base alone is not an operational plugin"
@@ -226,7 +226,7 @@ async fn sqlite_bootstrap_binary_preserves_errors_cancellation_and_stream_genera
 /// with the instance.
 fn source_factories() -> Result<(FactoryRegistry, Arc<dyn ComponentFactory>)> {
     let mut factories = FactoryRegistry::standard();
-    NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?
+    PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?
         .register_factories(&mut factories)?;
     let factory = factories
         .get_by_name(drasi_source_sqlite::SQLITE_CHANGES, Some("1"))?
@@ -325,7 +325,7 @@ async fn hosted_file_snapshot() -> Result<()> {
         )?;
         let output = Endpoint::new(id("source"), PortId::try_new("out")?);
         // One local provider node serves both queries over separate bootstrap edges.
-        let node = Arc::new(computation::NativeBootstrapNodeFactory::new(
+        let node = Arc::new(computation::PluginBootstrapNodeFactory::new(
             file_factory(&native)?.clone(),
         ));
         let provider = id("provider");

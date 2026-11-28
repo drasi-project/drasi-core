@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
-use drasi_host_sdk::computation::NativePlugin;
+use drasi_host_sdk::computation::PluginLibrary;
 use drasi_host_sdk::plugin_types::PluginCategory;
 use drasi_host_sdk::PluginRegistry;
 use drasi_plugin_sdk::{PluginDefinition, Presentation};
@@ -36,7 +36,7 @@ fn definition() -> Result<PluginDefinition> {
 
 #[test]
 fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<()> {
-    let plugin = NativePlugin::from_definition(definition()?)?;
+    let plugin = PluginLibrary::from_definition(definition()?)?;
     let build = plugin.build_info().expect("SDK plugins publish build info");
     assert!(!build.git_commit.is_empty() && !build.build_timestamp.is_empty());
     assert!(!build.sdk_version.is_empty());
@@ -106,7 +106,7 @@ fn staged(package: &str) -> Result<PathBuf> {
         Some(path) => workspace().join(path),
         None => workspace().join("target"),
     };
-    let path = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let path = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"))
         .join(format!(
@@ -117,7 +117,7 @@ fn staged(package: &str) -> Result<PathBuf> {
         ));
     anyhow::ensure!(
         path.is_file(),
-        "missing plugin library at {}; run make build-test-plugins (or set DRASI_NATIVE_PLUGIN_DIR)",
+        "missing plugin library at {}; run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
         path.display()
     );
     Ok(path)

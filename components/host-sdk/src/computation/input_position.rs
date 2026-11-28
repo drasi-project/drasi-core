@@ -13,7 +13,7 @@ use drasi_plugin_sdk::{
     transport::{take_reply, Failure},
 };
 
-use super::proxy::native_operation_cause;
+use super::proxy::plugin_operation_cause;
 
 struct Comparator(InputPositionPolicyV1);
 // The producer alone dereferences and releases its immutable policy context.
@@ -38,9 +38,9 @@ impl InputPositionComparator for Comparator {
                 abi::BorrowedBytes::new(handled),
             ))
         }
-        .map_err(native_operation_cause)?;
+        .map_err(plugin_operation_cause)?;
         decode_bounded_messagepack(&bytes, 1)
-            .map_err(|error| native_operation_cause(Failure::protocol(error.to_string())))
+            .map_err(|error| plugin_operation_cause(Failure::protocol(error.to_string())))
     }
 }
 
@@ -66,7 +66,7 @@ pub(super) unsafe fn from_borrowed(
         "incomplete native input position policy"
     );
     let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context)) }
-        .map_err(native_operation_cause)?;
+        .map_err(plugin_operation_cause)?;
     let key = decode_key(&description)?;
     unsafe { raw.retain.expect("validated")(raw.context) };
     let comparator = Arc::new(Comparator(raw));

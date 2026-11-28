@@ -78,7 +78,7 @@ unsafe extern "C" fn undeclared_info() -> *const abi::info::PluginInfoV1 {
 #[test]
 fn info_extension_presents_factories_and_build_provenance() -> anyhow::Result<()> {
     let plugin = unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             metadata,
             entry,
             crate::computation::EntryPoints {
@@ -101,7 +101,7 @@ fn info_extension_presents_factories_and_build_provenance() -> anyhow::Result<()
 
 #[test]
 fn libraries_without_info_load_without_presentation() -> anyhow::Result<()> {
-    let plugin = unsafe { NativePlugin::from_entry_points(metadata, entry)? };
+    let plugin = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
     assert!(plugin.info().is_none() && plugin.build_info().is_none());
     let kinds = crate::PluginRegistry::new().register_computation_plugin(plugin)?;
     assert!(kinds.iter().all(|kind| kind.display_name.is_none()));
@@ -119,7 +119,7 @@ fn malformed_info_is_refused() {
         (undeclared_info, "undeclared factory test/undeclared"),
     ] {
         let error = unsafe {
-            NativePlugin::from_entry_points_with(
+            PluginLibrary::from_entry_points_with(
                 metadata,
                 entry,
                 crate::computation::EntryPoints {

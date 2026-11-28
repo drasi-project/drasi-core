@@ -15,7 +15,7 @@
 use anyhow::{Context, Result};
 use direct::PostgresTransactionSource;
 use drasi_core::computation::ComputationIndexProvider;
-use drasi_host_sdk::computation::NativePlugin;
+use drasi_host_sdk::computation::PluginLibrary;
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
@@ -213,15 +213,15 @@ fn settings_fields(
 /// own flat configuration (stream `changes`). The provider takes no
 /// configuration of its own.
 fn paired_provider(
-    bootstrap: &drasi_host_sdk::computation::NativeBootstrapFactory,
+    bootstrap: &drasi_host_sdk::computation::PluginBootstrapFactory,
     query: ComponentId,
     source: impl Into<String>,
     config: &PostgresTransactionConfig,
     scope: drasi_plugin_sdk::Scope,
     owner: Arc<QuerySourceProgress>,
-) -> Result<Arc<drasi_host_sdk::computation::NativeBootstrapProxy>> {
+) -> Result<Arc<drasi_host_sdk::computation::PluginBootstrapProxy>> {
     use drasi_bootstrap_postgres as bootstrap_plugin;
-    use drasi_host_sdk::computation::NativeSourceBootstrapProgress;
+    use drasi_host_sdk::computation::PluginSourceBootstrapProgress;
     let source = ComponentId::try_new(source.into())?;
     let (implementation, extra, shared) = match bootstrap.metadata().implementation.name.as_ref() {
         bootstrap_plugin::POSTGRES_BOOTSTRAP => (
@@ -246,20 +246,20 @@ fn paired_provider(
         ),
         other => anyhow::bail!("{other} is not a paired PostgreSQL bootstrap"),
     };
-    let plugin = NativePlugin::from_definition(drasi_source_postgres::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?;
     let factory = plugin
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
         .context("paired PostgreSQL source factory")?;
     let progress = if shared {
-        NativeSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
+        PluginSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
             scope.graph_id.clone(),
             source.clone(),
             [owner.clone()],
         )?))
     } else {
-        NativeSourceBootstrapProgress::Single(owner.clone())
+        PluginSourceBootstrapProgress::Single(owner.clone())
     };
     let coordinator =
         factory.create_source_bootstrap(source, flat(config, extra), scope.clone(), progress)?;
@@ -307,7 +307,7 @@ fn progress() -> Arc<QuerySourceProgress> {
 }
 /// The query plugin's `QueryConfig` authoring factory.
 pub(crate) fn plugin_query_factory() -> Result<Arc<dyn ComponentFactory>> {
-    NativePlugin::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
+    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
 }
 
 /// A continuous query built from the query plugin's indexed query factory.
@@ -361,8 +361,8 @@ impl PluginQuery {
     fn construct(
         &self,
         provider: &Arc<dyn ComputationIndexProvider>,
-    ) -> Result<drasi_host_sdk::computation::NativeComponentProxy> {
-        let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
+    ) -> Result<drasi_host_sdk::computation::PluginComponentProxy> {
+        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin
             .factories()
             .iter()
@@ -401,7 +401,7 @@ impl PluginQuery {
         )?;
         if let Some(bootstrap) = &self.bootstrap {
             query.bind_bootstrap_provider(Arc::new(
-                drasi_host_sdk::computation::NativeBootstrapResource(bootstrap.clone()),
+                drasi_host_sdk::computation::PluginBootstrapResource(bootstrap.clone()),
             ))?;
         }
         Ok(query)
@@ -417,7 +417,7 @@ pub(crate) struct Query {
     provider: Arc<dyn ComputationIndexProvider>,
     // Present except while a reconfiguration replaces it: a query's progress
     // owner accepts one writer at a time.
-    proxy: Option<drasi_host_sdk::computation::NativeComponentProxy>,
+    proxy: Option<drasi_host_sdk::computation::PluginComponentProxy>,
     initialized: bool,
     // A rejected bootstrap binding, reported when the query starts.
     rejected: Option<anyhow::Error>,
@@ -463,7 +463,7 @@ impl Query {
     }
 
     /// The plugin component for a graph, which initializes and starts it.
-    pub(crate) fn into_component(self) -> drasi_host_sdk::computation::NativeComponentProxy {
+    pub(crate) fn into_component(self) -> drasi_host_sdk::computation::PluginComponentProxy {
         self.proxy.expect("configured query")
     }
 
@@ -500,7 +500,7 @@ impl Query {
 }
 
 impl std::ops::Deref for Query {
-    type Target = drasi_host_sdk::computation::NativeComponentProxy;
+    type Target = drasi_host_sdk::computation::PluginComponentProxy;
 
     fn deref(&self) -> &Self::Target {
         self.proxy.as_ref().expect("configured query")
@@ -945,7 +945,8 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
         // provider opened by that factory's own coordinator.
         let direct = if factory_created {
             if coordinated_snapshot {
-                let bootstrap = NativePlugin::from_definition(drasi_bootstrap_postgres::plugin()?)?;
+                let bootstrap =
+                    PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?;
                 let bootstrap_factory = bootstrap
                     .bootstrap_factories()
                     .iter()
@@ -1003,7 +1004,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                 Box::new(source),
             )
         } else {
-            let plugin = NativePlugin::from_definition(drasi_source_postgres::plugin()?)?;
+            let plugin = PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?;
             let factory = plugin
                 .factories()
                 .iter()

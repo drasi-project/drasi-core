@@ -57,7 +57,7 @@ use drasi_core::{
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{self, NativeConsumerProxy, NativeFactory};
+use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginConsumerProxy};
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
@@ -209,8 +209,8 @@ fn rocks(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
     )))
 }
 
-fn factory(kind: Kind) -> Result<Arc<NativeFactory>> {
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe()?
             .parent()
@@ -244,7 +244,7 @@ fn factory(kind: Kind) -> Result<Arc<NativeFactory>> {
 async fn consumer(
     case: &Case,
     provider: Arc<dyn ComputationIndexProvider>,
-) -> Result<NativeConsumerProxy> {
+) -> Result<PluginConsumerProxy> {
     let mut consumer = factory(case.kind)?
         .create_consumer_with_inputs(
             case.component(),

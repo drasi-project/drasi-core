@@ -70,7 +70,7 @@ flowchart TB
   management -.->|"mutates SAME root through graph control"| root
   lib -->|"shared instance services"| services["RuntimeConfig; StateGuard<br/>MiddlewareTypeRegistry; ComponentLogRegistry<br/>running/is_shutdown flags; event broadcaster"]
   runtime -->|"shared or cloned handles"| services
-  root -->|"0..* query components"| query["NativeComponentProxy + selected query plugin<br/>one evaluator per query"]
+  root -->|"0..* query components"| query["PluginComponentProxy + selected query plugin<br/>one evaluator per query"]
   query -->|"0..1 initialized evaluator"| engine["drasi-core ComputationQuery<br/>shared query evaluator"]
   query -->|"borrowed processing services"| processing["Host/Core processing owner<br/>actual provider, transaction and cleanup"]
   root -->|"query-specific members"| helpers["Subscription readers; scheduled input; results outlet<br/>generation-fenced lifecycle groups"]
@@ -192,7 +192,7 @@ objects.
 flowchart LR
   sources["Source subscriptions<br/>0..* readers"] --> ranked["1 ranked query input<br/>available-head ordering"]
   schedule["QueryScheduledSource<br/>committed due work"] --> query
-  ranked --> query["NativeComponentProxy + selected query plugin"]
+  ranked --> query["PluginComponentProxy + selected query plugin"]
   query -->|"0..1 initialized query"| cq["drasi_core::computation::query_adapter::ComputationQuery"]
   cq -->|"1 owned evaluator"| evaluator["QueryEvaluator<br/>single implementation of query algorithms"]
   query -->|"revocable borrowed operation"| processing["Host/Core processing resource"]
@@ -1871,7 +1871,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::observability::native_query::CurrentGuard` — struct; [source](../../lib/src/observability/native_query.rs#L106).
 - `drasi_lib::observability::native_query::CurrentRootGuard` — struct; [source](../../lib/src/observability/native_query.rs#L98).
 - `drasi_lib::observability::native_query::NativeQueryObserver` — struct; [source](../../lib/src/observability/native_query.rs#L180).
-- `drasi_lib::observability::native_query::NativeQueryScope` — struct; [source](../../lib/src/observability/native_query.rs#L17).
+- `drasi_lib::observability::native_query::QueryTransactionScope` — struct; [source](../../lib/src/observability/native_query.rs#L17).
 - `drasi_lib::observability::native_query::QueryRoot` — struct; [source](../../lib/src/observability/native_query.rs#L37).
 - `drasi_lib::observability::native_query::RuntimeQueryObservation` — struct; [source](../../lib/src/observability/native_query.rs#L256).
 - `drasi_lib::observability::native_query::TransactionScope` — struct; [source](../../lib/src/observability/native_query.rs#L22).

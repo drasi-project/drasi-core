@@ -11,7 +11,7 @@ use std::{
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
-use drasi_host_sdk::computation::NativePlugin;
+use drasi_host_sdk::computation::PluginLibrary;
 use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::{self as sdk, abi};
 
@@ -110,8 +110,8 @@ impl sdk::PluginSource for Source {
     }
 }
 
-fn plugin(admission: bool) -> Result<Arc<NativePlugin>> {
-    NativePlugin::from_definition(sdk::PluginDefinition::new(
+fn plugin(admission: bool) -> Result<Arc<PluginLibrary>> {
+    PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "probe/admission",
         "1",
         vec![Arc::new(Factory(admission))],

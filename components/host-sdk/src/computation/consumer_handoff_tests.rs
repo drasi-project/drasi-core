@@ -436,7 +436,7 @@ async fn observe_consumer(
 }
 
 async fn storage_failure_case(
-    plugin: &Arc<NativePlugin>,
+    plugin: &Arc<PluginLibrary>,
     mode: sdk::ConsumerMode,
     after: bool,
 ) -> anyhow::Result<()> {
@@ -472,7 +472,7 @@ async fn storage_failure_case(
             resource,
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(NativeConsumerResource {
+                Arc::new(PluginConsumerResource {
                     provider: Arc::new(FaultProvider {
                         inner: inner.clone(),
                         boundary: boundary.clone(),

@@ -16,11 +16,11 @@ fn graph_id() -> &'static str {
 }
 
 /// The statically linked continuous query plugin.
-pub(crate) fn query_plugin() -> Arc<NativePlugin> {
-    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+pub(crate) fn query_plugin() -> Arc<PluginLibrary> {
+    static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     PLUGIN
         .get_or_init(|| {
-            NativePlugin::from_definition(
+            PluginLibrary::from_definition(
                 drasi_transformer_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
@@ -36,7 +36,7 @@ pub(crate) fn query_factory() -> Arc<dyn ComponentFactory> {
 }
 
 /// The query plugin's indexed query factory.
-pub(crate) fn indexed_query_factory() -> Arc<NativeFactory> {
+pub(crate) fn indexed_query_factory() -> Arc<PluginComponentFactory> {
     query_plugin()
         .factories()
         .iter()
@@ -46,7 +46,7 @@ pub(crate) fn indexed_query_factory() -> Arc<NativeFactory> {
 }
 
 /// The committed result rows of a plugin query.
-pub(crate) async fn query_rows(query: &NativeComponentProxy) -> anyhow::Result<Vec<Value>> {
+pub(crate) async fn query_rows(query: &PluginComponentProxy) -> anyhow::Result<Vec<Value>> {
     query
         .output_readers()
         .ports()
@@ -160,7 +160,7 @@ fn name(value: &str) -> anyhow::Result<ComponentName> {
 /// Runs a provider node wired to a plugin query's bootstrap input until the
 /// query has started and returns the query's row count.
 pub(crate) async fn run(
-    node: Arc<NativeBootstrapNodeFactory>,
+    node: Arc<PluginBootstrapNodeFactory>,
     configuration: serde_json::Value,
     path: &std::path::Path,
     owner: Arc<QuerySourceProgress>,
@@ -273,8 +273,8 @@ pub(crate) async fn run(
     rows
 }
 
-fn nodes() -> anyhow::Result<Vec<Arc<NativeBootstrapNodeFactory>>> {
-    let linked = NativePlugin::from_definition(sdk::PluginDefinition::new_with_bootstrap(
+fn nodes() -> anyhow::Result<Vec<Arc<PluginBootstrapNodeFactory>>> {
+    let linked = PluginLibrary::from_definition(sdk::PluginDefinition::new_with_bootstrap(
         "fixture/bootstrap-node",
         "1",
         vec![],
@@ -285,10 +285,10 @@ fn nodes() -> anyhow::Result<Vec<Arc<NativeBootstrapNodeFactory>>> {
     )?)?;
     let dynamic = super::super::factory::recovery_tests::recovery_fixture()?;
     Ok(vec![
-        Arc::new(NativeBootstrapNodeFactory::new(
+        Arc::new(PluginBootstrapNodeFactory::new(
             linked.bootstrap_factories()[0].clone(),
         )),
-        Arc::new(NativeBootstrapNodeFactory::new(
+        Arc::new(PluginBootstrapNodeFactory::new(
             dynamic.bootstrap_factories()[0].clone(),
         )),
     ])
@@ -318,7 +318,7 @@ async fn static_and_dynamic_provider_nodes_bootstrap_a_query_over_its_edge() -> 
 #[tokio::test(flavor = "current_thread")]
 async fn durable_provider_node_does_not_rebootstrap_a_query_with_progress() -> anyhow::Result<()> {
     let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
-    let node = Arc::new(NativeBootstrapNodeFactory::new(
+    let node = Arc::new(PluginBootstrapNodeFactory::new(
         plugin.bootstrap_factories()[1].clone(),
     ));
     assert!(node.bootstrap_factory().metadata().source_progress);
@@ -341,7 +341,7 @@ async fn durable_provider_node_does_not_rebootstrap_a_query_with_progress() -> a
 #[test]
 fn provider_nodes_validate_their_progress_dependencies() -> anyhow::Result<()> {
     let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
-    let node = NativeBootstrapNodeFactory::new(plugin.bootstrap_factories()[1].clone());
+    let node = PluginBootstrapNodeFactory::new(plugin.bootstrap_factories()[1].clone());
     assert_eq!(node.descriptor().role, ComponentRole::BootstrapProvider);
     let mut specification = node.specification_from_config(
         ComponentId::try_new(PROVIDER)?,

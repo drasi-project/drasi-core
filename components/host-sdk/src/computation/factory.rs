@@ -3,7 +3,7 @@
 
 use super::{
     loader::PluginOwner,
-    proxy::{BoundConsumerProgress, BoundProgress, NativeComponentProxy, SourceBindings},
+    proxy::{BoundConsumerProgress, BoundProgress, PluginComponentProxy, SourceBindings},
 };
 use async_trait::async_trait;
 use drasi_lib::computation::v1::*;
@@ -74,7 +74,7 @@ fn runtime_descriptor(metadata: &FactoryMetadata) -> FactoryDescriptor {
 #[path = "recovery_tests.rs"]
 pub(super) mod recovery_tests;
 
-pub struct NativeFactory {
+pub struct PluginComponentFactory {
     telemetry: Option<abi::telemetry::PluginTelemetryV1>,
     telemetry_v2: Option<abi::telemetry::PluginTelemetryV2>,
     telemetry_v3: Option<abi::telemetry::PluginTelemetryV3>,
@@ -90,8 +90,8 @@ pub struct NativeFactory {
     schemas: Vec<Arc<Schema>>,
     extensions: FactoryExtensions,
 }
-unsafe impl Send for NativeFactory {}
-unsafe impl Sync for NativeFactory {}
+unsafe impl Send for PluginComponentFactory {}
+unsafe impl Sync for PluginComponentFactory {}
 
 /// The validated extension tables a factory's declared services use. Each is
 /// present exactly when the factory declares the service (the loader requires
@@ -123,7 +123,7 @@ pub(super) struct ProcessingCreation {
 /// declares (`Capabilities::services`); required services (consumer progress,
 /// indexed processing, consumer delivery) must be present.
 #[derive(Default)]
-pub struct NativeServices {
+pub struct PluginServices {
     pub admission: Option<Arc<SourceAdmission>>,
     pub source_progress: Option<Arc<QuerySourceProgress>>,
     pub consumer_progress: Option<Arc<ConsumerProgressSet>>,
@@ -131,8 +131,8 @@ pub struct NativeServices {
     /// Graph-owned volatile handled-input tracking; never passed to the plugin.
     pub input_progress: Option<Arc<QuerySourceProgress>>,
     pub identity: Option<Arc<super::IdentityResource>>,
-    pub processing: Option<Arc<super::NativeProcessingResource>>,
-    pub source_bootstrap: Option<Arc<super::NativeSourceBootstrapResource>>,
+    pub processing: Option<Arc<super::PluginProcessingResource>>,
+    pub source_bootstrap: Option<Arc<super::PluginSourceBootstrapResource>>,
     /// Durable component state. A source with admission and no explicit
     /// state keeps its state with its admission journal.
     pub state: Option<drasi_lib::computation::v1::ComponentState>,
@@ -149,7 +149,7 @@ struct Bindings {
     identity: Option<Arc<super::IdentityResource>>,
     processing: Option<super::processing::ProcessingBinding>,
     source_bootstrap: Option<(
-        Arc<super::NativeSourceBootstrapResource>,
+        Arc<super::PluginSourceBootstrapResource>,
         bool,
         Option<drasi_lib::computation::v1::OutputCatalogue>,
     )>,
@@ -157,7 +157,7 @@ struct Bindings {
     state: Option<drasi_lib::computation::v1::ComponentState>,
 }
 
-impl NativeFactory {
+impl PluginComponentFactory {
     pub(super) unsafe fn new(
         metadata: FactoryMetadata,
         raw: abi::FactoryHandle,
@@ -230,7 +230,7 @@ impl NativeFactory {
         if services.consumer.is_some() {
             descriptor.dependencies.insert(
                 "consumer".into(),
-                ResourceRequirement::exactly_one::<super::NativeConsumerResource>(
+                ResourceRequirement::exactly_one::<super::PluginConsumerResource>(
                     ResourceRole::IndexBackend,
                 ),
             );
@@ -245,14 +245,14 @@ impl NativeFactory {
             descriptor.dependencies.insert(
                 "output_snapshots".into(),
                 optional(ResourceRequirement::exactly_one::<
-                    super::NativeOutputSnapshotsResource,
+                    super::PluginOutputSnapshotsResource,
                 >(ResourceRole::OutputCatalogue)),
             );
         }
         if metadata.capabilities.indexed_processing {
             descriptor.dependencies.insert(
                 "processing".into(),
-                ResourceRequirement::exactly_one::<super::NativeProcessingResource>(
+                ResourceRequirement::exactly_one::<super::PluginProcessingResource>(
                     ResourceRole::StateStore,
                 ),
             );
@@ -428,7 +428,7 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         identity: Arc<super::IdentityResource>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_identity_and_inputs(id, configuration, identity, Vec::new())
     }
 
@@ -440,7 +440,7 @@ impl NativeFactory {
         configuration: serde_json::Value,
         identity: Arc<super::IdentityResource>,
         inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.construct(
             self.request(id, configuration, None, inputs),
             Bindings {
@@ -460,8 +460,8 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        progress: super::NativeSourceBootstrapProgress,
-    ) -> anyhow::Result<Arc<super::NativeSourceBootstrapResource>> {
+        progress: super::PluginSourceBootstrapProgress,
+    ) -> anyhow::Result<Arc<super::PluginSourceBootstrapResource>> {
         self.create_source_bootstrap_with_identity(id, configuration, scope, progress, None)
     }
     pub fn create_source_bootstrap_with_identity(
@@ -469,9 +469,9 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        progress: super::NativeSourceBootstrapProgress,
+        progress: super::PluginSourceBootstrapProgress,
         identity: Option<Arc<super::IdentityResource>>,
-    ) -> anyhow::Result<Arc<super::NativeSourceBootstrapResource>> {
+    ) -> anyhow::Result<Arc<super::PluginSourceBootstrapResource>> {
         anyhow::ensure!(
             identity.is_none() || self.extensions.activation_credentials.is_some(),
             "source bootstrap identity requires activation credentials"
@@ -481,18 +481,18 @@ impl NativeFactory {
             .coordination
             .ok_or_else(|| anyhow::anyhow!("native factory has no source bootstrap coordinator"))?;
         anyhow::ensure!(
-            matches!(&progress, super::NativeSourceBootstrapProgress::Shared(_))
+            matches!(&progress, super::PluginSourceBootstrapProgress::Shared(_))
                 == self.metadata.capabilities.services.consumer_progress,
             "source bootstrap progress mode does not match its source factory"
         );
         self.validate_configuration(&configuration)?;
-        let telemetry = super::telemetry::NativeTelemetryBinding::capture(
+        let telemetry = super::telemetry::PluginTelemetryBinding::capture(
             self.telemetry_v2,
             self.metadata.implementation.name.as_ref(),
         )?;
         let mut request = self.request(id, configuration, Some(scope), Vec::new());
         request.activation_credentials_bound = identity.is_some();
-        super::NativeSourceBootstrapResource::create(
+        super::PluginSourceBootstrapResource::create(
             request,
             progress,
             extension,
@@ -653,7 +653,7 @@ impl NativeFactory {
         scope: Scope,
         provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
         options: DeliveryOptions,
-    ) -> anyhow::Result<super::NativeConsumerProxy> {
+    ) -> anyhow::Result<super::PluginConsumerProxy> {
         self.create_consumer_with_inputs(id, configuration, scope, provider, options, Vec::new())
             .await
     }
@@ -668,7 +668,7 @@ impl NativeFactory {
         provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
         options: DeliveryOptions,
         inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<super::NativeConsumerProxy> {
+    ) -> anyhow::Result<super::PluginConsumerProxy> {
         self.create_consumer_request(
             self.request(id, configuration, Some(scope), inputs),
             Bindings::default(),
@@ -685,7 +685,7 @@ impl NativeFactory {
         mut bindings: Bindings,
         provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
         options: DeliveryOptions,
-    ) -> anyhow::Result<super::NativeConsumerProxy> {
+    ) -> anyhow::Result<super::PluginConsumerProxy> {
         let scope = request
             .scope
             .clone()
@@ -709,7 +709,7 @@ impl NativeFactory {
             actual.version == abi::consumer::VERSION && actual.mode == Some(mode),
             "native consumer changed its declared mode"
         );
-        super::NativeConsumerProxy::new(
+        super::PluginConsumerProxy::new(
             component,
             extension,
             mode,
@@ -727,7 +727,7 @@ impl NativeFactory {
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.construct(
             self.request(id, configuration, None, Vec::new()),
             Bindings::default(),
@@ -741,8 +741,8 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        services: NativeServices,
-    ) -> anyhow::Result<NativeComponentProxy> {
+        services: PluginServices,
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_services_and_inputs(
             id,
             configuration,
@@ -759,9 +759,9 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        services: NativeServices,
+        services: PluginServices,
         inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         let processing = services
             .processing
             .map(|resource| {
@@ -795,7 +795,7 @@ impl NativeFactory {
         configuration: serde_json::Value,
         scope: Scope,
         provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_processing_owner(id, configuration, scope, provider, None)
     }
 
@@ -806,7 +806,7 @@ impl NativeFactory {
         scope: Scope,
         provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
         owner: Option<Arc<QuerySourceProgress>>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_processing_publication(
             id,
             configuration,
@@ -825,8 +825,8 @@ impl NativeFactory {
         provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
         owner: Option<Arc<QuerySourceProgress>>,
         publication: drasi_lib::computation::v1::QueryPublicationMode,
-    ) -> anyhow::Result<NativeComponentProxy> {
-        let resource = super::NativeProcessingResource::new(provider).with_publication(publication);
+    ) -> anyhow::Result<PluginComponentProxy> {
+        let resource = super::PluginProcessingResource::new(provider).with_publication(publication);
         self.create_processing_component(
             id,
             configuration,
@@ -846,8 +846,8 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        resource: &super::NativeProcessingResource,
-    ) -> anyhow::Result<NativeComponentProxy> {
+        resource: &super::PluginProcessingResource,
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_processing_component(
             id,
             configuration,
@@ -861,7 +861,7 @@ impl NativeFactory {
         &self,
         id: &ComponentId,
         scope: &Scope,
-        resource: &super::NativeProcessingResource,
+        resource: &super::PluginProcessingResource,
         creation: ProcessingCreation,
     ) -> anyhow::Result<super::processing::ProcessingBinding> {
         super::processing::ProcessingBinding::new(
@@ -894,9 +894,9 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        resource: &super::NativeProcessingResource,
+        resource: &super::PluginProcessingResource,
         mut creation: ProcessingCreation,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         let directive = creation.update_directive.take();
         let processing = self.processing_binding(&id, &scope, resource, creation)?;
         let mut request = self.request(id, configuration, Some(scope), Vec::new());
@@ -915,8 +915,8 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        provider: Arc<super::NativeBootstrapResource>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+        provider: Arc<super::PluginBootstrapResource>,
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.construct(
             self.request(id, configuration, Some(scope), Vec::new()),
             Bindings::default(),
@@ -933,7 +933,7 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.construct(
             self.request(id, configuration, None, inputs),
             Bindings::default(),
@@ -945,15 +945,15 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        snapshots: Arc<super::NativeOutputSnapshotsResource>,
+        snapshots: Arc<super::PluginOutputSnapshotsResource>,
         catalogue: OutputCatalogue,
         inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_services_and_inputs(
             id,
             configuration,
             scope,
-            NativeServices {
+            PluginServices {
                 output_snapshots: Some(super::OutputSnapshotsService {
                     resource: snapshots,
                     catalogue,
@@ -970,12 +970,12 @@ impl NativeFactory {
         configuration: serde_json::Value,
         scope: Scope,
         progress: Arc<ConsumerProgressSet>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_services(
             id,
             configuration,
             scope,
-            NativeServices {
+            PluginServices {
                 consumer_progress: Some(progress),
                 ..Default::default()
             },
@@ -987,18 +987,18 @@ impl NativeFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        coordinator: Arc<super::NativeSourceBootstrapResource>,
-        progress: super::NativeSourceBootstrapProgress,
-    ) -> anyhow::Result<NativeComponentProxy> {
+        coordinator: Arc<super::PluginSourceBootstrapResource>,
+        progress: super::PluginSourceBootstrapProgress,
+    ) -> anyhow::Result<PluginComponentProxy> {
         let (source_progress, consumer_progress) = match progress {
-            super::NativeSourceBootstrapProgress::Single(owner) => (Some(owner), None),
-            super::NativeSourceBootstrapProgress::Shared(owners) => (None, Some(owners)),
+            super::PluginSourceBootstrapProgress::Single(owner) => (Some(owner), None),
+            super::PluginSourceBootstrapProgress::Shared(owners) => (None, Some(owners)),
         };
         self.create_component_with_services(
             id,
             configuration,
             scope,
-            NativeServices {
+            PluginServices {
                 source_progress,
                 consumer_progress,
                 source_bootstrap: Some(coordinator),
@@ -1016,12 +1016,12 @@ impl NativeFactory {
         scope: Scope,
         input_progress: Arc<QuerySourceProgress>,
         consumer_progress: Option<Arc<ConsumerProgressSet>>,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_services(
             id,
             configuration,
             scope,
-            NativeServices {
+            PluginServices {
                 input_progress: Some(input_progress),
                 consumer_progress,
                 ..Default::default()
@@ -1069,7 +1069,7 @@ impl NativeFactory {
         &self,
         mut request: CreateRequest,
         bindings: Bindings,
-    ) -> anyhow::Result<NativeComponentProxy> {
+    ) -> anyhow::Result<PluginComponentProxy> {
         let Bindings {
             admission,
             source_progress,
@@ -1313,7 +1313,7 @@ impl NativeFactory {
                     None => create(std::ptr::null(), coordinator, component),
                 }
             };
-        let telemetry_binding = super::telemetry::NativeTelemetryBinding::capture_query(
+        let telemetry_binding = super::telemetry::PluginTelemetryBinding::capture_query(
             self.telemetry_v2,
             self.telemetry_v4,
             self.metadata.implementation.name.as_ref(),
@@ -1337,7 +1337,7 @@ impl NativeFactory {
             Ok(())
         })?;
         let component = unsafe {
-            NativeComponentProxy::new(
+            PluginComponentProxy::new(
                 component,
                 self.metadata.for_configuration(&request.configuration)?,
                 &request,
@@ -1379,14 +1379,14 @@ impl NativeFactory {
         Ok(component.with_description(description))
     }
 }
-impl Drop for NativeFactory {
+impl Drop for PluginComponentFactory {
     fn drop(&mut self) {
         unsafe { (*self.raw.vtable).release.expect("validated")(self.raw.state) };
     }
 }
 
 #[async_trait]
-impl ComponentFactory for NativeFactory {
+impl ComponentFactory for PluginComponentFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
@@ -1623,7 +1623,7 @@ impl ComponentFactory for NativeFactory {
         );
         let output_snapshots = if bound("output_snapshots") {
             context
-                .resources::<super::NativeOutputSnapshotsResource>("output_snapshots")
+                .resources::<super::PluginOutputSnapshotsResource>("output_snapshots")
                 .map_err(ComponentCreationError::terminal)?
                 .into_iter()
                 .next()
@@ -1661,7 +1661,7 @@ impl ComponentFactory for NativeFactory {
         };
         let processing = if self.metadata.capabilities.indexed_processing {
             let resource = context
-                .resources::<super::NativeProcessingResource>("processing")
+                .resources::<super::PluginProcessingResource>("processing")
                 .map_err(ComponentCreationError::terminal)?
                 .into_iter()
                 .next()
@@ -1707,10 +1707,10 @@ impl ComponentFactory for NativeFactory {
             if description.coordination.is_some() && !context.bootstrap_producers().is_empty() {
                 let owners = match (&source_progress, &consumer_progress) {
                     (Some(owner), None) => {
-                        Some(super::NativeSourceBootstrapProgress::Single(owner.clone()))
+                        Some(super::PluginSourceBootstrapProgress::Single(owner.clone()))
                     }
                     (None, Some(owners)) => {
-                        Some(super::NativeSourceBootstrapProgress::Shared(owners.clone()))
+                        Some(super::PluginSourceBootstrapProgress::Shared(owners.clone()))
                     }
                     _ => None,
                 };
@@ -1794,7 +1794,7 @@ impl ComponentFactory for NativeFactory {
         };
         if self.consumer_mode().is_some() {
             let resource = context
-                .resources::<super::NativeConsumerResource>("consumer")
+                .resources::<super::PluginConsumerResource>("consumer")
                 .map_err(ComponentCreationError::terminal)?
                 .pop()
                 .ok_or_else(|| {
@@ -1819,9 +1819,9 @@ impl ComponentFactory for NativeFactory {
         }
         let proxy = self.construct(request, bindings).map_err(|error| {
             if error
-                .downcast_ref::<super::NativeFailure>()
+                .downcast_ref::<super::PluginFailure>()
                 .is_some_and(|failure| {
-                    super::proxy::native_failure_disposition(failure)
+                    super::proxy::plugin_failure_disposition(failure)
                         == FailureDisposition::Retryable
                 })
             {
@@ -1882,7 +1882,7 @@ pub(super) fn update_directive(directive: &ComponentUpdateDirective) -> wire::Up
     }
 }
 
-impl TransactionalTransformerFactory for NativeFactory {
+impl TransactionalTransformerFactory for PluginComponentFactory {
     fn implementation(&self) -> ImplementationIdentity {
         self.metadata.implementation.clone()
     }

@@ -82,7 +82,7 @@ unsafe extern "C" fn incompatible_configuration(
 fn configuration_extension_enriches_discovery_and_validates_before_construction(
 ) -> anyhow::Result<()> {
     let plugin = unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             metadata,
             entry,
             crate::computation::EntryPoints {
@@ -117,7 +117,7 @@ fn configuration_extension_enriches_discovery_and_validates_before_construction(
 
 #[test]
 fn old_entry_points_keep_the_original_metadata_contract() -> anyhow::Result<()> {
-    let plugin = unsafe { NativePlugin::from_entry_points(metadata, entry)? };
+    let plugin = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
     let factory = &plugin.factories()[0];
     assert!(factory.configuration_details().is_none());
     assert!(factory.configuration_schema()["properties"]["count"]
@@ -144,7 +144,7 @@ fn old_entry_points_keep_the_original_metadata_contract() -> anyhow::Result<()> 
 #[test]
 fn malformed_optional_configuration_is_not_ignored() {
     let result = unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             metadata,
             entry,
             crate::computation::EntryPoints {

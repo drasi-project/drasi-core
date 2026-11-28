@@ -6,7 +6,7 @@
 
 use super::*;
 use drasi_core::interface::FailureMode;
-use drasi_host_sdk::computation::{self, NativeConsumerProxy, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginConsumerProxy, PluginLibrary};
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::{ConsumerMode, Scope};
 use futures::StreamExt;
@@ -17,13 +17,13 @@ const INSTANCE: &str = "postgres-native-libraries";
 pub(super) const TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(super) struct Plugins {
-    pub(super) source: Arc<NativePlugin>,
-    pub(super) bootstrap: Arc<NativePlugin>,
-    pub(super) sink: Arc<NativePlugin>,
+    pub(super) source: Arc<PluginLibrary>,
+    pub(super) bootstrap: Arc<PluginLibrary>,
+    pub(super) sink: Arc<PluginLibrary>,
 }
 
-fn load(package: &str) -> Result<Arc<NativePlugin>> {
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+fn load(package: &str) -> Result<Arc<PluginLibrary>> {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(directory) => PathBuf::from(directory),
         None => std::env::current_exe()?
             .parent()
@@ -55,9 +55,9 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
         }
     } else {
         Plugins {
-            source: NativePlugin::from_definition(drasi_source_postgres::plugin()?)?,
-            bootstrap: NativePlugin::from_definition(drasi_bootstrap_postgres::plugin()?)?,
-            sink: NativePlugin::from_definition(drasi_reaction_storedproc_postgres::plugin()?)?,
+            source: PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?,
+            bootstrap: PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?,
+            sink: PluginLibrary::from_definition(drasi_reaction_storedproc_postgres::plugin()?)?,
         }
     };
     assert_eq!(
@@ -184,11 +184,11 @@ pub(super) async fn prepare_destination(database: &Database) -> Result<()> {
 }
 
 async fn sink(
-    plugin: &NativePlugin,
+    plugin: &PluginLibrary,
     database: &Database,
     path: &Path,
     graph: &str,
-) -> Result<NativeConsumerProxy> {
+) -> Result<PluginConsumerProxy> {
     plugin.factories()[0]
         .create_consumer_with_inputs(
             component_id(101),

@@ -93,9 +93,9 @@ impl EnvelopeSource for BatchSource {
         }))
     }
 }
-pub(in crate::computation) fn plugin() -> anyhow::Result<Arc<NativePlugin>> {
+pub(in crate::computation) fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
     unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             drasi_computation_plugin_metadata,
             drasi_computation_plugin_entry,
             crate::computation::EntryPoints {
@@ -135,9 +135,9 @@ pub(in crate::computation) fn provider(
     )))
 }
 pub(in crate::computation) fn factory(
-    plugin: &NativePlugin,
+    plugin: &PluginLibrary,
     mode: sdk::ConsumerMode,
-) -> Arc<NativeFactory> {
+) -> Arc<PluginComponentFactory> {
     plugin
         .factories()
         .iter()
@@ -147,13 +147,13 @@ pub(in crate::computation) fn factory(
 }
 
 pub(in crate::computation) async fn initialized_consumer(
-    factory: &NativeFactory,
+    factory: &PluginComponentFactory,
     id: ComponentId,
     configuration: serde_json::Value,
     scope: sdk::Scope,
     provider: Arc<dyn ComputationIndexProvider>,
     options: DeliveryOptions,
-) -> anyhow::Result<NativeConsumerProxy> {
+) -> anyhow::Result<PluginConsumerProxy> {
     let mut consumer = factory
         .create_consumer(id, configuration, scope, provider, options)
         .await?;
@@ -233,7 +233,7 @@ async fn count(provider: &dyn ComputationIndexProvider) -> anyhow::Result<Option
     transaction.shutdown().await?;
     Ok(value)
 }
-async fn external_reconstruction(plugin: &NativePlugin) -> anyhow::Result<()> {
+async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let destination = directory.path().join("effects.db");
     let provider = provider(&directory.path().join("progress"))?;
@@ -283,7 +283,7 @@ async fn external_reconstruction(plugin: &NativePlugin) -> anyhow::Result<()> {
     assert_eq!(effects(&destination)?, (3, 4, 3));
     Ok(())
 }
-async fn transactional_reconstruction(plugin: &NativePlugin) -> anyhow::Result<()> {
+async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = provider(directory.path())?;
     let factory = factory(plugin, sdk::ConsumerMode::Transactional);
@@ -545,7 +545,7 @@ fn native_consumer_malformed_negotiation_rejects_before_entry() {
         &TABLE
     }
     assert!(unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             drasi_computation_plugin_metadata,
             entry,
             crate::computation::EntryPoints {
@@ -592,7 +592,7 @@ async fn native_consumer_graph_factory_requires_and_resolves_delivery_resource(
             resource,
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(NativeConsumerResource {
+                Arc::new(PluginConsumerResource {
                     provider: provider(&directory.path().join("progress"))?,
                     options: options(),
                 }),
@@ -678,7 +678,7 @@ async fn native_consumer_edges_follow_described_delivery() -> anyhow::Result<()>
                 delivery,
                 ResourceHandle::new(
                     ResourceRole::IndexBackend,
-                    Arc::new(NativeConsumerResource {
+                    Arc::new(PluginConsumerResource {
                         provider: provider(&directory.path().join("progress"))?,
                         options: options(),
                     }),
@@ -867,7 +867,7 @@ async fn native_consumer_recipe_preserves_progress_and_isolates_instance_owners(
         ownership: ResourceOwnership::Graph,
         binding: "delivery".into(),
     };
-    let recipe = json!({"kind":"nativeConsumer","failureScope":FailureMode::ProcessRestart,
+    let recipe = json!({"kind":"consumerDelivery","failureScope":FailureMode::ProcessRestart,
         "maxStreams":2,"receiptsPerStream":2});
     assert!(resolver
         .resolve(GRAPH, GRAPH, &consumer, &recipe)
@@ -891,7 +891,7 @@ async fn native_consumer_recipe_preserves_progress_and_isolates_instance_owners(
                 &BTreeMap::from([(indexes.id.clone(), dependency)]),
             )
             .await?;
-        let resource = binding.get::<NativeConsumerResource>()?;
+        let resource = binding.get::<PluginConsumerResource>()?;
         assert_eq!(
             count(resource.provider.as_ref()).await?,
             existing.then_some(ElementValue::Integer(3))
@@ -1250,7 +1250,7 @@ fn native_consumer_factories_describe_their_keyed_inputs() -> anyhow::Result<()>
     let plugin = plugin()?;
     let external = factory(plugin.as_ref(), sdk::ConsumerMode::External);
     let transactional = factory(plugin.as_ref(), sdk::ConsumerMode::Transactional);
-    let describe = |factory: &NativeFactory, configuration: serde_json::Value| {
+    let describe = |factory: &PluginComponentFactory, configuration: serde_json::Value| {
         let specification = factory.specification(id(433), configuration.clone())?;
         let request = sdk::CreateRequest {
             id: id(433),

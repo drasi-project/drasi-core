@@ -66,7 +66,7 @@ impl QueryApi {
     }
 
     #[must_use = "retain the measurement until the native operation finishes"]
-    pub fn native_operation_timer(&self) -> impl Send + 'static {
+    pub fn operation_timer(&self) -> impl Send + 'static {
         crate::metrics::query_metrics::QueryOperationTimer {
             metrics: Some(self.metrics.clone()),
             started: std::time::Instant::now(),
@@ -100,7 +100,7 @@ impl QueryApi {
 
     /// Capture the actual initial frontier before the host admits query input.
     /// This retains progress metadata only, never another result projection.
-    pub async fn initialize_native_progress(&self) -> anyhow::Result<()> {
+    pub async fn initialize_progress(&self) -> anyhow::Result<()> {
         let QueryApiOutput::Native {
             reader, progress, ..
         } = self.output.as_ref()
@@ -127,7 +127,7 @@ impl QueryApi {
     }
 
     /// The host calls this only after the native operation has completed.
-    pub fn observe_native_progress(
+    pub fn observe_progress(
         &self,
         outputs: &[super::OutputEnvelope],
         observation: Option<&QueryOutputObservation>,
@@ -232,7 +232,7 @@ impl QueryApi {
 
     /// Attach read-only query APIs to an actual component-provided reader.
     /// No evaluator, storage owner or duplicate result projection is created.
-    pub fn from_native_reader(
+    pub fn from_reader(
         id: ComponentId,
         reader: Arc<dyn QueryViewProvider>,
         progress: Option<Arc<super::QuerySourceProgress>>,
@@ -281,7 +281,7 @@ impl QueryApi {
 
     /// Bind the native read capability to an existing graph-owned result outlet.
     /// Channel/broadcast delivery stays in that outlet, not in the native read ABI.
-    pub fn with_native_result_catalog(
+    pub fn with_graph_result_catalog(
         &self,
         catalog: QueryResultsCatalog,
         mode: crate::DispatchMode,
@@ -295,7 +295,7 @@ impl QueryApi {
 
     /// Keep the ordinary declaration intact while binding the plugin's actual
     /// read capability to the existing result outlet.
-    pub fn with_native_configuration(
+    pub fn with_graph_configuration(
         &self,
         config: AssignedQueryConfig,
         catalog: Option<QueryResultsCatalog>,

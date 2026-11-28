@@ -3,7 +3,7 @@
 
 //! Host side of the output-snapshot read capability.
 //!
-//! [`NativeOutputSnapshotsResource`] is an immutable policy: the output
+//! [`PluginOutputSnapshotsResource`] is an immutable policy: the output
 //! endpoints a component may read and the reader limits. It holds no catalogue
 //! and no graph authority. The native factory combines it with the graph's
 //! actual [`OutputCatalogue`] when it creates the binding, so a snapshot is
@@ -47,13 +47,13 @@ impl OutputSelector {
 
 /// The immutable allow-list and limits of one output-snapshot capability.
 #[derive(Debug)]
-pub struct NativeOutputSnapshotsResource {
+pub struct PluginOutputSnapshotsResource {
     outputs: BTreeSet<OutputSelector>,
     timeout: Duration,
     max_readers: usize,
 }
 
-impl NativeOutputSnapshotsResource {
+impl PluginOutputSnapshotsResource {
     pub fn new(
         outputs: impl IntoIterator<Item = OutputSelector>,
         timeout: Duration,
@@ -108,7 +108,7 @@ impl NativeOutputSnapshotsResource {
 
 /// The immutable policy plus the actual catalogue of the constructing graph.
 pub struct OutputSnapshotsService {
-    pub resource: Arc<NativeOutputSnapshotsResource>,
+    pub resource: Arc<PluginOutputSnapshotsResource>,
     pub catalogue: OutputCatalogue,
 }
 
@@ -119,14 +119,14 @@ struct Epoch {
 }
 
 struct State {
-    resource: Weak<NativeOutputSnapshotsResource>,
+    resource: Weak<PluginOutputSnapshotsResource>,
     catalogue: OutputCatalogue,
     epoch: Mutex<Epoch>,
     readers: AtomicUsize,
 }
 
 pub(super) struct OutputSnapshotsBinding {
-    _resource: Arc<NativeOutputSnapshotsResource>,
+    _resource: Arc<PluginOutputSnapshotsResource>,
     state: Arc<State>,
 }
 
@@ -134,7 +134,7 @@ impl OutputSnapshotsBinding {
     /// `catalogue` is the actual catalogue of the graph that constructs the
     /// component.
     pub(super) fn new(
-        resource: Arc<NativeOutputSnapshotsResource>,
+        resource: Arc<PluginOutputSnapshotsResource>,
         catalogue: OutputCatalogue,
     ) -> Self {
         Self {
@@ -212,7 +212,7 @@ impl Drop for ReaderPermit {
 }
 
 struct Reader {
-    resource: Arc<NativeOutputSnapshotsResource>,
+    resource: Arc<PluginOutputSnapshotsResource>,
     catalogue: OutputCatalogue,
     endpoint: OutputEndpoint,
     cancelled: CancellationToken,

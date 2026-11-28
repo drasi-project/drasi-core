@@ -20,7 +20,7 @@ use std::{
 use anyhow::{ensure, Context, Result};
 use drasi_bridge_common::{BridgeConfig, BridgeEndpointControl, IngressCut};
 use drasi_host_sdk::{
-    computation::NativePlugin, management::HostManagementResources, PluginRegistry,
+    computation::PluginLibrary, management::HostManagementResources, PluginRegistry,
 };
 use drasi_lib::{
     computation::v1::{
@@ -712,7 +712,7 @@ pub(crate) async fn provider_resources(
         let budget = drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
             config.runtime.index_memory_bytes,
         )?;
-        plugins.register_computation_plugin(NativePlugin::from_definition(
+        plugins.register_computation_plugin(PluginLibrary::from_definition(
             drasi_index_rocksdb::computation::plugin_with(budget)?,
         )?)?;
     }
@@ -775,7 +775,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
         drasi_source_bridge::plugin()?,
         drasi_reaction_bridge::plugin()?,
     ] {
-        plugins.register_computation_plugin(NativePlugin::from_definition(plugin)?)?;
+        plugins.register_computation_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
     let mut factories = plugins.computation_factory_registry()?;
     factories.register(Arc::new(SupervisorFactory::new(shared.supervisor.clone())))?;

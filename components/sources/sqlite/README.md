@@ -37,7 +37,7 @@ address needs `authToken` (a secret) or `allowUnauthenticated: true`.
 
 ## Host bindings
 
-`NativePlugin::from_definition(drasi_source_sqlite::plugin()?)` and
+`PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)` and
 the built dynamic library expose the same four factories; match them by
 implementation identity. `changes` and `transactions` take no progress
 resource. `replay-transactions` requires the query's actual

@@ -8,7 +8,7 @@
 //! could have lost. Leases never outlive the proxy's stop, restart or release.
 
 use super::output_reads::{failure_error, invalid, Context};
-use super::proxy::{native_operation_cause, RemoteComponent};
+use super::proxy::{plugin_operation_cause, RemoteComponent};
 use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_lib::computation::v1::*;
@@ -116,12 +116,12 @@ impl Drop for LeaseHandle {
     }
 }
 
-pub(super) struct NativeFollowProvider {
+pub(super) struct PluginFollowProvider {
     handle: ProviderHandle,
     context: Arc<Context>,
 }
 
-impl NativeFollowProvider {
+impl PluginFollowProvider {
     pub(super) fn open(
         extension: ext::PluginOutputFollowV2,
         component: &Arc<RemoteComponent>,
@@ -135,10 +135,10 @@ impl NativeFollowProvider {
                 abi::BorrowedBytes::new(port.as_str().as_bytes()),
                 &mut raw,
             ))
-            .map_err(native_operation_cause)?;
+            .map_err(plugin_operation_cause)?;
         }
         let handle = unsafe { ProviderHandle::new(raw) }
-            .map_err(native_operation_cause)
+            .map_err(plugin_operation_cause)
             .with_context(|| format!("native output {port} follow handle"))?;
         Ok(Self {
             handle,
@@ -148,7 +148,7 @@ impl NativeFollowProvider {
 }
 
 #[async_trait]
-impl SnapshotFollowProvider for NativeFollowProvider {
+impl SnapshotFollowProvider for PluginFollowProvider {
     async fn snapshot_and_follow(
         &self,
         limits: OutputFollowLimits,
@@ -166,7 +166,7 @@ impl SnapshotFollowProvider for NativeFollowProvider {
                 lease.snapshot_page()
             })
             .await?;
-        let follow = NativeFollow {
+        let follow = PluginFollow {
             lease,
             context: context.clone(),
             generation,
@@ -177,7 +177,7 @@ impl SnapshotFollowProvider for NativeFollowProvider {
     }
 }
 
-struct NativeFollow {
+struct PluginFollow {
     lease: LeaseHandle,
     context: Arc<Context>,
     /// The activation this lease belongs to.
@@ -189,7 +189,7 @@ struct NativeFollow {
 }
 
 #[async_trait]
-impl OutputFollow for NativeFollow {
+impl OutputFollow for PluginFollow {
     async fn next(&mut self) -> Result<ChangeEnvelope, OutputReadError> {
         let context = self.context.clone();
         let (_, mut changed) = context.fence.enter()?;
@@ -309,7 +309,7 @@ mod tests {
     };
 
     struct Fixture {
-        follow: NativeFollow,
+        follow: PluginFollow,
         owner: GraphProducerIdentity,
         acknowledged: Arc<Mutex<Vec<u64>>>,
         released: Arc<AtomicUsize>,
@@ -385,7 +385,7 @@ mod tests {
             fence: Arc::new(Fence::new()),
         });
         Fixture {
-            follow: NativeFollow {
+            follow: PluginFollow {
                 lease,
                 context,
                 generation: 0,

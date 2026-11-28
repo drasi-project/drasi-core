@@ -179,7 +179,7 @@ pub(super) async fn deliver(
     Ok(())
 }
 
-fn create_profile(path: &Path, profile: &str) -> Result<NativeComponentProxy> {
+fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
     use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
     let (provider, publication): (Arc<dyn ComputationIndexProvider>, _) = match profile {
         "memory" => (

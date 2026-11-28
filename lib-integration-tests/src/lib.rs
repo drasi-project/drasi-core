@@ -9,7 +9,7 @@ pub fn query_factory() -> Arc<dyn ComponentFactory> {
     static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();
     FACTORY
         .get_or_init(|| {
-            let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+            let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
                 drasi_transformer_query::plugin().expect("native query definition"),
             )
             .expect("native query ABI");
@@ -53,7 +53,7 @@ pub async fn rocksdb_provider_instance(
 ) -> anyhow::Result<Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
     let mut registry = drasi_host_sdk::PluginRegistry::new();
     registry.register_computation_plugin(
-        drasi_host_sdk::computation::NativePlugin::from_definition(
+        drasi_host_sdk::computation::PluginLibrary::from_definition(
             drasi_index_rocksdb::computation::plugin()?,
         )?,
     )?;

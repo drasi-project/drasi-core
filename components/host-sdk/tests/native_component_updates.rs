@@ -25,7 +25,7 @@ fn library(package: &str) -> Result<PathBuf> {
     } else {
         workspace.join(target)
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     let path = directory.join(format!(

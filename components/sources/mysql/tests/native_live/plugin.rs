@@ -7,8 +7,8 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_host_sdk::computation::{
-    NativeBootstrapFactory, NativeBootstrapProxy, NativeFactory, NativePlugin,
-    NativeSourceBootstrapProgress,
+    PluginBootstrapFactory, PluginBootstrapProxy, PluginComponentFactory, PluginLibrary,
+    PluginSourceBootstrapProgress,
 };
 use drasi_lib::computation::v1::{
     ComponentFailure, ComponentId, ComponentSpecification, ComputationGraphBuilder,
@@ -26,12 +26,12 @@ use std::sync::Arc;
 const PASSWORD: &str = "source-password";
 
 /// The in-process source plugin.
-pub fn source_plugin() -> Result<Arc<NativePlugin>> {
-    NativePlugin::from_definition(drasi_source_mysql::plugin()?)
+pub fn source_plugin() -> Result<Arc<PluginLibrary>> {
+    PluginLibrary::from_definition(drasi_source_mysql::plugin()?)
 }
 
 /// The shipped source factory named `implementation`.
-pub fn source_factory(implementation: &str) -> Result<Arc<NativeFactory>> {
+pub fn source_factory(implementation: &str) -> Result<Arc<PluginComponentFactory>> {
     source_plugin()?
         .factories()
         .iter()
@@ -41,8 +41,8 @@ pub fn source_factory(implementation: &str) -> Result<Arc<NativeFactory>> {
 }
 
 /// The shipped bootstrap factory named `implementation`.
-pub fn bootstrap_factory(implementation: &str) -> Result<Arc<NativeBootstrapFactory>> {
-    NativePlugin::from_definition(drasi_bootstrap_mysql::plugin()?)?
+pub fn bootstrap_factory(implementation: &str) -> Result<Arc<PluginBootstrapFactory>> {
+    PluginLibrary::from_definition(drasi_bootstrap_mysql::plugin()?)?
         .bootstrap_factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
@@ -118,7 +118,7 @@ pub fn configuration(settings: &MySqlConfig, stream: &str) -> Result<Value> {
 /// and literal settings, with the password as a secret reference into the
 /// `settings` resource (see [`Secrets`]).
 pub fn specification(
-    factory: &NativeFactory,
+    factory: &PluginComponentFactory,
     id: ComponentId,
     settings: &MySqlConfig,
     stream: &str,
@@ -182,8 +182,8 @@ pub fn paired_providers(
     settings: &MySqlConfig,
     stream: &str,
     graph: &str,
-    progress: NativeSourceBootstrapProgress,
-) -> Result<Vec<(ComponentId, Arc<NativeBootstrapProxy>)>> {
+    progress: PluginSourceBootstrapProgress,
+) -> Result<Vec<(ComponentId, Arc<PluginBootstrapProxy>)>> {
     let factory = source_factory(source_implementation)?;
     let bootstrap = bootstrap_factory(bootstrap_implementation)?;
     anyhow::ensure!(
@@ -191,8 +191,8 @@ pub fn paired_providers(
         "{bootstrap_implementation} is not paired with its source"
     );
     let owners: Vec<Arc<QuerySourceProgress>> = match &progress {
-        NativeSourceBootstrapProgress::Single(owner) => vec![owner.clone()],
-        NativeSourceBootstrapProgress::Shared(consumers) => {
+        PluginSourceBootstrapProgress::Single(owner) => vec![owner.clone()],
+        PluginSourceBootstrapProgress::Shared(consumers) => {
             consumers.owners().values().cloned().collect()
         }
     };

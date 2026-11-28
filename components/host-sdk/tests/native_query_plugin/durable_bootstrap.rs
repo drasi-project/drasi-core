@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bootstrap::provider as sqlite;
-use drasi_host_sdk::computation::NativeBootstrapResource;
+use drasi_host_sdk::computation::PluginBootstrapResource;
 
 pub(super) const TEXT: &str = "MATCH (n:items) RETURN sum(n.amount) AS total";
 
@@ -16,7 +16,7 @@ mod evaluator;
 #[path = "durable_bootstrap_lifecycle.rs"]
 mod lifecycle;
 
-fn reader(query: &NativeComponentProxy) -> Result<Arc<dyn SnapshotProvider>> {
+fn reader(query: &PluginComponentProxy) -> Result<Arc<dyn SnapshotProvider>> {
     query
         .output_readers()
         .ports()
@@ -39,7 +39,7 @@ pub(super) fn total(snapshot: &OutputSnapshot) -> Result<f64> {
 pub(super) fn file_provider(
     database: &Path,
     generation: u64,
-) -> Result<Arc<drasi_host_sdk::computation::NativeBootstrapProxy>> {
+) -> Result<Arc<drasi_host_sdk::computation::PluginBootstrapProxy>> {
     let bootstrap = computation::load(sqlite::bootstrap_library())?;
     let bootstrap = bootstrap
         .bootstrap_factories()
@@ -57,7 +57,7 @@ pub(super) fn file_provider(
     )
 }
 
-fn file_query(database: &Path, indexes: &Path, generation: u64) -> Result<NativeComponentProxy> {
+fn file_query(database: &Path, indexes: &Path, generation: u64) -> Result<PluginComponentProxy> {
     let provider = file_provider(database, generation)?;
     let mut query = factory()?.create_component_with_processing(
         component_id()?,
@@ -65,7 +65,7 @@ fn file_query(database: &Path, indexes: &Path, generation: u64) -> Result<Native
         scope(generation),
         super::provider(indexes)?,
     )?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(provider)))?;
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider)))?;
     Ok(query)
 }
 
@@ -141,7 +141,7 @@ async fn volatile_file_bootstrap() -> Result<()> {
         Arc::new(drasi_core::computation::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(file_provider(
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_provider(
         &database, 1,
     )?)))?;
     query.start(&crate::hooks::start_ctx()).await?;
@@ -217,7 +217,7 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
         Arc::new(drasi_core::computation::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(provider.clone())))?;
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
     assert!(query.start(&crate::hooks::start_ctx()).await.is_err());
     assert!(reader(&query)?.snapshot().await.is_err());
     provider
@@ -243,8 +243,8 @@ async fn memory_file_query(
     database: &Path,
     query: &str,
 ) -> Result<(
-    NativeComponentProxy,
-    Arc<drasi_host_sdk::computation::NativeBootstrapProxy>,
+    PluginComponentProxy,
+    Arc<drasi_host_sdk::computation::PluginBootstrapProxy>,
 )> {
     let provider = file_provider(database, 1)?;
     let mut component = factory()?.create_component_with_processing(
@@ -256,7 +256,7 @@ async fn memory_file_query(
     component
         .initialize(&crate::hooks::initialize_ctx())
         .await?;
-    component.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(provider.clone())))?;
+    component.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
     Ok((component, provider))
 }
 

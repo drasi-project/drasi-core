@@ -679,7 +679,7 @@ async fn transaction_deadline_fences_cancelled_evaluation_and_retry_uses_the_who
         QueryExecutionSettings::from_configuration(&config).expect("execution settings");
     settings.source_transactions = Some(limits(1, 25));
     let event = envelope(1, vec![change("one", "one", false, 1000)]);
-    let factory = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin_with_middleware_registry(registry)
             .expect("query plugin definition"),
     )

@@ -295,7 +295,7 @@ async fn bootstrap_coordination_constructor_only_describes_and_validates_immutab
 ) -> anyhow::Result<()> {
     for shared in [false, true] {
         let native = unsafe {
-            NativePlugin::from_entry_points_with(
+            PluginLibrary::from_entry_points_with(
                 if shared {
                     shared_metadata
                 } else {
@@ -388,12 +388,12 @@ async fn bootstrap_coordination_constructor_only_describes_and_validates_immutab
 #[tokio::test(flavor = "current_thread")]
 async fn bootstrap_coordination_validates_every_returned_handle_field() -> anyhow::Result<()> {
     let state = Arc::new(State::default());
-    let plugin = NativePlugin::from_definition(source_definition(false, state)?)?;
+    let plugin = PluginLibrary::from_definition(source_definition(false, state)?)?;
     let resource = plugin.factories()[0].create_source_bootstrap(
         ComponentId::try_new("1c154521-8577-54dc-863e-d6d044881ba2")?,
         json!({}),
         scope(0),
-        NativeSourceBootstrapProgress::Single(owner("query")),
+        PluginSourceBootstrapProgress::Single(owner("query")),
     )?;
     let raw = resource.raw;
     assert!(unsafe { coordinator_table(BootstrapCoordinatorHandle::null()) }.is_err());
@@ -533,9 +533,9 @@ async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_ordinary
 ) -> anyhow::Result<()> {
     for present in [false, true] {
         let plugin = if present {
-            NativePlugin::from_definition(ordinary_definition(false)?)?
+            PluginLibrary::from_definition(ordinary_definition(false)?)?
         } else {
-            unsafe { NativePlugin::from_entry_points(ordinary_metadata, ordinary_entry)? }
+            unsafe { PluginLibrary::from_entry_points(ordinary_metadata, ordinary_entry)? }
         };
         let mut registry = crate::PluginRegistry::new();
         registry.register_computation_plugin(plugin.clone())?;
@@ -550,7 +550,7 @@ async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_ordinary
                 ComponentId::try_new("1c154521-8577-54dc-863e-d6d044881ba2")?,
                 json!({}),
                 scope(0),
-                NativeSourceBootstrapProgress::Single(owner("query")),
+                PluginSourceBootstrapProgress::Single(owner("query")),
             )
             .is_err());
         let mut spec = factory.specification(

@@ -22,7 +22,7 @@ pub(super) fn scheduled_input(time: u64, deadline: u64) -> Result<InputEnvelope>
     input(SourceChange::Insert { element }, 1)
 }
 
-fn volatile() -> Result<NativeComponentProxy> {
+fn volatile() -> Result<PluginComponentProxy> {
     factory()?.create_component_with_processing(
         component_id()?,
         json!({"query": TEMPORAL, "volatile": true}),
@@ -31,7 +31,7 @@ fn volatile() -> Result<NativeComponentProxy> {
     )
 }
 
-async fn expired(query: &NativeComponentProxy, expected: bool) -> Result<()> {
+async fn expired(query: &PluginComponentProxy, expected: bool) -> Result<()> {
     let readers = query.output_readers();
     let snapshot = readers
         .ports()
@@ -235,7 +235,7 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
             resource,
             ResourceHandle::new(
                 ResourceRole::StateStore,
-                Arc::new(computation::NativeProcessingResource::new(indexes)),
+                Arc::new(computation::PluginProcessingResource::new(indexes)),
             ),
         )?;
     let received = Arc::new(Mutex::new(Vec::new()));

@@ -36,7 +36,7 @@ All of these inputs must be supplied explicitly:
 | `DRASI_MSSQL_TEST_READER_USER` / `DRASI_MSSQL_TEST_READER_PASSWORD` | Separate standalone snapshot-only SQL login |
 | `DRASI_MSSQL_TEST_STATE_ROOT` | Existing canonical, owner-only directory in the approved project/session area, for actual RocksDB reopen tests; not `/tmp`, `/private/tmp`, or `/var/tmp` |
 | `DRASI_MSSQL_TEST_SERVER_TIME_ZONE` | Optional `sys.time_zone_info` name passed as `serverTimeZone`; **required on SQL Server 2019**, which cannot report its time zone (`CURRENT_TIMEZONE_ID()` needs 2022) |
-| `DRASI_NATIVE_PLUGIN_DIR` | Absolute directory containing all three freshly rebuilt native MSSQL dynamic libraries |
+| `DRASI_PLUGIN_DIR` | Absolute directory containing all three freshly rebuilt native MSSQL dynamic libraries |
 
 Inject credentials and the ownership token using an approved secret/configuration
 mechanism. Do not commit them, put passwords in command-line arguments, print

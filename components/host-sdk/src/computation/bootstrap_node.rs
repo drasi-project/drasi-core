@@ -26,7 +26,7 @@
 //! origin's progress from the node's `source_progress` dependency, which lists
 //! one progress resource per bootstrapping query.
 
-use super::{NativeBootstrapFactory, NativeSourceBootstrapResource};
+use super::{PluginBootstrapFactory, PluginSourceBootstrapResource};
 use async_trait::async_trait;
 use drasi_lib::computation::v1::served_source;
 use drasi_lib::computation::v1::{
@@ -43,13 +43,13 @@ use std::{any::TypeId, collections::BTreeMap, sync::Arc};
 pub const SOURCE_PROGRESS: &str = "source_progress";
 
 /// A graph component factory for one native bootstrap factory.
-pub struct NativeBootstrapNodeFactory {
-    factory: Arc<NativeBootstrapFactory>,
+pub struct PluginBootstrapNodeFactory {
+    factory: Arc<PluginBootstrapFactory>,
     descriptor: FactoryDescriptor,
 }
 
-impl NativeBootstrapNodeFactory {
-    pub fn new(factory: Arc<NativeBootstrapFactory>) -> Self {
+impl PluginBootstrapNodeFactory {
+    pub fn new(factory: Arc<PluginBootstrapFactory>) -> Self {
         let metadata = factory.metadata();
         let mut dependencies = BTreeMap::new();
         if metadata.source_progress && !factory.requires_source_bootstrap() {
@@ -76,7 +76,7 @@ impl NativeBootstrapNodeFactory {
         }
     }
 
-    pub fn bootstrap_factory(&self) -> &Arc<NativeBootstrapFactory> {
+    pub fn bootstrap_factory(&self) -> &Arc<PluginBootstrapFactory> {
         &self.factory
     }
 
@@ -95,7 +95,7 @@ impl NativeBootstrapNodeFactory {
 }
 
 #[async_trait]
-impl ComponentFactory for NativeBootstrapNodeFactory {
+impl ComponentFactory for PluginBootstrapNodeFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
@@ -222,7 +222,7 @@ impl ComponentFactory for NativeBootstrapNodeFactory {
             let origin = request.origin().clone();
             let labels = request.labels.clone();
             if paired {
-                let source = NativeSourceBootstrapResource::registered(
+                let source = PluginSourceBootstrapResource::registered(
                     &scope.instance_id,
                     &scope.graph_id,
                     &request.consumer,

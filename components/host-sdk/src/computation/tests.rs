@@ -63,8 +63,8 @@ fn component_id(value: u128) -> ComponentId {
 }
 
 async fn initialized_component(
-    mut component: NativeComponentProxy,
-) -> anyhow::Result<NativeComponentProxy> {
+    mut component: PluginComponentProxy,
+) -> anyhow::Result<PluginComponentProxy> {
     component
         .initialize(&crate::computation::test_hooks::initialize_ctx())
         .await?;
@@ -452,9 +452,9 @@ fn entry_points() -> crate::computation::EntryPoints {
     }
 }
 
-fn plugin() -> Arc<NativePlugin> {
+fn plugin() -> Arc<PluginLibrary> {
     unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             drasi_computation_plugin_metadata,
             drasi_computation_plugin_entry,
             entry_points(),
@@ -466,7 +466,7 @@ fn plugin() -> Arc<NativePlugin> {
 #[tokio::test(flavor = "current_thread")]
 async fn statically_linked_components_retain_their_definition_after_registration(
 ) -> anyhow::Result<()> {
-    let plugin = NativePlugin::from_definition(definition()?)?;
+    let plugin = PluginLibrary::from_definition(definition()?)?;
     assert_eq!(plugin.factories().len(), 8);
     assert_eq!(plugin.bootstrap_factories().len(), 2);
     let factory = plugin.factories()[0].clone();
@@ -496,7 +496,7 @@ async fn statically_linked_bootstrap_uses_the_existing_native_factory_contract(
 ) -> anyhow::Result<()> {
     use tokio_stream::StreamExt;
 
-    let plugin = NativePlugin::from_definition(definition()?)?;
+    let plugin = PluginLibrary::from_definition(definition()?)?;
     let bootstrap = plugin.bootstrap_factories()[0].create_provider(
         ComponentId::try_new("5f8dd6ae-f262-517d-a98d-377d5a0b511f")?,
         json!({"mode": "no-snapshot", "count": 2}),
@@ -1175,7 +1175,7 @@ fn rejects_missing_or_incompatible_native_metadata_before_entry() {
         )))
     }
     assert!(
-        unsafe { NativePlugin::from_entry_points(no_metadata, must_not_enter) }
+        unsafe { PluginLibrary::from_entry_points(no_metadata, must_not_enter) }
             .unwrap_err_string()
             .contains("null")
     );
@@ -1193,7 +1193,7 @@ fn rejects_missing_or_incompatible_native_metadata_before_entry() {
     unsafe extern "C" fn bad_metadata() -> *const abi::Metadata {
         &BAD.0
     }
-    let error = unsafe { NativePlugin::from_entry_points(bad_metadata, must_not_enter) }
+    let error = unsafe { PluginLibrary::from_entry_points(bad_metadata, must_not_enter) }
         .unwrap_err_string();
     assert!(error.contains("incompatible native computation ABI header"));
 
@@ -1213,7 +1213,7 @@ fn rejects_missing_or_incompatible_native_metadata_before_entry() {
         &UNSUPPORTED_WIRE.0
     }
     let error =
-        unsafe { NativePlugin::from_entry_points(unsupported_wire_metadata, must_not_enter) }
+        unsafe { PluginLibrary::from_entry_points(unsupported_wire_metadata, must_not_enter) }
             .unwrap_err_string();
     assert!(error.contains("unsupported native plugin ABI or wire format"));
 }

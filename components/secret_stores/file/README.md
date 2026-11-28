@@ -2,7 +2,7 @@
 
 `drasi-secret-store-file` publishes the secret-store provider
 `drasi.file/secret-store` (implementation `"1"`, configuration version `1`). It
-loads statically (`NativePlugin::from_definition(plugin()?)`) or dynamically
+loads statically (`PluginLibrary::from_definition(plugin()?)`) or dynamically
 (build with `--features dynamic-plugin`).
 
 Configuration:

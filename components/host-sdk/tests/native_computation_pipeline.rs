@@ -21,7 +21,7 @@ use drasi_core::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_host_sdk::computation::{self, NativeFactory, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginLibrary};
 use drasi_host_sdk::{
     loader::{load_plugin_from_path, scan_plugin_metadata, LoadedPlugin},
     plugin_registry::computation_plugin_id,
@@ -78,7 +78,7 @@ fn plugin_path(name: &str) -> PathBuf {
         Some(path) => workspace().join(path),
         None => workspace().join("target"),
     };
-    let directory = std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
     directory.join(format!(
@@ -88,8 +88,9 @@ fn plugin_path(name: &str) -> PathBuf {
         std::env::consts::DLL_SUFFIX
     ))
 }
-fn plugin() -> Result<Vec<Arc<NativePlugin>>> {
-    static PLUGINS: OnceLock<std::result::Result<Vec<Arc<NativePlugin>>, String>> = OnceLock::new();
+fn plugin() -> Result<Vec<Arc<PluginLibrary>>> {
+    static PLUGINS: OnceLock<std::result::Result<Vec<Arc<PluginLibrary>>, String>> =
+        OnceLock::new();
     PLUGINS
         .get_or_init(|| {
             [COUNTER, MIDDLEWARE, CAPTURE, ARITHMETIC]
@@ -98,7 +99,7 @@ fn plugin() -> Result<Vec<Arc<NativePlugin>>> {
                     let path = plugin_path(name);
                     if !path.is_file() {
                         return Err(format!(
-                            "missing native plugin at {}; first run make build-native-standard-plugins (or set DRASI_NATIVE_PLUGIN_DIR)",
+                            "missing native plugin at {}; first run make build-native-standard-plugins (or set DRASI_PLUGIN_DIR)",
                             path.display()
                         ));
                     }
@@ -123,11 +124,11 @@ fn plugin() -> Result<Vec<Arc<NativePlugin>>> {
         .map_err(anyhow::Error::msg)
 }
 /// The statically linked continuous query plugin.
-fn query_plugin() -> Arc<NativePlugin> {
-    static PLUGIN: OnceLock<Arc<NativePlugin>> = OnceLock::new();
+fn query_plugin() -> Arc<PluginLibrary> {
+    static PLUGIN: OnceLock<Arc<PluginLibrary>> = OnceLock::new();
     PLUGIN
         .get_or_init(|| {
-            NativePlugin::from_definition(
+            PluginLibrary::from_definition(
                 drasi_transformer_query::plugin().expect("query plugin definition"),
             )
             .expect("query plugin")
@@ -140,7 +141,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
         .query_factory()
         .expect("query authoring factory")
 }
-fn factory(plugin: &[Arc<NativePlugin>], name: &str) -> Result<Arc<NativeFactory>> {
+fn factory(plugin: &[Arc<PluginLibrary>], name: &str) -> Result<Arc<PluginComponentFactory>> {
     plugin
         .iter()
         .flat_map(|plugin| plugin.factories())
@@ -1223,7 +1224,7 @@ async fn control_and_configuration_progress_while_native_next_is_pending_and_can
 }
 
 fn transaction_registry(
-    plugin: &[Arc<NativePlugin>],
+    plugin: &[Arc<PluginLibrary>],
 ) -> Result<Arc<TransactionalTransformerRegistry>> {
     let factories: Vec<_> = plugin
         .iter()
@@ -1238,7 +1239,7 @@ fn transaction_registry(
     Ok(Arc::new(registry))
 }
 fn transaction_definition(
-    plugin: &[Arc<NativePlugin>],
+    plugin: &[Arc<PluginLibrary>],
 ) -> Result<TransactionTransformerDefinition> {
     let implementation = factory(plugin, ARITHMETIC)?
         .metadata()
@@ -1269,7 +1270,7 @@ fn index_resource(provider: Arc<dyn ComputationIndexProvider>) -> ResourceHandle
     QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone())
         .with_shared_identity(provider)
 }
-async fn transaction(plugin: &[Arc<NativePlugin>], root: &Path) -> Result<TransactionTransformer> {
+async fn transaction(plugin: &[Arc<PluginLibrary>], root: &Path) -> Result<TransactionTransformer> {
     let mut value = TransactionTransformer::new(
         transaction_definition(plugin)?,
         transaction_registry(plugin)?,
@@ -1537,7 +1538,7 @@ impl ElementIndex for FaultElements {
     }
 }
 async fn fault_transaction(
-    plugin: &[Arc<NativePlugin>],
+    plugin: &[Arc<PluginLibrary>],
     root: &Path,
     gate: Arc<Gate>,
 ) -> Result<TransactionTransformer> {

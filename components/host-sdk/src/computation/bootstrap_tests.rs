@@ -24,9 +24,9 @@ fn progress() -> Arc<QuerySourceProgress> {
     )
 }
 
-fn bootstrap_plugin() -> Arc<NativePlugin> {
+fn bootstrap_plugin() -> Arc<PluginLibrary> {
     unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             drasi_computation_plugin_metadata,
             drasi_computation_plugin_entry,
             crate::computation::EntryPoints {
@@ -37,7 +37,7 @@ fn bootstrap_plugin() -> Arc<NativePlugin> {
     }
     .unwrap()
 }
-fn provider(config: Value) -> Arc<NativeBootstrapProxy> {
+fn provider(config: Value) -> Arc<PluginBootstrapProxy> {
     bootstrap_plugin().bootstrap_factories()[0]
         .create_provider(
             ComponentId::try_new("1d4f4a3d-6cce-5052-b017-09f1341b67af").unwrap(),
@@ -301,8 +301,8 @@ async fn native_bootstrap_bounds_errors_and_panics_require_cleanup() -> anyhow::
     Ok(())
 }
 
-fn reprepare_factories() -> anyhow::Result<Vec<Arc<NativeBootstrapFactory>>> {
-    let linked = NativePlugin::from_definition(sdk::PluginDefinition::new_with_bootstrap(
+fn reprepare_factories() -> anyhow::Result<Vec<Arc<PluginBootstrapFactory>>> {
+    let linked = PluginLibrary::from_definition(sdk::PluginDefinition::new_with_bootstrap(
         "fixture/bootstrap-reprepare",
         "1",
         vec![],
@@ -580,7 +580,7 @@ fn volatile_query(
     owner: Arc<QuerySourceProgress>,
     bootstrap: Arc<dyn ComputationBootstrapProvider>,
     recovery: &str,
-) -> anyhow::Result<NativeComponentProxy> {
+) -> anyhow::Result<PluginComponentProxy> {
     let mut query = indexed_query_factory().create_component_with_processing_owner(
         ComponentId::try_new(QUERY_ID)?,
         configuration(recovery, true),
@@ -588,7 +588,7 @@ fn volatile_query(
         Arc::new(drasi_core::computation::InMemoryComputationProvider),
         Some(owner),
     )?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bootstrap)))?;
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap)))?;
     Ok(query)
 }
 
@@ -597,7 +597,7 @@ async fn persisted_query(
     path: &std::path::Path,
     owner: Arc<QuerySourceProgress>,
     bootstrap: Arc<dyn ComputationBootstrapProvider>,
-) -> anyhow::Result<NativeComponentProxy> {
+) -> anyhow::Result<PluginComponentProxy> {
     use drasi_index_rocksdb::{
         computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
@@ -615,7 +615,7 @@ async fn persisted_query(
         )),
         Some(owner),
     )?;
-    query.bind_bootstrap_provider(Arc::new(NativeBootstrapResource(bootstrap)))?;
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap)))?;
     query
         .initialize(&crate::computation::test_hooks::initialize_ctx())
         .await?;
@@ -729,7 +729,7 @@ fn native_bootstrap_malformed_negotiation_rejects_before_entry() {
         &TABLE
     }
     assert!(unsafe {
-        NativePlugin::from_entry_points_with(
+        PluginLibrary::from_entry_points_with(
             drasi_computation_plugin_metadata,
             entry,
             crate::computation::EntryPoints {

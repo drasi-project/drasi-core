@@ -28,7 +28,7 @@ fn staged(package: &str) -> PathBuf {
             }
         })
         .unwrap_or_else(|| workspace.join("target"));
-    std::env::var_os("DRASI_NATIVE_PLUGIN_DIR")
+    std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"))
         .join(format!(

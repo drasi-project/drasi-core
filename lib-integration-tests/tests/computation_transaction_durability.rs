@@ -245,7 +245,7 @@ fn input(sequence: u64, value: i64) -> Result<InputEnvelope> {
     })
 }
 
-type Query = drasi_host_sdk::computation::NativeComponentProxy;
+type Query = drasi_host_sdk::computation::PluginComponentProxy;
 
 async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
     let mut subject = query_unstarted(root, name, id).await?;
@@ -258,7 +258,7 @@ async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
 
 /// A persistent query from the continuous query plugin.
 async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
+    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::proxy::{native_operation_cause, RemoteComponent};
+use super::proxy::{plugin_operation_cause, RemoteComponent};
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_lib::computation::v1::{decode_bounded_messagepack, ComponentRole, SourceSchemaReader};
@@ -12,7 +12,7 @@ use drasi_plugin_sdk::transport::{
 use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::watch;
 
-pub(super) struct NativeSourceSchemaReader {
+pub(super) struct PluginSourceSchemaReader {
     component: Weak<RemoteComponent>,
     extension: PluginSourceSchemaV1,
     retired: watch::Sender<bool>,
@@ -20,7 +20,7 @@ pub(super) struct NativeSourceSchemaReader {
     operations: Mutex<Vec<OperationCancellation>>,
 }
 
-impl NativeSourceSchemaReader {
+impl PluginSourceSchemaReader {
     pub(super) fn bind(
         component: &Arc<RemoteComponent>,
         extension: PluginSourceSchemaV1,
@@ -28,7 +28,7 @@ impl NativeSourceSchemaReader {
     ) -> anyhow::Result<Option<Arc<Self>>> {
         let bytes = unsafe {
             take_reply(extension.supported.expect("validated")(component.state()))
-                .map_err(native_operation_cause)?
+                .map_err(plugin_operation_cause)?
         };
         let supported: bool = decode_bounded_messagepack(&bytes, 16)?;
         if !supported {
@@ -90,7 +90,7 @@ impl NativeSourceSchemaReader {
 }
 
 #[async_trait]
-impl SourceSchemaReader for NativeSourceSchemaReader {
+impl SourceSchemaReader for PluginSourceSchemaReader {
     async fn describe_schema(&self) -> anyhow::Result<Option<drasi_lib::schema::SourceSchema>> {
         self.check_active()?;
         let mut retired = self.retired.subscribe();
@@ -107,15 +107,15 @@ impl SourceSchemaReader for NativeSourceSchemaReader {
                 component.state(),
                 &mut raw,
             ))
-            .map_err(native_operation_cause)?;
-            OperationFuture::new(raw).map_err(native_operation_cause)?
+            .map_err(plugin_operation_cause)?;
+            OperationFuture::new(raw).map_err(plugin_operation_cause)?
         };
         self.track(&operation);
         let bytes = tokio::select! {
             biased;
-            _ = retired.changed() => return Err(native_operation_cause(Failure::closed())),
-            _ = generation.changed() => return Err(native_operation_cause(Failure::closed())),
-            result = operation => result.map_err(native_operation_cause)?,
+            _ = retired.changed() => return Err(plugin_operation_cause(Failure::closed())),
+            _ = generation.changed() => return Err(plugin_operation_cause(Failure::closed())),
+            result = operation => result.map_err(plugin_operation_cause)?,
         };
         self.check_active()?;
         Ok(decode_bounded_messagepack(&bytes, MAX_SCHEMA_BYTES)?)

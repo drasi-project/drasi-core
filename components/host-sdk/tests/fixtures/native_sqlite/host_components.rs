@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
-use drasi_host_sdk::computation::{self, NativePlugin};
+use drasi_host_sdk::computation::{self, PluginLibrary};
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
@@ -149,8 +149,8 @@ pub(crate) fn flat(config: &SqliteConfig, port: Option<u16>, coordinated: bool) 
     value
 }
 
-fn load(package: &str) -> Result<Arc<NativePlugin>> {
-    let directory = match std::env::var_os("DRASI_NATIVE_PLUGIN_DIR") {
+fn load(package: &str) -> Result<Arc<PluginLibrary>> {
+    let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe()?
             .parent()
@@ -173,8 +173,8 @@ fn load(package: &str) -> Result<Arc<NativePlugin>> {
 }
 
 struct Plugins {
-    source: Arc<NativePlugin>,
-    bootstrap: Arc<NativePlugin>,
+    source: Arc<PluginLibrary>,
+    bootstrap: Arc<PluginLibrary>,
 }
 fn plugins(dynamic: bool) -> Result<Plugins> {
     let plugins = if dynamic {
@@ -184,8 +184,8 @@ fn plugins(dynamic: bool) -> Result<Plugins> {
         }
     } else {
         Plugins {
-            source: NativePlugin::from_definition(drasi_source_sqlite::plugin()?)?,
-            bootstrap: NativePlugin::from_definition(drasi_bootstrap_sqlite::plugin()?)?,
+            source: PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)?,
+            bootstrap: PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)?,
         }
     };
     anyhow::ensure!(
@@ -204,12 +204,12 @@ type Results = Arc<dyn SnapshotProvider>;
 
 /// The statically linked continuous query plugin, defined once so that every
 /// declaration of a test uses the same actual factories.
-fn query_plugin() -> Result<Arc<NativePlugin>> {
-    static PLUGIN: std::sync::OnceLock<Arc<NativePlugin>> = std::sync::OnceLock::new();
+fn query_plugin() -> Result<Arc<PluginLibrary>> {
+    static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = NativePlugin::from_definition(drasi_transformer_query::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
@@ -221,7 +221,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
 }
 
 /// The query plugin's indexed query factory.
-fn indexed_query_factory() -> Result<Arc<computation::NativeFactory>> {
+fn indexed_query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
     query_plugin()?
         .factories()
         .iter()
@@ -230,7 +230,7 @@ fn indexed_query_factory() -> Result<Arc<computation::NativeFactory>> {
         .context("indexed query factory")
 }
 
-fn result_reader(query: &computation::NativeComponentProxy) -> Result<Results> {
+fn result_reader(query: &computation::PluginComponentProxy) -> Result<Results> {
     query
         .output_readers()
         .ports()
@@ -340,7 +340,7 @@ async fn ordinary_graph(
             },
             Arc::new(InMemoryComputationProvider),
         )?;
-        query.bind_bootstrap_provider(Arc::new(computation::NativeBootstrapResource(bootstrap)))?;
+        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
         results.push(result_reader(&query)?);
         let sink = format!("{name}-sink");
         let events: Events = Arc::default();
@@ -460,7 +460,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .find(|f| f.metadata().implementation.name.as_ref() == "drasi.sqlite/file-bootstrap")
             .context("SQLite file snapshot factory")?
             .clone();
-        let provider = Arc::new(computation::NativeBootstrapNodeFactory::new(factory));
+        let provider = Arc::new(computation::PluginBootstrapNodeFactory::new(factory));
         let seed_edge = EdgeDefinition::new(
             endpoint("provider", "snapshot"),
             endpoint("source", "bootstrap"),
