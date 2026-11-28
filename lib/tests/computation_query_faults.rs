@@ -624,6 +624,13 @@ async fn run(
                 let snapshot = catalog.snapshot(&query_id(), timeout).await.ok();
                 let retained = catalog.replay(&query_id(), 0, timeout).await.ok();
                 let retained_after_first = catalog.replay(&query_id(), 1, timeout).await.ok();
+                if failure.is_none() {
+                    // The sink can record an output before the query durably
+                    // confirms its handoff; a cancellation in that window
+                    // leaves the output unconfirmed for the next run. Stop
+                    // first so later runs see only confirmed history.
+                    graph_run::stop(&control).await;
+                }
                 (failure, snapshot, retained, retained_after_first)
             })
         })
@@ -1428,7 +1435,8 @@ mod graph_run {
         .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
     }
 
-    /// Run `builder` until `observe` finishes, then cancel it.
+    /// Run `builder` until `observe` finishes, then cancel it. A run whose
+    /// components were all stopped gracefully ends by itself.
     pub async fn observe<T>(
         builder: ComputationGraphBuilder,
         observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
@@ -1442,8 +1450,22 @@ mod graph_run {
             control.cancel();
             observed
         });
-        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+        assert!(
+            matches!(result, Ok(()) | Err(GraphError::Cancelled)),
+            "{result:?}"
+        );
         observed
+    }
+
+    /// Stop every component gracefully, so processing that already handed
+    /// off output also commits its delivery confirmation.
+    pub async fn stop(control: &GraphControl) {
+        let revision = control.desired_snapshot().revision;
+        let report = control
+            .stop_components(revision, GraphSelection::All)
+            .await
+            .expect("stop");
+        assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
     }
 
     /// The failure of `component`, if it has failed. A failed component is

@@ -229,7 +229,8 @@ async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
     .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
 }
 
-/// Run `builder` until `observe` finishes, then cancel it.
+/// Run `builder` until `observe` finishes, then cancel it. A run whose
+/// components were all stopped gracefully ends by itself.
 async fn observe<T>(
     builder: ComputationGraphBuilder,
     observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
@@ -243,7 +244,10 @@ async fn observe<T>(
         control.cancel();
         observed
     });
-    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+    assert!(
+        matches!(result, Ok(()) | Err(GraphError::Cancelled)),
+        "{result:?}"
+    );
     observed
 }
 
@@ -451,20 +455,30 @@ async fn run_query(
     );
     let observed = events.clone();
     let query = definition.id.clone();
-    let (snapshot, replay) = observe(builder, move |_| {
+    let (snapshot, replay) = observe(builder, move |control| {
         Box::pin(async move {
             eventually("query output", || {
                 observed.lock().unwrap().len() >= expected
             })
             .await;
             let timeout = Duration::from_secs(5);
-            (
+            let results = (
                 catalog.snapshot(&query, timeout).await.expect("snapshot"),
                 catalog
                     .replay(&query, 0, timeout)
                     .await
                     .expect("retained output"),
-            )
+            );
+            // The sink can record an output before the query durably confirms
+            // its handoff; a cancellation in that window replays the output in
+            // a later graph. A graceful stop finishes that confirmation.
+            let revision = control.desired_snapshot().revision;
+            let report = control
+                .stop_components(revision, GraphSelection::All)
+                .await
+                .expect("stop");
+            assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
+            results
         })
     })
     .await;
