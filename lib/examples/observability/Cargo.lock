@@ -861,7 +861,6 @@ dependencies = [
  "libloading",
  "log",
  "ordered-float",
- "rmp-serde",
  "semver",
  "serde",
  "serde_json",
