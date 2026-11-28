@@ -3258,7 +3258,7 @@ Drasi labels a message with its component when the message is written while
 that component is working: in one of its hooks, during processing, or in code
 those call. A task you spawn does not inherit that context. Start a
 component's long-lived task with
-`drasi_lib::context::workers::spawn_owned_component_worker`, which carries the
+`drasi_lib::workers::spawn_owned_component_worker`, which carries the
 component's identity into the task, or attach the current span with
 `tracing::Instrument::in_current_span`.
 [Keep background work owned](#keep-background-work-owned) explains how to own
@@ -7337,7 +7337,7 @@ development dependencies compile-check this native-plugin fragment; its
 application code need not acquire another runtime. Its owner must signal the
 worker and await a join. `spawn_owned_blocking_worker` applies the same
 ownership-before-spawn rule to blocking work. Components linked into your
-application can use the same helpers from `drasi_lib::context::workers`;
+application can use the same helpers from `drasi_lib::workers`;
 `spawn_owned_component_worker` also keeps the component's log label in the task
 ([Set up logging](#set-up-logging)).
 
