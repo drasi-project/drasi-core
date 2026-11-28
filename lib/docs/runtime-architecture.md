@@ -7,7 +7,7 @@ namespace counts below are tied to a source fingerprint and can be refreshed.
 Regenerating the data does **not** automatically verify or update these diagrams.
 
 The native-interface separation places shared values in `core-types` and native
-messages/codecs in `components/computation-contracts`. The inventory includes
+messages/codecs in `components/contracts`. The inventory includes
 those definition sites and resolves runtime re-exports to them; it does not
 count aliases as additional implementations. Shared query construction and
 result/read behavior lives in `components/query-common`; the linked and native
@@ -92,7 +92,7 @@ Source anchors:
 [Runtime initialization](../src/computation/runtime/mod.rs),
 [configuration owner](../src/computation/runtime/configuration.rs),
 [query assembly](../src/computation/runtime/query_assembly.rs),
-[native query component](../../components/computation-plugins/transformers/query/src/indexed.rs),
+[native query component](../../components/transformers/query/src/indexed.rs),
 [Host query construction](../../components/host-sdk/src/computation/query.rs),
 [explicit linked reference](../src/computation/v1/query.rs),
 [native query API adapter](../src/computation/runtime/native_query.rs),
@@ -235,7 +235,7 @@ names can therefore differ from filenames and public re-exports. Associated
 types, generic parameters, enum variants, closures, compiler-generated future
 types, and monomorphizations are not independent nominal types in the inventory.
 The inventory also includes shared values in `core-types`, native contracts in
-`components/computation-contracts`, and shared query ownership in
+`components/contracts`, and shared query ownership in
 `components/query-common`. Other workspace crates (including AST/parsers,
 function registration crates, plugins and Host SDKs), dependencies, examples and test-only modules are outside
 the inventory; encountered dependency types remain visible as boundary columns.
@@ -339,463 +339,463 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1609 named types**. Source fingerprint: `fnv1a64:a350b9dee23afcbb`.
+Generated from **419 source files**; **1609 named types**. Source fingerprint: `fnv1a64:013544e646fe01ac`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
-- `drasi_computation_contracts::admission_messages::AdmissionReceipt` — struct; [source](../../components/computation-contracts/src/admission_messages.rs#L75).
-- `drasi_computation_contracts::admission_messages::AdmissionRejection` — enum; [source](../../components/computation-contracts/src/admission_messages.rs#L38).
-- `drasi_computation_contracts::admission_messages::PipeError` — enum; [source](../../components/computation-contracts/src/admission_messages.rs#L7).
-- `drasi_computation_contracts::admission_messages::ProducerSession` — struct; [source](../../components/computation-contracts/src/admission_messages.rs#L67).
-- `drasi_computation_contracts::admission_messages::ProducerStatus` — struct; [source](../../components/computation-contracts/src/admission_messages.rs#L85).
-- `drasi_computation_contracts::binary_codec::Annotation` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L626).
-- `drasi_computation_contracts::binary_codec::BinaryEnvelopeCodec` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L39).
-- `drasi_computation_contracts::binary_codec::BinaryEnvelopeCodecError` — enum; [source](../../components/computation-contracts/src/binary_codec.rs#L19).
-- `drasi_computation_contracts::binary_codec::Buffer` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L341).
-- `drasi_computation_contracts::binary_codec::ByteCounter` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L169).
-- `drasi_computation_contracts::binary_codec::Control` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L431).
-- `drasi_computation_contracts::binary_codec::Descriptor` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L394).
-- `drasi_computation_contracts::binary_codec::Frame` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L669).
-- `drasi_computation_contracts::binary_codec::Identity` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L358).
-- `drasi_computation_contracts::binary_codec::Image` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L481).
-- `drasi_computation_contracts::binary_codec::LimitedBuffer` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L189).
-- `drasi_computation_contracts::binary_codec::Metadata` — struct; [source](../../components/computation-contracts/src/binary_codec.rs#L417).
-- `drasi_computation_contracts::binary_codec::Operation` — enum; [source](../../components/computation-contracts/src/binary_codec.rs#L526).
-- `drasi_computation_contracts::binary_codec::Result` — type alias; [source](../../components/computation-contracts/src/binary_codec.rs#L37).
-- `drasi_computation_contracts::binary_codec::Value` — enum; [source](../../components/computation-contracts/src/binary_codec.rs#L617).
-- `drasi_computation_contracts::bootstrap::BootstrapCompletion` — struct; [source](../../components/computation-contracts/src/bootstrap.rs#L22).
-- `drasi_computation_contracts::bootstrap::BootstrapPreparation` — enum; [source](../../components/computation-contracts/src/bootstrap.rs#L97).
-- `drasi_computation_contracts::bootstrap::BootstrapState` — trait; [source](../../components/computation-contracts/src/bootstrap.rs#L28).
-- `drasi_computation_contracts::bootstrap::BootstrapStatus` — struct; [source](../../components/computation-contracts/src/bootstrap.rs#L14).
-- `drasi_computation_contracts::bootstrap::BootstrapWatermark` — struct; [source](../../components/computation-contracts/src/bootstrap.rs#L39).
-- `drasi_computation_contracts::bootstrap::ComputationBootstrapSnapshot` — struct; [source](../../components/computation-contracts/src/bootstrap.rs#L92).
-- `drasi_computation_contracts::bootstrap_session::BootstrapLabels` — struct; [source](../../components/computation-contracts/src/bootstrap_session.rs#L161).
-- `drasi_computation_contracts::bootstrap_session::BootstrapMarker` — struct; [source](../../components/computation-contracts/src/bootstrap_session.rs#L323).
-- `drasi_computation_contracts::bootstrap_session::BootstrapReplayError` — enum; [source](../../components/computation-contracts/src/bootstrap_session.rs#L262).
-- `drasi_computation_contracts::bootstrap_session::BootstrapRequest` — struct; [source](../../components/computation-contracts/src/bootstrap_session.rs#L84).
-- `drasi_computation_contracts::bootstrap_session::BootstrapSessionEvent` — enum; [source](../../components/computation-contracts/src/bootstrap_session.rs#L235).
-- `drasi_computation_contracts::bootstrap_session::BootstrapSessionId` — struct; [source](../../components/computation-contracts/src/bootstrap_session.rs#L53).
-- `drasi_computation_contracts::bootstrap_session::Completion` — struct; [source](../../components/computation-contracts/src/bootstrap_session.rs#L330).
-- `drasi_computation_contracts::bootstrap_session::Failure` — struct; [source](../../components/computation-contracts/src/bootstrap_session.rs#L345).
-- `drasi_computation_contracts::bootstrap_session::SessionState` — struct; [source](../../components/computation-contracts/src/bootstrap_session.rs#L338).
-- `drasi_computation_contracts::codec::Annotation` — struct; [source](../../components/computation-contracts/src/codec.rs#L477).
-- `drasi_computation_contracts::codec::Control` — struct; [source](../../components/computation-contracts/src/codec.rs#L295).
-- `drasi_computation_contracts::codec::Descriptor` — struct; [source](../../components/computation-contracts/src/codec.rs#L253).
-- `drasi_computation_contracts::codec::EnvelopeCodec` — struct; [source](../../components/computation-contracts/src/codec.rs#L45).
-- `drasi_computation_contracts::codec::EnvelopeCodecError` — enum; [source](../../components/computation-contracts/src/codec.rs#L31).
-- `drasi_computation_contracts::codec::Frame` — struct; [source](../../components/computation-contracts/src/codec.rs#L517).
-- `drasi_computation_contracts::codec::Identity` — struct; [source](../../components/computation-contracts/src/codec.rs#L225).
-- `drasi_computation_contracts::codec::Image` — struct; [source](../../components/computation-contracts/src/codec.rs#L345).
-- `drasi_computation_contracts::codec::ImageKind` — enum; [source](../../components/computation-contracts/src/codec.rs#L338).
-- `drasi_computation_contracts::codec::LimitedBuffer` — struct; [source](../../components/computation-contracts/src/codec.rs#L203).
-- `drasi_computation_contracts::codec::Metadata` — struct; [source](../../components/computation-contracts/src/codec.rs#L284).
-- `drasi_computation_contracts::codec::Operation` — enum; [source](../../components/computation-contracts/src/codec.rs#L382).
-- `drasi_computation_contracts::codec::Value` — enum; [source](../../components/computation-contracts/src/codec.rs#L468).
-- `drasi_computation_contracts::component_data::EnvelopeMessage` — struct; [source](../../components/computation-contracts/src/component_data.rs#L154).
-- `drasi_computation_contracts::component_data::InputEnvelope` — struct; [source](../../components/computation-contracts/src/component_data.rs#L103).
-- `drasi_computation_contracts::component_data::OutputEnvelope` — struct; [source](../../components/computation-contracts/src/component_data.rs#L111).
-- `drasi_computation_contracts::component_data::SinkBatching` — struct; [source](../../components/computation-contracts/src/component_data.rs#L34).
-- `drasi_computation_contracts::component_data::SinkCompletion` — enum; [source](../../components/computation-contracts/src/component_data.rs#L22).
-- `drasi_computation_contracts::component_data::WakeupSource` — trait; [source](../../components/computation-contracts/src/component_data.rs#L16).
-- `drasi_computation_contracts::component_reference::ComponentReference` — enum; [source](../../components/computation-contracts/src/component_reference.rs#L10).
-- `drasi_computation_contracts::component_state::ComponentStateError` — enum; [source](../../components/computation-contracts/src/component_state.rs#L59).
-- `drasi_computation_contracts::component_state::StateMutation` — enum; [source](../../components/computation-contracts/src/component_state.rs#L21).
-- `drasi_computation_contracts::component_state::StateValue` — struct; [source](../../components/computation-contracts/src/component_state.rs#L54).
-- `drasi_computation_contracts::component_update::ComponentUpdateData` — enum; [source](../../components/computation-contracts/src/component_update.rs#L21).
-- `drasi_computation_contracts::component_update::ComponentUpdateMode` — enum; [source](../../components/computation-contracts/src/component_update.rs#L9).
-- `drasi_computation_contracts::component_update::ComponentUpdatePlan` — struct; [source](../../components/computation-contracts/src/component_update.rs#L34).
-- `drasi_computation_contracts::configuration_constraint::ConfigurationConstraint` — struct; [source](../../components/computation-contracts/src/configuration_constraint.rs#L12).
-- `drasi_computation_contracts::configuration_constraint::ConfigurationPosition` — struct; [source](../../components/computation-contracts/src/configuration_constraint.rs#L198).
-- `drasi_computation_contracts::consumer_progress::ConsumerProgressProvider` — trait; [source](../../components/computation-contracts/src/consumer_progress.rs#L55).
-- `drasi_computation_contracts::consumer_progress::ConsumerProgressSnapshot` — struct; [source](../../components/computation-contracts/src/consumer_progress.rs#L10).
-- `drasi_computation_contracts::consumer_progress::ConsumerProgressUpdates` — trait; [source](../../components/computation-contracts/src/consumer_progress.rs#L47).
-- `drasi_computation_contracts::consumer_progress::ConsumerProgressView` — struct; [source](../../components/computation-contracts/src/consumer_progress.rs#L65).
-- `drasi_computation_contracts::data::ChangeOperation` — enum; [source](../../components/computation-contracts/src/data.rs#L435).
-- `drasi_computation_contracts::data::ChangeSet` — struct; [source](../../components/computation-contracts/src/data.rs#L476).
-- `drasi_computation_contracts::data::ChangeSetId` — struct; [source](../../components/computation-contracts/src/data.rs#L124).
-- `drasi_computation_contracts::data::ChangeSetRef` — type alias; [source](../../components/computation-contracts/src/data.rs#L473).
-- `drasi_computation_contracts::data::EnvelopeId` — struct; [source](../../components/computation-contracts/src/data.rs#L128).
-- `drasi_computation_contracts::data::PortId` — struct; [source](../../components/computation-contracts/src/data.rs#L83).
-- `drasi_computation_contracts::data::Record` — struct; [source](../../components/computation-contracts/src/data.rs#L370).
-- `drasi_computation_contracts::data::RecordId` — struct; [source](../../components/computation-contracts/src/data.rs#L120).
-- `drasi_computation_contracts::data::RecordImage` — enum; [source](../../components/computation-contracts/src/data.rs#L261).
-- `drasi_computation_contracts::data::RecordReference` — struct; [source](../../components/computation-contracts/src/data.rs#L319).
-- `drasi_computation_contracts::data::RecordValidationError` — struct; [source](../../components/computation-contracts/src/data.rs#L272).
-- `drasi_computation_contracts::data::RecordValidator` — trait; [source](../../components/computation-contracts/src/data.rs#L297).
-- `drasi_computation_contracts::data::ResourceId` — struct; [source](../../components/computation-contracts/src/data.rs#L84).
-- `drasi_computation_contracts::data::Schema` — struct; [source](../../components/computation-contracts/src/data.rs#L350).
-- `drasi_computation_contracts::data::SchemaDescriptor` — struct; [source](../../components/computation-contracts/src/data.rs#L161).
-- `drasi_computation_contracts::data::SchemaFingerprint` — struct; [source](../../components/computation-contracts/src/data.rs#L150).
-- `drasi_computation_contracts::data::SchemaId` — struct; [source](../../components/computation-contracts/src/data.rs#L79).
-- `drasi_computation_contracts::data::SchemaSpecification` — struct; [source](../../components/computation-contracts/src/data.rs#L221).
-- `drasi_computation_contracts::data::SchemaVersion` — struct; [source](../../components/computation-contracts/src/data.rs#L133).
-- `drasi_computation_contracts::data::UpdateSemantics` — enum; [source](../../components/computation-contracts/src/data.rs#L428).
-- `drasi_computation_contracts::delivery::CursorEpoch` — enum; [source](../../components/computation-contracts/src/delivery.rs#L54).
-- `drasi_computation_contracts::delivery::DeliveryBatch` — struct; [source](../../components/computation-contracts/src/delivery.rs#L425).
-- `drasi_computation_contracts::delivery::DeliveryBatchIdentity` — struct; [source](../../components/computation-contracts/src/delivery.rs#L151).
-- `drasi_computation_contracts::delivery::DeliveryGuarantee` — enum; [source](../../components/computation-contracts/src/delivery.rs#L14).
-- `drasi_computation_contracts::delivery::DeliveryHandler` — trait; [source](../../components/computation-contracts/src/delivery.rs#L381).
-- `drasi_computation_contracts::delivery::DeliveryId` — struct; [source](../../components/computation-contracts/src/delivery.rs#L121).
-- `drasi_computation_contracts::delivery::DeliveryItem` — struct; [source](../../components/computation-contracts/src/delivery.rs#L140).
-- `drasi_computation_contracts::delivery::DeliveryPosition` — struct; [source](../../components/computation-contracts/src/delivery.rs#L316).
-- `drasi_computation_contracts::delivery::DeliveryScope` — struct; [source](../../components/computation-contracts/src/delivery.rs#L77).
-- `drasi_computation_contracts::delivery_failure::DeliveryFailure` — struct; [source](../../components/computation-contracts/src/delivery_failure.rs#L62).
-- `drasi_computation_contracts::delivery_failure::DeliveryFailureClass` — enum; [source](../../components/computation-contracts/src/delivery_failure.rs#L29).
-- `drasi_computation_contracts::delivery_failure::PermanentFailurePolicy` — enum; [source](../../components/computation-contracts/src/delivery_failure.rs#L139).
-- `drasi_computation_contracts::description::BootstrapAcceptance` — enum; [source](../../components/computation-contracts/src/description.rs#L256).
-- `drasi_computation_contracts::description::BootstrapCompletionKind` — enum; [source](../../components/computation-contracts/src/description.rs#L170).
-- `drasi_computation_contracts::description::BootstrapCoordination` — struct; [source](../../components/computation-contracts/src/description.rs#L316).
-- `drasi_computation_contracts::description::BootstrapInputDescription` — struct; [source](../../components/computation-contracts/src/description.rs#L281).
-- `drasi_computation_contracts::description::BootstrapOutputDescription` — struct; [source](../../components/computation-contracts/src/description.rs#L216).
-- `drasi_computation_contracts::description::BootstrapProtocol` — struct; [source](../../components/computation-contracts/src/description.rs#L144).
-- `drasi_computation_contracts::description::ComponentCapabilities` — struct; [source](../../components/computation-contracts/src/description.rs#L34).
-- `drasi_computation_contracts::description::ComponentDescription` — struct; [source](../../components/computation-contracts/src/description.rs#L373).
-- `drasi_computation_contracts::description::DependencyCapabilities` — type alias; [source](../../components/computation-contracts/src/description.rs#L369).
-- `drasi_computation_contracts::description::DependencyRequirement` — struct; [source](../../components/computation-contracts/src/description.rs#L362).
-- `drasi_computation_contracts::description::DurabilityRequirement` — enum; [source](../../components/computation-contracts/src/description.rs#L354).
-- `drasi_computation_contracts::description::ElementIdentity` — struct; [source](../../components/computation-contracts/src/description.rs#L205).
-- `drasi_computation_contracts::description::ElementNamespace` — enum; [source](../../components/computation-contracts/src/description.rs#L191).
-- `drasi_computation_contracts::description::Incompatibility` — enum; [source](../../components/computation-contracts/src/description.rs#L692).
-- `drasi_computation_contracts::description::InputDelivery` — enum; [source](../../components/computation-contracts/src/description.rs#L94).
-- `drasi_computation_contracts::description::InputDescription` — struct; [source](../../components/computation-contracts/src/description.rs#L125).
-- `drasi_computation_contracts::description::OutputDescription` — struct; [source](../../components/computation-contracts/src/description.rs#L85).
-- `drasi_computation_contracts::description::OutputIdentity` — enum; [source](../../components/computation-contracts/src/description.rs#L45).
-- `drasi_computation_contracts::description::OutputRelation` — struct; [source](../../components/computation-contracts/src/description.rs#L73).
-- `drasi_computation_contracts::description::PortDescription` — enum; [source](../../components/computation-contracts/src/description.rs#L132).
-- `drasi_computation_contracts::description::ProgressPersistence` — enum; [source](../../components/computation-contracts/src/description.rs#L20).
-- `drasi_computation_contracts::description::ReplayAbility` — enum; [source](../../components/computation-contracts/src/description.rs#L62).
-- `drasi_computation_contracts::description::ResourceCapabilities` — struct; [source](../../components/computation-contracts/src/description.rs#L335).
-- `drasi_computation_contracts::description::ResourceDurability` — enum; [source](../../components/computation-contracts/src/description.rs#L326).
-- `drasi_computation_contracts::description::ServedNamespace` — enum; [source](../../components/computation-contracts/src/description.rs#L792).
-- `drasi_computation_contracts::element_image::ElementImage` — enum; [source](../../components/computation-contracts/src/element_image.rs#L61).
-- `drasi_computation_contracts::element_image::ElementImageError` — enum; [source](../../components/computation-contracts/src/element_image.rs#L27).
-- `drasi_computation_contracts::element_patch::ElementPatch` — struct; [source](../../components/computation-contracts/src/element_patch.rs#L94).
-- `drasi_computation_contracts::element_patch::ElementPatchError` — enum; [source](../../components/computation-contracts/src/element_patch.rs#L57).
-- `drasi_computation_contracts::element_patch::ElementPatchKind` — enum; [source](../../components/computation-contracts/src/element_patch.rs#L23).
-- `drasi_computation_contracts::envelope::ChangeEnvelope` — struct; [source](../../components/computation-contracts/src/envelope.rs#L333).
-- `drasi_computation_contracts::envelope::ChangeEvent` — struct; [source](../../components/computation-contracts/src/envelope.rs#L294).
-- `drasi_computation_contracts::envelope::ContextContribution` — struct; [source](../../components/computation-contracts/src/envelope.rs#L45).
-- `drasi_computation_contracts::envelope::ContextEntry` — struct; [source](../../components/computation-contracts/src/envelope.rs#L39).
-- `drasi_computation_contracts::envelope::ContextValue` — enum; [source](../../components/computation-contracts/src/envelope.rs#L28).
-- `drasi_computation_contracts::envelope::ControlMessage` — struct; [source](../../components/computation-contracts/src/envelope.rs#L109).
-- `drasi_computation_contracts::envelope::Envelope` — type alias; [source](../../components/computation-contracts/src/envelope.rs#L344).
-- `drasi_computation_contracts::envelope::Lineage` — struct; [source](../../components/computation-contracts/src/envelope.rs#L220).
-- `drasi_computation_contracts::envelope::ProcessingContext` — struct; [source](../../components/computation-contracts/src/envelope.rs#L87).
-- `drasi_computation_contracts::envelope::SystemMetadata` — struct; [source](../../components/computation-contracts/src/envelope.rs#L134).
-- `drasi_computation_contracts::error::ContractError` — enum; [source](../../components/computation-contracts/src/error.rs#L20).
-- `drasi_computation_contracts::error::OperationFailures` — struct; [source](../../components/computation-contracts/src/error.rs#L130).
-- `drasi_computation_contracts::error::Result` — type alias; [source](../../components/computation-contracts/src/error.rs#L127).
-- `drasi_computation_contracts::exchange::ControlOperation` — enum; [source](../../components/computation-contracts/src/exchange.rs#L29).
-- `drasi_computation_contracts::exchange::QueryResult` — struct; [source](../../components/computation-contracts/src/exchange.rs#L235).
-- `drasi_computation_contracts::exchange::ResultDiff` — enum; [source](../../components/computation-contracts/src/exchange.rs#L193).
-- `drasi_computation_contracts::exchange::SourceControl` — enum; [source](../../components/computation-contracts/src/exchange.rs#L13).
-- `drasi_computation_contracts::exchange::SourceEvent` — enum; [source](../../components/computation-contracts/src/exchange.rs#L37).
-- `drasi_computation_contracts::exchange::SourceEventParts` — struct; [source](../../components/computation-contracts/src/exchange.rs#L133).
-- `drasi_computation_contracts::exchange::SourceEventWrapper` — struct; [source](../../components/computation-contracts/src/exchange.rs#L46).
-- `drasi_computation_contracts::graph_codec::ElementBeforeImage` — enum; [source](../../components/computation-contracts/src/graph_codec.rs#L83).
-- `drasi_computation_contracts::graph_codec::GraphChangeCodec` — struct; [source](../../components/computation-contracts/src/graph_codec.rs#L131).
-- `drasi_computation_contracts::graph_codec::GraphCodecError` — enum; [source](../../components/computation-contracts/src/graph_codec.rs#L55).
-- `drasi_computation_contracts::graph_codec::GraphControl` — enum; [source](../../components/computation-contracts/src/graph_codec.rs#L113).
-- `drasi_computation_contracts::graph_codec::GraphValidator` — struct; [source](../../components/computation-contracts/src/graph_codec.rs#L707).
-- `drasi_computation_contracts::graph_codec::LegacySourceMetadata` — struct; [source](../../components/computation-contracts/src/graph_codec.rs#L119).
-- `drasi_computation_contracts::graph_codec::OrderedFuture` — struct; [source](../../components/computation-contracts/src/graph_codec.rs#L106).
-- `drasi_computation_contracts::graph_codec::result_change::ResultChange` — enum; [source](../../components/computation-contracts/src/graph_codec/result_change.rs#L8).
-- `drasi_computation_contracts::graph_codec::result_node::ResultNodeError` — enum; [source](../../components/computation-contracts/src/graph_codec/result_node.rs#L19).
-- `drasi_computation_contracts::graph_codec::result_node::ResultNodeProjector` — struct; [source](../../components/computation-contracts/src/graph_codec/result_node.rs#L78).
-- `drasi_computation_contracts::graph_codec::result_node::ResultOperationMetadata` — struct; [source](../../components/computation-contracts/src/graph_codec/result_node.rs#L41).
-- `drasi_computation_contracts::graph_codec::result_node::ResultProjection` — struct; [source](../../components/computation-contracts/src/graph_codec/result_node.rs#L52).
-- `drasi_computation_contracts::graph_view::BoundOutput` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L574).
-- `drasi_computation_contracts::graph_view::ChangeNotification` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L267).
-- `drasi_computation_contracts::graph_view::ChangeRoute` — enum; [source](../../components/computation-contracts/src/graph_view.rs#L101).
-- `drasi_computation_contracts::graph_view::GraphChange` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L111).
-- `drasi_computation_contracts::graph_view::GraphChangeBatch` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L581).
-- `drasi_computation_contracts::graph_view::GraphChangeKind` — enum; [source](../../components/computation-contracts/src/graph_view.rs#L78).
-- `drasi_computation_contracts::graph_view::GraphElementKind` — enum; [source](../../components/computation-contracts/src/graph_view.rs#L91).
-- `drasi_computation_contracts::graph_view::GraphViewError` — enum; [source](../../components/computation-contracts/src/graph_view.rs#L53).
-- `drasi_computation_contracts::graph_view::OutputAlias` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L355).
-- `drasi_computation_contracts::graph_view::OutputAliases` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L366).
-- `drasi_computation_contracts::graph_view::SinkOutput` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L334).
-- `drasi_computation_contracts::graph_view::SinkOutputs` — struct; [source](../../components/computation-contracts/src/graph_view.rs#L397).
-- `drasi_computation_contracts::identity::ComponentRole` — enum; [source](../../components/computation-contracts/src/identity.rs#L42).
-- `drasi_computation_contracts::identity::ComponentSemanticKind` — enum; [source](../../components/computation-contracts/src/identity.rs#L71).
-- `drasi_computation_contracts::identity::ImplementationIdentity` — struct; [source](../../components/computation-contracts/src/identity.rs#L13).
-- `drasi_computation_contracts::identity::PluginIdentity` — struct; [source](../../components/computation-contracts/src/identity.rs#L7).
-- `drasi_computation_contracts::input_position::InputPositionComparator` — trait; [source](../../components/computation-contracts/src/input_position.rs#L7).
-- `drasi_computation_contracts::input_position::InputPositionPolicy` — struct; [source](../../components/computation-contracts/src/input_position.rs#L17).
-- `drasi_computation_contracts::internal::change::ProcessingContext` — struct; [source](../../components/computation-contracts/src/internal/change/mod.rs#L28).
-- `drasi_computation_contracts::internal::change::ProcessingContextNode` — struct; [source](../../components/computation-contracts/src/internal/change/mod.rs#L22).
-- `drasi_computation_contracts::internal::change::StableIdBuilder` — struct; [source](../../components/computation-contracts/src/internal/change/mod.rs#L75).
-- `drasi_computation_contracts::internal::typed_change::AddedRecord` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L236).
-- `drasi_computation_contracts::internal::typed_change::ChangeContractError` — enum; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L353).
-- `drasi_computation_contracts::internal::typed_change::ChangeEnvelope` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L860).
-- `drasi_computation_contracts::internal::typed_change::ChangeSchema` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L101).
-- `drasi_computation_contracts::internal::typed_change::ChangeSchemaKind` — enum; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L72).
-- `drasi_computation_contracts::internal::typed_change::ChangeSet` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L370).
-- `drasi_computation_contracts::internal::typed_change::ChangeSetId` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L179).
-- `drasi_computation_contracts::internal::typed_change::ChangeSetRef` — type alias; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L50).
-- `drasi_computation_contracts::internal::typed_change::DeletedRecord` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L320).
-- `drasi_computation_contracts::internal::typed_change::GraphRecord` — enum; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L191).
-- `drasi_computation_contracts::internal::typed_change::RecordData` — enum; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L208).
-- `drasi_computation_contracts::internal::typed_change::RecordIdentity` — enum; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L185).
-- `drasi_computation_contracts::internal::typed_change::SchemaFingerprint` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L92).
-- `drasi_computation_contracts::internal::typed_change::SchemaRef` — type alias; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L51).
-- `drasi_computation_contracts::internal::typed_change::SchemaVersion` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L78).
-- `drasi_computation_contracts::internal::typed_change::StableIdBuilder` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L937).
-- `drasi_computation_contracts::internal::typed_change::SystemMetadata` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L625).
-- `drasi_computation_contracts::internal::typed_change::SystemMetadataExtensions` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L590).
-- `drasi_computation_contracts::internal::typed_change::TraceMetadata` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L564).
-- `drasi_computation_contracts::internal::typed_change::UpdateMetadata` — enum; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L220).
-- `drasi_computation_contracts::internal::typed_change::UpdateSemantics` — enum; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L214).
-- `drasi_computation_contracts::internal::typed_change::UpdatedRecord` — struct; [source](../../components/computation-contracts/src/internal/typed_change/mod.rs#L265).
-- `drasi_computation_contracts::internal::typed_change::adapters::ChangeAdapterError` — enum; [source](../../components/computation-contracts/src/internal/typed_change/adapters.rs#L42).
-- `drasi_computation_contracts::internal::typed_change::adapters::QueryEnvelopeMetadata` — struct; [source](../../components/computation-contracts/src/internal/typed_change/adapters.rs#L69).
-- `drasi_computation_contracts::internal::typed_change::canonical::CanonicalEncoder` — struct; [source](../../components/computation-contracts/src/internal/typed_change/canonical.rs#L68).
-- `drasi_computation_contracts::internal::typed_change::canonical::CanonicalEncodingError` — enum; [source](../../components/computation-contracts/src/internal/typed_change/canonical.rs#L40).
-- `drasi_computation_contracts::internal::typed_change::canonical::FloatBitsCapture` — struct; [source](../../components/computation-contracts/src/internal/typed_change/canonical.rs#L659).
-- `drasi_computation_contracts::lifecycle::ApplyError` — enum; [source](../../components/computation-contracts/src/lifecycle.rs#L346).
-- `drasi_computation_contracts::lifecycle::Assessment` — enum; [source](../../components/computation-contracts/src/lifecycle.rs#L290).
-- `drasi_computation_contracts::lifecycle::DisposeReason` — enum; [source](../../components/computation-contracts/src/lifecycle.rs#L27).
-- `drasi_computation_contracts::lifecycle::LifecycleCapabilities` — struct; [source](../../components/computation-contracts/src/lifecycle.rs#L375).
-- `drasi_computation_contracts::lifecycle::LifecycleError` — struct; [source](../../components/computation-contracts/src/lifecycle.rs#L80).
-- `drasi_computation_contracts::lifecycle::LifecycleErrorKind` — enum; [source](../../components/computation-contracts/src/lifecycle.rs#L66).
-- `drasi_computation_contracts::lifecycle::LifecycleResult` — type alias; [source](../../components/computation-contracts/src/lifecycle.rs#L89).
-- `drasi_computation_contracts::lifecycle::OperationScope` — struct; [source](../../components/computation-contracts/src/lifecycle.rs#L195).
-- `drasi_computation_contracts::lifecycle::StateIntent` — enum; [source](../../components/computation-contracts/src/lifecycle.rs#L41).
-- `drasi_computation_contracts::lifecycle::StopMode` — enum; [source](../../components/computation-contracts/src/lifecycle.rs#L15).
-- `drasi_computation_contracts::lifecycle::UpdateBoundary` — enum; [source](../../components/computation-contracts/src/lifecycle.rs#L258).
-- `drasi_computation_contracts::output_follow::OutputFollow` — trait; [source](../../components/computation-contracts/src/output_follow.rs#L43).
-- `drasi_computation_contracts::output_follow::OutputFollowHub` — struct; [source](../../components/computation-contracts/src/output_follow.rs#L180).
-- `drasi_computation_contracts::output_follow::OutputFollowLimits` — struct; [source](../../components/computation-contracts/src/output_follow.rs#L25).
-- `drasi_computation_contracts::output_follow::OutputSnapshotFollow` — struct; [source](../../components/computation-contracts/src/output_follow.rs#L51).
-- `drasi_computation_contracts::output_follow::ReadResult` — type alias; [source](../../components/computation-contracts/src/output_follow.rs#L23).
-- `drasi_computation_contracts::output_follow::SnapshotFollowProvider` — trait; [source](../../components/computation-contracts/src/output_follow.rs#L70).
-- `drasi_computation_contracts::output_follow::Tail` — struct; [source](../../components/computation-contracts/src/output_follow.rs#L132).
-- `drasi_computation_contracts::output_follow::TailFailure` — enum; [source](../../components/computation-contracts/src/output_follow.rs#L81).
-- `drasi_computation_contracts::output_follow::TailReader` — struct; [source](../../components/computation-contracts/src/output_follow.rs#L147).
-- `drasi_computation_contracts::output_follow::TailState` — struct; [source](../../components/computation-contracts/src/output_follow.rs#L115).
-- `drasi_computation_contracts::output_identity::Candidate` — struct; [source](../../components/computation-contracts/src/output_identity.rs#L125).
-- `drasi_computation_contracts::output_identity::Producer` — enum; [source](../../components/computation-contracts/src/output_identity.rs#L54).
-- `drasi_computation_contracts::output_identity::ReplayRejection` — enum; [source](../../components/computation-contracts/src/output_identity.rs#L38).
-- `drasi_computation_contracts::output_read::IndependentStateProvider` — trait; [source](../../components/computation-contracts/src/output_read.rs#L365).
-- `drasi_computation_contracts::output_read::InputBinding` — struct; [source](../../components/computation-contracts/src/output_read.rs#L42).
-- `drasi_computation_contracts::output_read::OutputCapability` — enum; [source](../../components/computation-contracts/src/output_read.rs#L63).
-- `drasi_computation_contracts::output_read::OutputCursor` — struct; [source](../../components/computation-contracts/src/output_read.rs#L127).
-- `drasi_computation_contracts::output_read::OutputEndpoint` — struct; [source](../../components/computation-contracts/src/output_read.rs#L27).
-- `drasi_computation_contracts::output_read::OutputPortReaders` — struct; [source](../../components/computation-contracts/src/output_read.rs#L425).
-- `drasi_computation_contracts::output_read::OutputReadError` — enum; [source](../../components/computation-contracts/src/output_read.rs#L80).
-- `drasi_computation_contracts::output_read::OutputReaders` — struct; [source](../../components/computation-contracts/src/output_read.rs#L456).
-- `drasi_computation_contracts::output_read::OutputReplay` — struct; [source](../../components/computation-contracts/src/output_read.rs#L279).
-- `drasi_computation_contracts::output_read::OutputSnapshot` — struct; [source](../../components/computation-contracts/src/output_read.rs#L212).
-- `drasi_computation_contracts::output_read::ReplayProvider` — trait; [source](../../components/computation-contracts/src/output_read.rs#L413).
-- `drasi_computation_contracts::output_read::SnapshotProvider` — trait; [source](../../components/computation-contracts/src/output_read.rs#L351).
-- `drasi_computation_contracts::output_read::StateProjector` — trait; [source](../../components/computation-contracts/src/output_read.rs#L377).
-- `drasi_computation_contracts::output_read::StateScan` — type alias; [source](../../components/computation-contracts/src/output_read.rs#L358).
-- `drasi_computation_contracts::output_read::WeakOutputPortReaders` — struct; [source](../../components/computation-contracts/src/output_read.rs#L606).
-- `drasi_computation_contracts::output_read::WeakOutputReaders` — struct; [source](../../components/computation-contracts/src/output_read.rs#L698).
-- `drasi_computation_contracts::pause::PauseControl` — struct; [source](../../components/computation-contracts/src/pause.rs#L39).
-- `drasi_computation_contracts::pause::PauseGate` — struct; [source](../../components/computation-contracts/src/pause.rs#L207).
-- `drasi_computation_contracts::pause::PauseState` — enum; [source](../../components/computation-contracts/src/pause.rs#L24).
-- `drasi_computation_contracts::pause::Request` — struct; [source](../../components/computation-contracts/src/pause.rs#L33).
-- `drasi_computation_contracts::port_formats::CataloguePort` — struct; [source](../../components/computation-contracts/src/port_formats.rs#L53).
-- `drasi_computation_contracts::port_formats::PortFormatAlternative` — struct; [source](../../components/computation-contracts/src/port_formats.rs#L45).
-- `drasi_computation_contracts::port_formats::PortFormatCatalogue` — struct; [source](../../components/computation-contracts/src/port_formats.rs#L66).
-- `drasi_computation_contracts::port_formats::PortOverride` — struct; [source](../../components/computation-contracts/src/port_formats.rs#L60).
-- `drasi_computation_contracts::ports::<local@268>::Specification` — struct; [source](../../components/computation-contracts/src/ports.rs#L268).
-- `drasi_computation_contracts::ports::ComponentDescriptor` — struct; [source](../../components/computation-contracts/src/ports.rs#L251).
-- `drasi_computation_contracts::ports::OutputProgress` — enum; [source](../../components/computation-contracts/src/ports.rs#L29).
-- `drasi_computation_contracts::ports::PipeCapabilities` — struct; [source](../../components/computation-contracts/src/ports.rs#L87).
-- `drasi_computation_contracts::ports::PipeCapability` — enum; [source](../../components/computation-contracts/src/ports.rs#L41).
-- `drasi_computation_contracts::ports::PipeRequirements` — struct; [source](../../components/computation-contracts/src/ports.rs#L69).
-- `drasi_computation_contracts::ports::PortDescriptor` — struct; [source](../../components/computation-contracts/src/ports.rs#L177).
-- `drasi_computation_contracts::ports::PortDirection` — enum; [source](../../components/computation-contracts/src/ports.rs#L23).
-- `drasi_computation_contracts::ports::PortKind` — enum; [source](../../components/computation-contracts/src/ports.rs#L158).
-- `drasi_computation_contracts::primary_ports::PortPrimaries` — struct; [source](../../components/computation-contracts/src/primary_ports.rs#L25).
-- `drasi_computation_contracts::producer_identity::GraphProducerIdentity` — struct; [source](../../components/computation-contracts/src/producer_identity.rs#L10).
-- `drasi_computation_contracts::producer_identity::GraphProducerProgress` — struct; [source](../../components/computation-contracts/src/producer_identity.rs#L102).
-- `drasi_computation_contracts::progress::SourceProgressKey` — enum; [source](../../components/computation-contracts/src/progress.rs#L10).
-- `drasi_computation_contracts::progress::SourceProgressProvider` — trait; [source](../../components/computation-contracts/src/progress.rs#L56).
-- `drasi_computation_contracts::progress::SourceProgressSnapshot` — struct; [source](../../components/computation-contracts/src/progress.rs#L16).
-- `drasi_computation_contracts::progress::SourceProgressUpdates` — trait; [source](../../components/computation-contracts/src/progress.rs#L37).
-- `drasi_computation_contracts::progress::SourceProgressView` — struct; [source](../../components/computation-contracts/src/progress.rs#L67).
-- `drasi_computation_contracts::query_codec::DecodedQueryRow` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L113).
-- `drasi_computation_contracts::query_codec::ProjectionContext` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L164).
-- `drasi_computation_contracts::query_codec::ProjectionOperation` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L157).
-- `drasi_computation_contracts::query_codec::ProjectionScope` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L149).
-- `drasi_computation_contracts::query_codec::QueryChangeCodec` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L198).
-- `drasi_computation_contracts::query_codec::QueryCodecError` — enum; [source](../../components/computation-contracts/src/query_codec.rs#L55).
-- `drasi_computation_contracts::query_codec::QueryInputOrigin` — enum; [source](../../components/computation-contracts/src/query_codec.rs#L83).
-- `drasi_computation_contracts::query_codec::QueryOutputMetadata` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L92).
-- `drasi_computation_contracts::query_codec::QueryProjection` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L128).
-- `drasi_computation_contracts::query_codec::QueryRowKind` — enum; [source](../../components/computation-contracts/src/query_codec.rs#L102).
-- `drasi_computation_contracts::query_codec::RecoveryPayload` — struct; [source](../../components/computation-contracts/src/query_codec.rs#L192).
-- `drasi_computation_contracts::query_configuration::ComputationQueryLanguage` — enum; [source](../../components/computation-contracts/src/query_configuration.rs#L13).
-- `drasi_computation_contracts::query_configuration::QueryConfigurationSource` — trait; [source](../../components/computation-contracts/src/query_configuration.rs#L123).
-- `drasi_computation_contracts::query_configuration::QueryExecutionSettings` — struct; [source](../../components/computation-contracts/src/query_configuration.rs#L107).
-- `drasi_computation_contracts::query_configuration::QueryInputConfig` — struct; [source](../../components/computation-contracts/src/query_configuration.rs#L20).
-- `drasi_computation_contracts::query_configuration::QueryResultConfig` — struct; [source](../../components/computation-contracts/src/query_configuration.rs#L86).
-- `drasi_computation_contracts::query_identity::IdentityRecord` — struct; [source](../../components/computation-contracts/src/query_identity.rs#L60).
-- `drasi_computation_contracts::query_identity::QueryIdentityError` — enum; [source](../../components/computation-contracts/src/query_identity.rs#L46).
-- `drasi_computation_contracts::query_identity::QueryRecoveryIdentity` — struct; [source](../../components/computation-contracts/src/query_identity.rs#L24).
-- `drasi_computation_contracts::query_joins::QueryJoinConfig` — struct; [source](../../components/computation-contracts/src/query_joins.rs#L9).
-- `drasi_computation_contracts::query_joins::QueryJoinKeyConfig` — struct; [source](../../components/computation-contracts/src/query_joins.rs#L35).
-- `drasi_computation_contracts::query_read::QueryDescription` — struct; [source](../../components/computation-contracts/src/query_read.rs#L18).
-- `drasi_computation_contracts::query_read::QueryOutputObservation` — struct; [source](../../components/computation-contracts/src/query_read.rs#L57).
-- `drasi_computation_contracts::query_read::QueryOutputView` — struct; [source](../../components/computation-contracts/src/query_read.rs#L44).
-- `drasi_computation_contracts::query_read::QueryViewProvider` — trait; [source](../../components/computation-contracts/src/query_read.rs#L108).
-- `drasi_computation_contracts::query_recovery::QueryHistoryError` — enum; [source](../../components/computation-contracts/src/query_recovery.rs#L35).
-- `drasi_computation_contracts::query_recovery::QueryOptions` — struct; [source](../../components/computation-contracts/src/query_recovery.rs#L99).
-- `drasi_computation_contracts::query_recovery::QueryPublicationMode` — enum; [source](../../components/computation-contracts/src/query_recovery.rs#L90).
-- `drasi_computation_contracts::query_recovery::QueryRecoveryError` — enum; [source](../../components/computation-contracts/src/query_recovery.rs#L105).
-- `drasi_computation_contracts::query_recovery::QueryRecoveryHead` — struct; [source](../../components/computation-contracts/src/query_recovery.rs#L8).
-- `drasi_computation_contracts::query_recovery::QueryRecoveryPolicy` — enum; [source](../../components/computation-contracts/src/query_recovery.rs#L83).
-- `drasi_computation_contracts::query_recovery::QueryRecoveryReader` — trait; [source](../../components/computation-contracts/src/query_recovery.rs#L69).
-- `drasi_computation_contracts::query_recovery::QueryRecoveryView` — struct; [source](../../components/computation-contracts/src/query_recovery.rs#L16).
-- `drasi_computation_contracts::reconnect::Backoff` — struct; [source](../../components/computation-contracts/src/reconnect.rs#L53).
-- `drasi_computation_contracts::reconnect::BackoffPolicy` — struct; [source](../../components/computation-contracts/src/reconnect.rs#L19).
-- `drasi_computation_contracts::scheduling::CommittedSchedule` — struct; [source](../../components/computation-contracts/src/scheduling.rs#L147).
-- `drasi_computation_contracts::scheduling::Deadline` — enum; [source](../../components/computation-contracts/src/scheduling.rs#L201).
-- `drasi_computation_contracts::scheduling::FutureWakeup` — struct; [source](../../components/computation-contracts/src/scheduling.rs#L206).
-- `drasi_computation_contracts::scheduling::PhysicalClock` — trait; [source](../../components/computation-contracts/src/scheduling.rs#L125).
-- `drasi_computation_contracts::scheduling::Schedule` — struct; [source](../../components/computation-contracts/src/scheduling.rs#L142).
-- `drasi_computation_contracts::scheduling::ScheduledRequest` — struct; [source](../../components/computation-contracts/src/scheduling.rs#L24).
-- `drasi_computation_contracts::scheduling::ScheduledWork` — struct; [source](../../components/computation-contracts/src/scheduling.rs#L74).
-- `drasi_computation_contracts::scheduling::ScheduledWorkToken` — struct; [source](../../components/computation-contracts/src/scheduling.rs#L49).
-- `drasi_computation_contracts::scheduling::SystemPhysicalClock` — struct; [source](../../components/computation-contracts/src/scheduling.rs#L131).
-- `drasi_computation_contracts::snapshot::QueryResultSnapshot` — struct; [source](../../components/computation-contracts/src/snapshot.rs#L6).
-- `drasi_computation_contracts::snapshot_consumer::SnapshotConsumer` — trait; [source](../../components/computation-contracts/src/snapshot_consumer.rs#L10).
-- `drasi_computation_contracts::source_failure::SourceFailure` — enum; [source](../../components/computation-contracts/src/source_failure.rs#L12).
-- `drasi_computation_contracts::source_schema::SourceSchemaReader` — trait; [source](../../components/computation-contracts/src/source_schema.rs#L9).
-- `drasi_computation_contracts::source_transaction::ContextScope` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L75).
-- `drasi_computation_contracts::source_transaction::Current` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L667).
-- `drasi_computation_contracts::source_transaction::Group` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L238).
-- `drasi_computation_contracts::source_transaction::PreparedSourceTransaction` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L510).
-- `drasi_computation_contracts::source_transaction::ReplayProgress` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L48).
-- `drasi_computation_contracts::source_transaction::SourceTransaction` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L539).
-- `drasi_computation_contracts::source_transaction::SourceTransactionBuilder` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L385).
-- `drasi_computation_contracts::source_transaction::SourceTransactionCodec` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L672).
-- `drasi_computation_contracts::source_transaction::SourceTransactionError` — enum; [source](../../components/computation-contracts/src/source_transaction.rs#L147).
-- `drasi_computation_contracts::source_transaction::SourceTransactionLimit` — enum; [source](../../components/computation-contracts/src/source_transaction.rs#L141).
-- `drasi_computation_contracts::source_transaction::SourceTransactionLimits` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L122).
-- `drasi_computation_contracts::source_transaction::SourceTransactionMetadata` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L640).
-- `drasi_computation_contracts::source_transaction::StoredFrame` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L272).
-- `drasi_computation_contracts::source_transaction::StoredOperation` — enum; [source](../../components/computation-contracts/src/source_transaction.rs#L284).
-- `drasi_computation_contracts::source_transaction::StoredRecord` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L292).
-- `drasi_computation_contracts::source_transaction::TransactionContext` — struct; [source](../../components/computation-contracts/src/source_transaction.rs#L57).
-- `drasi_computation_contracts::telemetry::BatchTraceParent` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L86).
-- `drasi_computation_contracts::telemetry::ResolvedTelemetry` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L327).
-- `drasi_computation_contracts::telemetry::Result` — type alias; [source](../../components/computation-contracts/src/telemetry/mod.rs#L58).
-- `drasi_computation_contracts::telemetry::RootSampling` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L179).
-- `drasi_computation_contracts::telemetry::SamplingRatio` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L187).
-- `drasi_computation_contracts::telemetry::TelemetryError` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L41).
-- `drasi_computation_contracts::telemetry::TelemetryProfile` — enum; [source](../../components/computation-contracts/src/telemetry/mod.rs#L138).
-- `drasi_computation_contracts::telemetry::TelemetryScope` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L418).
-- `drasi_computation_contracts::telemetry::TelemetryScopeRecord` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L426).
-- `drasi_computation_contracts::telemetry::TelemetrySettings` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L216).
-- `drasi_computation_contracts::telemetry::TraceLinkLimits` — struct; [source](../../components/computation-contracts/src/telemetry/mod.rs#L60).
-- `drasi_computation_contracts::telemetry::catalogue::MetricDefinition` — struct; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L111).
-- `drasi_computation_contracts::telemetry::catalogue::MetricKind` — enum; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L14).
-- `drasi_computation_contracts::telemetry::catalogue::MetricUnit` — enum; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L21).
-- `drasi_computation_contracts::telemetry::catalogue::ObservationDetail` — enum; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L6).
-- `drasi_computation_contracts::telemetry::catalogue::SpanDefinition` — struct; [source](../../components/computation-contracts/src/telemetry/catalogue.rs#L60).
-- `drasi_computation_contracts::telemetry::execution::ExecutionContext` — struct; [source](../../components/computation-contracts/src/telemetry/execution.rs#L186).
-- `drasi_computation_contracts::telemetry::execution::ExecutionContextRecord` — struct; [source](../../components/computation-contracts/src/telemetry/execution.rs#L194).
-- `drasi_computation_contracts::telemetry::execution::TraceContextFields` — struct; [source](../../components/computation-contracts/src/telemetry/execution.rs#L22).
-- `drasi_computation_contracts::telemetry::execution::TraceContextV1` — struct; [source](../../components/computation-contracts/src/telemetry/execution.rs#L12).
-- `drasi_computation_contracts::telemetry::execution_scope::ComponentExecutionScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L46).
-- `drasi_computation_contracts::telemetry::execution_scope::EnteredScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L277).
-- `drasi_computation_contracts::telemetry::execution_scope::ExecutionScope` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L53).
-- `drasi_computation_contracts::telemetry::execution_scope::ScopedExecution` — struct; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L293).
-- `drasi_computation_contracts::telemetry::execution_scope::TraceContextAdapter` — trait; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L17).
-- `drasi_computation_contracts::telemetry::execution_scope::TraceContextGuard` — trait; [source](../../components/computation-contracts/src/telemetry/execution_scope.rs#L14).
-- `drasi_computation_contracts::telemetry::facade::Context` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L65).
-- `drasi_computation_contracts::telemetry::facade::MetricRegistrationContext` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L70).
-- `drasi_computation_contracts::telemetry::facade::PluginMetricDefinition` — struct; [source](../../components/computation-contracts/src/telemetry/facade.rs#L17).
-- `drasi_computation_contracts::telemetry::facade::RegisteredMetric` — enum; [source](../../components/computation-contracts/src/telemetry/facade.rs#L25).
-- `drasi_computation_contracts::telemetry::handled_branch::Branch` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L160).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchContext` — enum; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L66).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchDiagnostics` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L133).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchKey` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L150).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchLease` — trait; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L24).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchLimits` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L105).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchOutput` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L74).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchToken` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L17).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchTracker` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L190).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchTransport` — trait; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L42).
-- `drasi_computation_contracts::telemetry::handled_branch::HandledBranchUnavailable` — enum; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L55).
-- `drasi_computation_contracts::telemetry::handled_branch::LocalLease` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L503).
-- `drasi_computation_contracts::telemetry::handled_branch::Origin` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L168).
-- `drasi_computation_contracts::telemetry::handled_branch::Resolver` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L535).
-- `drasi_computation_contracts::telemetry::handled_branch::State` — struct; [source](../../components/computation-contracts/src/telemetry/handled_branch.rs#L176).
-- `drasi_computation_contracts::telemetry::lifetime::<local@231>::Reporting` — struct; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L231).
-- `drasi_computation_contracts::telemetry::lifetime::Diagnostics` — struct; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L175).
-- `drasi_computation_contracts::telemetry::lifetime::Lifetime` — struct; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L18).
-- `drasi_computation_contracts::telemetry::lifetime::TelemetryDiagnostics` — struct; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L180).
-- `drasi_computation_contracts::telemetry::lifetime::TelemetryLifetime` — struct; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L14).
-- `drasi_computation_contracts::telemetry::lifetime::TelemetryLoss` — enum; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L135).
-- `drasi_computation_contracts::telemetry::lifetime::TelemetryLossSnapshot` — struct; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L163).
-- `drasi_computation_contracts::telemetry::lifetime::TelemetryRetirement` — trait; [source](../../components/computation-contracts/src/telemetry/lifetime.rs#L24).
-- `drasi_computation_contracts::telemetry::otel::OpenTelemetryContextAdapter` — struct; [source](../../components/computation-contracts/src/telemetry/otel.rs#L21); conditional: `cfg (feature = "otel-context")`.
-- `drasi_computation_contracts::telemetry::otel::OperationSampling` — struct; [source](../../components/computation-contracts/src/telemetry/otel.rs#L26); conditional: `cfg (feature = "otel-context")`.
-- `drasi_computation_contracts::telemetry::otel::TelemetrySampler` — struct; [source](../../components/computation-contracts/src/telemetry/otel.rs#L32); conditional: `cfg (feature = "otel-context")`.
-- `drasi_computation_contracts::telemetry::otel_completed::OpenTelemetrySpanProcessor` — struct; [source](../../components/computation-contracts/src/telemetry/otel_completed.rs#L29); conditional: `cfg (feature = "otel-context")`.
-- `drasi_computation_contracts::telemetry::otel_completed::Shared` — struct; [source](../../components/computation-contracts/src/telemetry/otel_completed.rs#L23); conditional: `cfg (feature = "otel-context")`.
-- `drasi_computation_contracts::telemetry::plugin::CollectedSpan` — struct; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L133).
-- `drasi_computation_contracts::telemetry::plugin::CompletedSpanProcessor` — trait; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L141).
-- `drasi_computation_contracts::telemetry::plugin::PluginTelemetry` — struct; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L60).
-- `drasi_computation_contracts::telemetry::plugin::PluginTelemetryBackend` — trait; [source](../../components/computation-contracts/src/telemetry/plugin.rs#L12).
-- `drasi_computation_contracts::telemetry::query::QueryObservation` — trait; [source](../../components/computation-contracts/src/telemetry/query.rs#L123).
-- `drasi_computation_contracts::telemetry::query::QueryObservationEvent` — enum; [source](../../components/computation-contracts/src/telemetry/query.rs#L84).
-- `drasi_computation_contracts::telemetry::query::QueryObservationKind` — enum; [source](../../components/computation-contracts/src/telemetry/query.rs#L16).
-- `drasi_computation_contracts::telemetry::query::QueryObservationOutcome` — enum; [source](../../components/computation-contracts/src/telemetry/query.rs#L56).
-- `drasi_computation_contracts::telemetry::query::QueryObservationPhase` — enum; [source](../../components/computation-contracts/src/telemetry/query.rs#L9).
-- `drasi_computation_contracts::telemetry::query::QueryObservationRequest` — struct; [source](../../components/computation-contracts/src/telemetry/query.rs#L33).
-- `drasi_computation_contracts::telemetry::query::QueryObservationResult` — struct; [source](../../components/computation-contracts/src/telemetry/query.rs#L63).
-- `drasi_computation_contracts::telemetry::records::<local@504>::Text` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L504).
-- `drasi_computation_contracts::telemetry::records::<local@521>::Sequence` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L521).
-- `drasi_computation_contracts::telemetry::records::CompletedSpan` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L131).
-- `drasi_computation_contracts::telemetry::records::PluginMetricHandle` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L260).
-- `drasi_computation_contracts::telemetry::records::PluginMetricRegistration` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L247).
-- `drasi_computation_contracts::telemetry::records::PluginMetricUpdate` — enum; [source](../../components/computation-contracts/src/telemetry/records.rs#L263).
-- `drasi_computation_contracts::telemetry::records::PluginRootSampling` — enum; [source](../../components/computation-contracts/src/telemetry/records.rs#L195).
-- `drasi_computation_contracts::telemetry::records::PluginTelemetryConfig` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L202).
-- `drasi_computation_contracts::telemetry::records::PluginTelemetryScope` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L224).
-- `drasi_computation_contracts::telemetry::records::RootSpanDecision` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L188).
-- `drasi_computation_contracts::telemetry::records::RootSpanRequest` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L174).
-- `drasi_computation_contracts::telemetry::records::TelemetryAttribute` — enum; [source](../../components/computation-contracts/src/telemetry/records.rs#L96).
-- `drasi_computation_contracts::telemetry::records::TelemetryAttributes` — type alias; [source](../../components/computation-contracts/src/telemetry/records.rs#L104).
-- `drasi_computation_contracts::telemetry::records::TelemetryLimits` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L22).
-- `drasi_computation_contracts::telemetry::records::TelemetryLogLevel` — enum; [source](../../components/computation-contracts/src/telemetry/records.rs#L151).
-- `drasi_computation_contracts::telemetry::records::TelemetryLogRecord` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L160).
-- `drasi_computation_contracts::telemetry::records::TelemetryRecord` — trait; [source](../../components/computation-contracts/src/telemetry/records.rs#L304).
-- `drasi_computation_contracts::telemetry::records::TelemetrySpanEvent` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L121).
-- `drasi_computation_contracts::telemetry::records::TelemetrySpanLink` — struct; [source](../../components/computation-contracts/src/telemetry/records.rs#L113).
-- `drasi_computation_contracts::telemetry::records::TelemetrySpanStatus` — enum; [source](../../components/computation-contracts/src/telemetry/records.rs#L106).
-- `drasi_computation_contracts::telemetry::records::TelemetrySubmission` — enum; [source](../../components/computation-contracts/src/telemetry/records.rs#L71).
-- `drasi_computation_contracts::telemetry::registration::MetricRegistration` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L59).
-- `drasi_computation_contracts::telemetry::registration::MetricRegistrationGuard` — trait; [source](../../components/computation-contracts/src/telemetry/registration.rs#L247).
-- `drasi_computation_contracts::telemetry::registration::MetricRegistrationState` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L284).
-- `drasi_computation_contracts::telemetry::registration::RegistrationLimits` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L13).
-- `drasi_computation_contracts::telemetry::registration::Registrations` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L278).
-- `drasi_computation_contracts::telemetry::registration::Schema` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L265).
-- `drasi_computation_contracts::telemetry::registration::Series` — struct; [source](../../components/computation-contracts/src/telemetry/registration.rs#L272).
-- `drasi_computation_contracts::telemetry::scoped_metrics::<local@33>::Disabled` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L33).
-- `drasi_computation_contracts::telemetry::scoped_metrics::GaugeOperation` — enum; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L355).
-- `drasi_computation_contracts::telemetry::scoped_metrics::Instrument` — enum; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L259).
-- `drasi_computation_contracts::telemetry::scoped_metrics::LocalMetricBinding` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L96).
-- `drasi_computation_contracts::telemetry::scoped_metrics::MetricOwner` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L304).
-- `drasi_computation_contracts::telemetry::scoped_metrics::Registrations` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L90).
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedCounter` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L318).
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedGauge` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L361).
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedHistogram` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L401).
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricBackend` — trait; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L20).
-- `drasi_computation_contracts::telemetry::scoped_metrics::ScopedMetricEmitter` — struct; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L24).
-- `drasi_computation_contracts::telemetry::scoped_metrics::Series` — type alias; [source](../../components/computation-contracts/src/telemetry/scoped_metrics.rs#L88).
-- `drasi_computation_contracts::workers::Observed` — struct; [source](../../components/computation-contracts/src/workers.rs#L94).
-- `drasi_computation_contracts::workers::WorkerAlreadyOwned` — struct; [source](../../components/computation-contracts/src/workers.rs#L134).
-- `drasi_computation_contracts::workers::WorkerCleanupError` — enum; [source](../../components/computation-contracts/src/workers.rs#L271).
-- `drasi_computation_contracts::workers::WorkerCompletion` — enum; [source](../../components/computation-contracts/src/workers.rs#L264).
-- `drasi_computation_contracts::workers::WorkerPanicObserver` — type alias; [source](../../components/computation-contracts/src/workers.rs#L18).
-- `drasi_computation_contracts::workers::WorkerPanicScope` — struct; [source](../../components/computation-contracts/src/workers.rs#L30).
+- `drasi_contracts::admission_messages::AdmissionReceipt` — struct; [source](../../components/contracts/src/admission_messages.rs#L75).
+- `drasi_contracts::admission_messages::AdmissionRejection` — enum; [source](../../components/contracts/src/admission_messages.rs#L38).
+- `drasi_contracts::admission_messages::PipeError` — enum; [source](../../components/contracts/src/admission_messages.rs#L7).
+- `drasi_contracts::admission_messages::ProducerSession` — struct; [source](../../components/contracts/src/admission_messages.rs#L67).
+- `drasi_contracts::admission_messages::ProducerStatus` — struct; [source](../../components/contracts/src/admission_messages.rs#L85).
+- `drasi_contracts::binary_codec::Annotation` — struct; [source](../../components/contracts/src/binary_codec.rs#L626).
+- `drasi_contracts::binary_codec::BinaryEnvelopeCodec` — struct; [source](../../components/contracts/src/binary_codec.rs#L39).
+- `drasi_contracts::binary_codec::BinaryEnvelopeCodecError` — enum; [source](../../components/contracts/src/binary_codec.rs#L19).
+- `drasi_contracts::binary_codec::Buffer` — struct; [source](../../components/contracts/src/binary_codec.rs#L341).
+- `drasi_contracts::binary_codec::ByteCounter` — struct; [source](../../components/contracts/src/binary_codec.rs#L169).
+- `drasi_contracts::binary_codec::Control` — struct; [source](../../components/contracts/src/binary_codec.rs#L431).
+- `drasi_contracts::binary_codec::Descriptor` — struct; [source](../../components/contracts/src/binary_codec.rs#L394).
+- `drasi_contracts::binary_codec::Frame` — struct; [source](../../components/contracts/src/binary_codec.rs#L669).
+- `drasi_contracts::binary_codec::Identity` — struct; [source](../../components/contracts/src/binary_codec.rs#L358).
+- `drasi_contracts::binary_codec::Image` — struct; [source](../../components/contracts/src/binary_codec.rs#L481).
+- `drasi_contracts::binary_codec::LimitedBuffer` — struct; [source](../../components/contracts/src/binary_codec.rs#L189).
+- `drasi_contracts::binary_codec::Metadata` — struct; [source](../../components/contracts/src/binary_codec.rs#L417).
+- `drasi_contracts::binary_codec::Operation` — enum; [source](../../components/contracts/src/binary_codec.rs#L526).
+- `drasi_contracts::binary_codec::Result` — type alias; [source](../../components/contracts/src/binary_codec.rs#L37).
+- `drasi_contracts::binary_codec::Value` — enum; [source](../../components/contracts/src/binary_codec.rs#L617).
+- `drasi_contracts::bootstrap::BootstrapCompletion` — struct; [source](../../components/contracts/src/bootstrap.rs#L22).
+- `drasi_contracts::bootstrap::BootstrapPreparation` — enum; [source](../../components/contracts/src/bootstrap.rs#L97).
+- `drasi_contracts::bootstrap::BootstrapState` — trait; [source](../../components/contracts/src/bootstrap.rs#L28).
+- `drasi_contracts::bootstrap::BootstrapStatus` — struct; [source](../../components/contracts/src/bootstrap.rs#L14).
+- `drasi_contracts::bootstrap::BootstrapWatermark` — struct; [source](../../components/contracts/src/bootstrap.rs#L39).
+- `drasi_contracts::bootstrap::ComputationBootstrapSnapshot` — struct; [source](../../components/contracts/src/bootstrap.rs#L92).
+- `drasi_contracts::bootstrap_session::BootstrapLabels` — struct; [source](../../components/contracts/src/bootstrap_session.rs#L161).
+- `drasi_contracts::bootstrap_session::BootstrapMarker` — struct; [source](../../components/contracts/src/bootstrap_session.rs#L323).
+- `drasi_contracts::bootstrap_session::BootstrapReplayError` — enum; [source](../../components/contracts/src/bootstrap_session.rs#L262).
+- `drasi_contracts::bootstrap_session::BootstrapRequest` — struct; [source](../../components/contracts/src/bootstrap_session.rs#L84).
+- `drasi_contracts::bootstrap_session::BootstrapSessionEvent` — enum; [source](../../components/contracts/src/bootstrap_session.rs#L235).
+- `drasi_contracts::bootstrap_session::BootstrapSessionId` — struct; [source](../../components/contracts/src/bootstrap_session.rs#L53).
+- `drasi_contracts::bootstrap_session::Completion` — struct; [source](../../components/contracts/src/bootstrap_session.rs#L330).
+- `drasi_contracts::bootstrap_session::Failure` — struct; [source](../../components/contracts/src/bootstrap_session.rs#L345).
+- `drasi_contracts::bootstrap_session::SessionState` — struct; [source](../../components/contracts/src/bootstrap_session.rs#L338).
+- `drasi_contracts::codec::Annotation` — struct; [source](../../components/contracts/src/codec.rs#L477).
+- `drasi_contracts::codec::Control` — struct; [source](../../components/contracts/src/codec.rs#L295).
+- `drasi_contracts::codec::Descriptor` — struct; [source](../../components/contracts/src/codec.rs#L253).
+- `drasi_contracts::codec::EnvelopeCodec` — struct; [source](../../components/contracts/src/codec.rs#L45).
+- `drasi_contracts::codec::EnvelopeCodecError` — enum; [source](../../components/contracts/src/codec.rs#L31).
+- `drasi_contracts::codec::Frame` — struct; [source](../../components/contracts/src/codec.rs#L517).
+- `drasi_contracts::codec::Identity` — struct; [source](../../components/contracts/src/codec.rs#L225).
+- `drasi_contracts::codec::Image` — struct; [source](../../components/contracts/src/codec.rs#L345).
+- `drasi_contracts::codec::ImageKind` — enum; [source](../../components/contracts/src/codec.rs#L338).
+- `drasi_contracts::codec::LimitedBuffer` — struct; [source](../../components/contracts/src/codec.rs#L203).
+- `drasi_contracts::codec::Metadata` — struct; [source](../../components/contracts/src/codec.rs#L284).
+- `drasi_contracts::codec::Operation` — enum; [source](../../components/contracts/src/codec.rs#L382).
+- `drasi_contracts::codec::Value` — enum; [source](../../components/contracts/src/codec.rs#L468).
+- `drasi_contracts::component_data::EnvelopeMessage` — struct; [source](../../components/contracts/src/component_data.rs#L154).
+- `drasi_contracts::component_data::InputEnvelope` — struct; [source](../../components/contracts/src/component_data.rs#L103).
+- `drasi_contracts::component_data::OutputEnvelope` — struct; [source](../../components/contracts/src/component_data.rs#L111).
+- `drasi_contracts::component_data::SinkBatching` — struct; [source](../../components/contracts/src/component_data.rs#L34).
+- `drasi_contracts::component_data::SinkCompletion` — enum; [source](../../components/contracts/src/component_data.rs#L22).
+- `drasi_contracts::component_data::WakeupSource` — trait; [source](../../components/contracts/src/component_data.rs#L16).
+- `drasi_contracts::component_reference::ComponentReference` — enum; [source](../../components/contracts/src/component_reference.rs#L10).
+- `drasi_contracts::component_state::ComponentStateError` — enum; [source](../../components/contracts/src/component_state.rs#L59).
+- `drasi_contracts::component_state::StateMutation` — enum; [source](../../components/contracts/src/component_state.rs#L21).
+- `drasi_contracts::component_state::StateValue` — struct; [source](../../components/contracts/src/component_state.rs#L54).
+- `drasi_contracts::component_update::ComponentUpdateData` — enum; [source](../../components/contracts/src/component_update.rs#L21).
+- `drasi_contracts::component_update::ComponentUpdateMode` — enum; [source](../../components/contracts/src/component_update.rs#L9).
+- `drasi_contracts::component_update::ComponentUpdatePlan` — struct; [source](../../components/contracts/src/component_update.rs#L34).
+- `drasi_contracts::configuration_constraint::ConfigurationConstraint` — struct; [source](../../components/contracts/src/configuration_constraint.rs#L12).
+- `drasi_contracts::configuration_constraint::ConfigurationPosition` — struct; [source](../../components/contracts/src/configuration_constraint.rs#L198).
+- `drasi_contracts::consumer_progress::ConsumerProgressProvider` — trait; [source](../../components/contracts/src/consumer_progress.rs#L55).
+- `drasi_contracts::consumer_progress::ConsumerProgressSnapshot` — struct; [source](../../components/contracts/src/consumer_progress.rs#L10).
+- `drasi_contracts::consumer_progress::ConsumerProgressUpdates` — trait; [source](../../components/contracts/src/consumer_progress.rs#L47).
+- `drasi_contracts::consumer_progress::ConsumerProgressView` — struct; [source](../../components/contracts/src/consumer_progress.rs#L65).
+- `drasi_contracts::data::ChangeOperation` — enum; [source](../../components/contracts/src/data.rs#L435).
+- `drasi_contracts::data::ChangeSet` — struct; [source](../../components/contracts/src/data.rs#L476).
+- `drasi_contracts::data::ChangeSetId` — struct; [source](../../components/contracts/src/data.rs#L124).
+- `drasi_contracts::data::ChangeSetRef` — type alias; [source](../../components/contracts/src/data.rs#L473).
+- `drasi_contracts::data::EnvelopeId` — struct; [source](../../components/contracts/src/data.rs#L128).
+- `drasi_contracts::data::PortId` — struct; [source](../../components/contracts/src/data.rs#L83).
+- `drasi_contracts::data::Record` — struct; [source](../../components/contracts/src/data.rs#L370).
+- `drasi_contracts::data::RecordId` — struct; [source](../../components/contracts/src/data.rs#L120).
+- `drasi_contracts::data::RecordImage` — enum; [source](../../components/contracts/src/data.rs#L261).
+- `drasi_contracts::data::RecordReference` — struct; [source](../../components/contracts/src/data.rs#L319).
+- `drasi_contracts::data::RecordValidationError` — struct; [source](../../components/contracts/src/data.rs#L272).
+- `drasi_contracts::data::RecordValidator` — trait; [source](../../components/contracts/src/data.rs#L297).
+- `drasi_contracts::data::ResourceId` — struct; [source](../../components/contracts/src/data.rs#L84).
+- `drasi_contracts::data::Schema` — struct; [source](../../components/contracts/src/data.rs#L350).
+- `drasi_contracts::data::SchemaDescriptor` — struct; [source](../../components/contracts/src/data.rs#L161).
+- `drasi_contracts::data::SchemaFingerprint` — struct; [source](../../components/contracts/src/data.rs#L150).
+- `drasi_contracts::data::SchemaId` — struct; [source](../../components/contracts/src/data.rs#L79).
+- `drasi_contracts::data::SchemaSpecification` — struct; [source](../../components/contracts/src/data.rs#L221).
+- `drasi_contracts::data::SchemaVersion` — struct; [source](../../components/contracts/src/data.rs#L133).
+- `drasi_contracts::data::UpdateSemantics` — enum; [source](../../components/contracts/src/data.rs#L428).
+- `drasi_contracts::delivery::CursorEpoch` — enum; [source](../../components/contracts/src/delivery.rs#L54).
+- `drasi_contracts::delivery::DeliveryBatch` — struct; [source](../../components/contracts/src/delivery.rs#L425).
+- `drasi_contracts::delivery::DeliveryBatchIdentity` — struct; [source](../../components/contracts/src/delivery.rs#L151).
+- `drasi_contracts::delivery::DeliveryGuarantee` — enum; [source](../../components/contracts/src/delivery.rs#L14).
+- `drasi_contracts::delivery::DeliveryHandler` — trait; [source](../../components/contracts/src/delivery.rs#L381).
+- `drasi_contracts::delivery::DeliveryId` — struct; [source](../../components/contracts/src/delivery.rs#L121).
+- `drasi_contracts::delivery::DeliveryItem` — struct; [source](../../components/contracts/src/delivery.rs#L140).
+- `drasi_contracts::delivery::DeliveryPosition` — struct; [source](../../components/contracts/src/delivery.rs#L316).
+- `drasi_contracts::delivery::DeliveryScope` — struct; [source](../../components/contracts/src/delivery.rs#L77).
+- `drasi_contracts::delivery_failure::DeliveryFailure` — struct; [source](../../components/contracts/src/delivery_failure.rs#L62).
+- `drasi_contracts::delivery_failure::DeliveryFailureClass` — enum; [source](../../components/contracts/src/delivery_failure.rs#L29).
+- `drasi_contracts::delivery_failure::PermanentFailurePolicy` — enum; [source](../../components/contracts/src/delivery_failure.rs#L139).
+- `drasi_contracts::description::BootstrapAcceptance` — enum; [source](../../components/contracts/src/description.rs#L256).
+- `drasi_contracts::description::BootstrapCompletionKind` — enum; [source](../../components/contracts/src/description.rs#L170).
+- `drasi_contracts::description::BootstrapCoordination` — struct; [source](../../components/contracts/src/description.rs#L316).
+- `drasi_contracts::description::BootstrapInputDescription` — struct; [source](../../components/contracts/src/description.rs#L281).
+- `drasi_contracts::description::BootstrapOutputDescription` — struct; [source](../../components/contracts/src/description.rs#L216).
+- `drasi_contracts::description::BootstrapProtocol` — struct; [source](../../components/contracts/src/description.rs#L144).
+- `drasi_contracts::description::ComponentCapabilities` — struct; [source](../../components/contracts/src/description.rs#L34).
+- `drasi_contracts::description::ComponentDescription` — struct; [source](../../components/contracts/src/description.rs#L373).
+- `drasi_contracts::description::DependencyCapabilities` — type alias; [source](../../components/contracts/src/description.rs#L369).
+- `drasi_contracts::description::DependencyRequirement` — struct; [source](../../components/contracts/src/description.rs#L362).
+- `drasi_contracts::description::DurabilityRequirement` — enum; [source](../../components/contracts/src/description.rs#L354).
+- `drasi_contracts::description::ElementIdentity` — struct; [source](../../components/contracts/src/description.rs#L205).
+- `drasi_contracts::description::ElementNamespace` — enum; [source](../../components/contracts/src/description.rs#L191).
+- `drasi_contracts::description::Incompatibility` — enum; [source](../../components/contracts/src/description.rs#L692).
+- `drasi_contracts::description::InputDelivery` — enum; [source](../../components/contracts/src/description.rs#L94).
+- `drasi_contracts::description::InputDescription` — struct; [source](../../components/contracts/src/description.rs#L125).
+- `drasi_contracts::description::OutputDescription` — struct; [source](../../components/contracts/src/description.rs#L85).
+- `drasi_contracts::description::OutputIdentity` — enum; [source](../../components/contracts/src/description.rs#L45).
+- `drasi_contracts::description::OutputRelation` — struct; [source](../../components/contracts/src/description.rs#L73).
+- `drasi_contracts::description::PortDescription` — enum; [source](../../components/contracts/src/description.rs#L132).
+- `drasi_contracts::description::ProgressPersistence` — enum; [source](../../components/contracts/src/description.rs#L20).
+- `drasi_contracts::description::ReplayAbility` — enum; [source](../../components/contracts/src/description.rs#L62).
+- `drasi_contracts::description::ResourceCapabilities` — struct; [source](../../components/contracts/src/description.rs#L335).
+- `drasi_contracts::description::ResourceDurability` — enum; [source](../../components/contracts/src/description.rs#L326).
+- `drasi_contracts::description::ServedNamespace` — enum; [source](../../components/contracts/src/description.rs#L792).
+- `drasi_contracts::element_image::ElementImage` — enum; [source](../../components/contracts/src/element_image.rs#L61).
+- `drasi_contracts::element_image::ElementImageError` — enum; [source](../../components/contracts/src/element_image.rs#L27).
+- `drasi_contracts::element_patch::ElementPatch` — struct; [source](../../components/contracts/src/element_patch.rs#L94).
+- `drasi_contracts::element_patch::ElementPatchError` — enum; [source](../../components/contracts/src/element_patch.rs#L57).
+- `drasi_contracts::element_patch::ElementPatchKind` — enum; [source](../../components/contracts/src/element_patch.rs#L23).
+- `drasi_contracts::envelope::ChangeEnvelope` — struct; [source](../../components/contracts/src/envelope.rs#L333).
+- `drasi_contracts::envelope::ChangeEvent` — struct; [source](../../components/contracts/src/envelope.rs#L294).
+- `drasi_contracts::envelope::ContextContribution` — struct; [source](../../components/contracts/src/envelope.rs#L45).
+- `drasi_contracts::envelope::ContextEntry` — struct; [source](../../components/contracts/src/envelope.rs#L39).
+- `drasi_contracts::envelope::ContextValue` — enum; [source](../../components/contracts/src/envelope.rs#L28).
+- `drasi_contracts::envelope::ControlMessage` — struct; [source](../../components/contracts/src/envelope.rs#L109).
+- `drasi_contracts::envelope::Envelope` — type alias; [source](../../components/contracts/src/envelope.rs#L344).
+- `drasi_contracts::envelope::Lineage` — struct; [source](../../components/contracts/src/envelope.rs#L220).
+- `drasi_contracts::envelope::ProcessingContext` — struct; [source](../../components/contracts/src/envelope.rs#L87).
+- `drasi_contracts::envelope::SystemMetadata` — struct; [source](../../components/contracts/src/envelope.rs#L134).
+- `drasi_contracts::error::ContractError` — enum; [source](../../components/contracts/src/error.rs#L20).
+- `drasi_contracts::error::OperationFailures` — struct; [source](../../components/contracts/src/error.rs#L130).
+- `drasi_contracts::error::Result` — type alias; [source](../../components/contracts/src/error.rs#L127).
+- `drasi_contracts::exchange::ControlOperation` — enum; [source](../../components/contracts/src/exchange.rs#L29).
+- `drasi_contracts::exchange::QueryResult` — struct; [source](../../components/contracts/src/exchange.rs#L235).
+- `drasi_contracts::exchange::ResultDiff` — enum; [source](../../components/contracts/src/exchange.rs#L193).
+- `drasi_contracts::exchange::SourceControl` — enum; [source](../../components/contracts/src/exchange.rs#L13).
+- `drasi_contracts::exchange::SourceEvent` — enum; [source](../../components/contracts/src/exchange.rs#L37).
+- `drasi_contracts::exchange::SourceEventParts` — struct; [source](../../components/contracts/src/exchange.rs#L133).
+- `drasi_contracts::exchange::SourceEventWrapper` — struct; [source](../../components/contracts/src/exchange.rs#L46).
+- `drasi_contracts::graph_codec::ElementBeforeImage` — enum; [source](../../components/contracts/src/graph_codec.rs#L83).
+- `drasi_contracts::graph_codec::GraphChangeCodec` — struct; [source](../../components/contracts/src/graph_codec.rs#L131).
+- `drasi_contracts::graph_codec::GraphCodecError` — enum; [source](../../components/contracts/src/graph_codec.rs#L55).
+- `drasi_contracts::graph_codec::GraphControl` — enum; [source](../../components/contracts/src/graph_codec.rs#L113).
+- `drasi_contracts::graph_codec::GraphValidator` — struct; [source](../../components/contracts/src/graph_codec.rs#L707).
+- `drasi_contracts::graph_codec::LegacySourceMetadata` — struct; [source](../../components/contracts/src/graph_codec.rs#L119).
+- `drasi_contracts::graph_codec::OrderedFuture` — struct; [source](../../components/contracts/src/graph_codec.rs#L106).
+- `drasi_contracts::graph_codec::result_change::ResultChange` — enum; [source](../../components/contracts/src/graph_codec/result_change.rs#L8).
+- `drasi_contracts::graph_codec::result_node::ResultNodeError` — enum; [source](../../components/contracts/src/graph_codec/result_node.rs#L19).
+- `drasi_contracts::graph_codec::result_node::ResultNodeProjector` — struct; [source](../../components/contracts/src/graph_codec/result_node.rs#L78).
+- `drasi_contracts::graph_codec::result_node::ResultOperationMetadata` — struct; [source](../../components/contracts/src/graph_codec/result_node.rs#L41).
+- `drasi_contracts::graph_codec::result_node::ResultProjection` — struct; [source](../../components/contracts/src/graph_codec/result_node.rs#L52).
+- `drasi_contracts::graph_view::BoundOutput` — struct; [source](../../components/contracts/src/graph_view.rs#L574).
+- `drasi_contracts::graph_view::ChangeNotification` — struct; [source](../../components/contracts/src/graph_view.rs#L267).
+- `drasi_contracts::graph_view::ChangeRoute` — enum; [source](../../components/contracts/src/graph_view.rs#L101).
+- `drasi_contracts::graph_view::GraphChange` — struct; [source](../../components/contracts/src/graph_view.rs#L111).
+- `drasi_contracts::graph_view::GraphChangeBatch` — struct; [source](../../components/contracts/src/graph_view.rs#L581).
+- `drasi_contracts::graph_view::GraphChangeKind` — enum; [source](../../components/contracts/src/graph_view.rs#L78).
+- `drasi_contracts::graph_view::GraphElementKind` — enum; [source](../../components/contracts/src/graph_view.rs#L91).
+- `drasi_contracts::graph_view::GraphViewError` — enum; [source](../../components/contracts/src/graph_view.rs#L53).
+- `drasi_contracts::graph_view::OutputAlias` — struct; [source](../../components/contracts/src/graph_view.rs#L355).
+- `drasi_contracts::graph_view::OutputAliases` — struct; [source](../../components/contracts/src/graph_view.rs#L366).
+- `drasi_contracts::graph_view::SinkOutput` — struct; [source](../../components/contracts/src/graph_view.rs#L334).
+- `drasi_contracts::graph_view::SinkOutputs` — struct; [source](../../components/contracts/src/graph_view.rs#L397).
+- `drasi_contracts::identity::ComponentRole` — enum; [source](../../components/contracts/src/identity.rs#L42).
+- `drasi_contracts::identity::ComponentSemanticKind` — enum; [source](../../components/contracts/src/identity.rs#L71).
+- `drasi_contracts::identity::ImplementationIdentity` — struct; [source](../../components/contracts/src/identity.rs#L13).
+- `drasi_contracts::identity::PluginIdentity` — struct; [source](../../components/contracts/src/identity.rs#L7).
+- `drasi_contracts::input_position::InputPositionComparator` — trait; [source](../../components/contracts/src/input_position.rs#L7).
+- `drasi_contracts::input_position::InputPositionPolicy` — struct; [source](../../components/contracts/src/input_position.rs#L17).
+- `drasi_contracts::internal::change::ProcessingContext` — struct; [source](../../components/contracts/src/internal/change/mod.rs#L28).
+- `drasi_contracts::internal::change::ProcessingContextNode` — struct; [source](../../components/contracts/src/internal/change/mod.rs#L22).
+- `drasi_contracts::internal::change::StableIdBuilder` — struct; [source](../../components/contracts/src/internal/change/mod.rs#L75).
+- `drasi_contracts::internal::typed_change::AddedRecord` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L236).
+- `drasi_contracts::internal::typed_change::ChangeContractError` — enum; [source](../../components/contracts/src/internal/typed_change/mod.rs#L353).
+- `drasi_contracts::internal::typed_change::ChangeEnvelope` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L860).
+- `drasi_contracts::internal::typed_change::ChangeSchema` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L101).
+- `drasi_contracts::internal::typed_change::ChangeSchemaKind` — enum; [source](../../components/contracts/src/internal/typed_change/mod.rs#L72).
+- `drasi_contracts::internal::typed_change::ChangeSet` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L370).
+- `drasi_contracts::internal::typed_change::ChangeSetId` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L179).
+- `drasi_contracts::internal::typed_change::ChangeSetRef` — type alias; [source](../../components/contracts/src/internal/typed_change/mod.rs#L50).
+- `drasi_contracts::internal::typed_change::DeletedRecord` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L320).
+- `drasi_contracts::internal::typed_change::GraphRecord` — enum; [source](../../components/contracts/src/internal/typed_change/mod.rs#L191).
+- `drasi_contracts::internal::typed_change::RecordData` — enum; [source](../../components/contracts/src/internal/typed_change/mod.rs#L208).
+- `drasi_contracts::internal::typed_change::RecordIdentity` — enum; [source](../../components/contracts/src/internal/typed_change/mod.rs#L185).
+- `drasi_contracts::internal::typed_change::SchemaFingerprint` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L92).
+- `drasi_contracts::internal::typed_change::SchemaRef` — type alias; [source](../../components/contracts/src/internal/typed_change/mod.rs#L51).
+- `drasi_contracts::internal::typed_change::SchemaVersion` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L78).
+- `drasi_contracts::internal::typed_change::StableIdBuilder` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L937).
+- `drasi_contracts::internal::typed_change::SystemMetadata` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L625).
+- `drasi_contracts::internal::typed_change::SystemMetadataExtensions` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L590).
+- `drasi_contracts::internal::typed_change::TraceMetadata` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L564).
+- `drasi_contracts::internal::typed_change::UpdateMetadata` — enum; [source](../../components/contracts/src/internal/typed_change/mod.rs#L220).
+- `drasi_contracts::internal::typed_change::UpdateSemantics` — enum; [source](../../components/contracts/src/internal/typed_change/mod.rs#L214).
+- `drasi_contracts::internal::typed_change::UpdatedRecord` — struct; [source](../../components/contracts/src/internal/typed_change/mod.rs#L265).
+- `drasi_contracts::internal::typed_change::adapters::ChangeAdapterError` — enum; [source](../../components/contracts/src/internal/typed_change/adapters.rs#L42).
+- `drasi_contracts::internal::typed_change::adapters::QueryEnvelopeMetadata` — struct; [source](../../components/contracts/src/internal/typed_change/adapters.rs#L69).
+- `drasi_contracts::internal::typed_change::canonical::CanonicalEncoder` — struct; [source](../../components/contracts/src/internal/typed_change/canonical.rs#L68).
+- `drasi_contracts::internal::typed_change::canonical::CanonicalEncodingError` — enum; [source](../../components/contracts/src/internal/typed_change/canonical.rs#L40).
+- `drasi_contracts::internal::typed_change::canonical::FloatBitsCapture` — struct; [source](../../components/contracts/src/internal/typed_change/canonical.rs#L659).
+- `drasi_contracts::lifecycle::ApplyError` — enum; [source](../../components/contracts/src/lifecycle.rs#L346).
+- `drasi_contracts::lifecycle::Assessment` — enum; [source](../../components/contracts/src/lifecycle.rs#L290).
+- `drasi_contracts::lifecycle::DisposeReason` — enum; [source](../../components/contracts/src/lifecycle.rs#L27).
+- `drasi_contracts::lifecycle::LifecycleCapabilities` — struct; [source](../../components/contracts/src/lifecycle.rs#L375).
+- `drasi_contracts::lifecycle::LifecycleError` — struct; [source](../../components/contracts/src/lifecycle.rs#L80).
+- `drasi_contracts::lifecycle::LifecycleErrorKind` — enum; [source](../../components/contracts/src/lifecycle.rs#L66).
+- `drasi_contracts::lifecycle::LifecycleResult` — type alias; [source](../../components/contracts/src/lifecycle.rs#L89).
+- `drasi_contracts::lifecycle::OperationScope` — struct; [source](../../components/contracts/src/lifecycle.rs#L195).
+- `drasi_contracts::lifecycle::StateIntent` — enum; [source](../../components/contracts/src/lifecycle.rs#L41).
+- `drasi_contracts::lifecycle::StopMode` — enum; [source](../../components/contracts/src/lifecycle.rs#L15).
+- `drasi_contracts::lifecycle::UpdateBoundary` — enum; [source](../../components/contracts/src/lifecycle.rs#L258).
+- `drasi_contracts::output_follow::OutputFollow` — trait; [source](../../components/contracts/src/output_follow.rs#L43).
+- `drasi_contracts::output_follow::OutputFollowHub` — struct; [source](../../components/contracts/src/output_follow.rs#L180).
+- `drasi_contracts::output_follow::OutputFollowLimits` — struct; [source](../../components/contracts/src/output_follow.rs#L25).
+- `drasi_contracts::output_follow::OutputSnapshotFollow` — struct; [source](../../components/contracts/src/output_follow.rs#L51).
+- `drasi_contracts::output_follow::ReadResult` — type alias; [source](../../components/contracts/src/output_follow.rs#L23).
+- `drasi_contracts::output_follow::SnapshotFollowProvider` — trait; [source](../../components/contracts/src/output_follow.rs#L70).
+- `drasi_contracts::output_follow::Tail` — struct; [source](../../components/contracts/src/output_follow.rs#L132).
+- `drasi_contracts::output_follow::TailFailure` — enum; [source](../../components/contracts/src/output_follow.rs#L81).
+- `drasi_contracts::output_follow::TailReader` — struct; [source](../../components/contracts/src/output_follow.rs#L147).
+- `drasi_contracts::output_follow::TailState` — struct; [source](../../components/contracts/src/output_follow.rs#L115).
+- `drasi_contracts::output_identity::Candidate` — struct; [source](../../components/contracts/src/output_identity.rs#L125).
+- `drasi_contracts::output_identity::Producer` — enum; [source](../../components/contracts/src/output_identity.rs#L54).
+- `drasi_contracts::output_identity::ReplayRejection` — enum; [source](../../components/contracts/src/output_identity.rs#L38).
+- `drasi_contracts::output_read::IndependentStateProvider` — trait; [source](../../components/contracts/src/output_read.rs#L365).
+- `drasi_contracts::output_read::InputBinding` — struct; [source](../../components/contracts/src/output_read.rs#L42).
+- `drasi_contracts::output_read::OutputCapability` — enum; [source](../../components/contracts/src/output_read.rs#L63).
+- `drasi_contracts::output_read::OutputCursor` — struct; [source](../../components/contracts/src/output_read.rs#L127).
+- `drasi_contracts::output_read::OutputEndpoint` — struct; [source](../../components/contracts/src/output_read.rs#L27).
+- `drasi_contracts::output_read::OutputPortReaders` — struct; [source](../../components/contracts/src/output_read.rs#L425).
+- `drasi_contracts::output_read::OutputReadError` — enum; [source](../../components/contracts/src/output_read.rs#L80).
+- `drasi_contracts::output_read::OutputReaders` — struct; [source](../../components/contracts/src/output_read.rs#L456).
+- `drasi_contracts::output_read::OutputReplay` — struct; [source](../../components/contracts/src/output_read.rs#L279).
+- `drasi_contracts::output_read::OutputSnapshot` — struct; [source](../../components/contracts/src/output_read.rs#L212).
+- `drasi_contracts::output_read::ReplayProvider` — trait; [source](../../components/contracts/src/output_read.rs#L413).
+- `drasi_contracts::output_read::SnapshotProvider` — trait; [source](../../components/contracts/src/output_read.rs#L351).
+- `drasi_contracts::output_read::StateProjector` — trait; [source](../../components/contracts/src/output_read.rs#L377).
+- `drasi_contracts::output_read::StateScan` — type alias; [source](../../components/contracts/src/output_read.rs#L358).
+- `drasi_contracts::output_read::WeakOutputPortReaders` — struct; [source](../../components/contracts/src/output_read.rs#L606).
+- `drasi_contracts::output_read::WeakOutputReaders` — struct; [source](../../components/contracts/src/output_read.rs#L698).
+- `drasi_contracts::pause::PauseControl` — struct; [source](../../components/contracts/src/pause.rs#L39).
+- `drasi_contracts::pause::PauseGate` — struct; [source](../../components/contracts/src/pause.rs#L207).
+- `drasi_contracts::pause::PauseState` — enum; [source](../../components/contracts/src/pause.rs#L24).
+- `drasi_contracts::pause::Request` — struct; [source](../../components/contracts/src/pause.rs#L33).
+- `drasi_contracts::port_formats::CataloguePort` — struct; [source](../../components/contracts/src/port_formats.rs#L53).
+- `drasi_contracts::port_formats::PortFormatAlternative` — struct; [source](../../components/contracts/src/port_formats.rs#L45).
+- `drasi_contracts::port_formats::PortFormatCatalogue` — struct; [source](../../components/contracts/src/port_formats.rs#L66).
+- `drasi_contracts::port_formats::PortOverride` — struct; [source](../../components/contracts/src/port_formats.rs#L60).
+- `drasi_contracts::ports::<local@268>::Specification` — struct; [source](../../components/contracts/src/ports.rs#L268).
+- `drasi_contracts::ports::ComponentDescriptor` — struct; [source](../../components/contracts/src/ports.rs#L251).
+- `drasi_contracts::ports::OutputProgress` — enum; [source](../../components/contracts/src/ports.rs#L29).
+- `drasi_contracts::ports::PipeCapabilities` — struct; [source](../../components/contracts/src/ports.rs#L87).
+- `drasi_contracts::ports::PipeCapability` — enum; [source](../../components/contracts/src/ports.rs#L41).
+- `drasi_contracts::ports::PipeRequirements` — struct; [source](../../components/contracts/src/ports.rs#L69).
+- `drasi_contracts::ports::PortDescriptor` — struct; [source](../../components/contracts/src/ports.rs#L177).
+- `drasi_contracts::ports::PortDirection` — enum; [source](../../components/contracts/src/ports.rs#L23).
+- `drasi_contracts::ports::PortKind` — enum; [source](../../components/contracts/src/ports.rs#L158).
+- `drasi_contracts::primary_ports::PortPrimaries` — struct; [source](../../components/contracts/src/primary_ports.rs#L25).
+- `drasi_contracts::producer_identity::GraphProducerIdentity` — struct; [source](../../components/contracts/src/producer_identity.rs#L10).
+- `drasi_contracts::producer_identity::GraphProducerProgress` — struct; [source](../../components/contracts/src/producer_identity.rs#L102).
+- `drasi_contracts::progress::SourceProgressKey` — enum; [source](../../components/contracts/src/progress.rs#L10).
+- `drasi_contracts::progress::SourceProgressProvider` — trait; [source](../../components/contracts/src/progress.rs#L56).
+- `drasi_contracts::progress::SourceProgressSnapshot` — struct; [source](../../components/contracts/src/progress.rs#L16).
+- `drasi_contracts::progress::SourceProgressUpdates` — trait; [source](../../components/contracts/src/progress.rs#L37).
+- `drasi_contracts::progress::SourceProgressView` — struct; [source](../../components/contracts/src/progress.rs#L67).
+- `drasi_contracts::query_codec::DecodedQueryRow` — struct; [source](../../components/contracts/src/query_codec.rs#L113).
+- `drasi_contracts::query_codec::ProjectionContext` — struct; [source](../../components/contracts/src/query_codec.rs#L164).
+- `drasi_contracts::query_codec::ProjectionOperation` — struct; [source](../../components/contracts/src/query_codec.rs#L157).
+- `drasi_contracts::query_codec::ProjectionScope` — struct; [source](../../components/contracts/src/query_codec.rs#L149).
+- `drasi_contracts::query_codec::QueryChangeCodec` — struct; [source](../../components/contracts/src/query_codec.rs#L198).
+- `drasi_contracts::query_codec::QueryCodecError` — enum; [source](../../components/contracts/src/query_codec.rs#L55).
+- `drasi_contracts::query_codec::QueryInputOrigin` — enum; [source](../../components/contracts/src/query_codec.rs#L83).
+- `drasi_contracts::query_codec::QueryOutputMetadata` — struct; [source](../../components/contracts/src/query_codec.rs#L92).
+- `drasi_contracts::query_codec::QueryProjection` — struct; [source](../../components/contracts/src/query_codec.rs#L128).
+- `drasi_contracts::query_codec::QueryRowKind` — enum; [source](../../components/contracts/src/query_codec.rs#L102).
+- `drasi_contracts::query_codec::RecoveryPayload` — struct; [source](../../components/contracts/src/query_codec.rs#L192).
+- `drasi_contracts::query_configuration::ComputationQueryLanguage` — enum; [source](../../components/contracts/src/query_configuration.rs#L13).
+- `drasi_contracts::query_configuration::QueryConfigurationSource` — trait; [source](../../components/contracts/src/query_configuration.rs#L123).
+- `drasi_contracts::query_configuration::QueryExecutionSettings` — struct; [source](../../components/contracts/src/query_configuration.rs#L107).
+- `drasi_contracts::query_configuration::QueryInputConfig` — struct; [source](../../components/contracts/src/query_configuration.rs#L20).
+- `drasi_contracts::query_configuration::QueryResultConfig` — struct; [source](../../components/contracts/src/query_configuration.rs#L86).
+- `drasi_contracts::query_identity::IdentityRecord` — struct; [source](../../components/contracts/src/query_identity.rs#L60).
+- `drasi_contracts::query_identity::QueryIdentityError` — enum; [source](../../components/contracts/src/query_identity.rs#L46).
+- `drasi_contracts::query_identity::QueryRecoveryIdentity` — struct; [source](../../components/contracts/src/query_identity.rs#L24).
+- `drasi_contracts::query_joins::QueryJoinConfig` — struct; [source](../../components/contracts/src/query_joins.rs#L9).
+- `drasi_contracts::query_joins::QueryJoinKeyConfig` — struct; [source](../../components/contracts/src/query_joins.rs#L35).
+- `drasi_contracts::query_read::QueryDescription` — struct; [source](../../components/contracts/src/query_read.rs#L18).
+- `drasi_contracts::query_read::QueryOutputObservation` — struct; [source](../../components/contracts/src/query_read.rs#L57).
+- `drasi_contracts::query_read::QueryOutputView` — struct; [source](../../components/contracts/src/query_read.rs#L44).
+- `drasi_contracts::query_read::QueryViewProvider` — trait; [source](../../components/contracts/src/query_read.rs#L108).
+- `drasi_contracts::query_recovery::QueryHistoryError` — enum; [source](../../components/contracts/src/query_recovery.rs#L35).
+- `drasi_contracts::query_recovery::QueryOptions` — struct; [source](../../components/contracts/src/query_recovery.rs#L99).
+- `drasi_contracts::query_recovery::QueryPublicationMode` — enum; [source](../../components/contracts/src/query_recovery.rs#L90).
+- `drasi_contracts::query_recovery::QueryRecoveryError` — enum; [source](../../components/contracts/src/query_recovery.rs#L105).
+- `drasi_contracts::query_recovery::QueryRecoveryHead` — struct; [source](../../components/contracts/src/query_recovery.rs#L8).
+- `drasi_contracts::query_recovery::QueryRecoveryPolicy` — enum; [source](../../components/contracts/src/query_recovery.rs#L83).
+- `drasi_contracts::query_recovery::QueryRecoveryReader` — trait; [source](../../components/contracts/src/query_recovery.rs#L69).
+- `drasi_contracts::query_recovery::QueryRecoveryView` — struct; [source](../../components/contracts/src/query_recovery.rs#L16).
+- `drasi_contracts::reconnect::Backoff` — struct; [source](../../components/contracts/src/reconnect.rs#L53).
+- `drasi_contracts::reconnect::BackoffPolicy` — struct; [source](../../components/contracts/src/reconnect.rs#L19).
+- `drasi_contracts::scheduling::CommittedSchedule` — struct; [source](../../components/contracts/src/scheduling.rs#L147).
+- `drasi_contracts::scheduling::Deadline` — enum; [source](../../components/contracts/src/scheduling.rs#L201).
+- `drasi_contracts::scheduling::FutureWakeup` — struct; [source](../../components/contracts/src/scheduling.rs#L206).
+- `drasi_contracts::scheduling::PhysicalClock` — trait; [source](../../components/contracts/src/scheduling.rs#L125).
+- `drasi_contracts::scheduling::Schedule` — struct; [source](../../components/contracts/src/scheduling.rs#L142).
+- `drasi_contracts::scheduling::ScheduledRequest` — struct; [source](../../components/contracts/src/scheduling.rs#L24).
+- `drasi_contracts::scheduling::ScheduledWork` — struct; [source](../../components/contracts/src/scheduling.rs#L74).
+- `drasi_contracts::scheduling::ScheduledWorkToken` — struct; [source](../../components/contracts/src/scheduling.rs#L49).
+- `drasi_contracts::scheduling::SystemPhysicalClock` — struct; [source](../../components/contracts/src/scheduling.rs#L131).
+- `drasi_contracts::snapshot::QueryResultSnapshot` — struct; [source](../../components/contracts/src/snapshot.rs#L6).
+- `drasi_contracts::snapshot_consumer::SnapshotConsumer` — trait; [source](../../components/contracts/src/snapshot_consumer.rs#L10).
+- `drasi_contracts::source_failure::SourceFailure` — enum; [source](../../components/contracts/src/source_failure.rs#L12).
+- `drasi_contracts::source_schema::SourceSchemaReader` — trait; [source](../../components/contracts/src/source_schema.rs#L9).
+- `drasi_contracts::source_transaction::ContextScope` — struct; [source](../../components/contracts/src/source_transaction.rs#L75).
+- `drasi_contracts::source_transaction::Current` — struct; [source](../../components/contracts/src/source_transaction.rs#L667).
+- `drasi_contracts::source_transaction::Group` — struct; [source](../../components/contracts/src/source_transaction.rs#L238).
+- `drasi_contracts::source_transaction::PreparedSourceTransaction` — struct; [source](../../components/contracts/src/source_transaction.rs#L510).
+- `drasi_contracts::source_transaction::ReplayProgress` — struct; [source](../../components/contracts/src/source_transaction.rs#L48).
+- `drasi_contracts::source_transaction::SourceTransaction` — struct; [source](../../components/contracts/src/source_transaction.rs#L539).
+- `drasi_contracts::source_transaction::SourceTransactionBuilder` — struct; [source](../../components/contracts/src/source_transaction.rs#L385).
+- `drasi_contracts::source_transaction::SourceTransactionCodec` — struct; [source](../../components/contracts/src/source_transaction.rs#L672).
+- `drasi_contracts::source_transaction::SourceTransactionError` — enum; [source](../../components/contracts/src/source_transaction.rs#L147).
+- `drasi_contracts::source_transaction::SourceTransactionLimit` — enum; [source](../../components/contracts/src/source_transaction.rs#L141).
+- `drasi_contracts::source_transaction::SourceTransactionLimits` — struct; [source](../../components/contracts/src/source_transaction.rs#L122).
+- `drasi_contracts::source_transaction::SourceTransactionMetadata` — struct; [source](../../components/contracts/src/source_transaction.rs#L640).
+- `drasi_contracts::source_transaction::StoredFrame` — struct; [source](../../components/contracts/src/source_transaction.rs#L272).
+- `drasi_contracts::source_transaction::StoredOperation` — enum; [source](../../components/contracts/src/source_transaction.rs#L284).
+- `drasi_contracts::source_transaction::StoredRecord` — struct; [source](../../components/contracts/src/source_transaction.rs#L292).
+- `drasi_contracts::source_transaction::TransactionContext` — struct; [source](../../components/contracts/src/source_transaction.rs#L57).
+- `drasi_contracts::telemetry::BatchTraceParent` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L86).
+- `drasi_contracts::telemetry::ResolvedTelemetry` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L327).
+- `drasi_contracts::telemetry::Result` — type alias; [source](../../components/contracts/src/telemetry/mod.rs#L58).
+- `drasi_contracts::telemetry::RootSampling` — enum; [source](../../components/contracts/src/telemetry/mod.rs#L179).
+- `drasi_contracts::telemetry::SamplingRatio` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L187).
+- `drasi_contracts::telemetry::TelemetryError` — enum; [source](../../components/contracts/src/telemetry/mod.rs#L41).
+- `drasi_contracts::telemetry::TelemetryProfile` — enum; [source](../../components/contracts/src/telemetry/mod.rs#L138).
+- `drasi_contracts::telemetry::TelemetryScope` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L418).
+- `drasi_contracts::telemetry::TelemetryScopeRecord` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L426).
+- `drasi_contracts::telemetry::TelemetrySettings` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L216).
+- `drasi_contracts::telemetry::TraceLinkLimits` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L60).
+- `drasi_contracts::telemetry::catalogue::MetricDefinition` — struct; [source](../../components/contracts/src/telemetry/catalogue.rs#L111).
+- `drasi_contracts::telemetry::catalogue::MetricKind` — enum; [source](../../components/contracts/src/telemetry/catalogue.rs#L14).
+- `drasi_contracts::telemetry::catalogue::MetricUnit` — enum; [source](../../components/contracts/src/telemetry/catalogue.rs#L21).
+- `drasi_contracts::telemetry::catalogue::ObservationDetail` — enum; [source](../../components/contracts/src/telemetry/catalogue.rs#L6).
+- `drasi_contracts::telemetry::catalogue::SpanDefinition` — struct; [source](../../components/contracts/src/telemetry/catalogue.rs#L60).
+- `drasi_contracts::telemetry::execution::ExecutionContext` — struct; [source](../../components/contracts/src/telemetry/execution.rs#L186).
+- `drasi_contracts::telemetry::execution::ExecutionContextRecord` — struct; [source](../../components/contracts/src/telemetry/execution.rs#L194).
+- `drasi_contracts::telemetry::execution::TraceContextFields` — struct; [source](../../components/contracts/src/telemetry/execution.rs#L22).
+- `drasi_contracts::telemetry::execution::TraceContextV1` — struct; [source](../../components/contracts/src/telemetry/execution.rs#L12).
+- `drasi_contracts::telemetry::execution_scope::ComponentExecutionScope` — struct; [source](../../components/contracts/src/telemetry/execution_scope.rs#L46).
+- `drasi_contracts::telemetry::execution_scope::EnteredScope` — struct; [source](../../components/contracts/src/telemetry/execution_scope.rs#L277).
+- `drasi_contracts::telemetry::execution_scope::ExecutionScope` — struct; [source](../../components/contracts/src/telemetry/execution_scope.rs#L53).
+- `drasi_contracts::telemetry::execution_scope::ScopedExecution` — struct; [source](../../components/contracts/src/telemetry/execution_scope.rs#L293).
+- `drasi_contracts::telemetry::execution_scope::TraceContextAdapter` — trait; [source](../../components/contracts/src/telemetry/execution_scope.rs#L17).
+- `drasi_contracts::telemetry::execution_scope::TraceContextGuard` — trait; [source](../../components/contracts/src/telemetry/execution_scope.rs#L14).
+- `drasi_contracts::telemetry::facade::Context` — struct; [source](../../components/contracts/src/telemetry/facade.rs#L65).
+- `drasi_contracts::telemetry::facade::MetricRegistrationContext` — struct; [source](../../components/contracts/src/telemetry/facade.rs#L70).
+- `drasi_contracts::telemetry::facade::PluginMetricDefinition` — struct; [source](../../components/contracts/src/telemetry/facade.rs#L17).
+- `drasi_contracts::telemetry::facade::RegisteredMetric` — enum; [source](../../components/contracts/src/telemetry/facade.rs#L25).
+- `drasi_contracts::telemetry::handled_branch::Branch` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L160).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchContext` — enum; [source](../../components/contracts/src/telemetry/handled_branch.rs#L66).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchDiagnostics` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L133).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchKey` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L150).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchLease` — trait; [source](../../components/contracts/src/telemetry/handled_branch.rs#L24).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchLimits` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L105).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchOutput` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L74).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchToken` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L17).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchTracker` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L190).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchTransport` — trait; [source](../../components/contracts/src/telemetry/handled_branch.rs#L42).
+- `drasi_contracts::telemetry::handled_branch::HandledBranchUnavailable` — enum; [source](../../components/contracts/src/telemetry/handled_branch.rs#L55).
+- `drasi_contracts::telemetry::handled_branch::LocalLease` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L503).
+- `drasi_contracts::telemetry::handled_branch::Origin` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L168).
+- `drasi_contracts::telemetry::handled_branch::Resolver` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L535).
+- `drasi_contracts::telemetry::handled_branch::State` — struct; [source](../../components/contracts/src/telemetry/handled_branch.rs#L176).
+- `drasi_contracts::telemetry::lifetime::<local@231>::Reporting` — struct; [source](../../components/contracts/src/telemetry/lifetime.rs#L231).
+- `drasi_contracts::telemetry::lifetime::Diagnostics` — struct; [source](../../components/contracts/src/telemetry/lifetime.rs#L175).
+- `drasi_contracts::telemetry::lifetime::Lifetime` — struct; [source](../../components/contracts/src/telemetry/lifetime.rs#L18).
+- `drasi_contracts::telemetry::lifetime::TelemetryDiagnostics` — struct; [source](../../components/contracts/src/telemetry/lifetime.rs#L180).
+- `drasi_contracts::telemetry::lifetime::TelemetryLifetime` — struct; [source](../../components/contracts/src/telemetry/lifetime.rs#L14).
+- `drasi_contracts::telemetry::lifetime::TelemetryLoss` — enum; [source](../../components/contracts/src/telemetry/lifetime.rs#L135).
+- `drasi_contracts::telemetry::lifetime::TelemetryLossSnapshot` — struct; [source](../../components/contracts/src/telemetry/lifetime.rs#L163).
+- `drasi_contracts::telemetry::lifetime::TelemetryRetirement` — trait; [source](../../components/contracts/src/telemetry/lifetime.rs#L24).
+- `drasi_contracts::telemetry::otel::OpenTelemetryContextAdapter` — struct; [source](../../components/contracts/src/telemetry/otel.rs#L21); conditional: `cfg (feature = "otel-context")`.
+- `drasi_contracts::telemetry::otel::OperationSampling` — struct; [source](../../components/contracts/src/telemetry/otel.rs#L26); conditional: `cfg (feature = "otel-context")`.
+- `drasi_contracts::telemetry::otel::TelemetrySampler` — struct; [source](../../components/contracts/src/telemetry/otel.rs#L32); conditional: `cfg (feature = "otel-context")`.
+- `drasi_contracts::telemetry::otel_completed::OpenTelemetrySpanProcessor` — struct; [source](../../components/contracts/src/telemetry/otel_completed.rs#L29); conditional: `cfg (feature = "otel-context")`.
+- `drasi_contracts::telemetry::otel_completed::Shared` — struct; [source](../../components/contracts/src/telemetry/otel_completed.rs#L23); conditional: `cfg (feature = "otel-context")`.
+- `drasi_contracts::telemetry::plugin::CollectedSpan` — struct; [source](../../components/contracts/src/telemetry/plugin.rs#L133).
+- `drasi_contracts::telemetry::plugin::CompletedSpanProcessor` — trait; [source](../../components/contracts/src/telemetry/plugin.rs#L141).
+- `drasi_contracts::telemetry::plugin::PluginTelemetry` — struct; [source](../../components/contracts/src/telemetry/plugin.rs#L60).
+- `drasi_contracts::telemetry::plugin::PluginTelemetryBackend` — trait; [source](../../components/contracts/src/telemetry/plugin.rs#L12).
+- `drasi_contracts::telemetry::query::QueryObservation` — trait; [source](../../components/contracts/src/telemetry/query.rs#L123).
+- `drasi_contracts::telemetry::query::QueryObservationEvent` — enum; [source](../../components/contracts/src/telemetry/query.rs#L84).
+- `drasi_contracts::telemetry::query::QueryObservationKind` — enum; [source](../../components/contracts/src/telemetry/query.rs#L16).
+- `drasi_contracts::telemetry::query::QueryObservationOutcome` — enum; [source](../../components/contracts/src/telemetry/query.rs#L56).
+- `drasi_contracts::telemetry::query::QueryObservationPhase` — enum; [source](../../components/contracts/src/telemetry/query.rs#L9).
+- `drasi_contracts::telemetry::query::QueryObservationRequest` — struct; [source](../../components/contracts/src/telemetry/query.rs#L33).
+- `drasi_contracts::telemetry::query::QueryObservationResult` — struct; [source](../../components/contracts/src/telemetry/query.rs#L63).
+- `drasi_contracts::telemetry::records::<local@504>::Text` — struct; [source](../../components/contracts/src/telemetry/records.rs#L504).
+- `drasi_contracts::telemetry::records::<local@521>::Sequence` — struct; [source](../../components/contracts/src/telemetry/records.rs#L521).
+- `drasi_contracts::telemetry::records::CompletedSpan` — struct; [source](../../components/contracts/src/telemetry/records.rs#L131).
+- `drasi_contracts::telemetry::records::PluginMetricHandle` — struct; [source](../../components/contracts/src/telemetry/records.rs#L260).
+- `drasi_contracts::telemetry::records::PluginMetricRegistration` — struct; [source](../../components/contracts/src/telemetry/records.rs#L247).
+- `drasi_contracts::telemetry::records::PluginMetricUpdate` — enum; [source](../../components/contracts/src/telemetry/records.rs#L263).
+- `drasi_contracts::telemetry::records::PluginRootSampling` — enum; [source](../../components/contracts/src/telemetry/records.rs#L195).
+- `drasi_contracts::telemetry::records::PluginTelemetryConfig` — struct; [source](../../components/contracts/src/telemetry/records.rs#L202).
+- `drasi_contracts::telemetry::records::PluginTelemetryScope` — struct; [source](../../components/contracts/src/telemetry/records.rs#L224).
+- `drasi_contracts::telemetry::records::RootSpanDecision` — struct; [source](../../components/contracts/src/telemetry/records.rs#L188).
+- `drasi_contracts::telemetry::records::RootSpanRequest` — struct; [source](../../components/contracts/src/telemetry/records.rs#L174).
+- `drasi_contracts::telemetry::records::TelemetryAttribute` — enum; [source](../../components/contracts/src/telemetry/records.rs#L96).
+- `drasi_contracts::telemetry::records::TelemetryAttributes` — type alias; [source](../../components/contracts/src/telemetry/records.rs#L104).
+- `drasi_contracts::telemetry::records::TelemetryLimits` — struct; [source](../../components/contracts/src/telemetry/records.rs#L22).
+- `drasi_contracts::telemetry::records::TelemetryLogLevel` — enum; [source](../../components/contracts/src/telemetry/records.rs#L151).
+- `drasi_contracts::telemetry::records::TelemetryLogRecord` — struct; [source](../../components/contracts/src/telemetry/records.rs#L160).
+- `drasi_contracts::telemetry::records::TelemetryRecord` — trait; [source](../../components/contracts/src/telemetry/records.rs#L304).
+- `drasi_contracts::telemetry::records::TelemetrySpanEvent` — struct; [source](../../components/contracts/src/telemetry/records.rs#L121).
+- `drasi_contracts::telemetry::records::TelemetrySpanLink` — struct; [source](../../components/contracts/src/telemetry/records.rs#L113).
+- `drasi_contracts::telemetry::records::TelemetrySpanStatus` — enum; [source](../../components/contracts/src/telemetry/records.rs#L106).
+- `drasi_contracts::telemetry::records::TelemetrySubmission` — enum; [source](../../components/contracts/src/telemetry/records.rs#L71).
+- `drasi_contracts::telemetry::registration::MetricRegistration` — struct; [source](../../components/contracts/src/telemetry/registration.rs#L59).
+- `drasi_contracts::telemetry::registration::MetricRegistrationGuard` — trait; [source](../../components/contracts/src/telemetry/registration.rs#L247).
+- `drasi_contracts::telemetry::registration::MetricRegistrationState` — struct; [source](../../components/contracts/src/telemetry/registration.rs#L284).
+- `drasi_contracts::telemetry::registration::RegistrationLimits` — struct; [source](../../components/contracts/src/telemetry/registration.rs#L13).
+- `drasi_contracts::telemetry::registration::Registrations` — struct; [source](../../components/contracts/src/telemetry/registration.rs#L278).
+- `drasi_contracts::telemetry::registration::Schema` — struct; [source](../../components/contracts/src/telemetry/registration.rs#L265).
+- `drasi_contracts::telemetry::registration::Series` — struct; [source](../../components/contracts/src/telemetry/registration.rs#L272).
+- `drasi_contracts::telemetry::scoped_metrics::<local@33>::Disabled` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L33).
+- `drasi_contracts::telemetry::scoped_metrics::GaugeOperation` — enum; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L355).
+- `drasi_contracts::telemetry::scoped_metrics::Instrument` — enum; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L259).
+- `drasi_contracts::telemetry::scoped_metrics::LocalMetricBinding` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L96).
+- `drasi_contracts::telemetry::scoped_metrics::MetricOwner` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L304).
+- `drasi_contracts::telemetry::scoped_metrics::Registrations` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L90).
+- `drasi_contracts::telemetry::scoped_metrics::ScopedCounter` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L318).
+- `drasi_contracts::telemetry::scoped_metrics::ScopedGauge` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L361).
+- `drasi_contracts::telemetry::scoped_metrics::ScopedHistogram` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L401).
+- `drasi_contracts::telemetry::scoped_metrics::ScopedMetricBackend` — trait; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L20).
+- `drasi_contracts::telemetry::scoped_metrics::ScopedMetricEmitter` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L24).
+- `drasi_contracts::telemetry::scoped_metrics::Series` — type alias; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L88).
+- `drasi_contracts::workers::Observed` — struct; [source](../../components/contracts/src/workers.rs#L94).
+- `drasi_contracts::workers::WorkerAlreadyOwned` — struct; [source](../../components/contracts/src/workers.rs#L134).
+- `drasi_contracts::workers::WorkerCleanupError` — enum; [source](../../components/contracts/src/workers.rs#L271).
+- `drasi_contracts::workers::WorkerCompletion` — enum; [source](../../components/contracts/src/workers.rs#L264).
+- `drasi_contracts::workers::WorkerPanicObserver` — type alias; [source](../../components/contracts/src/workers.rs#L18).
+- `drasi_contracts::workers::WorkerPanicScope` — struct; [source](../../components/contracts/src/workers.rs#L30).
 - `drasi_core::computation::ComputationFutureResult` — struct; [source](../../core/src/computation/mod.rs#L63).
 - `drasi_core::computation::ComputationQueryError` — enum; [source](../../core/src/computation/mod.rs#L68).
 - `drasi_core::computation::Result` — type alias; [source](../../core/src/computation/mod.rs#L92).
@@ -1242,17 +1242,17 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::control::ReadinessObserver` — type alias; [source](../../lib/src/computation/v1/control.rs#L456).
 - `drasi_lib::computation::v1::control::State` — struct; [source](../../lib/src/computation/v1/control.rs#L349).
 - `drasi_lib::computation::v1::control::Target` — enum; [source](../../lib/src/computation/v1/control.rs#L357).
-- `drasi_lib::computation::v1::delivery::DeliveryAttempt` — enum; [source](../../lib/src/computation/v1/delivery.rs#L102).
-- `drasi_lib::computation::v1::delivery::DeliveryError` — enum; [source](../../lib/src/computation/v1/delivery.rs#L113).
-- `drasi_lib::computation::v1::delivery::DeliveryMode` — enum; [source](../../lib/src/computation/v1/delivery.rs#L74).
-- `drasi_lib::computation::v1::delivery::DeliveryOptions` — struct; [source](../../lib/src/computation/v1/delivery.rs#L38).
-- `drasi_lib::computation::v1::delivery::DeliveryProgress` — struct; [source](../../lib/src/computation/v1/delivery.rs#L169).
-- `drasi_lib::computation::v1::delivery::DeliveryRunner` — struct; [source](../../lib/src/computation/v1/delivery.rs#L325).
-- `drasi_lib::computation::v1::delivery::DeliveryTarget` — enum; [source](../../lib/src/computation/v1/delivery.rs#L88).
-- `drasi_lib::computation::v1::delivery::Ledger` — struct; [source](../../lib/src/computation/v1/delivery.rs#L179).
-- `drasi_lib::computation::v1::delivery::Receipt` — struct; [source](../../lib/src/computation/v1/delivery.rs#L150).
-- `drasi_lib::computation::v1::delivery::StreamProgress` — struct; [source](../../lib/src/computation/v1/delivery.rs#L159).
-- `drasi_lib::computation::v1::delivery::TransactionalDeliveryHandler` — trait; [source](../../lib/src/computation/v1/delivery.rs#L59).
+- `drasi_lib::computation::v1::delivery::DeliveryAttempt` — enum; [source](../../lib/src/computation/v1/delivery.rs#L100).
+- `drasi_lib::computation::v1::delivery::DeliveryError` — enum; [source](../../lib/src/computation/v1/delivery.rs#L110).
+- `drasi_lib::computation::v1::delivery::DeliveryMode` — enum; [source](../../lib/src/computation/v1/delivery.rs#L72).
+- `drasi_lib::computation::v1::delivery::DeliveryOptions` — struct; [source](../../lib/src/computation/v1/delivery.rs#L36).
+- `drasi_lib::computation::v1::delivery::DeliveryProgress` — struct; [source](../../lib/src/computation/v1/delivery.rs#L166).
+- `drasi_lib::computation::v1::delivery::DeliveryRunner` — struct; [source](../../lib/src/computation/v1/delivery.rs#L322).
+- `drasi_lib::computation::v1::delivery::DeliveryTarget` — enum; [source](../../lib/src/computation/v1/delivery.rs#L86).
+- `drasi_lib::computation::v1::delivery::Ledger` — struct; [source](../../lib/src/computation/v1/delivery.rs#L176).
+- `drasi_lib::computation::v1::delivery::Receipt` — struct; [source](../../lib/src/computation/v1/delivery.rs#L147).
+- `drasi_lib::computation::v1::delivery::StreamProgress` — struct; [source](../../lib/src/computation/v1/delivery.rs#L156).
+- `drasi_lib::computation::v1::delivery::TransactionalDeliveryHandler` — trait; [source](../../lib/src/computation/v1/delivery.rs#L57).
 - `drasi_lib::computation::v1::delivery::retirement::ConsumerDeliveryResource` — struct; [source](../../lib/src/computation/v1/delivery/retirement.rs#L10).
 - `drasi_lib::computation::v1::delivery::retirement::DeliveryRetirement` — struct; [source](../../lib/src/computation/v1/delivery/retirement.rs#L113).
 - `drasi_lib::computation::v1::delivery::retirement::DeliveryRetirementState` — struct; [source](../../lib/src/computation/v1/delivery/retirement.rs#L24).
@@ -1303,36 +1303,36 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::graph::configuration::CapturedComponentConfiguration` — enum; [source](../../lib/src/computation/v1/graph/configuration.rs#L17).
 - `drasi_lib::computation::v1::graph::configuration::GraphConfigurationSnapshot` — struct; [source](../../lib/src/computation/v1/graph/configuration.rs#L33).
 - `drasi_lib::computation::v1::graph::consumer_progress::Validation` — struct; [source](../../lib/src/computation/v1/graph/consumer_progress.rs#L11).
-- `drasi_lib::computation::v1::graph::controller::Active` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2223).
-- `drasi_lib::computation::v1::graph::controller::Command` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L620).
-- `drasi_lib::computation::v1::graph::controller::CommandReceiver` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L891).
-- `drasi_lib::computation::v1::graph::controller::CommandSender` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L880).
-- `drasi_lib::computation::v1::graph::controller::Completion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2237).
-- `drasi_lib::computation::v1::graph::controller::ContextualCommand` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L886).
-- `drasi_lib::computation::v1::graph::controller::ControlCompletion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2741).
-- `drasi_lib::computation::v1::graph::controller::DrainCompletion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2436).
-- `drasi_lib::computation::v1::graph::controller::DrainReply` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2394).
-- `drasi_lib::computation::v1::graph::controller::Draining` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2412).
-- `drasi_lib::computation::v1::graph::controller::ExecutionTasks` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2748).
-- `drasi_lib::computation::v1::graph::controller::FeedbackDrain` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2422).
-- `drasi_lib::computation::v1::graph::controller::HandleRequest` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2442).
-- `drasi_lib::computation::v1::graph::controller::HookScopes` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2139).
+- `drasi_lib::computation::v1::graph::controller::Active` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2221).
+- `drasi_lib::computation::v1::graph::controller::Command` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L618).
+- `drasi_lib::computation::v1::graph::controller::CommandReceiver` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L889).
+- `drasi_lib::computation::v1::graph::controller::CommandSender` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L878).
+- `drasi_lib::computation::v1::graph::controller::Completion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2235).
+- `drasi_lib::computation::v1::graph::controller::ContextualCommand` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L884).
+- `drasi_lib::computation::v1::graph::controller::ControlCompletion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2739).
+- `drasi_lib::computation::v1::graph::controller::DrainCompletion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2434).
+- `drasi_lib::computation::v1::graph::controller::DrainReply` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2392).
+- `drasi_lib::computation::v1::graph::controller::Draining` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2410).
+- `drasi_lib::computation::v1::graph::controller::ExecutionTasks` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2746).
+- `drasi_lib::computation::v1::graph::controller::FeedbackDrain` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2420).
+- `drasi_lib::computation::v1::graph::controller::HandleRequest` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2440).
+- `drasi_lib::computation::v1::graph::controller::HookScopes` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2137).
 - `drasi_lib::computation::v1::graph::controller::Instance` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L77).
-- `drasi_lib::computation::v1::graph::controller::InstanceLease` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L416).
+- `drasi_lib::computation::v1::graph::controller::InstanceLease` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L414).
 - `drasi_lib::computation::v1::graph::controller::InstanceSlot` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L49).
-- `drasi_lib::computation::v1::graph::controller::MetadataChange` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L421).
-- `drasi_lib::computation::v1::graph::controller::Operation` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2186).
-- `drasi_lib::computation::v1::graph::controller::Operations` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3610).
-- `drasi_lib::computation::v1::graph::controller::PeerDriver` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3477).
-- `drasi_lib::computation::v1::graph::controller::PendingActivation` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2332).
-- `drasi_lib::computation::v1::graph::controller::PendingHandleRequest` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L7373).
-- `drasi_lib::computation::v1::graph::controller::ProvidedBinding` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2780).
-- `drasi_lib::computation::v1::graph::controller::ReconciliationReservation` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3660).
-- `drasi_lib::computation::v1::graph::controller::Retirement` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2123).
-- `drasi_lib::computation::v1::graph::controller::RetirementCompletion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3360).
-- `drasi_lib::computation::v1::graph::controller::Starting` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2320).
-- `drasi_lib::computation::v1::graph::controller::StopReply` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2364).
-- `drasi_lib::computation::v1::graph::controller::Stopping` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2356).
+- `drasi_lib::computation::v1::graph::controller::MetadataChange` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L419).
+- `drasi_lib::computation::v1::graph::controller::Operation` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2184).
+- `drasi_lib::computation::v1::graph::controller::Operations` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3604).
+- `drasi_lib::computation::v1::graph::controller::PeerDriver` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3471).
+- `drasi_lib::computation::v1::graph::controller::PendingActivation` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2330).
+- `drasi_lib::computation::v1::graph::controller::PendingHandleRequest` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L7361).
+- `drasi_lib::computation::v1::graph::controller::ProvidedBinding` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2778).
+- `drasi_lib::computation::v1::graph::controller::ReconciliationReservation` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3654).
+- `drasi_lib::computation::v1::graph::controller::Retirement` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2121).
+- `drasi_lib::computation::v1::graph::controller::RetirementCompletion` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L3354).
+- `drasi_lib::computation::v1::graph::controller::Starting` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2318).
+- `drasi_lib::computation::v1::graph::controller::StopReply` — enum; [source](../../lib/src/computation/v1/graph/controller.rs#L2362).
+- `drasi_lib::computation::v1::graph::controller::Stopping` — struct; [source](../../lib/src/computation/v1/graph/controller.rs#L2354).
 - `drasi_lib::computation::v1::graph::controller::reconcile::DesiredMutation` — enum; [source](../../lib/src/computation/v1/graph/reconcile.rs#L32).
 - `drasi_lib::computation::v1::graph::controller::reconcile::PreparationSnapshot` — struct; [source](../../lib/src/computation/v1/graph/reconcile.rs#L1752).
 - `drasi_lib::computation::v1::graph::controller::reconcile::Prepared` — struct; [source](../../lib/src/computation/v1/graph/reconcile.rs#L1741).
@@ -1367,34 +1367,34 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::graph::sink_delivery::FailureAction` — enum; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L44).
 - `drasi_lib::computation::v1::graph::sink_delivery::SinkDeliveryStatus` — struct; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L104).
 - `drasi_lib::computation::v1::graph::sink_delivery::Status` — struct; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L96).
-- `drasi_lib::computation::v1::graph::specification::ComponentCreationError` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L823).
-- `drasi_lib::computation::v1::graph::specification::ComponentFactory` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L873).
-- `drasi_lib::computation::v1::graph::specification::ComponentSpecification` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L812).
-- `drasi_lib::computation::v1::graph::specification::ComponentUpdateContext` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1130).
-- `drasi_lib::computation::v1::graph::specification::ComponentUpdateExecution` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1145).
+- `drasi_lib::computation::v1::graph::specification::ComponentCreationError` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L821).
+- `drasi_lib::computation::v1::graph::specification::ComponentFactory` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L871).
+- `drasi_lib::computation::v1::graph::specification::ComponentSpecification` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L810).
+- `drasi_lib::computation::v1::graph::specification::ComponentUpdateContext` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1128).
+- `drasi_lib::computation::v1::graph::specification::ComponentUpdateExecution` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1143).
 - `drasi_lib::computation::v1::graph::specification::ConfigurationField` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L188).
-- `drasi_lib::computation::v1::graph::specification::ConfigurationResolver` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L1007).
-- `drasi_lib::computation::v1::graph::specification::ConfigurationResolverResource` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1022).
+- `drasi_lib::computation::v1::graph::specification::ConfigurationResolver` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L1005).
+- `drasi_lib::computation::v1::graph::specification::ConfigurationResolverResource` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1020).
 - `drasi_lib::computation::v1::graph::specification::ConfigurationSchema` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L206).
 - `drasi_lib::computation::v1::graph::specification::ConfigurationType` — enum; [source](../../lib/src/computation/v1/graph/specification.rs#L146).
 - `drasi_lib::computation::v1::graph::specification::ConfigurationValue` — enum; [source](../../lib/src/computation/v1/graph/specification.rs#L35).
-- `drasi_lib::computation::v1::graph::specification::ConstructedComponent` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L847).
-- `drasi_lib::computation::v1::graph::specification::ConstructionBindings` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1154).
-- `drasi_lib::computation::v1::graph::specification::ConstructionContext` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1111).
-- `drasi_lib::computation::v1::graph::specification::FactoryDescriptor` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L803).
-- `drasi_lib::computation::v1::graph::specification::ResourceCleanup` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L537).
-- `drasi_lib::computation::v1::graph::specification::ResourceConstructor` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L542).
-- `drasi_lib::computation::v1::graph::specification::ResourceHandle` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L563).
-- `drasi_lib::computation::v1::graph::specification::ResourceIdentity` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L575).
-- `drasi_lib::computation::v1::graph::specification::ResourceOwnership` — enum; [source](../../lib/src/computation/v1/graph/specification.rs#L522).
-- `drasi_lib::computation::v1::graph::specification::ResourceRequirement` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L784).
-- `drasi_lib::computation::v1::graph::specification::ResourceRole` — enum; [source](../../lib/src/computation/v1/graph/specification.rs#L503).
-- `drasi_lib::computation::v1::graph::specification::ResourceScopeIdentity` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L595).
-- `drasi_lib::computation::v1::graph::specification::ResourceSpecification` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L528).
-- `drasi_lib::computation::v1::graph::specification::SharedResourceIdentity` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L615).
-- `drasi_lib::computation::v1::graph::specification::WeakResourceHandle` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L634).
-- `drasi_lib::computation::v1::graph::specification::WeakResourceIdentity` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L581).
-- `drasi_lib::computation::v1::graph::specification::WeakSharedResourceIdentity` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L585).
+- `drasi_lib::computation::v1::graph::specification::ConstructedComponent` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L845).
+- `drasi_lib::computation::v1::graph::specification::ConstructionBindings` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1152).
+- `drasi_lib::computation::v1::graph::specification::ConstructionContext` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L1109).
+- `drasi_lib::computation::v1::graph::specification::FactoryDescriptor` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L801).
+- `drasi_lib::computation::v1::graph::specification::ResourceCleanup` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L535).
+- `drasi_lib::computation::v1::graph::specification::ResourceConstructor` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L540).
+- `drasi_lib::computation::v1::graph::specification::ResourceHandle` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L561).
+- `drasi_lib::computation::v1::graph::specification::ResourceIdentity` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L573).
+- `drasi_lib::computation::v1::graph::specification::ResourceOwnership` — enum; [source](../../lib/src/computation/v1/graph/specification.rs#L520).
+- `drasi_lib::computation::v1::graph::specification::ResourceRequirement` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L782).
+- `drasi_lib::computation::v1::graph::specification::ResourceRole` — enum; [source](../../lib/src/computation/v1/graph/specification.rs#L501).
+- `drasi_lib::computation::v1::graph::specification::ResourceScopeIdentity` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L593).
+- `drasi_lib::computation::v1::graph::specification::ResourceSpecification` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L526).
+- `drasi_lib::computation::v1::graph::specification::SharedResourceIdentity` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L613).
+- `drasi_lib::computation::v1::graph::specification::WeakResourceHandle` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L632).
+- `drasi_lib::computation::v1::graph::specification::WeakResourceIdentity` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L579).
+- `drasi_lib::computation::v1::graph::specification::WeakSharedResourceIdentity` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L583).
 - `drasi_lib::computation::v1::graph::state_lane::ConnectionControl` — struct; [source](../../lib/src/computation/v1/graph/state_lane.rs#L260).
 - `drasi_lib::computation::v1::graph::state_lane::StateLane` — struct; [source](../../lib/src/computation/v1/graph/state_lane.rs#L18).
 - `drasi_lib::computation::v1::graph::topology::BindingToken` — struct; [source](../../lib/src/computation/v1/graph/topology.rs#L27).
@@ -1754,8 +1754,8 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::transaction_transformer::TransactionalTransformerFactory` — trait; [source](../../lib/src/computation/v1/transaction_transformer.rs#L68).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionalTransformerRegistry` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L80).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionalTransformerRegistryResource` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L143).
-- `drasi_lib::config::input::<local@147>::Input` — enum; [source](../../lib/src/config/input.rs#L147).
-- `drasi_lib::config::input::ExpandedInput` — struct; [source](../../lib/src/config/input.rs#L98).
+- `drasi_lib::config::input::<local@145>::Input` — enum; [source](../../lib/src/config/input.rs#L145).
+- `drasi_lib::config::input::ExpandedInput` — struct; [source](../../lib/src/config/input.rs#L96).
 - `drasi_lib::config::input::QueryInputConfig` — struct; [source](../../lib/src/config/input.rs#L9).
 - `drasi_lib::config::runtime::ComponentListEntry` — struct; [source](../../lib/src/config/runtime.rs#L24).
 - `drasi_lib::config::runtime::QueryRuntime` — struct; [source](../../lib/src/config/runtime.rs#L85).
@@ -1892,13 +1892,13 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::observability::operations::ObservedOperation` — enum; [source](../../lib/src/observability/operations.rs#L20).
 - `drasi_lib::observability::operations::OperationFields` — struct; [source](../../lib/src/observability/operations.rs#L220).
 - `drasi_lib::observability::operations::OperationMetrics` — struct; [source](../../lib/src/observability/operations.rs#L237).
-- `drasi_lib::observability::operations::OperationObservation` — struct; [source](../../lib/src/observability/operations.rs#L1066).
+- `drasi_lib::observability::operations::OperationObservation` — struct; [source](../../lib/src/observability/operations.rs#L1065).
 - `drasi_lib::observability::operations::QueryProcessingPhase` — enum; [source](../../lib/src/observability/operations.rs#L51).
 - `drasi_lib::observability::plugin_telemetry::RuntimePluginTelemetry` — struct; [source](../../lib/src/observability/plugin_telemetry.rs#L79).
 - `drasi_lib::observability::queues::QueueBinding` — struct; [source](../../lib/src/observability/queues.rs#L34).
 - `drasi_lib::observability::queues::QueueObservations` — struct; [source](../../lib/src/observability/queues.rs#L8).
 - `drasi_lib::observability::queues::State` — struct; [source](../../lib/src/observability/queues.rs#L15).
-- `drasi_lib::observability::telemetry::ComponentNames` — struct; [source](../../lib/src/observability/telemetry.rs#L174).
+- `drasi_lib::observability::telemetry::ComponentNames` — struct; [source](../../lib/src/observability/telemetry.rs#L170).
 - `drasi_lib::observability::telemetry::GraphTelemetry` — struct; [source](../../lib/src/observability/telemetry.rs#L155).
 - `drasi_lib::observability::telemetry::RuntimeObservability` — struct; [source](../../lib/src/observability/telemetry.rs#L23).
 - `drasi_lib::observability::telemetry::TelemetryOptions` — struct; [source](../../lib/src/observability/telemetry.rs#L29).
@@ -1950,7 +1950,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_query_common::query_state::QueryOutputHead` — struct; [source](../../components/query-common/src/query_state.rs#L441).
 - `drasi_query_common::query_state::QueryOutputOwner` — struct; [source](../../components/query-common/src/query_state.rs#L277).
 - `drasi_query_common::query_state::QueryOutputState` — struct; [source](../../components/query-common/src/query_state.rs#L33).
-- `drasi_query_common::query_state::QueryPublicationGuard` — struct; [source](../../components/query-common/src/query_state.rs#L579).
+- `drasi_query_common::query_state::QueryPublicationGuard` — struct; [source](../../components/query-common/src/query_state.rs#L577).
 - `drasi_query_common::query_state::QueryResults` — struct; [source](../../components/query-common/src/query_state.rs#L264).
 
 ## Namespace LOC inventory
@@ -1959,78 +1959,78 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 
 | Namespace | Code lines | Named types |
 |---|---:|---:|
-| `drasi_computation_contracts` | 104 | 0 |
-| `drasi_computation_contracts::admission_messages` | 79 | 5 |
-| `drasi_computation_contracts::binary_codec` | 626 | 15 |
-| `drasi_computation_contracts::bootstrap` | 84 | 6 |
-| `drasi_computation_contracts::bootstrap_session` | 474 | 9 |
-| `drasi_computation_contracts::codec` | 477 | 13 |
-| `drasi_computation_contracts::component_data` | 133 | 6 |
-| `drasi_computation_contracts::component_reference` | 37 | 1 |
-| `drasi_computation_contracts::component_state` | 75 | 3 |
-| `drasi_computation_contracts::component_update` | 21 | 3 |
-| `drasi_computation_contracts::configuration_constraint` | 277 | 2 |
-| `drasi_computation_contracts::consumer_progress` | 85 | 4 |
-| `drasi_computation_contracts::data` | 491 | 20 |
-| `drasi_computation_contracts::delivery` | 436 | 9 |
-| `drasi_computation_contracts::delivery_failure` | 92 | 3 |
-| `drasi_computation_contracts::description` | 684 | 25 |
-| `drasi_computation_contracts::element_image` | 175 | 2 |
-| `drasi_computation_contracts::element_patch` | 159 | 3 |
-| `drasi_computation_contracts::envelope` | 370 | 10 |
-| `drasi_computation_contracts::error` | 140 | 3 |
-| `drasi_computation_contracts::exchange` | 220 | 7 |
-| `drasi_computation_contracts::graph_codec` | 686 | 7 |
-| `drasi_computation_contracts::graph_codec::result_change` | 115 | 1 |
-| `drasi_computation_contracts::graph_codec::result_node` | 203 | 4 |
-| `drasi_computation_contracts::graph_view` | 677 | 12 |
-| `drasi_computation_contracts::identity` | 89 | 4 |
-| `drasi_computation_contracts::input_position` | 36 | 2 |
-| `drasi_computation_contracts::internal` | 2 | 0 |
-| `drasi_computation_contracts::internal::change` | 81 | 3 |
-| `drasi_computation_contracts::internal::change::computation_bridge` | 27 | 0 |
-| `drasi_computation_contracts::internal::typed_change` | 627 | 22 |
-| `drasi_computation_contracts::internal::typed_change::adapters` | 677 | 2 |
-| `drasi_computation_contracts::internal::typed_change::canonical` | 623 | 3 |
-| `drasi_computation_contracts::lifecycle` | 279 | 11 |
-| `drasi_computation_contracts::output_follow` | 308 | 10 |
-| `drasi_computation_contracts::output_identity` | 254 | 3 |
-| `drasi_computation_contracts::output_read` | 572 | 16 |
-| `drasi_computation_contracts::pause` | 209 | 4 |
-| `drasi_computation_contracts::port_formats` | 210 | 4 |
-| `drasi_computation_contracts::ports` | 352 | 9 |
-| `drasi_computation_contracts::primary_ports` | 81 | 1 |
-| `drasi_computation_contracts::producer_identity` | 225 | 2 |
-| `drasi_computation_contracts::progress` | 100 | 5 |
-| `drasi_computation_contracts::query_codec` | 853 | 11 |
-| `drasi_computation_contracts::query_configuration` | 143 | 5 |
-| `drasi_computation_contracts::query_identity` | 182 | 3 |
-| `drasi_computation_contracts::query_joins` | 52 | 2 |
-| `drasi_computation_contracts::query_read` | 126 | 4 |
-| `drasi_computation_contracts::query_recovery` | 100 | 8 |
-| `drasi_computation_contracts::reconnect` | 76 | 2 |
-| `drasi_computation_contracts::scheduling` | 181 | 9 |
-| `drasi_computation_contracts::snapshot` | 8 | 1 |
-| `drasi_computation_contracts::snapshot_consumer` | 6 | 1 |
-| `drasi_computation_contracts::source_failure` | 33 | 1 |
-| `drasi_computation_contracts::source_schema` | 6 | 1 |
-| `drasi_computation_contracts::source_transaction` | 719 | 16 |
-| `drasi_computation_contracts::source_transaction::hex` | 30 | 0 |
-| `drasi_computation_contracts::telemetry` | 441 | 11 |
-| `drasi_computation_contracts::telemetry::catalogue` | 190 | 5 |
-| `drasi_computation_contracts::telemetry::execution` | 265 | 4 |
-| `drasi_computation_contracts::telemetry::execution_scope` | 266 | 6 |
-| `drasi_computation_contracts::telemetry::facade` | 154 | 4 |
-| `drasi_computation_contracts::telemetry::handled_branch` | 485 | 15 |
-| `drasi_computation_contracts::telemetry::lifetime` | 207 | 8 |
-| `drasi_computation_contracts::telemetry::otel` | 167 | 3 |
-| `drasi_computation_contracts::telemetry::otel_completed` | 243 | 2 |
-| `drasi_computation_contracts::telemetry::plugin` | 149 | 4 |
-| `drasi_computation_contracts::telemetry::query` | 108 | 7 |
-| `drasi_computation_contracts::telemetry::records` | 526 | 21 |
-| `drasi_computation_contracts::telemetry::registration` | 334 | 7 |
-| `drasi_computation_contracts::telemetry::scoped_metrics` | 390 | 12 |
-| `drasi_computation_contracts::workers` | 288 | 6 |
+| `drasi_contracts` | 104 | 0 |
+| `drasi_contracts::admission_messages` | 79 | 5 |
+| `drasi_contracts::binary_codec` | 626 | 15 |
+| `drasi_contracts::bootstrap` | 84 | 6 |
+| `drasi_contracts::bootstrap_session` | 474 | 9 |
+| `drasi_contracts::codec` | 477 | 13 |
+| `drasi_contracts::component_data` | 133 | 6 |
+| `drasi_contracts::component_reference` | 37 | 1 |
+| `drasi_contracts::component_state` | 75 | 3 |
+| `drasi_contracts::component_update` | 21 | 3 |
+| `drasi_contracts::configuration_constraint` | 277 | 2 |
+| `drasi_contracts::consumer_progress` | 85 | 4 |
+| `drasi_contracts::data` | 491 | 20 |
+| `drasi_contracts::delivery` | 436 | 9 |
+| `drasi_contracts::delivery_failure` | 92 | 3 |
+| `drasi_contracts::description` | 684 | 25 |
+| `drasi_contracts::element_image` | 175 | 2 |
+| `drasi_contracts::element_patch` | 159 | 3 |
+| `drasi_contracts::envelope` | 370 | 10 |
+| `drasi_contracts::error` | 140 | 3 |
+| `drasi_contracts::exchange` | 220 | 7 |
+| `drasi_contracts::graph_codec` | 686 | 7 |
+| `drasi_contracts::graph_codec::result_change` | 115 | 1 |
+| `drasi_contracts::graph_codec::result_node` | 203 | 4 |
+| `drasi_contracts::graph_view` | 677 | 12 |
+| `drasi_contracts::identity` | 89 | 4 |
+| `drasi_contracts::input_position` | 36 | 2 |
+| `drasi_contracts::internal` | 2 | 0 |
+| `drasi_contracts::internal::change` | 81 | 3 |
+| `drasi_contracts::internal::change::computation_bridge` | 27 | 0 |
+| `drasi_contracts::internal::typed_change` | 627 | 22 |
+| `drasi_contracts::internal::typed_change::adapters` | 677 | 2 |
+| `drasi_contracts::internal::typed_change::canonical` | 623 | 3 |
+| `drasi_contracts::lifecycle` | 279 | 11 |
+| `drasi_contracts::output_follow` | 308 | 10 |
+| `drasi_contracts::output_identity` | 254 | 3 |
+| `drasi_contracts::output_read` | 572 | 16 |
+| `drasi_contracts::pause` | 209 | 4 |
+| `drasi_contracts::port_formats` | 210 | 4 |
+| `drasi_contracts::ports` | 352 | 9 |
+| `drasi_contracts::primary_ports` | 81 | 1 |
+| `drasi_contracts::producer_identity` | 225 | 2 |
+| `drasi_contracts::progress` | 100 | 5 |
+| `drasi_contracts::query_codec` | 853 | 11 |
+| `drasi_contracts::query_configuration` | 143 | 5 |
+| `drasi_contracts::query_identity` | 182 | 3 |
+| `drasi_contracts::query_joins` | 52 | 2 |
+| `drasi_contracts::query_read` | 126 | 4 |
+| `drasi_contracts::query_recovery` | 100 | 8 |
+| `drasi_contracts::reconnect` | 76 | 2 |
+| `drasi_contracts::scheduling` | 181 | 9 |
+| `drasi_contracts::snapshot` | 8 | 1 |
+| `drasi_contracts::snapshot_consumer` | 6 | 1 |
+| `drasi_contracts::source_failure` | 33 | 1 |
+| `drasi_contracts::source_schema` | 6 | 1 |
+| `drasi_contracts::source_transaction` | 719 | 16 |
+| `drasi_contracts::source_transaction::hex` | 30 | 0 |
+| `drasi_contracts::telemetry` | 441 | 11 |
+| `drasi_contracts::telemetry::catalogue` | 190 | 5 |
+| `drasi_contracts::telemetry::execution` | 265 | 4 |
+| `drasi_contracts::telemetry::execution_scope` | 266 | 6 |
+| `drasi_contracts::telemetry::facade` | 154 | 4 |
+| `drasi_contracts::telemetry::handled_branch` | 485 | 15 |
+| `drasi_contracts::telemetry::lifetime` | 207 | 8 |
+| `drasi_contracts::telemetry::otel` | 167 | 3 |
+| `drasi_contracts::telemetry::otel_completed` | 243 | 2 |
+| `drasi_contracts::telemetry::plugin` | 149 | 4 |
+| `drasi_contracts::telemetry::query` | 108 | 7 |
+| `drasi_contracts::telemetry::records` | 526 | 21 |
+| `drasi_contracts::telemetry::registration` | 334 | 7 |
+| `drasi_contracts::telemetry::scoped_metrics` | 390 | 12 |
+| `drasi_contracts::workers` | 288 | 6 |
 | `drasi_core` | 11 | 0 |
 | `drasi_core::computation` | 61 | 3 |
 | `drasi_core::computation::group_outbox` | 90 | 1 |
@@ -2235,7 +2235,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::consumer_recovery` | 1371 | 15 |
 | `drasi_lib::computation::v1::control` | 749 | 13 |
 | `drasi_lib::computation::v1::data` | 1 | 0 |
-| `drasi_lib::computation::v1::delivery` | 594 | 11 |
+| `drasi_lib::computation::v1::delivery` | 591 | 11 |
 | `drasi_lib::computation::v1::delivery::retirement` | 116 | 4 |
 | `drasi_lib::computation::v1::entities` | 516 | 14 |
 | `drasi_lib::computation::v1::envelope` | 1 | 0 |
@@ -2246,7 +2246,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::graph::addition` | 1141 | 4 |
 | `drasi_lib::computation::v1::graph::configuration` | 99 | 2 |
 | `drasi_lib::computation::v1::graph::consumer_progress` | 238 | 1 |
-| `drasi_lib::computation::v1::graph::controller` | 8569 | 30 |
+| `drasi_lib::computation::v1::graph::controller` | 8557 | 30 |
 | `drasi_lib::computation::v1::graph::controller::reconcile` | 4381 | 5 |
 | `drasi_lib::computation::v1::graph::execution` | 374 | 6 |
 | `drasi_lib::computation::v1::graph::identity` | 232 | 1 |
@@ -2258,7 +2258,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::graph::retirement` | 173 | 2 |
 | `drasi_lib::computation::v1::graph::sink_batching` | 677 | 4 |
 | `drasi_lib::computation::v1::graph::sink_delivery` | 196 | 3 |
-| `drasi_lib::computation::v1::graph::specification` | 1224 | 28 |
+| `drasi_lib::computation::v1::graph::specification` | 1222 | 28 |
 | `drasi_lib::computation::v1::graph::state_lane` | 267 | 2 |
 | `drasi_lib::computation::v1::graph::topology` | 906 | 8 |
 | `drasi_lib::computation::v1::graph_bootstrap` | 1996 | 21 |
@@ -2279,10 +2279,10 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::pipe` | 242 | 13 |
 | `drasi_lib::computation::v1::pipe::batching` | 80 | 1 |
 | `drasi_lib::computation::v1::pipe_metrics` | 54 | 2 |
-| `drasi_lib::computation::v1::pipeline` | 866 | 3 |
+| `drasi_lib::computation::v1::pipeline` | 860 | 3 |
 | `drasi_lib::computation::v1::ports` | 1 | 0 |
-| `drasi_lib::computation::v1::producer_progress` | 511 | 4 |
-| `drasi_lib::computation::v1::qos_pipe` | 2077 | 22 |
+| `drasi_lib::computation::v1::producer_progress` | 513 | 4 |
+| `drasi_lib::computation::v1::qos_pipe` | 2075 | 22 |
 | `drasi_lib::computation::v1::qos_pipe::admission` | 553 | 5 |
 | `drasi_lib::computation::v1::qos_pipe::ingress` | 860 | 9 |
 | `drasi_lib::computation::v1::qos_pipe::recovery` | 92 | 1 |
@@ -2290,13 +2290,13 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::qos_pipe::retirement` | 60 | 1 |
 | `drasi_lib::computation::v1::qos_pipe::shared` | 653 | 7 |
 | `drasi_lib::computation::v1::qos_pipe::state` | 71 | 0 |
-| `drasi_lib::computation::v1::query` | 585 | 2 |
-| `drasi_lib::computation::v1::query_api` | 730 | 3 |
+| `drasi_lib::computation::v1::query` | 590 | 2 |
+| `drasi_lib::computation::v1::query_api` | 728 | 3 |
 | `drasi_lib::computation::v1::query_bootstrap` | 101 | 3 |
 | `drasi_lib::computation::v1::query_catalog` | 722 | 16 |
 | `drasi_lib::computation::v1::query_codec` | 1 | 0 |
 | `drasi_lib::computation::v1::query_configuration` | 111 | 2 |
-| `drasi_lib::computation::v1::query_construction` | 185 | 4 |
+| `drasi_lib::computation::v1::query_construction` | 183 | 4 |
 | `drasi_lib::computation::v1::query_identity` | 1 | 0 |
 | `drasi_lib::computation::v1::query_scheduling` | 429 | 6 |
 | `drasi_lib::computation::v1::ranked_pipe` | 438 | 10 |
@@ -2316,7 +2316,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::transaction_state` | 304 | 2 |
 | `drasi_lib::computation::v1::transaction_transformer` | 1026 | 15 |
 | `drasi_lib::config` | 13 | 0 |
-| `drasi_lib::config::input` | 141 | 3 |
+| `drasi_lib::config::input` | 139 | 3 |
 | `drasi_lib::config::runtime` | 150 | 5 |
 | `drasi_lib::config::schema` | 417 | 7 |
 | `drasi_lib::config::snapshot` | 47 | 5 |
@@ -2356,10 +2356,10 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::observability::logging` | 11 | 0 |
 | `drasi_lib::observability::native_query` | 409 | 9 |
 | `drasi_lib::observability::native_spans` | 381 | 10 |
-| `drasi_lib::observability::operations` | 1195 | 8 |
-| `drasi_lib::observability::plugin_telemetry` | 293 | 1 |
+| `drasi_lib::observability::operations` | 1194 | 8 |
+| `drasi_lib::observability::plugin_telemetry` | 291 | 1 |
 | `drasi_lib::observability::queues` | 168 | 3 |
-| `drasi_lib::observability::telemetry` | 455 | 4 |
+| `drasi_lib::observability::telemetry` | 451 | 4 |
 | `drasi_lib::observability::tracing_layer` | 249 | 6 |
 | `drasi_lib::observability::worker` | 248 | 5 |
 | `drasi_lib::profiling` | 1 | 0 |
@@ -2379,7 +2379,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_query_common::execution` | 190 | 2 |
 | `drasi_query_common::publication` | 59 | 2 |
 | `drasi_query_common::query_output` | 189 | 2 |
-| `drasi_query_common::query_state` | 529 | 5 |
+| `drasi_query_common::query_state` | 527 | 5 |
 | `drasi_query_common::recovery` | 165 | 0 |
 | `drasi_query_common::scheduling` | 1 | 0 |
 
@@ -2387,13 +2387,13 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 
 **22 explicit diagnostics.** These are also searchable in the companion and retained in the JSON. An unresolved or erased target is never silently matched by its short name. The field declaration remains available even when no concrete matrix edge can be inferred.
 
-- `drasi_computation_contracts::internal::change::ProcessingContextNode field contribution: generic/associated target T is not a concrete runtime type`
-- `drasi_computation_contracts::telemetry::execution_scope::ScopedExecution field future: generic/associated target F is not a concrete runtime type`
-- `drasi_computation_contracts::telemetry::otel::TelemetrySampler field 0: generic/associated target S is not a concrete runtime type`
-- `drasi_computation_contracts::telemetry::otel_completed::OpenTelemetrySpanProcessor field sampler: generic/associated target S is not a concrete runtime type`
-- `drasi_computation_contracts::telemetry::otel_completed::Shared field processor: generic/associated target P is not a concrete runtime type`
-- `drasi_computation_contracts::workers::Observed field future: generic/associated target F is not a concrete runtime type`
-- `drasi_computation_contracts::workers::WorkerCompletion field 0: generic/associated target T is not a concrete runtime type`
+- `drasi_contracts::internal::change::ProcessingContextNode field contribution: generic/associated target T is not a concrete runtime type`
+- `drasi_contracts::telemetry::execution_scope::ScopedExecution field future: generic/associated target F is not a concrete runtime type`
+- `drasi_contracts::telemetry::otel::TelemetrySampler field 0: generic/associated target S is not a concrete runtime type`
+- `drasi_contracts::telemetry::otel_completed::OpenTelemetrySpanProcessor field sampler: generic/associated target S is not a concrete runtime type`
+- `drasi_contracts::telemetry::otel_completed::Shared field processor: generic/associated target P is not a concrete runtime type`
+- `drasi_contracts::workers::Observed field future: generic/associated target F is not a concrete runtime type`
+- `drasi_contracts::workers::WorkerCompletion field 0: generic/associated target T is not a concrete runtime type`
 - `drasi_core::computation::indexes::ComputationResource field resource: generic/associated target T is not a concrete runtime type`
 - `drasi_core::computation::scoped_index::ScopedIndex field inner: generic/associated target T is not a concrete runtime type`
 - `drasi_core::hashing::spooky::SpookyHasher field m_data: symbolic array extent SC_BUF_SIZE`
