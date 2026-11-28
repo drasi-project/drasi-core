@@ -1166,9 +1166,10 @@ async fn native_transactions_replay_only_after_actual_query_commit_and_fail_on_p
             .await
             .expect_err("purged replay anchor");
         assert!(
-            error
-                .downcast_ref::<drasi_lib::sources::SourceError>()
-                .is_some(),
+            matches!(
+                error.downcast_ref::<drasi_mysql_common::native::source::SourceError>(),
+                Some(drasi_mysql_common::native::source::SourceError::PositionUnavailable { .. })
+            ),
             "{error:#}"
         );
         second.stop(&lifecycle_ctx::stop()).await?;

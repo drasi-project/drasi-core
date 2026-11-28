@@ -22,7 +22,7 @@ use drasi_index_rocksdb::{
 };
 use drasi_lib::{
     computation::v1::*,
-    context::workers::{join_owned_worker, spawn_owned_worker, WorkerCompletion},
+    workers::{join_owned_worker, spawn_owned_worker, WorkerCompletion},
 };
 use std::{
     collections::BTreeMap,

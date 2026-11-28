@@ -8,7 +8,7 @@ use drasi_lib::computation::v1::*;
 use drasi_mysql_common::native::{
     description,
     progress::ConsumerBinding,
-    source::{Activation, MySqlSource as Source, SourceError as NativeSourceError},
+    source::{Activation, MySqlSource as Source},
     MySqlConfig, MySqlOutput, MySqlProgress,
 };
 use std::sync::Arc;
@@ -203,24 +203,6 @@ impl MySqlSource {
     }
 }
 
-fn source_error(error: anyhow::Error) -> anyhow::Error {
-    if let Some(NativeSourceError::PositionUnavailable {
-        source_id,
-        requested,
-        earliest_available,
-    }) = error.downcast_ref::<NativeSourceError>()
-    {
-        let boundary = drasi_lib::sources::SourceError::PositionUnavailable {
-            source_id: source_id.clone(),
-            requested: requested.clone(),
-            earliest_available: earliest_available.clone(),
-        };
-        error.context(boundary)
-    } else {
-        error
-    }
-}
-
 #[async_trait]
 impl ComputationComponent for MySqlSource {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
@@ -265,14 +247,12 @@ impl ComputationComponent for MySqlSource {
                 credentials: None,
             })
             .await
-            .map_err(source_error)
     }
     /// `Drain` closes replication gracefully; `Abort` cancels the worker.
     async fn stop(&mut self, context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
         self.inner
             .stop_with(context.mode(), context.scope().deadline())
             .await
-            .map_err(source_error)
     }
     /// The engine validates its configuration at construction and opens no
     /// connection before start.
@@ -314,6 +294,6 @@ impl EnvelopeSource for MySqlSource {
             .and_then(SourceProgressReader::local_owner)
     }
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
-        self.inner.next().await.map_err(source_error)
+        self.inner.next().await
     }
 }

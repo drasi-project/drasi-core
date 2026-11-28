@@ -295,11 +295,16 @@ async fn receive(receiver: &mut tokio::sync::mpsc::Receiver<InputEnvelope>) -> R
     let output = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
         .await?
         .context("closed row receiver")?;
-    let result = QueryChangeCodec::to_legacy_result(&output.envelope)?;
-    let result = result.results.first().context("missing row result")?;
-    Ok(match result {
-        drasi_lib::channels::ResultDiff::Add { data, .. } => data.clone(),
-        drasi_lib::channels::ResultDiff::Update { after, .. } => after.clone(),
+    let operation = output
+        .envelope
+        .changes()
+        .operations()
+        .first()
+        .context("missing row result")?;
+    Ok(match operation {
+        ChangeOperation::Added { after, .. } | ChangeOperation::Updated { after, .. } => {
+            QueryChangeCodec::row_values_to_json(&QueryChangeCodec::decode_row(after)?.values)
+        }
         other => anyhow::bail!("unexpected row result {other:?}"),
     })
 }

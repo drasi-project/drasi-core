@@ -95,8 +95,15 @@ impl Group {
 
     fn ids(&self, member: usize) -> Result<Vec<i64>> {
         let snapshot = self.queries[member].results().snapshot()?;
-        let mut ids = QueryChangeCodec::legacy_snapshot_rows(&snapshot.projector, snapshot.rows)?
-            .map(|(_, row)| row["id"].as_i64().context("id"))
+        let mut ids = snapshot
+            .rows
+            .values()
+            .map(|record| {
+                let row = QueryChangeCodec::decode_row_in(&snapshot.projector, record)?;
+                QueryChangeCodec::row_values_to_json(&row.values)["id"]
+                    .as_i64()
+                    .context("id")
+            })
             .collect::<Result<Vec<_>>>()?;
         ids.sort_unstable();
         Ok(ids)
