@@ -1357,7 +1357,7 @@ readiness:
 
 <!-- illustration: query-snapshot -->
 ```rust
-let snapshot = results.snapshot().await?;
+let snapshot = results.snapshot()?;
 let sequence = snapshot.as_of_sequence;
 for record in snapshot.rows.values() {
     let row = QueryChangeCodec::decode_row(record)?;
@@ -2141,6 +2141,7 @@ the registry to `new_configured`. For example, an input entry is:
 ```rust
 drasi_lib::config::QueryInputConfig {
     component: drasi_lib::config::ComponentReference::Name(ComponentName::try_new("inventory")?),
+    enable_bootstrap: None,
     port: None,
     nodes: vec!["Product".into()],
     relations: vec![],
@@ -3999,24 +4000,29 @@ stronger requirement.
 
 #### Use other storage services for their intended purpose
 
-`StateStoreProvider` stores bytes under partition/key identities. It is useful
-for application preferences and explicitly designed progress stores. Its batch
-helpers are not a general multi-key transaction: some writes can succeed
-before a later one fails. Use idempotent retry or a real transaction owner when
-all-or-nothing state matters.
+A component's own durable key/value state uses the component state service
+([`ComponentState`](../../src/computation/v1/component_state.rs); plugins reach
+it as `HostServices.component_state`). It is scoped to one component, stored in
+an index provider, and bounded (256-byte keys, 1 MiB values, 1,024 entries,
+16 MiB, 1,024 mutations per commit). Each commit is atomic, and a source's state
+can commit together with the input it admits. Erasing disposal deletes it. Use
+it for small private state such as projection or cursor data, not as a general
+multi-component store.
 
-`WalProvider` stores input history under a `StorageScope` and source
-`ComponentId`. This UUID is not the element's string dataset namespace.
-Register the source before
-appending, honor its capacity policy, and preserve the meaning of its allocated
-sequence. The redb provider's `head_sequence()` reads the committed storage
-counter, not an allocated-but-uncommitted sequence. It can remain positive after
-old events have been pruned; that does not mean those events are still replayable.
-Missing requested history fails explicitly, including a fully pruned log.
-`WalSourceResource` and `WalReplaySource` can expose a WAL and processing
-progress owner as a native replay source.
+Durable input history belongs to source admission: a persistent `QosChannel`
+with admission recovery, bound to the source's `admission` dependency (see
+[Alternative: durable source admission](#alternative-durable-source-admission) below, and the host-sdk
+`SourceDurability` shortcut for managed definitions). Its positions are journal
+positions, not element namespaces. Retention is `Backpressure` or
+`PruneOldest`; pruned history fails explicitly for a lagging subscriber unless
+its pipe skips gaps with a notification.
 
-A WAL, query outbox, consumer progress store, and configuration store are not
+A consumer's handled position is kept by a `ConsumerProgressStore`.
+`IndexConsumerProgress` stores it in an index provider, committing each
+checkpoint and producer sequence in one provider transaction, so its
+durability is the provider's.
+
+An admission journal, query outbox, consumer progress store, and configuration store are not
 interchangeable. Each proves completion only at its own boundary.
 
 **Summary.** Persistence starts with a complete transaction owner and stable
@@ -4198,7 +4204,7 @@ snapshot.
 |---|---|---|
 | Each input's `snapshot` output | `source.snapshot -> query.bootstrap` or `upstream.snapshot -> query.bootstrap` | Sources with providers, and query chains |
 | One local provider | `provider.snapshot -> query.bootstrap` as the query's only bootstrap edge | A snapshot for an input that cannot relay one |
-| An attached provider object | `with_bootstrap(provider)` | Inputs without bootstrap edges, such as Stockroom's SQLite source |
+| An attached provider object | `QueryBootstrapResource` under the query's `bootstrap` dependency | Inputs without bootstrap edges |
 
 **Bootstrap from an upstream query.** Every query serves its committed results on
 its `snapshot` output. Connect `upstream.snapshot -> downstream.bootstrap` beside
@@ -4232,21 +4238,36 @@ provider has limits that a relaying source does not:
 - The query receives only the provider's own watermarks, so a snapshot without
   them gives no cut.
 
-**Attach a provider object.** A directly constructed query also accepts a
-provider without any graph edge:
+**Attach a provider object.** A query from the query plugin also accepts a
+provider without any graph edge, as a `QueryBootstrapResource` bound to its
+`bootstrap` dependency:
 
 <!-- illustration: bootstrap-binding -->
 ```rust
-let query = query.with_bootstrap(bootstrap_provider);
+let resource = ResourceId::try_new("low-stock-bootstrap")?;
+let query = query.with_dependency("bootstrap", resource.clone());
+let batch = batch
+    .declare_resource(ResourceSpecification {
+        id: resource.clone(),
+        role: ResourceRole::Bootstrap,
+        ownership: ResourceOwnership::Borrowed,
+        binding: "low-stock-bootstrap".into(),
+    })?
+    .provide_resource(
+        resource,
+        ResourceHandle::new(
+            ResourceRole::Bootstrap,
+            Arc::new(QueryBootstrapResource(bootstrap_provider)),
+        ),
+    )?;
 ```
 
-`bootstrap_provider` is an `Arc<dyn ComputationBootstrapProvider>`; bind it
-before the query starts. The query uses it for inputs that have no bootstrap
-edge. When the query also has bound bootstrap edges, it combines the two as
-children of one `CompositeBootstrapProvider`, described in
+`bootstrap_provider` is an `Arc<dyn ComputationBootstrapProvider>`, such as
+DrasiLib's built-in `ApplicationBootstrapProvider`; bind it before the query
+starts. The query then bootstraps from it instead of asking its connected
+inputs for snapshots. To combine several provider objects, attach one
+`CompositeBootstrapProvider`, described in
 [Combine initial data from multiple inputs](#combine-initial-data-from-multiple-inputs).
-The registered query factory accepts the same provider as a
-`QueryBootstrapResource` under its `bootstrap` dependency.
 
 #### Follow Stockroom's SQLite source
 
@@ -4269,7 +4290,8 @@ let progress_id = ResourceId::try_new("inventory-progress")?;
 let query = query.with_dependency("source_progress", progress_id.clone());
 source.dependencies =
     BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
-let batch = ComponentBatch::builder()
+let batch = query
+    .add(ComponentBatch::builder(), "low-stock")?
     .declare_resource(ResourceSpecification {
         id: progress_id.clone(),
         role: ResourceRole::Checkpoint,
@@ -4286,7 +4308,6 @@ let batch = ComponentBatch::builder()
     )?
     .component(ComponentName::try_new("inventory-snapshot")?, bootstrap, bootstrap_factory)
     .component(ComponentName::try_new("inventory")?, source, source_factory)
-    .transformer(ComponentName::try_new("low-stock")?, Box::new(query))
     .connect(
         EdgeDefinition::new(
             endpoint(component_id(760), "snapshot")?,
@@ -4555,10 +4576,9 @@ wires one provider node per source with bootstrap edges from every input
 source; the [Host profile](#declare-shared-progress-and-composed-bootstrap-resources)
 in Chapter 16 shows the same edges.
 
-A directly constructed query can combine provider objects instead: build a
+A query can combine provider objects instead: build a
 `CompositeBootstrapProvider::new(instance, graph, query, providers)` and attach
-it with `with_bootstrap`. The query builds the same composite itself when it has
-both an attached provider and bound bootstrap edges. The composite:
+it as the query's `bootstrap` resource. The composite:
 
 - takes 1 through 32 distinct provider objects with distinct resource IDs;
   children that read query progress must share the query's one progress owner;
@@ -4972,7 +4992,7 @@ same progress store:
 ```rust
 async fn recoverable_consumer(
     inner: Box<dyn EnvelopeSink>,
-    results: Arc<dyn QueryRecoveryReader>,
+    results: Arc<dyn drasi_computation_contracts::QueryRecoveryReader>,
     indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
 ) -> anyhow::Result<(QueryReplayTransformer, CheckpointedSink)> {
     ensure!(
@@ -7977,7 +7997,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Share source recovery | `ConsumerProgressSet`, `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#native-producer-consumer-progress) |
 | Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::with_bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/computation/v1/graph_bootstrap.rs) |
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
-| Attach or combine provider objects | `with_bootstrap`, `ComputationBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/computation/v1/query_bootstrap.rs) |
+| Attach or combine provider objects | `QueryBootstrapResource`, `ComputationBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/computation/v1/query_bootstrap.rs) |
 | Pair source-owned initialization | Paired provider node on the source's `bootstrap` input; [Host coordination](../../../components/host-sdk/README.md#native-source-bootstrap-coordination) |
 | Refresh native login credentials | `NativeIdentityResource`, `nativeIdentity`; [activation identity](../../../components/host-sdk/README.md#identity-and-credentials) |
 | Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/computation_input_progress.rs) |

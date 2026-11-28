@@ -128,10 +128,10 @@ def compile_contexts(project):
     if len(illustrations) != sum(block[1] == "illustration" for block in blocks):
         raise SystemExit("Illustration IDs must be unique.")
     provider = "provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>"
-    query = "query: ContinuousQueryTransformer"
+    query = "query: PluginQuery"
     batch = "mut batch: ComponentBatchBuilder"
     contexts = {
-        "component-members": "inventory: Inventory, query: ContinuousQueryTransformer, alerts: Alerts",
+        "component-members": f"inventory: Inventory, {query}, alerts: Alerts",
         "input-edge": batch,
         "readiness": "core: &DrasiLib, results: QueryResults",
         "quantity-patch": "items",
@@ -147,7 +147,7 @@ def compile_contexts(project):
         "delivery-tracking": query,
         "recovery-requirement": "",
         "sqlite-bootstrap": f"{query}, mut source: ComponentSpecification, bootstrap: ComponentSpecification, source_factory: Arc<dyn ComponentFactory>, bootstrap_factory: Arc<dyn ComponentFactory>",
-        "bootstrap-binding": f"{query}, bootstrap_provider: Arc<dyn ComputationBootstrapProvider>",
+        "bootstrap-binding": f"{query}, {batch}, bootstrap_provider: Arc<dyn ComputationBootstrapProvider>",
         "channel-definition": "items",
         "envelope-codec": "items",
         "source-admission": provider,
@@ -183,6 +183,7 @@ def compile_contexts(project):
 use crate::*;
 use crate::persistence::INSTANCE;
 use drasi_core::interface::FailureMode;
+use std::num::NonZeroUsize;
 """
     # These shared helper functions are also taken directly from their fences.
     common += illustrations["channel-definition"] + "\n" + illustrations["envelope-codec"] + "\n"

@@ -10,7 +10,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use rand::{distributions::Alphanumeric, Rng};
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use tokio::sync::Mutex;
 
 pub(super) const INSTANCE: &str = "stockroom-persistent";
