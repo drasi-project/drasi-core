@@ -1,242 +1,200 @@
 # Drasi Plugin Architecture
 
-**Current development architecture.**
-
-> **Status:** the ordinary Source/Reaction plugin family (`drasi-plugin-sdk`,
-> `drasi-ffi-primitives`, ABI 0.19) has been removed. The host loads only the
-> native computation family; any other library fails as an unsupported plugin
-> ABI. The legacy crates are kept for reference in `components/legacy/` and are
-> not built. Sections below that describe the ordinary family, its vtables,
-> callbacks and loader are historical and will be rewritten.
-
-This guide explains which interfaces a component implements, what the host owns,
-and how separately built libraries are loaded. Use matching Core and Server
-sources when developing this branch; an arbitrary released plugin is not
-automatically compatible with a modified local SDK.
+This guide explains what a Drasi plugin is, which interfaces it implements,
+what the host owns, and how plugins are linked statically or loaded from shared
+libraries. Use matching Core sources for the host and its plugins: a plugin
+built against another SDK revision is not automatically compatible.
 
 ## Overview
 
-Drasi has **one execution engine, ComputationGraph**, and two plugin families:
+Drasi has one execution engine, the **ComputationGraph** owned by DrasiLib, and
+one plugin model. A plugin is a library of factories built with
+[`drasi-plugin-sdk`](plugin-sdk/README.md). A host registers those factories
+through the [Host SDK](host-sdk/README.md) and the graph constructs components
+from them when a definition needs one.
 
-| Family | Purpose | Authoring interface |
-|---|---|---|
-| Native computation | Sources, transformers, sinks and services with explicit ports and envelopes; optional bootstrap and handled-consumer services | `drasi-plugin-sdk` |
-| Ordinary Source/Reaction compatibility | Existing source, reaction, bootstrap, identity-provider and secret-store integrations | `drasi-plugin-sdk` and the corresponding public `drasi-lib` traits |
+| Plugin kind | What its factories produce | Package names | Loading |
+|---|---|---|---|
+| Source | Components that publish graph changes from an external system | `drasi-source-<x>` | Static or dynamic |
+| Bootstrap provider | Components that supply initial data to a source's consumers | `drasi-bootstrap-<x>` | Static or dynamic |
+| Transformer | Components that turn input into output; the continuous query is the query transformer | `drasi-transformer-<x>` | Static or dynamic |
+| Reaction | Sinks and handled consumers that act on graph changes or query results | `drasi-reaction-<x>` | Static or dynamic |
+| Secret store | Provider resources that resolve secret references | `drasi-secret-store-<x>` | Static or dynamic |
+| Identity provider | Provider resources that issue credentials to components | `drasi-identity-<x>` | Static or dynamic |
+| Index provider | Query and journal storage (`ComputationIndexProvider`) | `drasi-index-<x>` | Static only |
 
-Both families execute through the instance graph. The older APIs are adapters,
-not a second engine. New native components should use the native SDK rather than
-importing the ordinary Source/Reaction implementation.
+The [plugin catalogue](PLUGINS.md) lists the plugins in this repository.
 
-**Static linking and dynamic loading are packaging choices, not Server build
-modes.** The current Server has no `builtin-plugins` or `dynamic-plugins` feature
-switch. It loads selected libraries through the Host SDK and retains a small
-set of statically registered application/bootstrap helpers. Embedding
-applications may register statically linked implementations explicitly.
+**Static linking and dynamic loading are packaging choices.** The same plugin
+definition is linked into a host with `PluginLibrary::from_definition` or built
+as a `cdylib` and loaded with `drasi_host_sdk::computation::load` or
+`PluginLoader`. Both paths go through the plugin interface's function tables
+and register the same factories. The `dynamic-plugin` feature of each plugin
+crate only adds the shared-library export entry points; static linking needs no
+feature.
 
-The singular `dynamic-plugin` feature belongs to each plugin crate and enables
-its export entry points. It does not switch the graph runtime.
+**DrasiLib has built-in application components** that are not plugins: the
+application source, reaction and bootstrap provider in `drasi_lib::application`
+let an embedding application publish input, receive output and supply initial
+data in process. See [application components](../lib/docs/application-components.md).
 
-### Coexistence and migration decision
+**Queries run in the query plugin.** DrasiLib contains no query evaluator of its
+own. A host registers the query plugin's factory once
+(`PluginLibrary::query_factory` passed to `DrasiLibBuilder::with_query_factory`
+or `DrasiLib::register_query_factory`); an instance without a registered query
+factory refuses queries. The query plugin owns middleware selection
+(`drasi_transformer_query::default_middleware_registry()`). See the
+[query plugin guide](transformers/query/README.md).
 
-Making ComputationGraph the runtime does not require converting every plugin.
-Required ordinary plugins remain supported through graph-owned adapters until
-their callers move. Native libraries are selected explicitly, not substituted
-automatically for an ordinary plugin with a similar name.
+**Durable state is graph-owned and stored through index providers.** Plugins do
+not bring their own storage:
 
-The dependency rule is directional: native libraries cannot depend on the
-ordinary SDK or graph runtime. Only the query transformer may depend on the
-query evaluator and parser. An ordinary Rust compatibility entry point may
-delegate to a native implementation instead of copying it; that does not give
-the native library a dependency on the old host. Protocol, mapping and SQL logic
-shared by both families belongs in the relevant `*-common` crate.
-
-Convert remaining families in separately qualified changes, then remove an
-ordinary entry point only after its required callers and behavior are covered.
-The already removed application-bootstrap descriptor is an explicit breaking
-change; the provider is now DrasiLib's built-in
-[application bootstrap provider](../lib/docs/application-components.md#application-bootstrap-provider).
-Package versions follow workspace release tooling; native ABI metadata and
-configuration versions are independently checked and are not inferred from
-the package version.
-
-**Ordinary queries require an explicitly registered factory.** The native query
-plugin runs the existing Core evaluator inside a normal Transformer. The Host
-SDK's ordinary-query adapter supplies the actual selected index provider,
-progress owner, bootstrap provider, result catalogue and scheduling resource.
-There is no private graph, fallback evaluator or implicit query-plugin
-dependency in `drasi-lib`. The linked `ContinuousQueryTransformer` remains an
-explicit reference implementation, not an automatically selected default.
-
-The indexed plugin supports normal memory, persistent atomic and explicitly
-non-atomic providers, including bootstrap, archives, joins, middleware, scheduled work,
-test clocks, replacement and removal. Query configuration and canonical
-result/recovery behavior are shared through `drasi-query-common`. Ordinary
-read APIs, indefinite subscriptions and reactions use the existing graph-owned
-result outlet. Large snapshots/history and snapshot/live attachment transfer
-one immutable observation in bounded pages; the Host keeps no result mirror.
-Query output metrics use canonical metadata, and recovery consumers can read
-positively retained state after completed cleanup without enabling ordinary
-inactive reads or recreating an evaluator.
-Server registers the unique eligible loaded query factory before ordinary
-query creation. Non-atomic publication reuses the existing pending-output/reset
-protocol and never claims atomicity for independent writers. Remaining
-payload, native-coverage, full-suite, performance and reference-retirement work
-is tracked in [CW-76 through CW-80](../lib/docs/computation-graph-remaining-work.md#cw-76).
-
-## Architecture Diagram
+- durable source admission: a source declaring `admission` publishes through a
+  persistent QoS journal; the Host SDK's `SourceDurability` shortcut
+  (`{"enabled": true, "capacity": 10000, "provider": "disk"}`) creates the
+  journal, the binding and the QoS edges;
+- component state: sources and sinks keep their own resume or deduplication
+  state with `HostServices::component_state`, committed atomically and, for a
+  source with admission, together with an admitted event;
+- consumer progress: a sink's delivery position is stored by the graph in the
+  query's index provider, atomically with the output it acknowledges;
+- query storage: a query names an index provider instance registered on its
+  DrasiLib instance.
 
 ```mermaid
 flowchart TD
-    Application["Server or embedding application"]
-    Registry["Host SDK: verify, discover and load plugin families"]
-    Graph["DrasiLib: one ComputationGraph"]
-    Native["Native component library"]
-    Ordinary["Existing Source/Reaction-family library"]
-    Adapters["Graph-owned ordinary adapters"]
-    Query["Explicitly registered native query transformer"]
-    Engine["Existing Core query evaluator"]
-    Providers["Host-supplied storage and resource owners"]
+    Application["Embedding application or server"]
+    Host["Host SDK: verify, load and register plugins"]
+    Graph["DrasiLib: ComputationGraph"]
+    BuiltIn["Built-in application components"]
+    Plugin["Plugin library (static or dynamic)"]
+    Query["Query plugin"]
+    Engine["Core query evaluator"]
+    Providers["Secret store, identity and index provider resources"]
 
-    Application --> Registry
+    Application --> Host
     Application --> Graph
-    Registry --> Native
-    Registry --> Query
-    Registry --> Ordinary
-    Graph -->|"Host proxy, bounded native operations"| Native
-    Graph --> Adapters
-    Adapters --> Ordinary
-    Graph -->|"Same native transformer contract"| Query
+    Host --> Plugin
+    Host --> Query
+    Graph --> BuiltIn
+    Graph -->|"Host proxy, bounded operations"| Plugin
+    Graph -->|"Same transformer contract"| Query
     Query --> Engine
     Graph --> Providers
 ```
 
-Native graph processing stays in graph-owned tasks. A plugin's auxiliary I/O
-runtime does not become another graph scheduler.
+Graph processing runs in graph-owned tasks. A plugin's own I/O runtime does not
+become another scheduler.
 
-## Crate Responsibilities
+## Crate responsibilities
 
-Paths below are relative to the Core repository unless noted otherwise.
+Paths are relative to the Core repository.
 
 | Package | Location | Responsibility |
 |---|---|---|
 | `drasi-core-types` | `core-types/` | Shared values and provider descriptions, without an evaluator |
-| `drasi-contracts` | `components/contracts/` | Native messages, identities, schemas, codecs and worker primitives |
-| `drasi-plugin-abi` | `components/plugin-abi/` | Versioned C-compatible native tables and extension entry points |
-| `drasi-plugin-sdk` | `components/plugin-sdk/` | Plugin-side native traits, factories, exports and operation handling |
-| `drasi-host-sdk` | `components/host-sdk/` | Loading both families and adapting their operations to host-owned services |
-| `drasi-plugin-sdk` | `components/plugin-sdk/` | Existing Source/Reaction-family descriptors, exports and callbacks |
-| `drasi-ffi-primitives` | `components/ffi-primitives/` | Dependency-free C-compatible types and declarative macros |
-| `drasi-lib` | `lib/` | Graph ownership, query assembly, lifecycle, ordinary APIs and injected storage |
-| `drasi-core` | `core/` | Shared query algorithms and transaction/index machinery |
-| `drasi-query-common` | `components/query-common/` | Existing query configuration, builder and canonical result/read implementation shared by linked and loaded query adapters |
-| `drasi-server` | Sibling `drasi-server/` repository | Configuration, verified plugin installation, APIs, UI and process lifecycle |
+| `drasi-contracts` | `components/contracts/` | Messages, identities, schemas, codecs and worker primitives shared by plugins and the host |
+| `drasi-plugin-abi` | `components/plugin-abi/` | Versioned C-compatible tables and extension entry points |
+| `drasi-plugin-sdk` | `components/plugin-sdk/` | Plugin-side traits, factories, exports, operation handling and the conformance kit |
+| `drasi-host-sdk` | `components/host-sdk/` | Loading, verifying and registering plugins, proxies, provider resources and management recipes |
+| `drasi-lib` | `lib/` | Graph ownership, query authoring, lifecycle, built-in application components and injected storage |
+| `drasi-core` | `core/` | Query algorithms and transaction and index machinery |
+| `drasi-query-common` | `components/query-common/` | Query configuration and canonical results shared by the query plugin and DrasiLib |
+| `*-common` | `components/<x>-common/` | Protocol, mapping and SQL logic shared by a system's plugins |
 
-Native plugin data/interfaces must not pull in `drasi-lib`, the evaluator,
-parsers or the ordinary plugin SDK. Use
-[`make check-plugin-dependencies`](../Makefile) to protect that separation.
-The query plugin is the explicit evaluator-dependent exception; it does not
-weaken dependency checks for the SDK or non-query components.
+Plugin code must not depend on `drasi-lib`, the evaluator or the parsers. The
+query plugin is the one evaluator-dependent exception. `make
+check-plugin-dependencies` enforces this, and refuses dependencies on the
+retired crates kept in `components/legacy/`.
 
-## Plugin Types
+## Plugin interfaces
 
-### Native components
+### Components
 
-A native library can expose factories for `PluginSource`, `PluginTransformer`,
-`PluginSink` and `PluginService`. Each also implements `PluginComponent`.
-The factory describes its configuration, ports, schemas, completion behavior
-and actually implemented capabilities. Snapshot replacement is declared per sink
-input port and must match the handlers the constructed sink actually registers.
-Construction is configuration-only;
+A plugin exposes factories for `PluginSource`, `PluginTransformer`, `PluginSink`
+and `PluginService`; each component also implements `PluginComponent`. The
+factory describes its configuration, ports, schemas, completion behaviour and
+the capabilities it actually implements. Construction is configuration-only;
 activation and I/O belong to lifecycle operations.
 
-Sinks and transformers may separately opt into input-binding updates. The graph
-then supplies actual incoming producer endpoints and streams before startup and
-at processing boundaries, including after rebinding. This is distinct from
-construction-time bindings, which can require reconstructing a component. See
-the native SDK guide for repetition, cancellation and transaction-step limits.
+Sinks and transformers may opt into input-binding updates: the graph then
+supplies the actual producer endpoints and streams before startup and at
+processing boundaries, including after rebinding. Snapshot replacement is
+declared per sink input port and must match the handlers the sink registers.
 
-Native bootstrap providers are negotiated through the bootstrap extension,
-not another graph processing role. Handled-consumer factories use the consumer
-extension. An interface being available in the SDK does not prove that every
-connector supports it.
-
-Start with the [native SDK guide](plugin-sdk/README.md), the
-[independent component layout](PLUGINS.md), and the
+Start with the [plugin SDK guide](plugin-sdk/README.md) and the guide for the
+component's type: [sources](sources/SOURCE-GUIDE.md),
+[bootstrap providers](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md),
+[transformers](transformers/TRANSFORMER-GUIDE.md) and
+[reactions](reactions/REACTION-GUIDE.md). Network plugins share the
 [network contract and limits](network-common/NETWORK.md).
 
-### Source Plugins
+### Bootstrap providers
 
-The existing ordinary family implements `drasi_lib::sources::Source` and
-`drasi_plugin_sdk::SourcePluginDescriptor`. Sources publish ordinary source
-events through graph-owned adapters. See the [source authoring guide](sources/README.md).
+Bootstrap providers are negotiated through the bootstrap extension
+(`PluginBootstrapProvider`, quiescent or durable). A provider is a graph node
+connected to its consumers' `bootstrap` inputs; a paired provider is opened by
+its source's coordinator so that the snapshot and the change stream meet
+without a gap. Handled-consumer factories use the consumer extension. An
+interface being available in the SDK does not mean every connector supports it.
 
-### Reaction Plugins
+### Secret stores, identity providers and index providers
 
-The existing family implements `drasi_lib::reactions::Reaction` and
-`drasi_plugin_sdk::ReactionPluginDescriptor`. A reaction's successful call does
-not establish durable or exactly-once destination completion unless that
-implementation supplies the required contract. See the
-[reaction authoring guide](reactions/README.md).
+Plugins publish **provider factories** next to component factories
+(`PluginDefinition::with_providers`, `ProviderFactoryMetadata` with a
+`secretStore`, `identity` or `indexes` category). Secret stores and identity
+providers cross the `drasi_computation_plugin_providers_v1` extension (factory
+list, pure `validate`, configuration-only `create`, and a provider handle with
+polled OPEN, concurrent REQUEST and CLOSE operations), so they load statically
+or dynamically. Index providers are linked in process only
+(`drasi_index_rocksdb::computation::plugin()`,
+`drasi_index_garnet::computation::plugin()`).
 
-### Bootstrap Plugins
+The Host turns a provider into a resource of role `SecretStore`, `Identity` or
+`IndexBackend`, named by kind in `secretStore`, `identity` and `indexes`
+recipes. An instance can have several named secret stores. Identity providers
+deliver username and password, token and certificate credentials at START and
+on demand (`HostServices::credentials`). Request and reply payloads are bounded
+named MessagePack defined per category (`plugin-abi/src/{secret_store,identity}.rs`).
+See [provider plugins](host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers).
 
-Ordinary providers implement `drasi_lib::bootstrap::BootstrapProvider` and
-`drasi_plugin_sdk::BootstrapPluginDescriptor`. They retain their own typed
-configuration and receive the documented execution context/settings. Native
-providers instead use `PluginBootstrapProvider` from the native SDK. See the
-[ordinary bootstrap guide](bootstrappers/README.md).
+## Loading
 
-### Identity, secret and storage providers
+### Loading sequence
 
-Native plugins publish **provider factories** next to component factories:
-secret stores and identity providers (loaded statically or dynamically through
-the `drasi_computation_plugin_providers_v1` extension: factory list, pure
-`validate`, configuration-only `create`, and a provider handle with polled
-OPEN, concurrent REQUEST and CLOSE operations) and index providers (static
-only, linked in process through the same plugin definition). The Host turns a
-provider into a resource of role `SecretStore`, `Identity` or `IndexBackend`,
-named by kind in `secretStore`, `identity` and `indexes` recipes. Request and
-reply payloads are bounded named MessagePack defined per category
-(`plugin-abi/src/{secret_store,identity}.rs`). The ordinary
-descriptor family still loads its own identity-provider and secret-store
-plugins until it is removed. State stores and WAL implementations are supplied
-by the host and statically linked.
+1. The application selects its plugin directory or links plugin definitions.
+   Resolving and downloading published plugins (OCI registries, lockfiles) is
+   a separate, explicit step.
+2. Verification and allowlisting happen before a library is opened. Reading
+   metadata executes the library's code, so a metadata-only read is not a
+   sandbox.
+3. The Host SDK reads the library's ABI marker and metadata and validates
+   family, target, versions and capability tables. A library of any other ABI
+   fails with an "unsupported plugin ABI" error; a malformed declaration is an
+   error, never skipped.
+4. `PluginRegistry::register_computation_plugin` registers the component,
+   bootstrap and provider factory proxies with their configuration schemas.
+   Factories construct components when the graph needs them.
+5. The graph owns activation, processing, observations and cleanup. Libraries
+   stay pinned for the life of the process; removing a component does not
+   unload its code.
 
-## How Dynamic Plugin Loading Works
-
-### Loading Sequence
-
-1. The application selects its plugin directory and dependencies. Server may
-   install declared dependencies when `autoInstallPlugins` is enabled; loading
-   does not itself authorize an unrequested download.
-2. Server applies its verification policy before opening a library. Metadata
-   discovery executes native code, so a metadata-only read is not a sandbox.
-   Local directory discovery cannot be represented as verified OCI installation.
-3. The Host SDK identifies the family and validates target, metadata, versions
-   and capability tables. A malformed native declaration is an error; it must
-   not silently fall back to ordinary registration.
-4. The loader registers verified factory proxies and their configuration
-   descriptions. Factories construct components when the graph needs them.
-5. The instance graph owns activation, processing, observations and cleanup.
-   Library handles stay pinned for process lifetime; removing a graph component
-   does not unload its executable code.
-
-See [family discovery](host-sdk/src/loader.rs),
-[native loading](host-sdk/src/computation/loader.rs) and
+See [directory loading](host-sdk/src/loader.rs),
+[library loading](host-sdk/src/computation/loader.rs) and
 [registry assembly](host-sdk/src/plugin_registry.rs).
 
-### Plugin Entry Points
+### Entry points
 
-The entry points are family-specific; a plugin does not always export exactly
-the same two symbols.
-
-| Family | Base metadata / entry point | Additional interfaces |
-|---|---|---|
-| Native | `drasi_computation_plugin_metadata` / `drasi_computation_plugin_entry` | Separately negotiated configuration, plugin information (`info_v1`: presentation and build provenance), admission, recovery, bootstrap, consumer, batching, query-snapshot, output-read, output-follow and execution-context telemetry extensions |
-| Ordinary compatibility | `drasi_plugin_metadata` / `drasi_plugin_init` | The selected ordinary SDK's registration and callback interfaces |
-
-Use the corresponding SDK export macro rather than writing these interfaces by
-hand. Unknown versions or a malformed advertised extension must fail explicitly.
+A plugin library exports `drasi_computation_plugin_metadata` and
+`drasi_computation_plugin_entry`, plus optional extensions negotiated
+separately: configuration, plugin information (`info_v1`: presentation and
+build provenance), providers, logging, management, activation credentials,
+recovery, consumer progress, bootstrap, bootstrap coordination, consumer,
+batching, source schema, output reads, output follow and telemetry. Host
+services such as admission, component state and credentials are bound at
+construction (`ServiceBindingsV1`). The [plugin ABI guide](plugin-abi/README.md)
+describes them. Use `export_computation_plugin!` rather than writing these by
+hand.
 
 The optional `drasi_computation_plugin_info_v1` extension carries the plugin's
 and its factories' display name, description and icon, and its build provenance
@@ -245,279 +203,169 @@ without calling the entry; listings (`PluginKindEntry`,
 `PluginRegistry::computation_kinds`) include component, bootstrap and provider
 kinds with their presentation.
 
-The telemetry family evolves through separate V1, V2 and optional V3 exports.
-V3 adds transient handled-branch ownership transport; it does not append fields
-to frozen base/V1/V2 tables or change persisted/event payloads. Host-owned
-monotonic clocks and Rust ownership objects do not cross FFI. Native input/reply
-leases and callback contexts have separate retain/release obligations.
+The telemetry extensions evolve through separate V1 to V4 exports: V3 adds
+transient handled-branch ownership transport and V4 query instrumentation,
+without changing earlier tables or persisted payloads.
 
-### Version Validation
+### Version validation
 
-Package versions, component configuration versions and binary interface versions
-serve different purposes. Do not substitute one for another.
+Package versions, component configuration versions and the binary interface
+version serve different purposes; do not substitute one for another. Every
+plugin declares `abi-family = "computation"` and its `abi-version` in
+`[package.metadata.drasi-plugin]`, and the export macro embeds the binary
+marker `drasi-computation-plugin-abi=<version>`. Publication and registry
+resolution use the declared family and the marker, never the package version.
 
 | Host interface | Accepted plugin interface |
 |---|---|
-| Native computation ABI 0.1.0 | Same major and minor (0.1) while pre-1.0, matching target and wire version 1; any other version is rejected before any callback; advertised capabilities/extensions are validated separately |
-| Ordinary ABI 0.19.x | Ordinary 0.19.x on the same target; mandatory binding and fallible lifecycle tables |
-| Ordinary 0.16.x to 0.18.x component layouts | Reject before plugin initialization; rebuild with the current ordinary SDK |
-| Missing metadata, wrong target, incompatible or unknown interface | Reject; never guess a compatible layout |
+| Plugin ABI 0.1.0 | Same major and minor (0.1) while pre-1.0, matching target and wire version 1; rejected before any callback otherwise |
+| From ABI 1.0 | Same major with an older or equal minor; tables grow only by appending fields |
+| Missing metadata, wrong target, other ABI family or unknown interface | Rejected; a compatible layout is never guessed |
 
-Native base tables and strict metadata are checked independently of the wire version 1
-MessagePack payload definition. ABI 0.1 carries the native lifecycle contract
-(INITIALIZE, START, PAUSE, RESUME, STOP, DISPOSE) and the optional management
-extension for assess/apply; an advertised capability must match the implemented
-tables rather than follow from SDK presence.
+The ABI stays at 0.1.0 until versioning needs managing. Advertised capabilities
+and extensions are validated separately and must match the implemented tables.
 
-The ordinary ABI (since 0.18) separates required runtime-context binding from optional
-once-per-object initialization, adds disposal and temporary processing-pause
-hooks, and names destructive cleanup `delete_owned_resources`. Initialization
-and disposal return failures through the vtable instead of reporting success
-before cleanup completes.
-
-The state-store layout and transferred ownership introduced in 0.17 are
-unchanged. Listing reports failure rather than an empty result, and a versioned
-durability callback follows the older table prefix.
-It describes the actual provider; unavailable evidence cannot satisfy a stronger
-recovery assertion. The proxy releases its transferred service ownership.
-Preserving that layout does not make old Source/Reaction component tables loadable.
-Bootstrap settings/properties are bounded and forwarded, and explicit source
-replay from sequence zero is preserved. None of these facts alone establishes
-atomic snapshot/live handover or exactly-once external effects.
-
-## FFI Boundary Design
+## FFI boundary
 
 Here **FFI** means the checked C-compatible interface between independently
 built libraries. Rust memory layouts are not part of that contract.
 
-### Serialized Payload Pattern
+### Payloads
 
-Native metadata/configuration are JSON. Native wire version 1 carries typed
-envelopes and bulk byte buffers as named MessagePack records. The persisted
-envelope representation is a separate contract; changing transport encoding
-does not authorize rewriting saved state.
+Metadata and configuration are JSON. Wire version 1 carries typed envelopes and
+bulk byte buffers as named MessagePack records. The persisted envelope
+representation is a separate contract; changing the transport encoding does not
+authorize rewriting saved state. A pointer to a `SourceChange`, trait object or
+`bytes::Bytes` from another build is never a valid payload. Use the shared
+codecs, and do not truncate, drop decode failures or read a damaged snapshot as
+empty.
 
-Ordinary event payloads also cross as serialized bytes in C-compatible
-envelopes. Configuration and bootstrap settings have their own documented
-JSON formats and limits. A pointer to a `SourceChange`, trait object or
-`bytes::Bytes` from another build is not a valid payload representation.
+### Tables and operations
 
-Use the shared codecs and preserve type, identity, before/after image and
-source-progress information. Do not silently truncate, drop decode failures,
-or reinterpret a damaged snapshot as empty.
-The old cross-library Rust-layout failure is documented in
-[issue #602](https://github.com/drasi-project/drasi-core/issues/602) and
-[the ordinary payload implementation](plugin-sdk/src/ffi/payload.rs).
+Tables carry validated headers and function pointers; opaque state stays owned
+by its producer. The SDK turns asynchronous work into an operation handle with
+cooperative poll, wake, cancel and release functions, and the Host proxy adapts
+those operations to graph traits. No Rust `Future`, `Arc`, trait object, storage
+owner or task-local crosses the interface. Copy one-call borrowed input before
+deferred work, and release transferred output through its producer even when
+decoding fails.
 
-### Vtable Pattern
+### Ownership and the shared allocator
 
-Native tables carry validated headers; ordinary tables use checked metadata
-to select a known layout. Both carry function pointers, and opaque state remains
-owned by its producer. The native SDK turns asynchronous work into an operation
-handle with cooperative polling, wake, cancel and release operations. The Host
-proxy adapts these operations to graph traits.
-
-No Rust `Future`, `Arc`, trait object, storage owner or task-local representation
-crosses the native interface. Copy one-call borrowed input before deferred work;
-release transferred output through its producer even on decode failure.
-
-### Cross-cdylib Ownership Contract (Shared System Allocator)
-
-Native buffers and handles are retained/released by producer-side callbacks.
-The Host's `ReceivedBytes` borrows the producer's immutable result allocation
-and releases it exactly once. It does not free foreign Rust containers.
-
-Some **ordinary compatibility** interfaces transfer fixed C-compatible tables
-or envelopes using the shared System allocator. Preserve that family's specific
-allocation/free rules. The workspace therefore forbids custom global allocators;
-[cargo-deny](../deny.toml) guards known allocator dependencies.
-A shared allocator never makes arbitrary Rust layouts or foreign `Bytes`
-objects safe to exchange. See
+Buffers and handles are retained and released by producer-side callbacks. The
+Host's `ReceivedBytes` borrows the producer's immutable result allocation and
+releases it exactly once; it never frees a foreign Rust container. Host and
+plugins must still share the System allocator, so the workspace forbids custom
+global allocators ([cargo-deny](../deny.toml)). See
 [issue #378](https://github.com/drasi-project/drasi-core/issues/378).
 
-### Reverse Vtables (Host → Plugin)
+### Host services
 
-The Host can lend narrowly scoped services to a plugin, not the complete graph
-or arbitrary storage owners. Current native extension contracts include:
+The Host lends narrowly scoped services to a plugin, never the graph or its
+storage owners. A factory declares the services it needs once in
+`Capabilities::services` and receives them at construction in `ServiceBindings`.
 
 | Service | What it provides | What it does not promise |
 |---|---|---|
-| Admission | Bounded publication through the actual outgoing journal, stable identity and uncertain outcomes | Arbitrary storage access or destination completion |
-| Read-only source progress | Committed positions and cancellation-safe subscriptions | Permission for the plugin to advance another owner's progress |
-| Bootstrap | Query-owned providers, bounded snapshot polling and borrowed initialization-state requests | A second bootstrap executor or partial snapshots treated as complete |
-| Source/bootstrap coordination | One actual source-owned initialization engine and query-scoped bootstrap handles, with graph-owned resource lifetime | Application SQL access, a path-global registry or a separate copied database worker |
-| Source data schema | Bounded reads of the active source's actual catalog, independent of pending data processing | SQL reads/writes or substitution of factory configuration metadata |
-| Output snapshot/replay/follow | Per-output providers over the component's own state, bounded typed answers and leases that end on stop, restart and release | A shared row store, streaming of unbounded data, crash-durable handover or a generic live-follow coordinator |
-| Handled consumers | Existing delivery runner, retries and completion state; borrowed transactional state when selected | An independent plugin commit or atomic remote effects |
-| Telemetry context V1 | Bounded portable operation/input/output context, receiver scope restoration and context-bearing admission/consumer calls | Completed-span/log collection, exporters or native metric callbacks |
-| Shared telemetry V2 | Scoped constructor/worker bindings, completed spans/logs, direct metric registration/updates and host root sampling | Plugin-owned exporters, sampled metrics, Rust layouts across FFI, or changes to V1/base tables |
-| On-demand credentials (`ServiceBindingsV1::credentials`, `HostCredentialsV1`) | Bounded credential requests to the bound identity resource during an activation or erasing dispose, with the resource's fixed context applied | Provider objects, cached credentials, or requests outside the activation window |
+| Admission | Bounded publication through the outgoing journal, stable identity and uncertain outcomes | Arbitrary storage access or destination completion |
+| Component state | Durable component-scoped key-value state in the index provider, committed atomically, erased with the component | General shared storage |
+| Read-only source progress | Committed positions and cancellation-safe subscriptions | Permission to advance another owner's progress |
+| Consumer progress | The committed delivery positions of a producer's consumers | Proof of every consumer's durability or external effects |
+| Bootstrap | Query-owned providers, bounded snapshot polling and borrowed initialization-state requests | A second bootstrap executor, or partial snapshots treated as complete |
+| Source and bootstrap coordination | One source-owned initialization engine and query-scoped bootstrap handles | Application SQL access or a process-global registry |
+| Source data schema | Bounded reads of the active source's catalogue | SQL access or substitution of configuration metadata |
+| Output snapshot, replay and follow | Per-output providers over the component's own state, bounded answers and leases that end on stop, restart and release | A shared row store or unbounded streaming |
+| Handled consumers | The Host's delivery runner, retries and completion state; borrowed transactional state when selected | An independent plugin commit or atomic remote effects |
+| Telemetry V1 and V2 | Operation context, completed spans and logs, metric registration and host sampling | Plugin-owned exporters or Rust layouts across FFI |
+| On-demand credentials | Bounded credential requests to the bound identity resource during an activation or an erasing dispose | Provider objects, cached credentials, or requests outside the activation |
 
-The current transactional participant has no commit operation. The actual
-transaction owner controls commit/rollback. Managed consumer/bootstrap retirement
-holds the verified existing owner through a configuration decision; successful
-stop alone is not proof that all pending output was handled.
-Explicit loss authorization does not delete processing data or bypass failed
-cleanup. Detailed service contracts live in the [native SDK guide](plugin-sdk/README.md).
+A transactional participant has no commit operation; the transaction owner
+commits or rolls back. The [plugin SDK guide](plugin-sdk/README.md#host-services)
+describes each service.
 
-## Runtime Model
+## Runtime model
 
-### Multiple Tokio Runtimes
+### Tokio runtimes
 
-The native SDK owns one process-lifetime I/O runtime per plugin definition, in a
-loaded binary and when plugins are linked statically, entered while the host
-polls that plugin's futures so timers/sockets have their own drivers. Its worker
-count defaults to one and is set by `PluginDefinition::with_io_workers`, which
-`DRASI_PLUGIN_WORKERS_<PLUGIN>` and then `DRASI_PLUGIN_WORKERS` override.
-It does not spawn a separate graph or processing scheduler.
-The host controls when each component operation runs.
+The SDK owns one process-lifetime I/O runtime per plugin definition, statically
+linked or loaded, entered while the host polls that plugin's futures so timers
+and sockets have their own drivers. Its worker count defaults to one and is set
+by `PluginDefinition::with_io_workers`, which `DRASI_PLUGIN_WORKERS_<PLUGIN_ID>`
+and then `DRASI_PLUGIN_WORKERS` override. It does not schedule graph
+processing; the host decides when each component operation runs. Plugins may
+contain their own Tokio build; neither side shares Tokio objects with the
+other.
 
-The ordinary family uses its own runtime and existing synchronous callback
-bridges. Different compatible builds need not share Tokio's Rust layout.
-Neither model permits host task-locals or runtime-owned Rust objects to cross
-the boundary.
+An `extern "C"` entry point is synchronous, but a call can return an operation
+handle whose future the host then polls asynchronously. No OS thread blocks
+until the work finishes.
 
-There is no universal "negligible" cost per plugin call. Serialization,
-allocation, scheduling, work granularity and data locality all matter. Measure
-the actual path; the optional-query experiment is not a production performance
-guarantee.
+There is no fixed cost per plugin call: serialization, allocation, scheduling
+and work granularity all matter. Measure the actual path.
 
-### Async → Sync Bridge
+### Lifecycle
 
-An `extern "C"` entry point is synchronous, but a **native** call can return an
-operation handle whose future is then polled asynchronously. It need not start
-an OS thread and block until all work finishes.
-
-The **ordinary compatibility** lifecycle callbacks remain synchronous C calls,
-but their Host proxies submit them to per-instance retained blocking workers.
-Waiting does not block a `current_thread` executor. Cancellation/timeouts retain
-the worker, actual component and library; retry joins the original call before
-conflicting lifecycle work can proceed. A synchronous callback cannot be
-force-cancelled safely. This is not the native operation-handle model, and async
-Rust syntax alone is not evidence that unfinished effects have stopped.
-
-## Lifecycle observations
-
-The graph owns an object's initialization, repeatable activation cycles and final
-disposal. For native components, destructive removal is a dispose whose context
-carries `StateIntent::Erase`:
+The graph owns a component's initialization, its activations and its final
+disposal:
 
 ```text
-construct → mandatory framework binding → initialize
+construct → initialize
               start → [pause → resume] → stop → start → stop
               dispose(reason, Preserve | Erase) → final release
 ```
 
-For ordinary Source/Reaction implementations, required
-`bind_runtime_context(SourceRuntimeContext/ReactionRuntimeContext)` is async and
-returns `()`. It wires base services independently of optional developer hooks.
-`initialize`, `start`, `stop`, `dispose`, `pause_processing`, and
-`resume_processing` are no-argument async `Result<()>` hooks with no-op defaults.
-Native authors use `PluginComponent` and the role interfaces from the
-[native SDK](plugin-sdk/README.md), not ordinary bases or vtables.
-Its six hooks (`initialize`, `start`, `pause`, `resume`, `stop`, `dispose`) are
-required and take typed contexts carrying the operation ID, cooperative deadline
-and cancellation token; passive components opt in with `passive_lifecycle!`.
-A native pause that cannot be honoured returns `unsupported`, never a no-op.
+`PluginComponent`'s six hooks (`initialize`, `start`, `pause`, `resume`, `stop`,
+`dispose`) are required and take typed contexts carrying the operation ID,
+cooperative deadline and cancellation token; passive components opt in with
+`passive_lifecycle!`. A pause that cannot be honoured returns `unsupported`,
+never a no-op.
 
-Initialize once per **actual constructed object**, not per UUID, port,
-subscription, wrapper or loaded library. A stopped object remains initialized;
-same-instance restart does not reconstruct, initialize or dispose it. A new
-object with the same logical UUID has its own lifecycle. Borrowed objects remain
-the actual owner's responsibility.
+- Initialize once per constructed object. A stopped object stays initialized;
+  restarting it does not reconstruct, initialize or dispose it.
+- Failed initialization prevents start and still requires disposal. Failed,
+  timed-out or cancelled cleanup keeps the owner and its unfinished work for
+  retry and blocks conflicting restart or replacement.
+- Stop settles activation work according to the delivery contract; neither stop
+  nor dispose deletes persistent data. Committed-progress readers become not
+  ready during graceful cleanup.
+- Destructive removal runs stop, then dispose with `DisposeReason::Removal` and
+  `StateIntent::Erase`, only for components declaring `erases_owned_state`.
+  Erasure must be idempotent because a failed dispose is retried with the same
+  reason and intent. Shutdown and initialization-failure disposal preserve
+  state.
 
-Failed initialization prevents start and still requires disposal of the partial
-object; a new initialization attempt needs a new object. Failed start may require
-stop to settle acquired work. Initialized-but-never-started objects also receive
-dispose. Failed, timed-out or cancelled cleanup retains the owner and unfinished
-work for retry and blocks conflicting restart/replacement. A successful disposal
-transition occurs once; interrupted cleanup must be retry-safe.
+Updates are separate from the lifecycle. The factory's pure `assess`, or an
+instance's optional `PluginManagement::assess`, returns an `Assessment` with an
+`UpdateBoundary` (Pause, Stop or Replace). The host establishes that boundary,
+then calls `apply` for Pause or Stop; Replace disposes the old object and
+constructs a new one. `Refused` and `Failed` leave the object unchanged;
+`Damaged` leaves it failed without automatic replacement.
 
-Normal stop settles activation work according to the actual delivery contract,
-not inferred guarantees about external effects. Dispose releases remaining
-instance-lifetime resources; neither operation deletes persistent data.
-Native committed-progress readers become not ready during graceful cleanup,
-without reporting a processing failure. Plugin-bound views are revoked;
-failed, cancelled or abandoned cleanup still fences the owner until confirmed
-resource cleanup permits recovery. Closed durable consumers retain their last
-confirmed cursors for upstream cleanup, but processing must recover before
-readiness returns.
-Native destructive removal runs stop, then dispose with
-`DisposeReason::Removal` and `StateIntent::Erase`, only for components declaring
-`erases_owned_state`. Dispose erases owned state first; erasure must be
-idempotent because a failed dispose is retried with the same reason and intent.
-Shutdown and initialization-failure disposal always preserve state. Deletion
-failure does not become successful removal. Ordinary Source/Reaction
-`delete_owned_resources` defaults to unsupported and runs only on explicit
-destructive removal, after successful stop and before dispose. Temporary pause
-(native `pause`/`resume`, ordinary `pause_processing`/`resume_processing`)
-retains activation and is not an alias or mandatory prelude to stop/start.
+SDK operations record panic damage, refuse further normal work on a damaged
+component and allow cleanup. No boundary can contain `panic=abort`, memory
+corruption or code that never yields.
 
-Native updates are separate from the lifecycle: the factory's pure `assess`, or
-an instance's optional `PluginManagement::assess`, returns an `Assessment` with an
-`UpdateBoundary` (Pause, Stop or Replace, stored as InPlace, Restart or
-Recreate). The host establishes that boundary, then calls `apply` for Pause or
-Stop; Replace disposes the old object and constructs a new one. `Refused` and
-`Failed` leave the object unchanged; `Damaged` leaves it failed (stopped with
-Abort and disposed) without automatic replacement; an interrupted apply is never
-retried on the same object.
+Use the shared owned-worker helpers in
+[`drasi_contracts::workers`](contracts/src/workers.rs): register before
+spawning, keep handles through cancelled waits and timeouts, and await cleanup
+before replacement.
 
-Ordinary ABI **0.19 is creation-only for managed updates**: its descriptor/FFI
-tables do not export factory planning or `apply_update`. A loaded plugin or
-creation descriptor does not authorize same-UUID replacement, state loss,
-drainage, or pause-dependent updates. Managed updates require explicit
-author-provided planning and implemented capabilities, not opaque replacement
-callbacks. No-op lifecycle hooks are not capability evidence.
+## Logging and tracing
 
-Native SDK operations retain panic-damage state, reject further normal work on
-a damaged component, and allow cleanup. The Host preserves typed failure causes.
-The ordinary ABI 0.19 bridge returns supported source/reaction initialization
-panics as failures and prevents reuse of that damaged instance while allowing
-disposal. Old component layouts are rejected, not upgraded. Neither family can contain `panic=abort`,
-unsafe-memory corruption or arbitrary non-yielding code within the process.
-
-Graph-supplied `ComponentUpdateSender` coalesces readiness, the first unobserved
-failure and the latest status in a bounded mailbox. It is not an event history.
-An ordinary MPSC sender converted to that wrapper retains queue semantics.
-Revoking an observer prevents reuse; it does not join a plugin's background
-tasks.
-
-Use the shared owned-worker helpers: register before spawning, retain handles
-through cancelled waits/timeouts, and await cleanup before replacement. The
-helpers do not discover arbitrary private threads. An abort request or a dropped
-future is not proof that all effects stopped. See
-[worker primitives](contracts/src/workers.rs) and
-[the runtime ownership guide](../lib/AGENTS.md).
-
-## Logging and Tracing
-
-Report the component's actual native role and instance identity. Native control
-and Host observation paths retain graph ownership; ordinary wrappers use their
-existing log and lifecycle callbacks. No plugin should silently replace the
-embedding application's global logging configuration.
-
-### Plugin → Host Log Bridge
-
-The ordinary `export_plugin!` setup installs its `FfiLogger` bridge and forwards
-supported log records through the host callback. `tracing` to `log` fallback
-depends on the configured subscriber/features; it is not a replacement for a
-documented native tracing contract. Consult
-[logging and worker guidance](../lib/docs/developer-guide/README.md#observing-the-application)
-and the SDK's actual supported interfaces before adding instrumentation.
-
-`export_computation_plugin!` exports the native logging extension
-(`abi::logging`): right after loading, the Host hands the library a forwarding
-callback with its current level, and the library returns a table whose
-`set_max_level` changes that level after load.
+Plugins log through the `log` facade. `export_computation_plugin!` exports the
+logging extension (`abi::logging`): right after loading, the Host hands the
+library a forwarding callback with its current level, and the library returns
+a table whose `set_max_level` changes that level later.
 `drasi_host_sdk::computation::set_max_log_level` applies a new level to the
-Host's `log` facade and to every loaded library; statically linked plugins share
-the Host's facade.
+Host's facade and every loaded library; statically linked plugins share the
+Host's facade. No plugin may replace the embedding application's global logging
+configuration. Spans and metrics use the telemetry extensions described in the
+[plugin SDK guide](plugin-sdk/README.md#telemetry-registration-foundations).
 
-## Plugin Development Guide
+## Writing a plugin
 
-### Creating a native plugin
-
-Use a normal component package with explicit native metadata:
+A plugin crate declares both library types, the `dynamic-plugin` feature and
+its plugin metadata:
 
 ```toml
 [lib]
@@ -529,49 +377,33 @@ dynamic-plugin = []
 [package.metadata.drasi-plugin]
 abi-family = "computation"
 abi-version = "0.1.0"
-kind = "example-native"
+kind = "example"
 ```
 
-Implement `PluginComponent` plus the processing trait, then a configuration-only
-`Factory`. Register executable schemas and factories in `PluginDefinition`.
-Gate `export_computation_plugin!` behind `dynamic-plugin`. Include the actual
-configuration persistence hook, not a placeholder success response.
-The [counter](sources/counter/src/lib.rs) and
-[SSE sink](reactions/sse/src/lib.rs) are concrete examples.
+Implement `PluginComponent` and the processing trait, then a
+configuration-only `Factory`. Register factories, schemas and providers in a
+`PluginDefinition` returned by a public `plugin()` function, and export it with
+`export_computation_plugin!` behind `#[cfg(feature = "dynamic-plugin")]` so a
+static build has no duplicate symbols. The [counter source](sources/counter/src/lib.rs)
+and the [SSE reaction](reactions/sse/src/lib.rs) are small complete examples.
+Package names follow the type folder (`drasi-source-<x>`,
+`drasi-reaction-<x>`, ...), and a system's source and bootstrap provider share
+element identity and type mapping through a `*-common` crate.
 
-### Creating a New Source Plugin
+### Configuration schemas
 
-For an **existing ordinary integration**, use the Source trait, descriptor and
-`export_plugin!` conventions in the [source guide](sources/README.md). Gate its
-export behind `dynamic-plugin`; keep source/bootstrap element identities
-consistent. Do not use this older recipe as the starting point for a new native
-source.
+Factory metadata supplies a typed field schema, including object members, array
+and map items and conditional requirements. The optional `configuration-v1`
+extension adds descriptions, defaults, limits, allowed values and `x-ui:*` form
+hints at every level. The Host renders it as JSON Schema
+(`PluginComponentFactory::configuration_schema`) for discovery and API
+surfaces. Secret and environment references may appear at any depth and are
+resolved by the host. Constructors still validate relationships between fields
+and resources. See [configuration descriptions](plugin-sdk/README.md#configuration-descriptions).
 
-### Creating a Reaction Plugin
+## Build and test
 
-For an **existing ordinary integration**, use the Reaction trait, descriptor
-and [reaction guide](reactions/README.md). Persist all required settings and keep
-real queue/worker ownership. Native sinks and handled consumers use the native
-SDK instead; merely renaming a reaction does not supply the new contracts.
-
-## OpenAPI Schema Flow
-
-Native factory metadata supplies a typed field schema, including the members of
-object fields, the items of arrays and maps, and conditional requirements. The
-optional `configuration-v1` extension adds descriptions, defaults, limits,
-allowed values and `x-ui:*` form hints at every level. The shared Host schema is
-used by Server's kind-schema, plugin metadata and OpenAPI surfaces. Constructors
-still validate relationships between fields and actual resources.
-
-Ordinary descriptors provide their configuration schema through the existing
-JSON schema callbacks. Server merges these into its API schema separately from
-native discovery. Do not advertise unsupported choices without their actual
-restriction: for example, native gRPC currently permits only `batchSize=1`.
-See [configuration descriptions](plugin-sdk/README.md#configuration-descriptions).
-
-## Build System
-
-Run the following commands from **Core**:
+From the Core repository:
 
 ```sh
 cargo run -p xtask -- list-plugins
@@ -579,96 +411,59 @@ make check-plugin-dependencies
 make build-test-plugins
 ```
 
-`make build-test-plugins` builds every plugin library separately, with the test
-fixtures. For generic discovery/build/staging, use `cargo run -p xtask --
-build-plugins` (also available as `make build-plugins`). The generic builder stages
-artifacts under the selected target/profile's `plugins` directory; the focused
-native Cargo targets leave libraries in the target/profile directory.
+`make build-test-plugins` builds every plugin library with the test fixtures.
+`cargo run -p xtask -- build-plugins` (`make build-plugins`) builds and stages
+plugin artifacts under the target profile's `plugins` directory.
 
-### Static Build (default)
-
-This heading is retained for old links, not as a Server mode. An embedding
-application links component crates and registers their implementations
-explicitly. A normal `cargo build` of Server does **not** link every connector.
-Server's statically registered core helpers are the no-op/application bootstrap
-providers and application reaction; native bridge/child-host factories are
-registered in its native assembly path.
-
-### Dynamic Build
-
-Build one existing native plugin independently:
+Build one plugin as a shared library:
 
 ```sh
 cargo build --lib -p drasi-reaction-sse \
   --features drasi-reaction-sse/dynamic-plugin
 ```
 
-For a matching Server checkout, run from **Server**:
+Test the Rust implementation directly, then the loaded library through its real
+Host proxy:
 
 ```sh
-make prepare-build
-cargo build
-make build-local-plugins-debug
-```
-
-The Server's plugin-origin checks select matching local SDK builds on this
-development branch. Rebuilding Server's Rust path dependency alone does not
-rebuild a separately loaded plugin library. Do not mix local modified SDKs with
-arbitrary registry binaries to avoid doing that build.
-
-### Testing
-
-Use the smallest checks covering the changed component, then real-library tests:
-
-```sh
-# Core: selected plugin's Rust behavior
 cargo test -p drasi-reaction-sse
-
-# Core: build the required libraries and exercise native network boundaries
 make test-network-plugins
-
-# Core: ordinary/native Host SDK and actual-library integration
 make test-host-sdk
+make test-dynamic-plugins
 ```
 
-Some integration tests need an external service or a compatible container engine.
-When using Podman, configure that engine's connection for the existing tools;
-do not start Docker Desktop as an implicit fallback.
-Cross-platform/plugin-version claims require corresponding binary tests.
+The SDK's conformance kit (`drasi_plugin_sdk::testing`, feature `test-support`)
+runs the standard lifecycle, erase, configuration and update scenarios against
+a source or sink factory, linked or loaded. Container-backed tests need a
+Docker-compatible engine; with Podman, configure its connection for the
+existing tools.
 
 ## FAQ
 
 ### Why cdylib instead of dylib?
 
-`cdylib` supports the checked C-compatible interface used here without requiring
-Rust symbol/layout compatibility between independently built host and plugin.
-Target and interface checks still apply; the library may also require platform
-system libraries. "Self-contained" is not permission to skip dependency checks.
-
-### Can plugins use different tokio versions?
-
-Compatible plugins may contain their own Tokio build. Neither side may share
-Tokio objects or assume the other runtime's internal layout. Polling, wake and
-I/O ownership follow the chosen family's contract.
+`cdylib` supports the checked C-compatible interface without requiring Rust
+symbol or layout compatibility between independently built host and plugin.
+Target and interface checks still apply, and the library may need platform
+system libraries.
 
 ### What happens if a plugin panics?
 
-Supported boundaries convert unwinding panics to explicit failures and preserve
-damage/cleanup state. That is not protection against every possible native-code
-failure. Reconstruct damaged components only after cleanup; use process isolation
-when the application requires a stronger crash boundary.
+Supported boundaries convert unwinding panics into failures and keep the
+damage and cleanup state. That is no protection against every failure in
+plugin code; use process isolation when an application needs a stronger crash
+boundary.
 
-### Can I debug plugins?
+### How do I debug a plugin?
 
-Use normal shared-library debugging tools such as LLDB/GDB and the supported
-logging configuration. Record the actual loaded path, hash, target, SDK interface
-and source revision. Debugging the rebuilt host with an old plugin file is not
-debugging the new plugin implementation.
+Use normal shared-library debugging tools such as LLDB or GDB and the plugin's
+logging. Record the loaded path, hash, target, ABI and source revision:
+debugging a rebuilt host with an old plugin file does not debug the new plugin.
 
 ### How do I test a plugin in isolation?
 
-Test the Rust implementation directly, then separately build the dynamic library
-and exercise its real Host proxy, malformed input, cancellation and cleanup.
-Direct Rust tests alone cannot prove interface compatibility. See
-[native pipeline tests](host-sdk/tests/plugin_pipeline.rs) and
-[ordinary Host integration tests](host-sdk/tests/integration_test.rs).
+Test the Rust implementation directly, then build the shared library and
+exercise its Host proxy, malformed input, cancellation and cleanup. Direct Rust
+tests alone do not prove interface compatibility. See the
+[plugin pipeline tests](host-sdk/tests/plugin_pipeline.rs) and the
+[conformance tests](host-sdk/tests/plugin_conformance.rs).
