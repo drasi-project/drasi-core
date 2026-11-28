@@ -489,8 +489,10 @@ awaits cleanup before releasing them. It requires an independent persistent
 atomic provider, not a volatile provider or another producer's shared
 transaction. See [source-time recipes](../../lib/docs/computation-graph-time-merge.md#factory-owned-construction).
 
-Index providers are provider plugins (see above). A host instance created by
-`with_provider_instance` records its actual implementation and configuration
+Index providers are provider plugins (see above). `index_provider(name)`
+returns a host instance's provider, for example to register it on a DrasiLib
+instance with `DrasiLibBuilder::with_index_provider` for query storage. A host
+instance created by `with_provider_instance` records its actual implementation and configuration
 version, so an `indexes` recipe can pin `implementation` and
 `configurationVersion` alongside `provider`. Both pins are required together,
 and mismatches remain resource-construction failures. The test helpers
@@ -542,9 +544,7 @@ constructor can leave its reaction waiting for the input connection; retry the
 source before awaiting that reaction's creation. Ordinary `start_source` and
 `start_reaction` retry failed unmanaged construction through the same graph.
 For managed definitions, use `reconcile_desired_state`. Imperative additions
-are not automatically adopted by a configuration store. Existing `add_source`
-and `add_reaction` continue to accept legacy trait objects; native recipes do
-not introduce legacy-producing factory constructors.
+are not automatically adopted by a configuration store.
 
 ## Run a pipeline from a YAML seed
 

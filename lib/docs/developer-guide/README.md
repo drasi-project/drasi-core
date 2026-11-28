@@ -3375,10 +3375,9 @@ covers the plugin requirements.
 Pressure shows first in queues. With metrics enabled, each queue that supports
 these measurements reports `drasi.queue.depth`, `drasi.queue.depth_max`,
 `drasi.queue.blocked_enqueues`, and `drasi.queue.drops`, and
-`drasi.queue.edge_info` names the graph edges the queue serves. Ordinary
-queries and reactions also keep in-process counters that need no exporter:
-`get_query_output_metrics_by_name`, `get_reaction_metrics_by_name`, and
-`get_lifecycle_metrics`. Useful Stockroom signals include:
+`drasi.queue.edge_info` names the graph edges the queue serves. Queries also
+keep in-process counters that need no exporter:
+`get_query_output_metrics_by_name`. Useful Stockroom signals include:
 
 | Signal | What to investigate |
 |---|---|
@@ -8004,7 +8003,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Recover a result view | `QueryReplayTransformer`, `CheckpointedSink`, `ConsumerProgressStore` |
 | Complete consumer work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
 | Preserve transactions | `SourceTransactionBuilder`, `TransactionTransformer`, `SharedStorageGroup`; [transaction guide](../computation-graph-transactions.md) |
-| Supply state and credentials | `state_store`, `identity`, `secret_store`, `wal`; `ComputationIndexProvider` in `drasi-core` |
+| Supply state and credentials | Secret-store, identity and index provider plugins; `HostManagementResources::with_provider_instance`, `DrasiLibBuilder::with_index_provider`; [provider plugins](../../../components/host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers) |
 | Save desired configuration | `management`; [managed configuration](../managed-configuration.md) |
 | Inspect running state | `DrasiLib::inspect_computation_graph`, `ComputationInspector`, `computation_info`, `inspect_computation_inventory`, `ComponentGraphView`; [health monitor](stockroom/src/cli.rs) |
 | Discover source data | `DrasiLib::get_source_schema_by_name`, `get_graph_schema`; [metadata](#expose-metadata-without-exposing-secrets) |

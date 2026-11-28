@@ -221,8 +221,8 @@ let transformer = MiddlewareTransformer::new_durable(
 ).await?;
 ```
 
-An existing persistent index plugin can be supplied through
-`LegacyIndexProviderAdapter`. Use an isolated provider scope for each logical
+Any persistent `ComputationIndexProvider`, such as the RocksDB index
+provider, can be supplied. Use an isolated provider scope for each logical
 graph; the middleware exclusively owns its returned index bundle.
 
 Durable mode requires:

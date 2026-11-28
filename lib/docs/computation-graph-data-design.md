@@ -2145,8 +2145,8 @@ rule is that resetting rows, indexes, progress and output inconsistently cannot
 be made safe by changing only a counter or clearing a result cache.
 
 Sources: [source progress][source-progress], [position comparison][position-policy],
-[consumer sets][consumer-progress], [ordinary WAL replay][source-base],
-[WAL provider][wal-provider], [query recovery][query-recovery],
+[consumer sets][consumer-progress], [durable source admission][source-admission],
+[query recovery][query-recovery],
 [handoff tracking][query-delivery], [replay identity][output-identity],
 [delivery ledger][delivery-runner].
 
@@ -2487,7 +2487,7 @@ or plugin-authoring structure.
 |---|---|
 | Element identity, metadata, properties and mutations | [Element][elements], [ElementValue][element-values], [SourceChange][source-changes] |
 | Source/query exchange wrappers | [exchange.rs][exchange] |
-| Native graph notifications versus ordinary query reactions | [network wire](../../components/computation-plugins/common/network/src/wire.rs), [ordinary reaction adapter](../src/computation/v1/plugin_reaction.rs) |
+| Native graph notifications | [network wire](../../components/computation-plugins/common/network/src/wire.rs) |
 | Schema, record images and ordered changes | [data.rs][records] |
 | Envelope metadata, derivation and context | [envelope.rs][envelopes] |
 | Standard payload codecs | [graph_codec.rs][graph-codec], [element_image.rs][element-image], [element_patch.rs][element-patch], [result_node.rs][result-node], [query_codec.rs][query-codec], [source_transaction.rs][source-transactions] |
@@ -2504,7 +2504,7 @@ or plugin-authoring structure.
 | Logical producer and input identities | [producer_identity.rs][producer-progress], [producer_progress.rs][input-progress], [query_identity.rs][query-identity], [output_identity.rs][output-identity] |
 | Input/consumer progress | [source_progress.rs][source-progress], [consumer_progress.rs][consumer-progress], [input_position.rs][position-policy] |
 | Query handoff, consumer recovery and operation completion | [query_delivery.rs][query-delivery], [consumer_recovery.rs][consumer-recovery], [delivery.rs][delivery-runner] |
-| Source WAL storage and replay | [SourceBase][source-base], [redb WAL][wal-provider] |
+| Durable source admission and replay | [admission journal ingress][source-admission] |
 | Shared transaction state | [transaction.rs][transactions], [shared_storage.rs][shared-storage], [transaction_transformer.rs][transaction-transformer] |
 
 [elements]: ../../core-types/src/models/element.rs
@@ -2562,8 +2562,7 @@ or plugin-authoring structure.
 [source-progress]: ../src/computation/v1/source_progress.rs
 [position-policy]: ../../components/computation-contracts/src/input_position.rs
 [consumer-progress]: ../src/computation/v1/consumer_progress.rs
-[source-base]: ../src/sources/base.rs
-[wal-provider]: ../../components/wals/redb/src/provider.rs
+[source-admission]: ../src/computation/v1/qos_pipe/ingress.rs
 [query-delivery]: ../src/computation/v1/query_delivery.rs
 [output-identity]: ../../components/computation-contracts/src/output_identity.rs
 [delivery-runner]: ../src/computation/v1/delivery.rs

@@ -134,7 +134,7 @@ pub mod computation;
 /// Optional desired-configuration management and host-supplied storage contracts.
 pub mod management;
 
-/// Recovery policy and error types for checkpoint-based recovery
+/// Recovery policy for checkpoint-based query recovery.
 pub mod recovery;
 
 // ============================================================================
@@ -177,7 +177,7 @@ pub mod indexes;
 /// Optional processing-time metadata and profiling interfaces.
 pub mod profiling;
 
-// Observability metrics for the Resumable Reactions pipeline
+/// Query output and progress metric snapshots.
 pub mod metrics;
 
 /// Component logs, tracing integration and lifecycle-event history.

@@ -114,10 +114,9 @@ tests that need those crates live in
 | [`bounded_pipe.rs`](../src/computation/v1/bounded_pipe.rs), [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs), [`retained_pipe.rs`](../src/computation/v1/retained_pipe.rs), [`qos_pipe.rs`](../src/computation/v1/qos_pipe.rs), [`shared_storage.rs`](../src/computation/v1/shared_storage.rs) | Connections between components and their retention |
 | [`producer_progress.rs`](../src/computation/v1/producer_progress.rs), [`source_progress.rs`](../src/computation/v1/source_progress.rs), [`consumer_progress.rs`](../src/computation/v1/consumer_progress.rs), [`delivery.rs`](../src/computation/v1/delivery.rs) | Progress owners, their readers and completion ledgers |
 | [`middleware.rs`](../src/computation/v1/middleware.rs), [`transaction_transformer.rs`](../src/computation/v1/transaction_transformer.rs), [`time_merge.rs`](../src/computation/v1/time_merge.rs) | Stateful processing outside queries |
-| [`plugin_source.rs`](../src/computation/v1/plugin_source.rs), [`plugin_reaction.rs`](../src/computation/v1/plugin_reaction.rs) | Graph-owned adapters for ordinary Source and Reaction plugins |
 | [`management/`](../src/management) | The configuration owner: desired state, acceptance receipts, updates and removal |
 | [`observability/`](../src/observability) | Logs, traces, metrics and lifecycle-event history |
-| [`context/workers.rs`](../src/context/workers.rs) | Cancellation-safe ownership of spawned workers |
+| [`workers.rs`](../src/workers.rs) | Cancellation-safe ownership of spawned workers |
 | [`error.rs`](../src/error.rs) | Public errors that keep their typed causes |
 
 Shared types live in `drasi-computation-contracts` or `drasi-core-types` and are
@@ -190,15 +189,15 @@ flowchart TB
     A -. subscribes through catalog .-> OUT
 ```
 
-Solid arrows show ownership, not event delivery. A source plugin can serve
-several query subscriptions without any query owning the plugin's lifecycle.
+Solid arrows show ownership, not event delivery. A source can serve several
+query inputs without any query owning the source's lifecycle.
 Query-local subscriptions and storage still have their own cleanup obligations.
 
 Read [`instance.rs`](../src/computation/instance.rs) for the root driver and
-graph leases, [`runtime/component.rs`](../src/computation/runtime/component.rs)
-for ordinary component realization and
+graph leases, [`runtime/configuration.rs`](../src/computation/runtime/configuration.rs)
+for configuration-owner operations and
 [`runtime/query_assembly.rs`](../src/computation/runtime/query_assembly.rs) for
-ordinary query declarations. Generation-fenced lifecycle groups start and stop a
+query declarations. Generation-fenced lifecycle groups start and stop a
 query together with its exclusive helpers, and the root task registry keeps all
 processing and cleanup when a caller stops waiting. Stop decisions must inspect
 every member of the group: a stopped evaluator can still have active
@@ -234,32 +233,24 @@ The type system keeps them apart: a UUID-shaped name is still a name.
 | `rename_component_by_id` and `rename_component_by_name` change graph-owned metadata and publish a new revision. No plugin callback or lifecycle operation runs, and running components keep their wiring and progress. | [`instance_ops.rs`](../src/computation/instance_ops.rs), [`graph/identity.rs`](../src/computation/v1/graph/identity.rs) |
 | Public operations come in pairs, such as `start_query_by_id` and `start_query_by_name`. The `_by_name` form resolves the current name, then calls the `_by_id` form. | [`lib_core_ops/`](../src/lib_core_ops) |
 
-`ComponentDirectory`, in [`context/mod.rs`](../src/context/mod.rs), answers
-`name_of(id)` and `id_of(name)` from the latest published graph
-(`GraphComponentDirectory`). The runtime gives it to ordinary reactions in
-`ReactionRuntimeContext::component_directory`, and `query_bindings()` pairs each
-bound query ID with its current name. A reaction uses it to translate
-user-facing names, such as route keys, into the IDs carried by delivered
-results. Dynamic reaction plugins get the same lookup through an FFI bridge
-([Host side](../../components/host-sdk/src/component_directory_bridge.rs),
-[plugin side](../../components/plugin-sdk/src/ffi/component_directory_proxy.rs)).
-Answers change after a rename, so a plugin should resolve names once and keep
-the IDs.
+Components receive their inputs as bindings (the producing component's ID, port
+and stream), not names; a sink names its inputs by operator-chosen output
+aliases, which do not change when a component is renamed. No name-to-ID
+directory service is offered to plugins.
 
 The [component-identity tests](../tests/computation_component_identity.rs) and
 [public selector tests](../tests/public_component_selectors.rs) cover renames,
 name reuse and concurrent additions.
 
-### Ordinary APIs are assembly, not a fallback engine
+### DrasiLib APIs are assembly, not a fallback engine
 
-The ordinary APIs keep the familiar configuration and plugin interfaces.
+The DrasiLib APIs keep the familiar query configuration interface.
 ComputationGraph is the only engine, including in `--no-default-features`
 builds; there is no runtime-selection feature.
 [`runtime/mod.rs`](../src/computation/runtime/mod.rs) translates registrations
 into graph declarations and reads current objects from registry publications.
-[`sources/manager.rs`](../src/sources/manager.rs),
-[`queries/manager.rs`](../src/queries/manager.rs) and
-[`reactions/manager.rs`](../src/reactions/manager.rs) are facades. Do not add
+[`managers.rs`](../src/managers.rs) and
+[`queries/manager.rs`](../src/queries/manager.rs) are facades. Do not add
 component maps or processing loops to them.
 
 [`pipeline.rs`](../src/computation/v1/pipeline.rs) assembles ordinary queries
@@ -528,11 +519,9 @@ Sinks take a separate path through
 retains each unacknowledged input until it is delivered (see
 [Sink delivery failures](#sink-delivery-failures)).
 
-The compatibility boundaries are in
-[`plugin_source.rs`](../src/computation/v1/plugin_source.rs),
-[`graph_codec.rs`](../../components/computation-contracts/src/graph_codec.rs),
-[`query_catalog.rs`](../src/computation/v1/query_catalog.rs) and
-[`runtime/reaction.rs`](../src/computation/runtime/reaction.rs). Follow them
+The codec boundaries are in
+[`graph_codec.rs`](../../components/computation-contracts/src/graph_codec.rs) and
+[`query_catalog.rs`](../src/computation/v1/query_catalog.rs). Follow them
 when data arrives correctly at one interface but disappears or changes meaning
 at another.
 
@@ -820,13 +809,12 @@ of an earlier outstanding event from the same producer, even if timestamps go
 backwards; otherwise a simple high-water checkpoint could skip unprocessed
 input.
 
-The source's dispatch mode chooses blocking or drop-on-full admission to this
-inbox (`Channel` blocks, `Broadcast` drops when full); the query's dispatch mode
+Admission to this inbox blocks when it is full; the query's dispatch mode
 governs its output subscribers. Changing the order of the input list changes the
 query's configuration identity. Inspect
 [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs) and the shared
-[`channels/priority_queue.rs`](../src/channels/priority_queue.rs) before
-changing these rules.
+[`ordered_heap.rs`](../src/computation/v1/ordered_heap.rs) before changing
+these rules.
 
 Direct native fan-in defaults to arrival order (`InputMergePolicy::Arrival`).
 Its `EventTimeAcrossStreams` policy compares the stream heads that are currently
@@ -2039,8 +2027,7 @@ persistent output path marks pending publication and refuses unfinished state on
 recovery rather than presenting a stale answer as current. Reset and
 deprovisioning propagate unsupported-cleanup errors; stored output carries its
 producer identity, and reset markers carry their generation. Keep these
-distinctions when extending [`pipeline.rs`](../src/computation/v1/pipeline.rs)
-or [`legacy_index.rs`](../src/computation/v1/legacy_index.rs).
+distinctions when extending [`pipeline.rs`](../src/computation/v1/pipeline.rs).
 
 ### Queue acceptance, processing and effects are separate
 
@@ -2283,7 +2270,7 @@ enough state to finish cleanup and to prevent overlapping reuse.
 In particular, do not remove a worker's join handle from its owner before an
 await that can be cancelled. If the caller disappears at that await, there must
 still be an owned handle to join on retry. Use
-[`context/workers.rs`](../src/context/workers.rs): ownership is acquired before
+[`workers.rs`](../src/workers.rs): ownership is acquired before
 the spawn, and handles are removed only after their completion is observed. An
 abort request is not a completed join. Some I/O and draining workers must not be
 aborted on timeout at all (`join_owned_worker_gracefully` keeps them). Native
@@ -2582,14 +2569,11 @@ and, when requested, its data is erased. It returns an `AcceptanceReceipt`.
 A component that others depend on is rejected with "Depended on by: …"; a
 query's own results outlet does not count as a dependent
 (`remove_requested` in
-[`runtime/local.rs`](../src/computation/runtime/local.rs)). The per-kind
+[`runtime/configuration.rs`](../src/computation/runtime/configuration.rs)). The per-kind
 `remove_source_by_*` and `remove_reaction_by_*` operations take a `cleanup` flag
 with the same meaning as `erase_data`, and `remove_query_by_*` always erases.
 
-Erasing an ordinary Source or Reaction first calls the plugin's
-`delete_owned_resources` (a no-op by default), then `DrasiLib` erases the
-component's state-store partition, checkpoints and recovery metadata. A failure
-keeps the cleanup owner. A native component erases through `dispose` with
+A component erases through `dispose` with
 `StateIntent::Erase`, which the Host requests only when the factory declares
 `erases_owned_state`. Omitting a component from a desired definition removes it
 with its state preserved.
@@ -3616,7 +3600,6 @@ journal for the connecting pipes.
 | Query-language evaluation | [`core/src/computation/query_adapter.rs`](../../core/src/computation/query_adapter.rs) calls the shared [`QueryEvaluator`](../../core/src/query/evaluator.rs) |
 | Source and result channels | [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs) adapts ordinary admission; native pipes own per-connection acceptance and handling; [`query_catalog.rs`](../src/computation/v1/query_catalog.rs) serves ordinary result subscriptions |
 | Component start, stop and status updates | [`graph/controller.rs`](../src/computation/v1/graph/controller.rs) owns operations and the lifecycle hooks; registry publication drives [`runtime/events.rs`](../src/computation/runtime/events.rs) synchronously |
-| Source and Reaction plugin callbacks | [`plugin_source.rs`](../src/computation/v1/plugin_source.rs) and [`plugin_reaction.rs`](../src/computation/v1/plugin_reaction.rs) keep adapters graph-owned; plugin workers still need cleanup |
 | Query persistence and output cache | Host and Core resources own storage and transactions; shared [publication](../../components/query-common/src/publication.rs), [recovery](../../components/query-common/src/recovery.rs) and [output](../../components/query-common/src/query_output.rs) keep canonical state without a Host row mirror |
 
 For example, fixing a missing source subscription still requires understanding

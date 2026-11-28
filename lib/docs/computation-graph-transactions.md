@@ -266,8 +266,7 @@ a boolean configuration flag cannot turn an ordinary transformer into one.
 ## Storage, connections and recovery
 
 The linear-step implementation requires **persistent storage with a complete atomic
-transaction**, such as the existing RocksDB computation provider or an atomic
-index plugin through `LegacyIndexProviderAdapter`. All steps use one index bundle
+transaction**, such as the RocksDB computation provider. All steps use one index bundle
 and session. Separate providers or sessions are not combined into a distributed
 transaction.
 

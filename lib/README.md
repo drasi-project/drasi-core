@@ -54,23 +54,24 @@ reference example does not need them.
 **ComputationGraph is the only runtime in this branch**, including builds with
 `--no-default-features`. It owns running components, keeps failed additions
 visible, supports dependency-aware changes and lets independent queries run in
-parallel. Existing source/reaction plugins remain usable through adapters;
-there is no second execution engine.
+parallel. Sources, queries, transformers and sinks are graph components built
+by computation plugins (see [Plugin Architecture](#plugin-architecture)); there
+is no second execution engine.
 
 `QueryBase`, `SequenceDedup` and the old JSON query-output cache have been removed;
 there is no compatibility module or second query executor. Snapshot/outbox
 response and stream types remain supported. Use the graph-owned construction,
 result and recovery APIs described below.
 
-**Ordinary queries require an explicitly registered query factory.** Supply it
+**Queries require an explicitly registered query factory.** Supply it
 with `DrasiLibBuilder::with_query_factory`, or register it once on an existing
 instance with `DrasiLib::register_query_factory`. Empty/source-only instances do
 not need query support. An unregistered query fails clearly; the library does
 not silently choose a linked evaluator. The
 [native query plugin guide](../components/computation-plugins/transformers/query/README.md#registering-ordinary-queries)
 shows registration of the loaded or statically linked native plugin. It supports
-ordinary memory, persistent atomic and explicitly non-atomic providers and uses
-the existing Core evaluator. Non-atomic publication retains its existing weaker
+memory, persistent atomic and explicitly non-atomic providers and uses the
+existing Core evaluator. Non-atomic publication retains its existing weaker
 guarantees and recovery markers; it does not turn independent writers into an
 atomic transaction.
 
@@ -119,11 +120,11 @@ The main behaviour to understand before using it:
 - Valid declarations can wait for missing dependencies. The node explains
   what is missing and starts automatically when prerequisites arrive, subject
   to auto-start settings and explicit stops.
-- Native components default to arrival-order input merging. Explicit
+- Components default to arrival-order input merging. Explicit
   `EventTimeAcrossStreams` compares available stream heads while preserving
-  each stream's order. Ordinary source subscriptions use a shared ranked
-  queue with event time and source-declaration rank; neither waits for unseen
-  events from a quiet source.
+  each stream's order. A query's inputs share a ranked queue ordered by event
+  time and input-declaration rank. Neither waits for unseen events from a
+  quiet source.
 - Persistent recovery depends on the source, query storage and reaction
   capabilities. Disk indexes alone do not make all output durable.
 - Preserve stable storage identities when restarting. Always await shutdown.
@@ -132,87 +133,20 @@ The main behaviour to understand before using it:
 and [test-framework configuration](https://github.com/drasi-project/test-infra/blob/agentofreality-parallel-computation-graph/e2e-test-framework/README.md)
 use different settings; their guides show where each setting belongs.
 
-## Identity Providers
+## Secret Stores, Identity and Index Providers
 
-DrasiLib includes a trait-based identity provider abstraction for authenticating with databases and external services. The core trait (`IdentityProvider`) and `PasswordIdentityProvider` are built into `drasi-lib`. Cloud-specific providers are available as separate crates.
+Credentials and persistent storage are **provider plugins**, not DrasiLib
+types. A plugin publishes provider factories for secret stores, identity
+providers or index providers; the host registers it with the Host SDK's
+`PluginRegistry` and constructs named provider instances through
+`HostManagementResources::with_provider_instance`. Components reference those
+instances (or graph-owned provider recipes) as resources. The
+[Host SDK guide](../components/host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers)
+describes the recipes, and [identity and credentials](../components/host-sdk/README.md#identity-and-credentials)
+how components receive credentials.
 
-### Built-in: Password Authentication
-
-```rust
-use drasi_lib::identity::PasswordIdentityProvider;
-
-let identity = PasswordIdentityProvider::new("myuser", "mypassword");
-```
-
-### Azure AD Authentication
-
-Add `drasi-identity-azure` to your dependencies:
-
-```toml
-[dependencies]
-drasi-identity-azure = "0.1"
-```
-
-```rust
-use drasi_identity_azure::AzureIdentityProvider;
-
-// System-assigned managed identity
-let identity = AzureIdentityProvider::new("user@tenant.onmicrosoft.com")?;
-
-// User-assigned managed identity
-let identity = AzureIdentityProvider::with_managed_identity(
-    "user@tenant.onmicrosoft.com",
-    "03bbedd2-cce5-45ab-9414-1c1cb82361f0",
-)?;
-
-// Workload identity (AKS)
-let identity = AzureIdentityProvider::with_workload_identity("user@tenant.onmicrosoft.com")?;
-
-// Developer tools (local development)
-let identity = AzureIdentityProvider::with_default_credentials("user@tenant.onmicrosoft.com")?;
-```
-
-### AWS IAM Authentication
-
-Add `drasi-identity-aws` to your dependencies:
-
-```toml
-[dependencies]
-drasi-identity-aws = "0.1"
-```
-
-```rust
-use drasi_identity_aws::AwsIdentityProvider;
-
-// Region from environment
-let identity = AwsIdentityProvider::new("mydbuser").await?;
-
-// Explicit region
-let identity = AwsIdentityProvider::with_region("mydbuser", "us-west-2").await?;
-
-// Assumed role
-let identity = AwsIdentityProvider::with_assumed_role(
-    "mydbuser",
-    "arn:aws:iam::123456789012:role/my-role", None
-).await?;
-```
-
-### Using Identity Providers with Reactions
-
-All identity providers implement the `IdentityProvider` trait and can be passed to any reaction or source that supports it:
-
-```rust
-use drasi_reaction_storedproc_postgres::PostgresStoredProcReaction;
-
-// `reaction_id` is the UUID that DrasiLib assigns, for example the `id` passed
-// to a reaction factory.
-let reaction = PostgresStoredProcReaction::builder(reaction_id)
-    .with_hostname("mydb.postgres.database.azure.com")
-    .with_database("mydb")
-    .with_identity_provider(identity)
-    .build()
-    .await?;
-```
+An index provider instance can also be registered on a DrasiLib instance for
+its queries; see [Query Storage](#query-storage).
 
 ---
 
@@ -226,34 +160,28 @@ DrasiLib can be initialized in two ways:
 
 ## Method 1: Builder Pattern (Recommended)
 
-The builder provides a fluent interface for configuring sources, queries, and reactions.
+The builder declares the instance's graph components, its queries and the
+resources they use.
 
 ### Basic Example
 
-```rust
-use drasi_lib::config::ComponentReference;
+```rust,ignore
 use drasi_lib::{ComponentName, DrasiLib, Query};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Sources and reactions are plugins. DrasiLib assigns each component's UUID
-    // and passes it to the plugin's constructor.
+    // The continuous query plugin, linked statically.
     let query_plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
         drasi_computation_transformer_query::plugin()?,
     )?;
+    // A ComponentBatch with a source named "sensors" and its sinks, built from
+    // plugin factories or constructed components (see the developer book).
+    let components = my_components()?;
 
     let core = DrasiLib::builder()
         .with_id("my-app")
         .with_query_factory(query_plugin.query_factory()?)
-        .with_source_factory(ComponentName::try_new("sensors")?, true, |id| {
-            my_source::MySource::new(id)
-        })
-        .with_reaction_factory(
-            ComponentName::try_new("alerts")?,
-            vec![ComponentReference::by_name(ComponentName::try_new("high-temp")?)],
-            true,
-            |id, queries| Ok(my_reaction::MyReaction::new(id, queries)),
-        )
+        .with_components(components)
         .with_query(
             Query::cypher(ComponentName::try_new("high-temp")?)
                 .query("MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id, s.temperature")
@@ -265,8 +193,14 @@ async fn main() -> anyhow::Result<()> {
 
     core.start().await?;
 
+    // Read the current answer, then its changes, without a sink.
+    let results = core
+        .subscribe_query_results_by_name(&ComponentName::try_new("high-temp")?)
+        .await?;
+
     // DrasiLib runs until you shut it down
     tokio::signal::ctrl_c().await?;
+    drop(results);
     core.shutdown().await?;
     Ok(())
 }
@@ -274,9 +208,14 @@ async fn main() -> anyhow::Result<()> {
 
 **What happens when you call `start()`:**
 
-1. All sources begin ingesting data and populating the graph.
+1. Sources begin ingesting data and publishing graph changes.
 2. Each query bootstraps (loads initial data), then continuously evaluates against live changes.
-3. Reactions subscribe to query results and process every add/update/delete.
+3. Sinks and result subscribers receive every add/update/delete.
+
+The [developer book](docs/developer-guide/README.md#1-run-your-first-application)
+builds a complete application this way, and
+`cargo run -p drasi-lib --example computation_runtime` runs one with an
+application source, a query and an application sink.
 
 ---
 
@@ -291,8 +230,7 @@ async fn main() -> anyhow::Result<()> {
 - [Component Lifecycle Events](#component-lifecycle-events)
 - [Component Dependency Graph](#component-dependency-graph)
 - [Dispatch Modes](#dispatch-modes)
-- [Storage Backends](#storage-backends)
-- [State Store Providers](#state-store-providers)
+- [Query Storage](#query-storage)
 - [Logging](#logging)
 - [Middleware](#middleware)
 - [Plugin Architecture](#plugin-architecture)
@@ -306,29 +244,23 @@ async fn main() -> anyhow::Result<()> {
 
 Create a DrasiLib instance with `DrasiLib::builder()`:
 
-```rust
+```rust,ignore
 let core = DrasiLib::builder()
     .with_id("my-app")                           // Builder default: "drasi-lib"
     .with_query_factory(query_plugin.query_factory()?) // Explicit native query selection
-    .with_source_factory(sensors, true, |id| MySource::new(id)) // DrasiLib assigns the UUID
-    .with_reaction_factory(alerts, inputs, true, |id, queries| {
-        Ok(MyReaction::new(id, queries))         // Receives the resolved query UUIDs
-    })
+    .with_component_factories(factories)         // Plugin factories for managed components
+    .with_components(batch)                      // Graph components and their connections
     .with_query(query_config)                    // Add a query (see Query Builder)
     .with_priority_queue_capacity(50_000)         // Event queue depth (default: 10,000)
     .with_dispatch_buffer_capacity(5_000)         // Channel buffer size (default: 1,000)
-    .add_storage_backend(backend_config)          // Optional named backend declaration
-    .with_index_provider("rocks", Arc::new(index_provider)) // Configured persistent provider
-    .with_state_store_provider(state_store)       // Plugin state persistence
+    .with_index_provider("rocks", index_provider) // Named query storage
     .build()
     .await?;
 ```
 
-Sources and reactions are **owned by DrasiLib**. A factory receives the UUID
-that DrasiLib assigns to the component; `sensors` and `alerts` are
-`ComponentName` values, and `inputs` are the reaction's query references.
-Passing an already constructed object with `with_source(name, source)` or
-`with_reaction(name, reaction)` also transfers ownership, but requires
+Components are **owned by DrasiLib**. Declarations built from registered
+factories receive UUIDs that DrasiLib assigns; a `ComponentBatch` of
+preconstructed objects with their own UUIDs requires
 `with_allow_external_component_ids(true)`.
 
 ### Builder Method Reference
@@ -338,19 +270,17 @@ Passing an already constructed object with `with_source(name, source)` or
 | `with_id(impl Into<String>)` | Stable instance identity; use distinct IDs for coexisting instances | `"drasi-lib"` (the config struct separately defaults to a UUID) |
 | `with_telemetry(TelemetryOptions)` | Runtime-only trace/metric collection policy | `Off` |
 | `with_component_logging(ComponentLogRuntime)` | Supply host-composed capture instead of automatic setup | Automatic default logging |
-| `with_query_factory(Arc<dyn ComponentFactory>)` | Explicit ordinary-query implementation | None; no linked fallback |
-| `with_source_factory(ComponentName, bool, FnOnce(ComponentId) -> Result<S>)` | Source plugin constructed with its assigned UUID; the `bool` is auto-start (chainable) | — |
-| `with_reaction_factory(ComponentName, Vec<ComponentReference>, bool, FnOnce(ComponentId, Vec<ComponentId>) -> Result<R>)` | Reaction plugin constructed with its UUID and resolved query UUIDs (chainable) | — |
+| `with_query_factory(Arc<dyn ComponentFactory>)` | Explicit query implementation | None; no linked fallback |
+| `with_component_factories(FactoryRegistry)` | Factories that construct managed components | `FactoryRegistry::standard()` |
+| `with_components(ComponentBatch)` | Graph components, resources and connections added at build (chainable) | — |
+| `with_component_batch_factory(...)` | A batch built from the identities DrasiLib assigns | — |
 | `with_allow_external_component_ids(bool)` | Permit caller-assigned UUIDs and preconstructed objects | `false` |
-| `with_source(ComponentName, impl Source + 'static)` | Preconstructed source; requires external component IDs | — |
-| `with_reaction(ComponentName, impl Reaction + 'static)` | Preconstructed reaction; requires external component IDs | — |
 | `with_query(QueryConfig)` | Query config from `Query` builder | — |
 | `with_priority_queue_capacity(usize)` | Default event queue capacity | `10,000` |
 | `with_dispatch_buffer_capacity(usize)` | Default channel buffer size | `1,000` |
-| `add_storage_backend(StorageBackendConfig)` | Optional named memory or plugin declaration | — |
-| `with_index_provider(name, Arc<dyn IndexBackendPlugin>)` | Register a named persistent provider | — |
-| `with_default_index_provider(name, Arc<dyn IndexBackendPlugin>)` | Register a provider as the default | In-memory |
-| `with_state_store_provider(Arc<dyn StateStoreProvider>)` | Plugin state persistence | In-memory |
+| `with_index_provider(name, Arc<dyn ComputationIndexProvider>)` | Register a named index provider for query storage | — |
+| `with_default_index_provider(name, Arc<dyn ComputationIndexProvider>)` | Register a provider as the default query storage | In-memory |
+| `with_configuration_store(...)` / `with_management(...)` | Persist desired configuration (see [managed configuration](docs/managed-configuration.md)) | Not persisted |
 | `build() -> Result<DrasiLib>` | Validate and construct | — |
 
 ---
@@ -400,7 +330,7 @@ let config = Query::gql(ComponentName::try_new("active-orders")?)
 | `with_dispatch_buffer_capacity(usize)` | Override instance-level buffer size | Inherited |
 | `with_dispatch_mode(DispatchMode)` | `Channel` (backpressure) or `Broadcast` (fanout) | `Channel` |
 | `with_outbox_capacity(usize)` | Number of recent results retained for reaction replay | `1,000` |
-| `with_storage_backend(StorageBackendRef)` | Persistent storage for this query | In-memory |
+| `with_storage_backend(StorageBackendRef)` | A named index provider or inline memory storage for this query | Instance default, otherwise in-memory |
 | `with_recovery_policy(RecoveryPolicy)` | Gap-recovery behavior for persistent queries (`Strict` fails on gap, `AutoReset` wipes + re-bootstraps) | `Strict` (via global default) |
 | `with_middleware(SourceMiddlewareConfig)` | Add middleware transformation | `[]` |
 | `with_bootstrap_provider(ComponentReference)` | Bootstrap only from this local provider, never from the inputs | — |
@@ -483,7 +413,7 @@ RETURN t.id, t.title, t.assignee
 
 ## Runtime Management
 
-Component operations in the ordinary `DrasiLib` facade come in pairs. A
+Component operations on `DrasiLib` come in pairs. A
 `*_by_name(&ComponentName)` method selects a component by its exact current
 name; a `*_by_id(&ComponentId)` method selects its immutable UUID. A name whose
 text looks like a UUID is still a name; no name method parses, falls back to, or
@@ -500,55 +430,48 @@ let running = core.is_running().await;  // Check if running
 
 ### Adding, Removing, and Updating Components at Runtime
 
-```rust
-use drasi_lib::config::ComponentReference;
+```rust,ignore
 use drasi_lib::ComponentName;
 
 let source = ComponentName::try_new("my-source")?;
 let query = ComponentName::try_new("my-query")?;
-let reaction = ComponentName::try_new("my-reaction")?;
+let sink = ComponentName::try_new("my-sink")?;
 
-// Add. DrasiLib assigns each UUID and passes it to the constructor; a component
-// starts immediately when the instance is running and its auto_start is true.
-core.create_source(source.clone(), true, |id| MySource::new(id)).await?;
+// Add graph components (sources, transformers and sinks) with their
+// connections; a component starts immediately when the instance is running
+// and its auto_start is true.
+core.add_components(batch).await?;
 core.add_query(query_config).await?;
-core.create_reaction(
-    reaction.clone(),
-    vec![ComponentReference::by_name(query.clone())],
-    true,
-    |id, queries| Ok(MyReaction::new(id, queries)),
-)
-.await?;
 
-// Remove. cleanup = true also calls the component's delete_owned_resources()
-// hook and erases its stored state.
+// Remove. cleanup = true also erases the component's stored state.
 core.remove_source_by_name(&source, /* cleanup */ true).await?;
 core.remove_query_by_name(&query).await?;
-core.remove_reaction_by_name(&reaction, /* cleanup */ false).await?;
+core.remove_reaction_by_name(&sink, /* cleanup */ false).await?;
 
-// Update. The registered factory assesses the change; the UUID and name stay.
+// Update a query. The registered factory assesses the change; the UUID and
+// name stay.
 core.update_query_by_name(&query, new_query_config).await?;
-core.update_source_by_name(&source, source_record).await?;       // OrdinaryComponentRecord
-core.update_reaction_by_name(&reaction, reaction_record).await?; // OrdinaryComponentRecord
 
 // Start / stop individual components
 core.start_source_by_name(&source).await?;
 core.stop_source_by_name(&source).await?;
 core.start_query_by_name(&query).await?;
 core.stop_query_by_name(&query).await?;
-core.start_reaction_by_name(&reaction).await?;
-core.stop_reaction_by_name(&reaction).await?;
+core.start_reaction_by_name(&sink).await?;
+core.stop_reaction_by_name(&sink).await?;
 
 // Explicit identity access uses a typed ComponentId, not a name.
 let source_id = core.component_by_name(&source)?.id().clone();
 core.start_source_by_id(&source_id).await?;
 ```
 
-Source and reaction updates take an `OrdinaryComponentRecord`: a
-reconstructible recipe, with the component's existing UUID and name, that the
-instance's registered resolver can construct. An object added through
-`create_source`, `add_source` or a builder factory cannot be updated in place;
-remove it and add its replacement.
+The `*_reaction_*` operations address sinks: the components that consume query
+results. Components declared from registered factories are managed
+configuration: change them through the desired configuration
+(`desired_configuration`, `apply_desired_state` or `create_managed_component`),
+as [managed configuration](docs/managed-configuration.md) describes. A
+preconstructed component cannot be updated in place; remove it and add its
+replacement.
 
 `stop_query_by_name()` and `stop_query_by_id()` also clean up queries in `Error`,
 including failures during startup or bootstrap. They release active
@@ -564,11 +487,9 @@ Updating or removing a failed query, and stopping the instance, also release its
 active lifecycle resources. Updating a failed query leaves its replacement stopped
 until explicitly started.
 
-`stop_source_by_name()` likewise invokes cleanup for sources in `Error`. Source plugins
-must release their resources and report `Stopped` before returning success; a
-legacy plugin that no-ops in `Error` is rejected instead of leaving the graph at
-`Stopping`. Updating/removing failed sources and instance shutdown also invoke
-cleanup. Updating a failed source leaves its replacement stopped. Managed
+`stop_source_by_name()` likewise invokes cleanup for sources in `Error`. A source
+must release its resources before the stop succeeds. Updating/removing failed
+sources and instance shutdown also invoke cleanup. Updating a failed source leaves its replacement stopped. Managed
 `stop_source_by_*()` rejects an already stopped source, even if its direct `stop()`
 is idempotent.
 
@@ -608,7 +529,7 @@ let config: AssignedQueryConfig = core.get_query_config_by_name(&query).await?;
 let config: DrasiLibConfig = core.get_current_config().await?;
 ```
 
-Aggregate snapshots use the engine's grouping identity even when an ordinary
+Aggregate snapshots use the engine's grouping identity even when a plain
 `RETURN` follows an aggregating `WITH`. Changes to numeric grouping identity,
 lazy extrema keys, or older contributor-keyed output require explicit complete
 reconstruction of affected queries; upgrading does not automatically rekey
@@ -725,9 +646,7 @@ return `Result`; unavailable state is an error, not an empty result or a panic.
 | From | Relationship | To |
 |------|-------------|-----|
 | Source | Feeds | Query |
-| Query | Feeds | Reaction |
-| BootstrapProvider | Bootstraps | Source |
-| IdentityProvider | Authenticates | Component |
+| Query | Feeds | Reaction (sink) |
 
 All relationships are bidirectional (e.g., `Feeds` / `SubscribesTo`). Ownership edges (`Owns` / `OwnedBy`) are created automatically between the instance root and each component.
 
@@ -735,7 +654,7 @@ All relationships are bidirectional (e.g., `Feeds` / `SubscribesTo`). Ownership 
 
 ## Dispatch Modes
 
-Configure how query results are routed to reaction subscribers:
+Configure how query results are routed to result subscribers:
 
 | Mode | Backpressure | Message Loss | Best For |
 |------|-------------|--------------|----------|
@@ -756,37 +675,41 @@ let broadcast = Query::cypher(ComponentName::try_new("my-query")?)
 
 ---
 
-## Storage Backends
+## Query Storage
 
-By default, query indexes are held in memory. For persistent state that survives restarts, configure a storage backend:
+By default, query indexes are held in memory. For persistent state that
+survives restarts, register an **index provider** on the instance and select
+it from queries by name. An index provider is a `ComputationIndexProvider`:
+construct it directly (for example `RocksDbComputationProvider` from
+`drasi-index-rocksdb` with its `computation` feature), or from its provider
+plugin as a host does, and pass it to `with_index_provider`. Each query opens
+its own namespace of the provider, nested under its instance, so instances
+can share one provider.
 
-Persistent backends are **named bindings to injected providers**: you construct the
-provider (e.g. `RocksDbIndexProvider` from the `drasi-index-rocksdb` crate), register
-it under a name with `with_index_provider`, and reference that name from queries.
-A separate backend declaration is optional. When present, its id, the provider
-registration name, and the `StorageBackendRef::Named` value must match (such as
-`rocks` below); none needs to match the provider kind (`rocksdb`). Only in-memory
-backends can be configured inline.
-
-```rust
-use drasi_index_rocksdb::RocksDbIndexProvider;
+```rust,ignore
+use drasi_index_rocksdb::{
+    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use drasi_lib::{ComponentName, DrasiLib, Query, StorageBackendRef};
 use std::sync::Arc;
 
-let provider = RocksDbIndexProvider::new("/data/drasi-indexes", false, false)
-    .with_memory_budget_bytes(512 << 20)?;
+let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
+let provider = RocksDbComputationProvider::new(
+    "/data/drasi-indexes",
+    RocksIndexOptions::new(false, false, budget),
+);
 
 let core = DrasiLib::builder()
     .with_id("my-app")
     .with_query_factory(query_plugin.query_factory()?) // Same explicit selection as above
     // 1. Register the provider under a name
     .with_index_provider("rocks", Arc::new(provider))
-    .with_source_factory(ComponentName::try_new("sensors")?, true, |id| MySource::new(id))
+    .with_components(sensors)
     .with_query(
         Query::cypher(ComponentName::try_new("my-query")?)
             .query("MATCH (n:Sensor) RETURN n")
             .from_input_by_name(ComponentName::try_new("sensors")?)
-            // 2. Assign the backend to a specific query by name
+            // 2. Select it for a specific query by name
             .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
             .build()?,
     )
@@ -794,57 +717,33 @@ let core = DrasiLib::builder()
     .await?;
 ```
 
-### `StorageBackendSpec` Variants
+A host that constructs providers from plugins (`drasi_index_rocksdb::computation::plugin()`
+registered in a Host SDK `PluginRegistry`) obtains the instance with
+`HostManagementResources::with_provider_instance(name, selector)` and
+`index_provider(name)`, then registers it the same way.
 
-| Variant | Fields | Notes |
-|---------|--------|-------|
-| `Memory` | `enable_archive: bool` | Default. Volatile — data lost on restart. Usable inline or named. |
-| `Plugin` | `kind: String` | Declares a named persistent backend (`rocksdb`, `redis`) by kind. The declaration is optional when the provider is registered directly. When present, its id must match the provider registration name and query reference, not `kind`. Plugin backends cannot be configured inline. |
+A persistent provider publishes a query's output atomically with its input,
+so the provider must supply the transaction that proves it; a volatile one
+publishes non-atomically. A query naming an unregistered provider fails its
+creation with `UnknownIndexProvider`. `with_default_index_provider` makes a
+provider the storage of queries without a `storage_backend`.
+
+### `StorageBackendRef` Values
+
+| Value | Notes |
+|-------|-------|
+| `Named(String)` | An index provider registered on the instance under that name |
+| `Inline(StorageBackendSpec::Memory { enable_archive })` | Volatile query-owned memory, optionally keeping the archive index for point-in-time queries |
 
 The provider crates define their own construction options (for RocksDB:
-data path, archive on/off, direct I/O, and a shared memory budget). Apply those
-settings when constructing the provider; `StorageBackendSpec::Plugin` does not
-configure an injected provider.
+data path, archive on/off, direct I/O, synchronous writes and a shared memory
+budget).
 
----
-
-## State Store Providers
-
-State stores let plugins (sources, reactions) persist key-value data across restarts. This is independent of query index storage.
-
-```rust
-// Default: in-memory (lost on restart)
-let core = DrasiLib::builder().with_id("app").build().await?;
-
-// Persistent: redb (ACID-compliant embedded database)
-use drasi_state_store_redb::RedbStateStoreProvider;
-let core = DrasiLib::builder()
-    .with_id("app")
-    .with_state_store_provider(Arc::new(RedbStateStoreProvider::new("/data/state.redb")?))
-    .build()
-    .await?;
-```
-
-Plugins access the state store through their runtime context:
-
-```rust
-// Inside a Source or Reaction implementation:
-async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-    self.base.bind_runtime_context(context).await;
-}
-
-async fn start(&self) -> Result<()> {
-    if let Some(store) = self.base.state_store().await {
-        // The component's own partition of the store
-        let partition = drasi_lib::StorePartition::component(self.base.id.clone());
-        // Read persisted state
-        let cursor = store.get(&partition, "last-cursor").await?;
-        // Write state
-        store.set(&partition, "last-cursor", new_cursor.as_bytes().to_vec()).await?;
-    }
-    Ok(())
-}
-```
+Graph components keep their own durable state in the resources their
+declarations name (index providers, checkpoint and journal recipes); there is
+no instance-wide state store. See the
+[native SDK services](../components/computation-plugin-sdk/README.md) and the
+[Host SDK guide](../components/host-sdk/README.md).
 
 ---
 
@@ -902,17 +801,13 @@ Migration notes:
   Stockroom's explicitly composed host.
 - `ComponentLogLayer::new` takes a runtime, not a registry. Prefer
   `ComponentLogRuntime::layer()` for the independently filtered layer.
-- Source/reaction runtime contexts include an optional host-local `log_binding`.
-  Their constructors remain usable; struct literals must supply this field.
-  The binding does not cross the legacy ABI. Host callbacks use its actual key
-  and destination instead of a mandatory global registry or plugin-supplied key.
 - Log-history removal now returns a result and is ordered after accepted capture
   messages, so queued stop logs do not recreate history that was just removed.
-- Legacy plugin forwarding uses log-only policy, never the subscriber's maximum
+- Plugin log callbacks use log-only policy, never the subscriber's maximum
   span level. Callbacks enforce target/level policy before history admission.
   Span/field directives cannot be reconstructed at that boundary and are
-  reported as unsupported; use a static target/level capture policy for legacy
-  plugins. Forwarded console messages use the `drasi_plugin` target.
+  reported as unsupported; use a static target/level capture policy for
+  plugins whose logs cross the plugin boundary.
 
 ### Subscribing to Component Logs
 
@@ -964,7 +859,7 @@ inspection APIs and profiler are unchanged.
 
 | Profile | Eligible observations |
 |---|---|
-| `Off` | No new tracing or metrics; ordinary logging remains available |
+| `Off` | No new tracing or metrics; logging remains available |
 | `Basic` | Basic catalogue entries |
 | `Debug` | Basic plus debug operation detail |
 | `Persistence` | Basic plus supported persistence entries |
@@ -973,7 +868,7 @@ Enabled profiles instrument the owning graph's actual operation boundaries:
 
 | Detail | Supported spans |
 |---|---|
-| Basic | Source publication, transformer/query processing, single/batch sink handling, bootstrap, scheduled/replay attempts, ordinary reaction workers, start/stop/reconfigure, and control requests |
+| Basic | Source publication, transformer/query processing, single/batch sink handling, bootstrap, scheduled/replay attempts, start/stop/reconfigure, and control requests |
 | Debug | Query input/output preparation and finalization, inner evaluation, query-owned commits, pipe acceptance, output confirmation, and supported acknowledgements |
 
 Publication excludes idle `next()` waiting; batch handling excludes collection.
@@ -990,7 +885,7 @@ Debug output confirmation similarly uses `query.confirm_outputs` or
 `transformer.confirm_outputs`, with `component.confirm_outputs` retained for
 unclassified components. Update filters that used the generic confirmation name.
 This is the producing component's hook after outgoing acceptance, not proof
-that downstream reactions have completed. The metric operation label remains
+that downstream sinks have completed. The metric operation label remains
 `confirm_outputs`.
 Graph-owned operation spans for components constructed from a registered
 factory specification also include `implementation`, the host-assigned
@@ -998,7 +893,6 @@ implementation name (for example `drasi.standard/arithmetic`). Directly
 constructed components without a registered factory identity omit it; no type
 is guessed from an instance ID or payload. This is a trace attribute, not a
 metric label or part of the span name.
-Ordinary reaction enqueue acceptance is not completed reaction processing.
 Output-only replay does not imply another evaluation. `component.scheduled`
 starts only for an actual bounded future-queue, input-replay or output-replay unit;
 idle wakeups and final empty drain probes have no processing trace. Scheduled
@@ -1031,13 +925,6 @@ It includes awaited initialization and completion, with bounded
 Restart/rebootstrap suppresses per-row evaluator and commit detail too. Tracing
 does not change startup readiness or cancellation-safe provider cleanup.
 
-Ordinary reaction workers emit `reaction.process` or `reaction.process_batch`
-around actual effects, separately from enqueue acceptance. Batches choose a
-shared parent or bounded links before sampling; collection is outside handling.
-The trace scope can include checkpoint/policy work. Separate worker metric
-guards account for actual handling before checkpointing; neither observation
-adds acknowledgements or stronger delivery guarantees.
-
 The common component instruments count operation attempts, successfully processed
 input envelopes, and validated output envelopes before fan-out. Source dispatch
 counts successful publication attempts accepted by all bound destinations.
@@ -1060,15 +947,14 @@ may expose `RetainedEnvelopeStore::observations()`. Unsupported capabilities
 remain absent, not fabricated zeros. Existing pipe inspection snapshots retain
 their original semantics.
 
-Query and ordinary reaction metrics use the same host-owned recorder, even
-without tracing, sampling, or the optional OpenTelemetry adapter:
+Query metrics use the host-owned recorder, even without tracing, sampling, or
+the optional OpenTelemetry adapter:
 
 | Instrument | Meaning |
 |---|---|
 | `drasi.query.events_processed{query_id,phase}` | Completed, nonduplicate data input envelopes, not source changes or timer notifications |
 | `drasi.query.results_emitted{query_id,change_kind}` | Newly published add/update/delete result-row changes before fan-out, not replayed envelopes |
 | `drasi.query.engine.duration{query_id,phase}` | Seconds per actual evaluation attempt, including failure/cancellation, excluding preparation, hooks, commit, and forwarding |
-| `drasi.reaction.results_processed{reaction_id,query_id}` | Successfully handled non-Noop result-row changes at the ordinary worker, not queue acceptance or checkpoint advancement |
 
 `phase` is `bootstrap` or `steady`. Bootstrap records successful snapshot inputs
 and actual evaluation, but loading the live view does not emit result-stream
@@ -1085,29 +971,12 @@ The Persistence profile additionally exposes:
 - `drasi.query.outbox.entries{query_id}` and `drasi.query.live_results{query_id}`:
   known framework retention/cardinality, including in-memory providers, not disk
   or storage-engine statistics. Removed bindings clear previously known gauges.
-- `drasi.reaction.checkpoint_lag_events{reaction_id,query_id}`: current query
-  result-sequence head minus a confirmed checkpoint in the same epoch. It updates
-  on both head and checkpoint changes, including while handling is blocked.
-  Staged bootstrap checkpoints and enqueue progress do not advance it.
-- `drasi.reaction.dedup_skips`, `drasi.reaction.gaps_detected`, and
-  `drasi.reaction.recovery_triggers{policy}`: actual per-reaction/query recovery
-  decisions; policy is `strict`, `auto_reset`, or `auto_skip_gap`.
+A recorder may retain the last series after observations stop. Existing
+query snapshots and profiling metadata remain available with telemetry Off.
+Application-channel forwarding is a local boundary, not application-consumer
+completion.
 
-Unknown, unsupported, or epoch-mismatched checkpoint lag is absent, not a
-fabricated zero. A recorder may retain the last series after observations stop.
-Existing reaction snapshots retain their compatibility behavior, including the
-runtime adapter's acceptance-based progress; they are not the source of the new
-confirmed-checkpoint gauge. Existing query/lifecycle snapshots and profiling
-metadata remain available with telemetry Off.
-
-Handling success is independent of checkpoint success: completed rows remain
-counted if a later checkpoint write fails and can count again when retried.
-Partial batches count only positively completed rows; dropped/failed rows do not
-become successes under AutoSkipGap. Whole-input handled counts wait for all of
-that input's rows, including across split batches. Application-channel forwarding
-is a local boundary, not application-consumer completion.
-
-Bounded reaction/service work records common calls/durations/errors at the
+Bounded service work records common calls/durations/errors at the
 worker. Once that component uses work observations, its service `run` lifetime
 is not an additional owner of propagated processing errors. Checkpoint write
 failures are observed separately as storage errors. Idle service loops do not
@@ -1116,7 +985,7 @@ create work samples.
 Native metric callbacks and completed-span/log collection use the separately
 negotiated shared telemetry family. `require_native_metrics()` checks the actual
 plugin capability at construction. Exporters remain host-owned; none is installed
-automatically. Opaque native/legacy workers do not gain internal metrics merely
+automatically. Opaque native workers do not gain internal metrics merely
 from host wrappers.
 
 ### Opt-in handled-branch latency
@@ -1139,7 +1008,7 @@ tokens, generations, event/trace IDs or row ordinals.
 Failed, dropped, partially handled and acceptance-only branches do not record a
 success. A live retry keeps the original start; successful completion records
 once before later checkpoint/acknowledgement work. Split worker batches retain
-stable original non-Noop row ordinals. Query-results outlets and ordinary
+stable original non-Noop row ordinals. Query-results outlets and
 application-channel forwarding are not terminal handling. Graph forwarding sinks
 must override `observes_handled_branch_latency()` to return false; this does not
 change their existing delivery contract, counters or trace topology.
@@ -1226,7 +1095,7 @@ measurements, and their lifetime remains owned by the resource.
 Supply a host-owned `NativeSpanCollector` using
 `TelemetryOptions::with_native_span_collector(...)` to collect native internal
 spans. Collection is bounded and nonblocking at submission; metrics do not use
-its queue. Ordinary logs still use `ComponentLogRuntime`, independently of
+its queue. Logs still use `ComponentLogRuntime`, independently of
 tracing and sampling. Native log records preserve original timestamps, target,
 safe fields and optional trace context in `LogMessage::metadata`. Existing
 constructors and old serialized log fields remain available; Rust callers using
@@ -1294,33 +1163,20 @@ ownership-only helpers remain available and do not implicitly capture context.
 For a queue, retain each item's `ExecutionContext`, then use the receiving scope's
 `with_context(...)`. An explicitly empty scope clears inherited context.
 The component identity is the actual runtime construction/logging identity:
-an ordinary instance uses its instance ID, while a standalone graph's execution
+a DrasiLib instance uses its instance ID, while a standalone graph's execution
 scope remains its graph ID. A separate configured telemetry namespace does not
 rename existing component log keys.
 
-Ordinary dispatchers and priority queues have transient `ChangeMessage<T>`
-sidecars. Use `recv_message`, `dequeue_message`, and `try_dequeue_message` in
-workers; payload-only convenience methods intentionally discard context.
+Query result receivers have transient `ChangeMessage<T>` sidecars. Use
+`recv_message` in workers; payload-only convenience methods intentionally
+discard context.
 Persisted replay has an empty historical context, while replay-then-live
 receivers preserve subsequent live sidecars. No event/WAL/checkpoint format
 or receipt digest contains this metadata.
 
-`ReactionBase::worker_telemetry()` provides the receiving component's binding.
-Use its `reaction`/`reaction_batch` observation at actual handling, not while
-waiting for a queue. Services can use `WorkerTelemetry::capture().service_work`
-for a bounded unit; do not instrument a status watcher or the whole service
+Services can use `WorkerTelemetry::capture().service_work` for a bounded unit; do not instrument a status watcher or the whole service
 lifetime as processing. Scope futures per poll and blocking closures with
 `ExecutionScope::in_scope`; never hold an entered guard across an await.
-
-For a reaction's real async processing loop:
-
-```rust,ignore
-let telemetry = base.worker_telemetry().await;
-let message = base.priority_queue.dequeue_message().await;
-telemetry.reaction(&message.execution_context, message.payload.results.len())?
-    .run(process_result(message.payload))
-    .await?;
-```
 
 For one bounded blocking snapshot operation, preserve its context while keeping
 the join handle in the existing owner:
@@ -1362,12 +1218,9 @@ run to subscription-owned initialization; it is host-local, not an ABI frame.
   `admit_message` accepts an explicit carrier. Retry identity remains event-only.
 
 Native context transport uses a negotiated extension, not appended fields in
-frozen vtables or legacy Source/Reaction payloads. Missing required capabilities
-fail explicitly. Negotiated telemetry V2 supports completed native spans, logs,
-and scoped metric callbacks with host-owned collection and export.
-Legacy Source/Reaction cdylibs without context transport
-retain their loading/logging behavior, but cannot provide transparent worker
-trace continuity through their unchanged ABI.
+frozen vtables. Missing required capabilities fail explicitly. Negotiated
+telemetry V2 supports completed native spans, logs, and scoped metric callbacks
+with host-owned collection and export.
 
 ---
 
@@ -1434,243 +1287,56 @@ let config = Query::cypher(ComponentName::try_new("my-query")?)
 
 ## Plugin Architecture
 
-DrasiLib uses a trait-based plugin system. Sources, reactions, bootstrap providers, and index backends are all implemented as plugins.
+Sources, transformers (including the continuous query), sinks, bootstrap
+providers and secret-store, identity and index providers are **computation
+plugins**. A plugin publishes factories with
+[`drasi-computation-plugin-sdk`](../components/computation-plugin-sdk/README.md);
+a host loads it as a shared library or links it statically
+(`NativePlugin::from_definition`) through the
+[Host SDK](../components/host-sdk/README.md). Plugins in this repository are in
+[`components/computation-plugins`](../components/computation-plugins/README.md),
+with guides for writing [sources](../components/computation-plugins/sources/NATIVE-SOURCE-GUIDE.md),
+[transformers](../components/computation-plugins/transformers/NATIVE-TRANSFORMER-GUIDE.md),
+[sinks](../components/computation-plugins/sinks/NATIVE-SINK-GUIDE.md) and
+[bootstrap providers](../components/computation-plugins/bootstrappers/NATIVE-BOOTSTRAP-PROVIDER-GUIDE.md).
+Built-in application components are described in
+[application components](docs/application-components.md).
 
 ### Dynamic Plugin Loading
 
-When using cdylib plugins (shared libraries), the plugin loader discovers and loads them from a configured directory:
+When using cdylib plugins (shared libraries), the Host SDK's plugin loader discovers and loads them from a configured directory:
 
 - Plugins are matched by glob patterns; the defaults (`libdrasi_*` / `drasi_*`) discover every plugin type, so new types are picked up automatically
 - Only cdylib shared libraries are loaded: `.dylib` (macOS), `.so` (Linux), `.dll` (Windows)
 - Non-cdylib Cargo artifacts (`.rlib`, `.rmeta`, `.d`) that may exist alongside the cdylib are silently ignored
 - Each plugin must have exactly one cdylib file; if multiple cdylib extensions exist for the same base name, the loader reports an ambiguity error
 
-### Source Plugins
-
-A source implements the `Source` trait:
-
-```rust
-use std::collections::HashMap;
-
-use anyhow::Result;
-use async_trait::async_trait;
-use drasi_lib::channels::SubscriptionResponse;
-use drasi_lib::context::SourceRuntimeContext;
-use drasi_lib::{
-    ComponentId, ComponentStatus, Source, SourceBase, SourceBaseParams,
-    SourceSubscriptionSettings,
-};
-
-pub struct MySource {
-    base: SourceBase,
-    // your config fields
-}
-
-impl MySource {
-    /// `id` is the UUID that DrasiLib assigns to the source.
-    pub fn new(id: ComponentId) -> Result<Self> {
-        Ok(Self { base: SourceBase::new(SourceBaseParams::new(id))? })
-    }
-}
-
-#[async_trait]
-impl Source for MySource {
-    fn id(&self) -> &ComponentId { &self.base.id }
-    fn type_name(&self) -> &str { "my-source" }
-    fn properties(&self) -> HashMap<String, serde_json::Value> { HashMap::new() }
-    fn auto_start(&self) -> bool { self.base.get_auto_start() }
-
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> Result<()> {
-        self.base.set_status(ComponentStatus::Running, None).await;
-        // spawn your data ingestion task
-        Ok(())
-    }
-
-    async fn stop(&self) -> Result<()> {
-        self.base.stop_common().await
-    }
-
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
-    }
-
-    async fn subscribe(&self, settings: SourceSubscriptionSettings) -> Result<SubscriptionResponse> {
-        self.base.subscribe_with_bootstrap(&settings, "MySource").await
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any { self }
-}
-```
-
-**Available source plugins:** `drasi-source-postgres`, `drasi-source-http`, `drasi-source-grpc`, `drasi-source-mock`, `drasi-source-mssql`, `drasi-source-platform`, `drasi-source-application`.
-
-### Reaction Plugins
-
-A reaction implements the `Reaction` trait:
-
-```rust
-use std::collections::HashMap;
-
-use anyhow::Result;
-use async_trait::async_trait;
-use drasi_lib::channels::QueryResult;
-use drasi_lib::config::ComponentReference;
-use drasi_lib::context::ReactionRuntimeContext;
-use drasi_lib::{ComponentId, ComponentStatus, Reaction, ReactionBase, ReactionBaseParams};
-
-pub struct MyReaction {
-    base: ReactionBase,
-}
-
-impl MyReaction {
-    /// `id` is the reaction's UUID; `queries` are the resolved UUIDs of the
-    /// queries it reads, as a reaction factory receives them.
-    pub fn new(id: ComponentId, queries: Vec<ComponentId>) -> Self {
-        let queries = queries.into_iter().map(ComponentReference::by_id).collect();
-        Self { base: ReactionBase::new(ReactionBaseParams::new(id, queries)) }
-    }
-}
-
-#[async_trait]
-impl Reaction for MyReaction {
-    fn id(&self) -> &ComponentId { &self.base.id }
-    fn type_name(&self) -> &str { "my-reaction" }
-    fn properties(&self) -> HashMap<String, serde_json::Value> { HashMap::new() }
-    fn query_inputs(&self) -> Vec<ComponentReference> { self.base.queries.clone() }
-    fn auto_start(&self) -> bool { self.base.get_auto_start() }
-
-    async fn bind_runtime_context(&self, context: ReactionRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> Result<()> {
-        self.base.set_status(ComponentStatus::Running, None).await;
-        // spawn your result processing task; it reads the results that the
-        // host delivers through enqueue_query_result()
-        Ok(())
-    }
-
-    async fn stop(&self) -> Result<()> {
-        self.base.stop_common().await
-    }
-
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
-    }
-
-    async fn enqueue_query_result(&self, result: QueryResult) -> Result<()> {
-        self.base.enqueue_query_result(result).await
-    }
-}
-```
-
-**Available reaction plugins:** `drasi-reaction-http`, `drasi-reaction-a2a`, `drasi-reaction-grpc`, `drasi-reaction-sse`, `drasi-reaction-log`, `drasi-reaction-platform`, `drasi-reaction-profiler`, `drasi-reaction-storedproc-postgres`, `drasi-reaction-storedproc-mysql`, `drasi-reaction-storedproc-mssql`, `drasi-reaction-application`.
-
-### Reaction Recovery
+### Sink Recovery
 
 Recovery combines a saved delivery position with retained query results. With
-persistent query output and a reaction that saves progress only after handling,
+persistent query output and a sink that saves progress only after handling,
 restart can redeliver unconfirmed results: this is **at-least-once**, not
 exactly-once delivery. Retention gaps follow the configured recovery policy.
 
 ```
-Query -> Outbox -> Forwarder -> Reaction handler -> External effect
-           ^                                           |
-           | replay after saved position               | success
-           +---------------- Checkpoint store <--------+
+Query -> Outbox -> Delivery -> Sink handler -> External effect
+           ^                                      |
+           | replay after saved position          | success
+           +------------- Consumer progress <-----+
 ```
 
-1. Each query retains the last N results in an **outbox** (configurable via `with_outbox_capacity`).
-2. Reactions persist a **checkpoint** after successful handling, not merely after enqueueing. The saved position includes the query configuration/output identity.
-3. On restart, the runtime replays missed results from the outbox starting after the checkpoint.
-4. If the checkpoint falls behind the outbox (gap), the **recovery policy** decides what happens.
+1. Each query retains its recent results in an **outbox** (configurable via `with_outbox_capacity`).
+2. A sink records its **consumer progress** after successful handling, not merely after admission. The saved position includes the query configuration/output identity.
+3. On restart, the runtime replays missed results from the outbox starting after that position.
+4. If the position falls behind the outbox (gap), the query's recovery policy and the sink's declared recovery decide what happens.
 
-A fresh trigger reaction starts at the head captured when it subscribes; it does
-not replay earlier retained notifications. Snapshot reactions can instead request
-an initial bootstrap. The ComputationGraph adapter never advances handled
-checkpoints simply because catch-up results entered a plugin queue.
+The [Host SDK guide](../components/host-sdk/README.md#native-consumer-completion)
+describes consumer completion and
+[producer consumer progress](../components/host-sdk/README.md#native-producer-consumer-progress);
+the [native sink guide](../components/computation-plugins/sinks/NATIVE-SINK-GUIDE.md)
+how a sink declares its recovery.
 
-#### Recovery Policies
-
-| Policy | Behavior on gap | Use case |
-|--------|----------------|----------|
-| `Strict` (default) | Fail with error — reaction stops | Correctness-critical (financial, audit) |
-| `AutoReset` | Wipe checkpoint, re-bootstrap from full snapshot | Materialized views, caches |
-| `AutoSkipGap` | Skip missing entries, resume from latest | Best-effort delivery (alerts, logs) |
-
-#### Configuring Recovery
-
-Recovery is configured via the `Reaction` trait and `ReactionBaseParams`:
-
-```rust
-use drasi_lib::config::ComponentReference;
-use drasi_lib::reactions::{ReactionBase, ReactionBaseParams};
-use drasi_lib::{ComponentName, ReactionRecoveryPolicy};
-
-// Per-instance configuration (highest priority); `id` is the reaction's UUID:
-let queries = vec![ComponentReference::by_name(ComponentName::try_new("q1")?)];
-let params = ReactionBaseParams::new(id, queries)
-    .with_recovery_policy(ReactionRecoveryPolicy::AutoReset);
-
-let base = ReactionBase::new(params);
-```
-
-Or override the default in your `Reaction` trait implementation:
-
-```rust
-#[async_trait]
-impl Reaction for MyReaction {
-    // ...
-
-    fn is_durable(&self) -> bool {
-        true  // requires a durable StateStoreProvider
-    }
-
-    fn needs_snapshot_on_fresh_start(&self) -> bool {
-        true  // triggers bootstrap() on first start with no checkpoint
-    }
-
-    fn default_recovery_policy(&self) -> ReactionRecoveryPolicy {
-        ReactionRecoveryPolicy::AutoReset
-    }
-
-    async fn bootstrap(&self, ctx: BootstrapContext) -> Result<()> {
-        // Called on fresh start (if needs_snapshot_on_fresh_start=true)
-        // and on AutoReset recovery after a gap.
-        let mut snapshot = ctx.fetch_snapshot().await?;
-        while let Some((row_signature, row)) = snapshot.next_keyed().await {
-            // Process each row...
-        }
-        Ok(())
-    }
-}
-```
-
-#### Reaction Recovery Trait Methods
-
-| Method | Description | Default |
-|--------|-------------|---------|
-| `is_durable()` | Whether a persistent state store is required | `false` |
-| `needs_snapshot_on_fresh_start()` | Whether to bootstrap on first start (no prior checkpoint) | `false` |
-| `default_recovery_policy()` | Fallback policy when not set via `ReactionBaseParams` | `Strict` |
-| `bootstrap(ctx)` | Hook called for initial load or `AutoReset` recovery | no-op |
-
-#### Compatibility Rules
-
-The runtime validates these constraints at startup:
-
-| Condition | Result |
-|-----------|--------|
-| `is_durable=true` + no durable `StateStoreProvider` | Error: cannot persist checkpoints |
-| `is_durable=true` + any query with volatile output | Error: the saved position could not be recovered after restart |
-| `needs_snapshot_on_fresh_start=true` + `AutoSkipGap` | Error: contradictory (skip means no snapshot) |
-| `needs_snapshot_on_fresh_start=false` + `AutoReset` | Error: AutoReset requires bootstrap capability |
-
-#### Query Outbox Configuration
+### Query Outbox Configuration
 
 The outbox is a bounded ring buffer on the query side:
 
@@ -1682,9 +1348,9 @@ let query = Query::cypher(ComponentName::try_new("q1")?)
     .build()?;
 ```
 
-If a reaction's checkpoint is older than the oldest outbox entry, that's a **gap** — and the recovery policy activates.
+If a sink's saved position is older than the oldest outbox entry, that's a **gap** — and the recovery policy activates.
 
-#### Persisted Outbox Compatibility
+### Persisted Outbox Compatibility
 
 Retained query output uses the ComputationGraph binary envelope codec, which
 writes named-field MessagePack. Omitted optional fields, such as
@@ -1699,7 +1365,7 @@ a safe migration.
 
 ### Result Format
 
-Reactions receive `QueryResult` values containing a `query_id`, a per-query
+Result subscribers receive `QueryResult` values containing a `query_id`, a per-query
 `sequence`, a `timestamp`, metadata, optional profiling and an ordered
 `Vec<ResultDiff>`. Each change is one of:
 
@@ -1710,15 +1376,16 @@ Reactions receive `QueryResult` values containing a `query_id`, a per-query
 | `Aggregation` | optional `before`, `after`, `row_signature` |
 | `Noop` | No row change |
 
-The [application reaction guide](../components/reactions/application/README.md#what-a-result-contains)
-shows the complete message shape, serialized type tags and a handler covering
-every variant. Results are changes to rows, not just plain JSON rows.
+Sinks receive the same changes as graph envelopes, decoded with
+`QueryChangeCodec`; the [application reaction](docs/application-components.md#application-reaction)
+shows a handler. Results are changes to rows, not just plain JSON rows.
 
 ---
 
 ## YAML Configuration
 
-Queries can be defined in YAML and loaded at startup. Sources and reactions are always created programmatically (they are runtime plugin instances, not config).
+Queries can be defined in YAML and loaded at startup. Graph components are
+declared programmatically or through [managed configuration](docs/managed-configuration.md).
 
 ```yaml
 id: my-app
@@ -1757,11 +1424,10 @@ queries:
 ### Loading YAML
 
 Inside an async function, with the selected native `query_plugin` already
-constructed and the application's own source and reaction plugin types:
+constructed and the application's own component batch:
 
 ```rust,ignore
-use drasi_lib::config::ComponentReference;
-use drasi_lib::{ComponentName, DrasiLib, DrasiLibConfig};
+use drasi_lib::{DrasiLib, DrasiLibConfig};
 
 let yaml = std::fs::read_to_string("config.yaml")?;
 let config: DrasiLibConfig = serde_yaml::from_str(&yaml)?;
@@ -1779,22 +1445,15 @@ if let Some(capacity) = config.dispatch_buffer_capacity {
 for q in &config.queries {
     builder = builder.with_query(q.clone());
 }
-let alert_inputs = vec![ComponentReference::by_name(ComponentName::try_new("high-temp-alerts")?)];
-let core = builder
-    .with_source_factory(ComponentName::try_new("sensors")?, true, |id| SensorSource::new(id))
-    .with_source_factory(ComponentName::try_new("orders")?, true, |id| OrderSource::new(id))
-    .with_source_factory(ComponentName::try_new("customers")?, true, |id| CustomerSource::new(id))
-    .with_reaction_factory(ComponentName::try_new("alerts")?, alert_inputs, true, |id, queries| {
-        Ok(AlertReaction::new(id, queries))
-    })
-    .build()
-    .await?;
+// A batch with sources named "sensors", "orders" and "customers" and the
+// application's sinks.
+let core = builder.with_components(components).build().await?;
 ```
 
-This excerpt uses in-memory indexes. Register actual named storage providers
-when using storage references; parsing `storage_backends` does not construct
-external providers. The three sources must use the names referenced in the
-YAML above. The query factory is supplied explicitly; there is no engine
+This excerpt uses in-memory indexes. Register the index providers that queries
+name in their `storage_backend` with `with_index_provider`; configuration does
+not construct providers. The three sources must use the names referenced in
+the YAML above. The query factory is supplied explicitly; there is no engine
 selector. See the [ComputationGraph configuration reference](docs/computation-graph-configuration.md).
 
 ### `DrasiLibConfig` Fields
@@ -1804,7 +1463,6 @@ selector. See the [ComputationGraph configuration reference](docs/computation-gr
 | `id` | `String` | UUID |
 | `priority_queue_capacity` | `Option<usize>` | `10,000` |
 | `dispatch_buffer_capacity` | `Option<usize>` | `1,000` |
-| `storage_backends` | `Vec<StorageBackendConfig>` | `[]` |
 | `queries` | `Vec<QueryConfig>` | `[]` |
 
 ### `QueryConfig` Fields
@@ -1887,8 +1545,8 @@ No feature is enabled by default.
 | `test-support` | [Managed-query test controls](docs/query-test-control.md): independent per-query clocks and awaited processing frontiers |
 | `computation-rocksdb-tests` | Enables drasi-lib's RocksDB-backed integration tests; does not enable a storage backend in the runtime |
 
-Identity providers are separate crates (`drasi-identity-azure`, `drasi-identity-aws`),
-not drasi-lib features; see [Identity Providers](#identity-providers).
+Secret stores, identity providers and index providers are provider plugins,
+not drasi-lib features; see [Secret Stores, Identity and Index Providers](#secret-stores-identity-and-index-providers).
 
 ---
 
@@ -1915,7 +1573,7 @@ cargo test --locked -p drasi-host-sdk --test native_query_plugin -- --test-threa
 
 The shared preparation script stages matched native libraries under Cargo's
 `debug/plugins/`, and fixture libraries under `debug/plugins/examples/`.
-Do not point tests at ordinary `debug/` libraries, which Cargo can rebuild
+Do not point tests at the plain `debug/` libraries, which Cargo can rebuild
 without native entry points. Leave `RUST_LOG` unset for logging assertions.
 
 Supported feature configurations are explicit Cargo commands in

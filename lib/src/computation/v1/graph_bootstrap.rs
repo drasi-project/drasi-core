@@ -2102,8 +2102,8 @@ pub type BootstrapHandover =
 ///
 /// A source starting for the very first time, with no saved live position,
 /// calls [`Self::hold_live`] and delivers live changes only after
-/// [`Self::live_released`]: the first relayed session's boundary, as a legacy
-/// source waits for its first bootstrap. Later consumers get their own session
+/// [`Self::live_released`]: the first relayed session's boundary, so it waits
+/// for its first bootstrap. Later consumers get their own session
 /// and handover boundary while live changes continue, and skip the live
 /// changes their snapshot covers.
 pub struct BootstrapRelay {

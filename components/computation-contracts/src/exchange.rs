@@ -45,8 +45,7 @@ pub enum SourceEvent {
 
 /// Source event envelope with a required source-local sequence number.
 ///
-/// Sources may supply their own monotonically increasing sequence or allocate
-/// one with `SourceBase::next_sequence`. The type guarantees that a sequence
+/// Sources supply their own monotonically increasing sequence. The type guarantees that a sequence
 /// is present, not that its value was assigned by the framework.
 ///
 #[derive(Debug, Clone)]

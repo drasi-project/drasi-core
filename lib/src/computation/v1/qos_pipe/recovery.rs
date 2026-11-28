@@ -3,8 +3,8 @@
 
 use super::*;
 
-/// Explicit construction policy for host-managed journals. Unlike the legacy
-/// persistent constructor, omission must not silently restore enabled services.
+/// Explicit construction policy for host-managed journals. Omission must not
+/// silently restore enabled services.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum QosRecoveryOptions {
     #[default]

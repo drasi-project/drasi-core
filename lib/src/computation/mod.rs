@@ -13,16 +13,12 @@
 // limitations under the License.
 
 //! Computation contracts and the runtime behind every [`crate::DrasiLib`] instance.
-//! Existing [`crate::Source`] and [`crate::Reaction`] plugins are hosted through
-//! explicit adapters; they do not select a separate execution engine.
 //!
-//! Only versioned namespaces are public. [`crate::computation::v1::ComputationGraph`] runs native
-//! components over capability-checked pipes, with explicit adapters for existing
-//! plugins and graph-owned query recovery. Server configuration and plugin loading
-//! remain the embedding host's responsibility. The ordinary plugin ABI is 0.19;
-//! binaries built for another major.minor are not supported. Rebuild plugins
-//! against the matching SDK when upgrading. Native computation plugins use the
-//! separate ABI 0.1.0 contract and envelope wire version 1.
+//! Only versioned namespaces are public. [`crate::computation::v1::ComputationGraph`] runs
+//! components over capability-checked pipes, with graph-owned query recovery.
+//! Server configuration and plugin loading remain the embedding host's
+//! responsibility. Computation plugins use the ABI 0.1.0 contract and envelope
+//! wire version 1; rebuild plugins against the matching SDK when upgrading.
 
 pub(crate) mod components;
 pub(crate) mod instance;

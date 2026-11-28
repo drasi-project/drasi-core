@@ -1825,7 +1825,7 @@ old evaluator covered. Activity 6b closed each one and re-enabled its test:
   plugin reset starts a new output incarnation, so the reset scenario expects a
   new identity;
 - a shutdown after `stop_query` completes: a stop for shutdown releases a send
-  blocked on a stopped consumer (`lib-integration-tests/tests/shutdown_reopen.rs`);
+  blocked on a stopped consumer (`lib-integration-tests/tests/shutdown_release.rs`);
 - the intermittent hang of the application-host update test: update planning
   waits for an in-flight creation attempt to settle instead of planning an
   accepted update against a transient `Creating` state

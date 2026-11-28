@@ -76,7 +76,7 @@ pub(crate) enum ProcessingRecovery {
 /// This is not serializable proof and must not be reconstructed from a factory
 /// name or configuration path. Providers remain responsible for their declared
 /// storage boundary; a component must actually use the resources it identifies.
-/// No contract is inferred for an opaque native or legacy plugin.
+/// No contract is inferred for an opaque plugin.
 #[derive(Debug, Clone, Default)]
 pub struct ComponentRecovery {
     pub(crate) admission: Option<StorageDurability>,

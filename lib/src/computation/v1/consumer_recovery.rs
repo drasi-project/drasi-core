@@ -989,7 +989,7 @@ impl Transformer for QueryReplayTransformer {
     }
 }
 
-/// Native handling checkpoint adapter. Acceptance-only legacy queues are rejected.
+/// Native handling checkpoint adapter. Acceptance-only sinks are rejected.
 pub struct CheckpointedSink {
     inner: Box<dyn EnvelopeSink>,
     progress: Arc<dyn ConsumerProgressStore>,

@@ -925,7 +925,7 @@ pub struct RelationshipPolicy {
     pub activation: ActivationCoupling,
     pub propagate_failure: bool,
     /// Stop the graph-owned producer if this consumer fails, for example to
-    /// release an isolated subscription to a shared, borrowed legacy Source.
+    /// release an isolated subscription to a shared, borrowed producer.
     #[serde(default)]
     pub fence_producer_on_failure: bool,
     pub orphan_permitted: bool,

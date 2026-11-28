@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Observability metrics for the Resumable Reactions pipeline.
+//! Query output and progress metric snapshots.
 //!
 //! Provides lock-free atomic metric counters:
-//! - [`QueryOutputMetrics`] — per-query outbox, sequence, snapshot health
+//! - [`QueryOutputMetrics`](crate::metrics::QueryOutputMetrics) — per-query outbox, sequence, snapshot health
 //!
 //! All structs use `Arc` sharing and `std::sync::atomic` for thread-safe,
 //! lock-free updates. Each provides a `.snapshot()` method returning a plain

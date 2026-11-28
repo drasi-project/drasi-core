@@ -38,7 +38,7 @@ pub struct ComponentUpdateDirective {
     pub plan: ComponentUpdatePlan,
 }
 
-/// Host-owned component lifecycle, independent of legacy Source/Reaction contexts.
+/// Host-owned component lifecycle.
 ///
 /// The DAG host owns `Box<dyn ...>` instances, validates roles/ports before
 /// starting, serializes all mutable calls, and owns cancellation and error policy.
@@ -143,7 +143,7 @@ pub trait ComputationComponent: Send + Sync {
     fn worker_failures(&self) -> Option<std::sync::Arc<dyn WorkerFailures>> {
         None
     }
-    /// Nested/legacy hosts may finish their start hook before their underlying
+    /// Nested hosts may finish their start hook before their underlying
     /// component is ready. Such hosts explicitly report `control.ready()`.
     fn requires_readiness_confirmation(&self) -> bool {
         false
@@ -221,7 +221,7 @@ pub trait ComputationService: ComputationComponent {
 #[async_trait]
 pub trait ComputationBootstrapper: ComputationComponent {}
 
-/// A producer beside legacy Source. Its descriptor has output ports only.
+/// A producer. Its descriptor has output ports only.
 #[async_trait]
 pub trait EnvelopeSource: ComputationComponent {
     /// Read capability used by this source. External readers are not evidence
@@ -317,7 +317,7 @@ pub trait Transformer: ComputationComponent {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>>;
 }
 
-/// A consumer beside legacy Reaction. Its descriptor has input ports only.
+/// A consumer. Its descriptor has input ports only.
 #[async_trait]
 pub trait EnvelopeSink: ComputationComponent {
     /// Administrative/forwarding outlets can complete their local contract
@@ -344,7 +344,7 @@ pub trait EnvelopeSink: ComputationComponent {
     fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         None
     }
-    /// Immutable for this component instance. A legacy Reaction enqueue adapter
+    /// Immutable for this component instance. A sink that only enqueues work
     /// must declare Accepted, never Handled. ExplicitAcknowledgement on a pipe
     /// cannot upgrade this declaration.
     fn completion(&self) -> SinkCompletion;

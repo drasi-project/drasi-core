@@ -16,8 +16,7 @@
 //!
 //! [`ComputationGraph`] runs owned native sources, transformers and sinks without
 //! a Continuous Query. [`BoundedPipe`] supplies volatile FIFO/backpressure.
-//! It also powers every ordinary [`crate::DrasiLib`] source/query/reaction API,
-//! retaining the existing plugin contracts through explicit graph-owned adapters.
+//! It also powers every [`crate::DrasiLib`] source, query and reaction API.
 //!
 //! Every data-plane boundary carries [`ChangeEnvelope`]: a shared immutable
 //! [`ChangeEvent`] describing a set diff and a branch-owned appendable list of
@@ -36,10 +35,9 @@
 //! Records/envelopes do not implement automatic serialization. [`EnvelopeCodec`]
 //! explicitly encodes versioned computation storage and validates registered
 //! schemas when decoding. Record payload encoding is schema-specific, not a
-//! legacy Drasi wire standard. [`GraphChangeCodec`] and [`QueryChangeCodec`] preserve
-//! typed graph/query boundaries, while explicit source/reaction adapters retain
-//! legacy APIs. The optional SDK computation module bridges existing descriptors
-//! without changing their ABI; the embedding host remains responsible for loading.
+//! Drasi wire standard. [`GraphChangeCodec`] and [`QueryChangeCodec`] preserve
+//! typed graph/query boundaries. The embedding host remains responsible for
+//! loading plugins.
 //!
 //! ```
 //! use drasi_lib::computation::v1::{
@@ -178,7 +176,7 @@
 //! They do not bound component-local state, in-flight processing, or a transform's
 //! caller-allocated result vector. Persistent journals can opt into bounded
 //! history pages without weakening full startup validation.
-//! Ordinary continuous-query pipelines explicitly use [`RankedInputQueue`]:
+//! Continuous-query pipelines explicitly use [`RankedInputQueue`]:
 //! one shared bounded queue ordered by producer progress, merging available
 //! stream heads by wrapper event time and declaration rank. Scheduled signals
 //! have their own stream and due time.
@@ -188,7 +186,7 @@
 //! For explicit bounded waiting and within-source timestamp reordering, use
 //! [`SourceTimeMergeTransformer`]. Its source timestamps are mandatory; late
 //! inputs follow an explicit policy rather than entering an already-advanced
-//! ordered output. It does not change ordinary pipe/query scheduling.
+//! ordered output. It does not change other pipe/query scheduling.
 //!
 //! Acceptance is not handling, acknowledgement or durability. Operational errors
 //! remain visible on their component; independent components remain activated.
@@ -201,7 +199,7 @@
 //! outcomes rather than claiming definite rejection. Generic cross-component
 //! transactions and exactly-once external effects are not inferred from these
 //! profiles. The query plugin's component owns query evaluation/publication and
-//! scheduled work; [`LegacyReactionSink`] remains acceptance-only.
+//! scheduled work.
 //! [`MiddlewareTransformer::new_durable`] adds restart-safe graph-change
 //! middleware using an atomic persistent index bundle and lossless durable
 //! outgoing pipes. [`GraphProducerProgress`] separates logical replay identity

@@ -27,9 +27,9 @@ pub const PLUGIN_LOG_TARGET: &str = "drasi_plugin";
 pub enum LoggingError {
     #[error("invalid logging configuration: {0}")]
     Configuration(String),
-    #[error("legacy plugin log capture requires static target/level directives: {0}")]
+    #[error("plugin log capture requires static target/level directives: {0}")]
     LegacyFilter(#[source] FilterError),
-    #[error("legacy callback records do not carry the host span context required by span/field directives")]
+    #[error("plugin log callback records do not carry the host span context required by span/field directives")]
     LegacySpanContext,
     #[error("cannot create the component-log runtime: {0}")]
     Startup(#[source] Arc<std::io::Error>),
@@ -54,7 +54,7 @@ pub enum LoggingError {
 pub type LoggingResult<T> = std::result::Result<T, LoggingError>;
 
 /// Log-only filtering. Its forwarding ceiling is independent of every tracing
-/// layer. Legacy callbacks support target/level filters but cannot reconstruct
+/// layer. Plugin log callbacks support target/level filters but cannot reconstruct
 /// arbitrary host span/field filters.
 #[derive(Clone, Debug)]
 pub struct LogPolicy {

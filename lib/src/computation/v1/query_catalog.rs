@@ -253,7 +253,7 @@ struct CatalogInner {
 }
 
 /// A graph-owned catalogue of actual native query readers. It never delegates
-/// execution or subscriptions to the legacy QueryManager.
+/// execution or subscriptions to another query host.
 #[derive(Clone)]
 pub struct QueryResultsCatalog(Arc<CatalogInner>);
 

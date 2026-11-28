@@ -26,7 +26,7 @@
 //! Index providers are static-only plugins: a provider plugin (for example
 //! `drasi_index_rocksdb::computation::plugin()`) publishes a factory that
 //! the host links in process and uses to construct the
-//! [`ComputationIndexProvider`]. The Host SDK constructs providers from
+//! [`ComputationIndexProvider`](crate::indexes::ComputationIndexProvider). The Host SDK constructs providers from
 //! registered plugins (`HostManagementResources::with_provider_instance` and
 //! `HostManagementResources::index_provider`); an embedding application may also
 //! construct a provider such as `RocksDbComputationProvider` directly.

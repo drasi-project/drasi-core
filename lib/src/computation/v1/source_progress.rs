@@ -540,7 +540,7 @@ impl QuerySourceProgress {
 }
 
 /// Register this actual resource for its owning query/durable middleware and sources.
-/// It never registers a legacy Source position handle or controls another pipeline.
+/// It never controls another pipeline.
 pub struct QuerySourceProgressResource(pub Arc<QuerySourceProgress>);
 
 /// One graph component's progress publication, bound to its actual transaction

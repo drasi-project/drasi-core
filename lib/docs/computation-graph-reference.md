@@ -679,15 +679,14 @@ Post-commit query timestamps are appended only to live output annotations.
 bytes and without borrowing another query's inherited completion stamps.
 Disk replay can therefore lack completion times.
 
-## Existing plugin interfaces
+## Plugin interfaces
 
 | Integration type | Role and limits |
 |---|---|
-| `SourcePluginHost` | Owns or borrows one Source object; full subscriptions preserve filtering, bootstrap and source metadata |
-| `ReactionPluginHost` | Supplies snapshot/history recovery to an existing Reaction; enqueue completion remains Accepted |
-| `LegacySourceFactory` / `LegacyReactionFactory` | Lower-level adapters for supplied existing interfaces, not automatic injection of every service |
-| `LegacyIndexProviderAdapter` | Uses existing index providers in graph-specific storage namespaces |
-| `drasi-plugin-sdk/computation` factories | Descriptor-backed construction with retained unresolved configuration recipes |
+| `drasi-computation-plugin-sdk` factories | Descriptor-backed construction with retained unresolved configuration recipes |
+| `ComputationIndexProvider` | Index providers, constructed directly or from an index provider plugin, in graph-specific storage namespaces |
+
+The earlier Source/Reaction plugin model and its adapters were removed.
 
 A plugin has one lifecycle owner. Borrowing it does not permit another graph to
 initialize, start, stop, dispose, delete its resources or apply an update.
@@ -867,7 +866,7 @@ different surfaces and must not be assumed safe for public disclosure.
 | Query execution and ordering | [`query.rs`](../src/computation/v1/query.rs), [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs), [`query_scheduling.rs`](../src/computation/v1/query_scheduling.rs) |
 | Standalone graph middleware | [`middleware.rs`](../src/computation/v1/middleware.rs) |
 | Instance and query task ownership | [`instance.rs`](../src/computation/instance.rs), [`execution.rs`](../src/computation/v1/graph/execution.rs), [`query_assembly.rs`](../src/computation/runtime/query_assembly.rs) |
-| Ordinary APIs and plugin integration | [`runtime`](../src/computation/runtime), [`pipeline.rs`](../src/computation/v1/pipeline.rs), [`plugin_source.rs`](../src/computation/v1/plugin_source.rs), [`plugin_reaction.rs`](../src/computation/v1/plugin_reaction.rs) |
+| DrasiLib APIs and query assembly | [`runtime`](../src/computation/runtime), [`pipeline.rs`](../src/computation/v1/pipeline.rs) |
 | Inspection and inventory | [`entities.rs`](../src/computation/v1/entities.rs), [`inventory.rs`](../src/computation/v1/inventory.rs) |
 
 The general graph modules do not decode the plugin adapter's private configuration
