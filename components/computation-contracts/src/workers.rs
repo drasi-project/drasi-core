@@ -149,7 +149,6 @@ where
 }
 
 /// A long-lived component worker retains its binding, never its start parent.
-#[cfg(feature = "tracing-context")]
 pub fn spawn_component_worker<F>(future: F) -> JoinHandle<F::Output>
 where
     F: std::future::Future + Send + 'static,
@@ -160,7 +159,6 @@ where
     tokio::spawn(scope.scope(future))
 }
 
-#[cfg(feature = "tracing-context")]
 pub fn spawn_scoped_worker<F>(future: F) -> JoinHandle<F::Output>
 where
     F: std::future::Future + Send + 'static,
@@ -169,7 +167,6 @@ where
     tokio::spawn(crate::telemetry::ExecutionScope::capture().scope(future))
 }
 
-#[cfg(feature = "tracing-context")]
 pub async fn spawn_owned_component_worker<F>(
     slot: &RwLock<Option<JoinHandle<F::Output>>>,
     future: F,
@@ -182,7 +179,6 @@ where
 }
 
 /// Short-lived work such as one snapshot preserves the initiating context.
-#[cfg(feature = "tracing-context")]
 pub async fn spawn_owned_scoped_worker<F>(
     slot: &RwLock<Option<JoinHandle<F::Output>>>,
     future: F,
@@ -195,7 +191,6 @@ where
     spawn_owned_worker(slot, scope.scope(future)).await
 }
 
-#[cfg(feature = "tracing-context")]
 pub async fn spawn_owned_scoped_blocking_worker<F, T>(
     slot: &RwLock<Option<JoinHandle<T>>>,
     work: F,
@@ -208,7 +203,6 @@ where
     spawn_owned_blocking_worker(slot, move || scope.in_scope(work)).await
 }
 
-#[cfg(feature = "tracing-context")]
 pub async fn spawn_owned_component_blocking_worker<F, T>(
     slot: &RwLock<Option<JoinHandle<T>>>,
     work: F,
@@ -383,7 +377,6 @@ mod tests {
     };
     use tokio::sync::{oneshot, Notify};
 
-    #[cfg(feature = "tracing-context")]
     async fn scoped_workers() {
         use crate::telemetry::{ExecutionContext, ExecutionScope, TelemetryScope, TraceContextV1};
         const SOURCE_ID: &str = "00000000-0000-4000-8000-000000000001";
@@ -432,13 +425,11 @@ mod tests {
         assert!(ExecutionScope::current_component().is_none());
     }
 
-    #[cfg(feature = "tracing-context")]
     #[tokio::test(flavor = "current_thread")]
     async fn explicit_worker_scopes_current_thread() {
         scoped_workers().await;
     }
 
-    #[cfg(feature = "tracing-context")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn explicit_worker_scopes_multi_thread() {
         scoped_workers().await;

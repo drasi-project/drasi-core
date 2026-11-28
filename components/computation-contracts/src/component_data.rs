@@ -146,7 +146,6 @@ impl OutputEnvelope {
         self
     }
 
-    #[cfg(feature = "tracing-context")]
     pub fn with_current_context(self) -> Self {
         self.with_execution_context(ExecutionContext::current())
     }

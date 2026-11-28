@@ -349,7 +349,6 @@ fn batch_trace_selection_does_not_choose_a_timing_origin() {
     assert_eq!(tracker.diagnostics().unwrap().records, 0);
 }
 
-#[cfg(feature = "tracing-context")]
 #[tokio::test]
 async fn adapter_capture_poll_and_drop_keep_timing_without_ambient_leakage() {
     use crate::telemetry::{ExecutionScope, TraceContextAdapter, TraceContextGuard};

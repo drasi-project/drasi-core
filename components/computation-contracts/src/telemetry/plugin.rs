@@ -155,7 +155,6 @@ impl ScopedMetricBackend for PluginTelemetry {
     }
 }
 
-#[cfg(feature = "tracing-context")]
 impl ScopedMetricEmitter {
     pub fn current() -> Result<Self> {
         super::ExecutionScope::current_plugin_telemetry()

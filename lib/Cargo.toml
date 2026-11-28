@@ -59,7 +59,7 @@ name = "stockroom_native_persistent"
 
 [dependencies]
 drasi-core-types = { workspace = true }
-drasi-computation-contracts = { workspace = true, features = ["metrics-facade", "tracing-context"] }
+drasi-computation-contracts = { workspace = true }
 drasi-query-common = { workspace = true }
 drasi-core = { workspace = true }
 drasi-query-ast.workspace = true

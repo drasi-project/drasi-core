@@ -60,9 +60,7 @@ pub struct ExecutionScope {
     transport_required: bool,
     timing_transport: Option<Arc<dyn super::HandledBranchTransport>>,
     timing_lifetime: Option<super::TelemetryLifetime>,
-    #[cfg(feature = "metrics-facade")]
     plugin_telemetry: Option<super::PluginTelemetry>,
-    #[cfg(feature = "metrics-facade")]
     disabled_plugin_metrics: bool,
 }
 
@@ -80,9 +78,7 @@ impl ExecutionScope {
             transport_required: false,
             timing_transport: None,
             timing_lifetime: None,
-            #[cfg(feature = "metrics-facade")]
             plugin_telemetry: None,
-            #[cfg(feature = "metrics-facade")]
             disabled_plugin_metrics: false,
         }
     }
@@ -126,21 +122,17 @@ impl ExecutionScope {
         })
     }
 
-    #[cfg(feature = "metrics-facade")]
     pub fn with_plugin_telemetry(mut self, binding: Option<super::PluginTelemetry>) -> Self {
         self.plugin_telemetry = binding;
         self
     }
-    #[cfg(feature = "metrics-facade")]
     pub fn has_plugin_telemetry(&self) -> bool {
         self.plugin_telemetry.is_some()
     }
-    #[cfg(feature = "metrics-facade")]
     pub fn with_disabled_plugin_metrics(mut self, disabled: bool) -> Self {
         self.disabled_plugin_metrics = disabled;
         self
     }
-    #[cfg(feature = "metrics-facade")]
     pub fn plugin_metrics_disabled() -> bool {
         CURRENT.with(|current| {
             current
@@ -150,7 +142,6 @@ impl ExecutionScope {
         })
     }
 
-    #[cfg(feature = "metrics-facade")]
     pub fn current_plugin_telemetry() -> Option<super::PluginTelemetry> {
         CURRENT.with(|current| {
             current

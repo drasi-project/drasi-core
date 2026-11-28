@@ -27,9 +27,9 @@ not concrete runtime objects.
 The `telemetry` module defines observation catalogues, stable scopes, profiles,
 trace-only parent sampling and bounded registration validation. The catalogue,
 policy, portable carrier and registration types are backend-neutral. The
-optional `metrics-facade` feature adds the shared facade adapter used by the
-library and static SDK, avoiding two implementations of recorder registration.
-It installs no recorder or exporter and does not add a runtime dependency.
+shared `metrics` facade adapter is used by the library and static SDK, avoiding
+two implementations of recorder registration. It installs no recorder or
+exporter.
 
 The catalogue distinguishes input envelopes, newly published result-row changes,
 and handling attempts. Query engine time excludes result hooks and commit;
@@ -45,8 +45,8 @@ Retirement resets registered custom gauges and rejects stale updates.
 Bounded span/log/metric records are transport data, not Rust ABI layouts.
 `PluginTelemetry` is a local integration interface; the native SDK translates it
 to the separately negotiated telemetry ABI. Native span collection and metric
-updates do not require the optional OTel adapter. With `otel-context` and
-`metrics-facade`, `OpenTelemetrySpanProcessor` lets native completed records and
+updates do not require the optional OTel adapter. With `otel-context`,
+`OpenTelemetrySpanProcessor` lets native completed records and
 ordinary host spans share one host processor without replacing IDs/timestamps.
 
 The host owns one `MetricRegistrationContext` per recorder and shares its clones
@@ -102,7 +102,7 @@ gaps and missing/ambiguous origins are exposed in diagnostic snapshots, not
 fabricated histogram observations. Reconstructed output, bootstrap and
 scheduled-only work without an original live timing owner remain untimed.
 
-The `tracing-context` feature supplies `ExecutionScope` for poll-safe restoration
+`ExecutionScope` supplies poll-safe restoration
 and explicit worker capture. A scope owns local dispatch/component bindings;
 only its portable execution context belongs on a work-item queue. The optional
 `otel-context` adapter integrates with a host-composed `tracing-opentelemetry`
@@ -110,7 +110,7 @@ layer using its default context activation. It installs no subscriber/exporter.
 The adapter feature brings the tracing integration's OpenTelemetry dependencies;
 DTO-only builds do not enable them.
 
-With `tracing-context`, owned worker helpers distinguish component lifetimes
+Owned worker helpers distinguish component lifetimes
 from child operations. `spawn_owned_component_worker` (and its blocking variant)
 retains the receiving component binding with an empty default event context.
 `spawn_owned_scoped_worker` / `spawn_owned_scoped_blocking_worker` preserve a

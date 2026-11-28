@@ -6,40 +6,33 @@
 
 mod catalogue;
 mod execution;
-#[cfg(feature = "tracing-context")]
 mod execution_scope;
-#[cfg(feature = "metrics-facade")]
 pub mod facade;
 mod handled_branch;
 mod lifetime;
 #[cfg(feature = "otel-context")]
 mod otel;
-#[cfg(all(feature = "otel-context", feature = "metrics-facade"))]
+#[cfg(feature = "otel-context")]
 mod otel_completed;
-#[cfg(feature = "metrics-facade")]
 mod plugin;
 mod query;
 mod records;
 mod registration;
-#[cfg(feature = "metrics-facade")]
 mod scoped_metrics;
 
 pub use catalogue::*;
 pub use execution::*;
-#[cfg(feature = "tracing-context")]
 pub use execution_scope::*;
 pub use handled_branch::*;
 pub use lifetime::*;
 #[cfg(feature = "otel-context")]
 pub use otel::*;
-#[cfg(all(feature = "otel-context", feature = "metrics-facade"))]
+#[cfg(feature = "otel-context")]
 pub use otel_completed::*;
-#[cfg(feature = "metrics-facade")]
 pub use plugin::*;
 pub use query::*;
 pub use records::*;
 pub use registration::*;
-#[cfg(feature = "metrics-facade")]
 pub use scoped_metrics::*;
 
 use crate::{ComponentId, ComponentRole, ComponentSemanticKind};
