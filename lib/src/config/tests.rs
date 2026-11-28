@@ -179,7 +179,7 @@ mod schema_tests {
     #[test]
     fn test_server_config_with_queries() {
         // Note: Sources and reactions are now instance-based and not part of config.
-        // They are passed as owned instances via add_source() and add_reaction().
+        // They are added to the instance as graph components.
 
         let mut config = DrasiLibConfig::default();
 
@@ -1101,7 +1101,7 @@ mod dispatch_mode_tests {
         let mut config = DrasiLibConfig::default();
 
         // Note: Sources and reactions are now instance-based and not part of config.
-        // They are passed as owned instances via add_source() and add_reaction().
+        // They are added to the instance as graph components.
 
         let query = |name: &str, dispatch_mode| QueryConfig {
             id: None,
