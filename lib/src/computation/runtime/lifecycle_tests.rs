@@ -1419,6 +1419,28 @@ async fn stop_all_components_stops_running() {
 }
 
 #[tokio::test]
+async fn source_manager_stop_all_stops_a_running_graph_source() {
+    let core = source_core("kind-stop-src", true).await;
+    let name = crate::ComponentName::try_new("kind-stop-src").expect("fixture component name");
+    let mut events = core.subscribe_all_component_events();
+    core.start().await.unwrap();
+    crate::test_helpers::wait_for_component_status_by_name(
+        &mut events,
+        &core.component_graph(),
+        &name,
+        ComponentStatus::Running,
+        Duration::from_secs(5),
+    )
+    .await;
+    core.source_manager().stop_all().await.unwrap();
+    assert_eq!(
+        core.get_source_status_by_name(&name).await.unwrap(),
+        ComponentStatus::Stopped
+    );
+    core.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn incomplete_instance_stop_is_retried_until_every_component_stops() {
     let (source, control) = ControlledSource::fixture(
         drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),

@@ -1729,14 +1729,51 @@ impl Runtime {
                     .filter(|record| record.value.instance().kind() == kind),
             )
             .await;
+        // Graph components of this kind have no record; stop them like an
+        // instance stop does, including a failed component, so the sweep
+        // releases what it retains and acknowledges the failure.
+        let control = self.control()?;
+        let publication = control.registry_snapshot();
+        let recorded: BTreeSet<_> = self
+            .records_at(&publication)
+            .await?
+            .into_values()
+            .map(|record| record.node)
+            .collect();
+        let mut components: BTreeSet<_> = publication
+            .desired
+            .nodes
+            .iter()
+            .filter(|node| {
+                Self::public_component_kind(&publication.desired, node) == Some(kind)
+                    && !recorded.contains(node.descriptor.id())
+            })
+            .map(|node| node.descriptor.id().clone())
+            .collect();
         if kind == "query" {
-            let control = self.control()?;
-            let publication = control.registry_snapshot();
-            for id in self.query_declarations_at(&publication)?.keys() {
+            components.extend(self.query_declarations_at(&publication)?.into_keys());
+            for id in &components {
                 if native_query::query_needs_stop(&publication, id) {
                     if let Err(error) = native_query::stop_query(&control, id, None).await {
                         failures.push(error);
                     }
+                }
+            }
+        } else {
+            let members: BTreeMap<_, _> = components
+                .into_iter()
+                .filter_map(|id| {
+                    let observed = publication.observed.components.get(&id)?;
+                    needs_stop(observed).then_some((id, observed.generation))
+                })
+                .collect();
+            if !members.is_empty() {
+                match control.stop_members(members).await {
+                    Ok(report) if report.summary == OperationSummary::Completed => {}
+                    Ok(report) => {
+                        failures.push(super::v1::LifecycleReportError::Stop(report).into())
+                    }
+                    Err(error) => failures.push(anyhow::Error::new(error)),
                 }
             }
         }

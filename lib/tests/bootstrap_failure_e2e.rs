@@ -289,7 +289,6 @@ async fn instance_stop_stops_a_query_whose_bootstrap_failed() -> Result<()> {
 }
 
 #[tokio::test]
-#[ignore = "gap: QueryManager::stop_all leaves a query whose bootstrap failed in Error"]
 async fn query_manager_stop_all_stops_a_query_whose_bootstrap_failed() -> Result<()> {
     stop_all_stops_a_query_whose_bootstrap_failed(true).await
 }
