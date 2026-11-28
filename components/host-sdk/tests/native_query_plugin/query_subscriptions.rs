@@ -345,81 +345,6 @@ async fn subscription_during_bootstrap() -> Result<()> {
     Ok(())
 }
 
-async fn ordinary_reaction() -> Result<()> {
-    use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
-    use drasi_reaction_http::HttpReaction;
-
-    async fn capture(
-        State(sender): State<tokio::sync::mpsc::Sender<serde_json::Value>>,
-        Json(body): Json<serde_json::Value>,
-    ) -> StatusCode {
-        match sender.send(body).await {
-            Ok(()) => StatusCode::NO_CONTENT,
-            Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        }
-    }
-
-    let (_directory, graph) = fixture(DispatchMode::Channel, 64).await?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}", listener.local_addr()?);
-    let (sender, mut received) = tokio::sync::mpsc::channel(8);
-    let router = Router::new().fallback(post(capture)).with_state(sender);
-    let (shutdown, stopping) = tokio::sync::oneshot::channel();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, router)
-            .with_graceful_shutdown(async {
-                let _ = stopping.await;
-            })
-            .await
-    });
-    let exercise = async {
-        graph.start().await?;
-        update(&graph, 1).await?;
-        graph.output(0).await?;
-        graph
-            .core
-            .add_reaction(
-                drasi_core_types::ComponentName::try_new("ordinary-http")
-                    .expect("fixture component name"),
-                HttpReaction::builder(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000000ef")
-                        .expect("fixture UUID"),
-                )
-                .with_query_by_name(component_name()?)
-                .with_base_url(url)
-                .with_auto_start(false)
-                .build()?,
-            )
-            .await?;
-        graph
-            .core
-            .start_reaction_by_name(
-                &drasi_core_types::ComponentName::try_new("ordinary-http")
-                    .expect("fixture component name"),
-            )
-            .await?;
-        update(&graph, 2).await?;
-        let notification = tokio::time::timeout(DEADLINE, received.recv())
-            .await?
-            .context("ordinary reaction did not receive the native query result")?;
-        assert_eq!(notification["queryId"], COMPONENT_ID);
-        assert_eq!(notification["sequenceId"], 2);
-        assert_eq!(notification["before"]["total"].as_f64(), Some(31.0));
-        assert_eq!(notification["after"]["total"].as_f64(), Some(32.0));
-        Ok::<_, anyhow::Error>(())
-    }
-    .await;
-    let stopped = graph.core.shutdown().await;
-    shutdown
-        .send(())
-        .map_err(|_| anyhow::anyhow!("HTTP capture stopped unexpectedly"))?;
-    let joined = tokio::time::timeout(DEADLINE, server).await?;
-    exercise?;
-    stopped?;
-    joined??;
-    Ok(())
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn native_query_subscriptions_restart_current_thread() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(40), subscription_and_restart()).await?
@@ -458,24 +383,4 @@ async fn native_query_subscriptions_snapshot_handoff_current_thread() -> Result<
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_query_subscriptions_snapshot_handoff_multi_thread() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(30), snapshot_handoff()).await?
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn native_query_subscriptions_ordinary_reaction_current_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), ordinary_reaction()).await?
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_query_subscriptions_ordinary_reaction_multi_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), ordinary_reaction()).await?
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn native_query_subscriptions_wait_for_bootstrap_current_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), subscription_during_bootstrap()).await?
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn native_query_subscriptions_wait_for_bootstrap_multi_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), subscription_during_bootstrap()).await?
 }

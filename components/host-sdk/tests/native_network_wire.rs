@@ -21,18 +21,40 @@ const SOURCE_ID: &str = "00000000-0000-0000-0000-000000000123";
 const QUERY_ID: &str = "d9a96907-45aa-59f2-ad22-64ab2d7f3776";
 const OTHER_ID: &str = "00000000-0000-0000-0000-000000000607";
 
+/// The HTTP source wire contract: each event converts to the change the
+/// previous HTTP source produced, recorded below (timestamps in milliseconds,
+/// nested values kept as lists and objects).
 #[test]
-fn http_wire_reuses_legacy_conversion_without_source_objects() -> Result<()> {
-    for event in [
-        json!({"operation":"insert","timestamp":1234567890000u64,"element":{
-            "type":"node","id":"n","labels":["Room","Tracked"],"properties":{
-                "integer":3,"float":3.25,"list":[1,true],"object":{"x":"y"}}}}),
-        json!({"operation":"update","timestamp":9000000,"element":{
-            "type":"relation","id":"r","labels":["LINKS"],"from":"left","to":"right","properties":{"value":7}}}),
-        json!({"operation":"delete","id":"n","labels":["Room"],"timestamp":2000000}),
+fn http_wire_keeps_the_recorded_conversion_without_source_objects() -> Result<()> {
+    for (event, recorded) in [
+        (
+            json!({"operation":"insert","timestamp":1234567890000u64,"element":{
+                "type":"node","id":"n","labels":["Room","Tracked"],"properties":{
+                    "integer":3,"float":3.25,"list":[1,true],"object":{"x":"y"}}}}),
+            json!({"Insert":{"element":{"Node":{"metadata":{"reference":{
+                "namespace":SOURCE_ID,"element_id":"n"},"labels":["Room","Tracked"],
+                "effective_from":1234567},"properties":{"values":{
+                "float":{"Float":{"bits":"400a000000000000"}},"integer":{"Integer":3},
+                "list":{"List":[{"Integer":1},{"Bool":true}]},
+                "object":{"Object":{"values":{"x":{"String":"y"}}}}}}}}}}),
+        ),
+        (
+            json!({"operation":"update","timestamp":9000000,"element":{
+                "type":"relation","id":"r","labels":["LINKS"],"from":"left","to":"right","properties":{"value":7}}}),
+            json!({"Update":{"element":{"Relation":{"metadata":{"reference":{
+                "namespace":SOURCE_ID,"element_id":"r"},"labels":["LINKS"],"effective_from":9},
+                "in_node":{"namespace":SOURCE_ID,"element_id":"left"},
+                "out_node":{"namespace":SOURCE_ID,"element_id":"right"},
+                "properties":{"values":{"value":{"Integer":7}}}}},"removed_properties":[]}}),
+        ),
+        (
+            json!({"operation":"delete","id":"n","labels":["Room"],"timestamp":2000000}),
+            json!({"Delete":{"metadata":{"reference":{"namespace":SOURCE_ID,"element_id":"n"},
+                "labels":["Room"],"effective_from":2}}}),
+        ),
     ] {
         let dto: wire::HttpSourceChange = serde_json::from_value(event)?;
-        let expected = drasi_source_http::convert_http_to_source_change(&dto, SOURCE_ID)?;
+        let expected: SourceChange = serde_json::from_value(recorded)?;
         assert_eq!(
             wire::http_change(
                 dto,
@@ -83,7 +105,7 @@ fn grpc_wire_preserves_nanoseconds_labels_relation_direction_and_legacy_nested_t
         labels: vec!["IN".into(), "REL".into()],
         effective_from: 1234567890,
     };
-    let properties = drasi_reaction_grpc::helpers::convert_json_to_proto_struct(&json!({
+    let properties = drasi_grpc_common::convert_json_to_proto_struct(&json!({
         "integer":42,"float":2.25,"object":{"n":1},"list":[1,true],"null":null,"boolean":true
     }));
     let change = source::SourceChange {

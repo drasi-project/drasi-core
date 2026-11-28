@@ -89,11 +89,8 @@ drasi-computation-sink-http = { workspace = true }
 drasi-computation-sink-grpc = { workspace = true }
 drasi-computation-sink-sse = { workspace = true }
 drasi-computation-sink-storedproc-mysql = { workspace = true }
-drasi-source-http = { path = "../sources/http" }
-drasi-source-grpc = { path = "../sources/grpc" }
-drasi-reaction-http = { workspace = true }
-drasi-reaction-grpc = { workspace = true }
 drasi-index-rocksdb = { workspace = true, features = ["computation"] }
+drasi-grpc-common = { workspace = true }
 drasi-config-store-redb = { workspace = true }
 drasi-state-store-redb = { workspace = true }
 drasi-wal-redb = { workspace = true }

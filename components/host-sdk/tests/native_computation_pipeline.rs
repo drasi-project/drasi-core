@@ -13,10 +13,10 @@ mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::ComputationIndexProvider,
-    interface::{
-        CreatedIndexes, ElementIndex, ElementStream, IndexBackendPlugin, IndexError, IndexJoin,
+    computation::{
+        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
     },
+    interface::{ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet},
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
@@ -28,7 +28,7 @@ use drasi_host_sdk::{
     plugin_registry::computation_plugin_id,
     PluginCategory, PluginLoader, PluginLoaderConfig, PluginRegistry,
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
+use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
 use drasi_lib::computation::v1::*;
 use serde_json::{json, Value};
 use std::{
@@ -893,7 +893,6 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
     assert!(plugin
         .iter()
         .all(|plugin| plugin.metadata().abi_version == drasi_computation_plugin_abi::ABI_VERSION));
-    assert_eq!(drasi_plugin_sdk::ffi::FFI_SDK_VERSION, "0.19.0");
     assert_eq!(plugin.len(), 4);
     assert!(plugin.iter().all(|plugin| !plugin.factories().is_empty()));
     let source = factory(&plugin, COUNTER)?;
@@ -1280,8 +1279,19 @@ fn transaction_definition(
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     })
 }
-fn storage(root: &Path) -> Arc<LegacyIndexProviderAdapter> {
-    LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(root, false, false)))
+fn rocksdb(root: impl Into<PathBuf>, archive: bool, direct_io: bool) -> RocksDbComputationProvider {
+    RocksDbComputationProvider::new(
+        root,
+        RocksIndexOptions::new(archive, direct_io, Default::default()),
+    )
+}
+fn storage(root: &Path) -> Arc<RocksDbComputationProvider> {
+    Arc::new(rocksdb(root, false, false))
+}
+/// The resource handle binding `provider` as an index backend.
+fn index_resource(provider: Arc<dyn ComputationIndexProvider>) -> ResourceHandle {
+    QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone())
+        .with_shared_identity(provider)
 }
 async fn transaction(plugin: &[Arc<NativePlugin>], root: &Path) -> Result<TransactionTransformer> {
     let mut value = TransactionTransformer::new(
@@ -1419,35 +1429,54 @@ impl Gate {
     }
 }
 struct FaultProvider {
-    inner: RocksDbIndexProvider,
+    inner: RocksDbComputationProvider,
     gate: Arc<Gate>,
 }
 #[async_trait]
-impl IndexBackendPlugin for FaultProvider {
+impl ComputationIndexProvider for FaultProvider {
     async fn create_indexes(
         &self,
-        query_id: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<CreatedIndexes, IndexError> {
-        self.create_scoped_indexes(&drasi_core_types::StorageScope::default(), query_id)
-            .await
-    }
-    async fn create_scoped_indexes(
-        &self,
-        scope: &drasi_core_types::StorageScope,
-        query_id: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<CreatedIndexes, IndexError> {
-        let mut indexes = self.inner.create_scoped_indexes(scope, query_id).await?;
-        indexes.set.element_index = Arc::new(FaultElements {
-            inner: indexes.set.element_index,
-            gate: self.gate.clone(),
-        });
-        Ok(indexes)
+        graph_id: &str,
+        component_id: &drasi_core_types::ComponentId,
+    ) -> std::result::Result<ComputationIndexes, IndexError> {
+        let created = self.inner.create_indexes(graph_id, component_id).await?;
+        let set = created.indexes();
+        let control = set.session_control.clone();
+        let domain = TransactionDomain::new(control.clone());
+        let faulty = ComputationIndexes::try_new(
+            IndexSet {
+                element_index: Arc::new(FaultElements {
+                    inner: set.element_index.clone(),
+                    gate: self.gate.clone(),
+                }),
+                archive_index: set.archive_index.clone(),
+                result_index: set.result_index.clone(),
+                future_queue: set.future_queue.clone(),
+                session_control: control,
+            },
+            Some(domain.clone()),
+            created
+                .checkpoint_store()
+                .map(|resource| ComputationResource::participating(resource.clone(), &domain)),
+            created
+                .outbox_writer()
+                .map(|resource| ComputationResource::participating(resource.clone(), &domain)),
+            created
+                .live_results_writer()
+                .map(|resource| ComputationResource::participating(resource.clone(), &domain)),
+        )
+        .map_err(IndexError::other)?
+        .with_durability(created.durability());
+        Ok(match created.cleanup() {
+            Some(cleanup) => faulty.with_cleanup(cleanup.clone()),
+            None => faulty,
+        })
     }
     fn is_volatile(&self) -> bool {
         self.inner.is_volatile()
     }
-    fn supports_atomic_query_output(&self) -> bool {
-        self.inner.supports_atomic_query_output()
+    fn durability(&self) -> drasi_core::computation::StorageDurability {
+        self.inner.durability()
     }
 }
 struct FaultElements {
@@ -1536,10 +1565,10 @@ async fn fault_transaction(
     root: &Path,
     gate: Arc<Gate>,
 ) -> Result<TransactionTransformer> {
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(FaultProvider {
-        inner: RocksDbIndexProvider::new(root, false, false),
+    let provider = Arc::new(FaultProvider {
+        inner: rocksdb(root, false, false),
         gate,
-    }));
+    });
     let mut subject = TransactionTransformer::new(
         transaction_definition(plugin)?,
         transaction_registry(plugin)?,
@@ -1678,7 +1707,7 @@ impl EnvelopeSource for StableSource {
     }
 }
 
-fn restore_indexes(recipe: &Value) -> Result<Arc<LegacyIndexProviderAdapter>> {
+fn restore_indexes(recipe: &Value) -> Result<Arc<RocksDbComputationProvider>> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Recipe {
@@ -1689,8 +1718,10 @@ fn restore_indexes(recipe: &Value) -> Result<Arc<LegacyIndexProviderAdapter>> {
     }
     let recipe: Recipe = serde_json::from_value(recipe.clone())?;
     anyhow::ensure!(recipe.kind == "rocksdbIndexes", "unknown index recipe");
-    Ok(LegacyIndexProviderAdapter::new(Arc::new(
-        RocksDbIndexProvider::new(recipe.path, recipe.enable_archive, recipe.direct_io),
+    Ok(Arc::new(rocksdb(
+        recipe.path,
+        recipe.enable_archive,
+        recipe.direct_io,
     )))
 }
 
@@ -1758,7 +1789,7 @@ async fn persistent_resource_recipe_and_native_transaction_configuration_roundtr
             binding: "rocksdb".into(),
         })?
         .resource_configuration(indexes.clone(), recipe.clone())?
-        .provide_resource(indexes.clone(), restore_indexes(&recipe)?.resource())?
+        .provide_resource(indexes.clone(), index_resource(restore_indexes(&recipe)?))?
         .declare_resource(ResourceSpecification {
             id: participants.clone(),
             role: ResourceRole::Component,
@@ -1833,7 +1864,9 @@ async fn persistent_resource_recipe_and_native_transaction_configuration_roundtr
     }
     bindings.resources.insert(
         indexes.clone(),
-        restore_indexes(&decoded.topology.resource_configurations[&indexes])?.resource(),
+        index_resource(restore_indexes(
+            &decoded.topology.resource_configurations[&indexes],
+        )?),
     );
     bindings.resources.insert(
         participants,

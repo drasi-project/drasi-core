@@ -5,7 +5,6 @@ use super::*;
 use async_trait::async_trait;
 use drasi_computation_source_grpc::proto::admission as proto;
 use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::observability::ExecutionContext;
 use std::{collections::BTreeMap, future::Future, num::NonZeroUsize};
 
@@ -1060,9 +1059,12 @@ impl Harness {
     ) -> Result<Self> {
         let timeout_ms = gate.as_ref().map_or(2000, |(_, timeout)| *timeout);
         let gate = gate.map(|(gate, _)| gate);
-        let indexes = LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-            path, false, false,
-        )));
+        let indexes = Arc::new(
+            drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                path,
+                drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+            ),
+        );
         let definition = QosChannelDefinition {
             stream: stream("facilities-db"),
             capacity: NonZeroUsize::new(2).expect("capacity"),

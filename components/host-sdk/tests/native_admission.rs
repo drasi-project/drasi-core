@@ -13,7 +13,6 @@ use async_trait::async_trait;
 use drasi_computation_plugin_sdk::{self as sdk, abi};
 use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
 use drasi_host_sdk::computation::NativePlugin;
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::computation::v1::*;
 
 fn captured() -> &'static Mutex<Option<sdk::NativeAdmission>> {
@@ -181,11 +180,12 @@ fn only_declared_admission_grants_its_resource() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn native_admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-        directory.path(),
-        false,
-        false,
-    )));
+    let provider = Arc::new(
+        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+            directory.path(),
+            drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+        ),
+    );
     let definition = QosChannelDefinition {
         stream: StreamId::try_new("source/out")?,
         capacity: NonZeroUsize::new(2).unwrap(),

@@ -283,7 +283,7 @@ fn proto_event_for(source_id: &ComponentId, value: i64) -> source::SourceChange 
                     labels: vec!["Room".into()],
                     effective_from: 1234567890000,
                 }),
-                properties: Some(drasi_reaction_grpc::helpers::convert_json_to_proto_struct(
+                properties: Some(drasi_grpc_common::convert_json_to_proto_struct(
                     &json!({"value":value}),
                 )),
             })),
@@ -1362,7 +1362,7 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
                 assert_eq!(item.element.as_ref().unwrap().labels, ["Result"]);
                 assert_eq!(
                     item.after,
-                    Some(drasi_reaction_grpc::helpers::convert_json_to_proto_struct(
+                    Some(drasi_grpc_common::convert_json_to_proto_struct(
                         &json!({"value":index+1})
                     ))
                 );

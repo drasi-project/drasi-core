@@ -208,9 +208,12 @@ async fn create_sink(
     let state = tempfile::Builder::new()
         .prefix("native-mssql-consumer-")
         .tempdir()?;
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(
-        drasi_index_rocksdb::RocksDbIndexProvider::new(state.path(), false, false),
-    ));
+    let provider = Arc::new(
+        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+            state.path(),
+            drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+        ),
+    );
     let consumer = factory
         .create_consumer_with_inputs(
             id,
