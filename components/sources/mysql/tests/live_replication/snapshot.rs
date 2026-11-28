@@ -661,10 +661,12 @@ async fn snapshot_process_exit_recovers_completed_state_and_explicitly_restarts_
                 .start(&lifecycle_ctx::start())
                 .await
                 .expect_err("partial snapshot must not resume as complete");
-            assert!(matches!(
-                error.downcast_ref::<QueryRecoveryError>(),
-                Some(QueryRecoveryError::IncompleteBootstrap)
-            ));
+            // The plugin query reports its refusal across the plugin boundary
+            // as a message, not as a typed recovery error.
+            assert!(
+                format!("{error:#}").contains("bootstrap requires explicit recovery/reset"),
+                "{error:#}"
+            );
             query.stop(&lifecycle_ctx::stop()).await?;
         }
         let owner = progress()?;
@@ -863,10 +865,7 @@ async fn snapshot_cancelled_start_retires_sessions_and_blocks_incomplete_recover
         .await
         .expect_err("incomplete initialization");
     assert!(
-        matches!(
-            error.downcast_ref::<QueryRecoveryError>(),
-            Some(QueryRecoveryError::IncompleteBootstrap)
-        ),
+        format!("{error:#}").contains("bootstrap requires explicit recovery/reset"),
         "{error:#}"
     );
     query.stop(&lifecycle_ctx::stop()).await?;

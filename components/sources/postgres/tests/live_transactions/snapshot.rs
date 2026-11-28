@@ -228,10 +228,12 @@ async fn interrupted_snapshot_requires_reset_and_replaces_only_its_owned_unfinis
             .start(&lifecycle_ctx::start())
             .await
             .expect_err("strict incomplete snapshot");
-        assert!(matches!(
-            error.downcast_ref::<QueryRecoveryError>(),
-            Some(QueryRecoveryError::IncompleteBootstrap)
-        ));
+        // The plugin query reports its refusal across the plugin boundary
+        // as a message, not as a typed recovery error.
+        assert!(
+            format!("{error:#}").contains("bootstrap requires explicit recovery/reset"),
+            "{error:#}"
+        );
         query.stop(&lifecycle_ctx::stop()).await?;
         assert_eq!(managed_slot(&database).await?, abandoned);
     }

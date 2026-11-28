@@ -345,14 +345,20 @@ impl PluginQuery {
         }
     }
 
+    /// The query component. As with the former in-process query, the
+    /// settings are checked together when the query starts, so a recovery
+    /// policy may wait for its bootstrap provider.
     pub(crate) fn create(self, provider: Arc<dyn ComputationIndexProvider>) -> Result<Query> {
-        let proxy = Some(self.construct(&provider)?);
+        let (proxy, rejected) = match self.construct(&provider) {
+            Ok(proxy) => (Some(proxy), None),
+            Err(error) => (None, Some(error)),
+        };
         Ok(Query {
             spec: self,
             provider,
             proxy,
             initialized: false,
-            rejected: None,
+            rejected,
         })
     }
 
@@ -417,7 +423,8 @@ pub(crate) struct Query {
     // owner accepts one writer at a time.
     proxy: Option<drasi_host_sdk::computation::PluginComponentProxy>,
     initialized: bool,
-    // A rejected bootstrap binding, reported when the query starts.
+    // A rejected configuration or bootstrap binding, reported when the query
+    // starts.
     rejected: Option<anyhow::Error>,
 }
 
@@ -426,7 +433,13 @@ impl Query {
         anyhow::ensure!(!self.initialized, "configure the query before it is used");
         change(&mut self.spec);
         self.proxy = None;
-        self.proxy = Some(self.spec.construct(&self.provider)?);
+        match self.spec.construct(&self.provider) {
+            Ok(proxy) => {
+                self.proxy = Some(proxy);
+                self.rejected = None;
+            }
+            Err(error) => self.rejected = Some(error),
+        }
         Ok(self)
     }
 
@@ -443,14 +456,11 @@ impl Query {
             Ok(proxy) => {
                 self.spec = spec;
                 self.proxy = Some(proxy);
+                self.rejected = None;
             }
             Err(error) => {
+                self.proxy = self.spec.construct(&self.provider).ok();
                 self.rejected = Some(error);
-                self.proxy = Some(
-                    self.spec
-                        .construct(&self.provider)
-                        .expect("the query's previous configuration"),
-                );
             }
         }
         self
@@ -1199,7 +1209,7 @@ async fn postgres_process_exit_helper() -> Result<()> {
     if mode == "after" {
         apply(&mut query, group).await?;
     }
-    // Exit synchronously on current_thread: no post-commit feedback task can run.
+    // Exit without stopping the source or the query.
     std::process::exit(82)
 }
 
@@ -1255,10 +1265,22 @@ async fn postgres_abrupt_process_exit_before_and_after_query_commit_recovers_wit
             }
         })
         .await??;
-        assert_eq!(database.feedback().await?, start_lsn(&database.config));
+        // The slot never confirms a position the query did not commit. The
+        // query plugin commits on its own threads, so once the group committed
+        // the source may confirm it before the process exits.
+        let feedback = database.feedback().await?;
+        if point == "before" {
+            assert_eq!(feedback, start_lsn(&database.config));
+        }
         let progress = progress();
         let mut query = query(path.path(), progress.clone()).await?;
         query.start(&lifecycle_ctx::start()).await?;
+        if point == "after" {
+            assert!(
+                lsn(&feedback) <= committed(&progress),
+                "the slot confirmed {feedback} past the committed group"
+            );
+        }
         assert_eq!(rows(&query).len(), usize::from(point == "after"));
         let mut source = source(database.config.clone(), progress.clone())?;
         source.start(&lifecycle_ctx::start()).await?;

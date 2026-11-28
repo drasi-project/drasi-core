@@ -732,7 +732,9 @@ pub(crate) struct LiveQuery {
     // owner accepts one writer at a time.
     proxy: Option<drasi_host_sdk::computation::PluginComponentProxy>,
     initialized: bool,
-    // A rejected bootstrap binding, reported when the query starts.
+    // A rejected configuration or bootstrap binding, reported when the query
+    // starts: as with the former in-process query, the settings are checked
+    // together, so a recovery policy may wait for its bootstrap provider.
     rejected: Option<anyhow::Error>,
 }
 
@@ -820,7 +822,13 @@ impl LiveQuery {
         anyhow::ensure!(!self.initialized, "configure the query before it is used");
         change(&mut self.settings);
         self.proxy = None;
-        self.proxy = Some(Self::construct(&self.settings, &self.provider)?);
+        match Self::construct(&self.settings, &self.provider) {
+            Ok(proxy) => {
+                self.proxy = Some(proxy);
+                self.rejected = None;
+            }
+            Err(error) => self.rejected = Some(error),
+        }
         Ok(self)
     }
 
@@ -855,13 +863,11 @@ impl LiveQuery {
             Ok(proxy) => {
                 self.settings = settings;
                 self.proxy = Some(proxy);
+                self.rejected = None;
             }
             Err(error) => {
+                self.proxy = Self::construct(&self.settings, &self.provider).ok();
                 self.rejected = Some(error);
-                self.proxy = Some(
-                    Self::construct(&self.settings, &self.provider)
-                        .expect("the query's previous configuration"),
-                );
             }
         }
         self

@@ -104,6 +104,30 @@ impl ComputationBootstrapProvider for GatedBootstrap {
     }
 }
 
+/// Wait until an owned snapshot reader has fetched a row and waits at its
+/// snapshot gate. A query plugin publishes no results before its
+/// initialization completes, so the reader, not the query's rows, shows that
+/// the snapshot is part-way through.
+async fn partial_snapshot(database: &Database, label: &str) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let readers = database
+                .client()
+                .query(
+                    "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query=$1",
+                    &[&"FETCH FORWARD 1 FROM drasi_snapshot"],
+                )
+                .await?;
+            if !readers.is_empty() {
+                return Result::<()>::Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("timed out waiting for {label}"))?
+}
+
 pub(super) async fn no_temporary_slots(database: &Database) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -777,10 +801,7 @@ async fn cancelled_memory_snapshot_publishes_no_cursor_or_slot_feedback() -> Res
                 _ = gates[0].opened.notified() => Ok(()),
             }
         }).await??;
-        wait_until("one partially loaded snapshot row", || {
-            Ok(graph.results[0].snapshot()?.rows.len() == 1)
-        })
-        .await?;
+        partial_snapshot(&database, "one partially loaded snapshot row").await?;
         for owner in &graph.owners {
             assert!(!owner.snapshot().ready);
             assert!(!owner.snapshot().bootstrap_complete);

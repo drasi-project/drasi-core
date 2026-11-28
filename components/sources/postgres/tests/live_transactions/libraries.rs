@@ -965,10 +965,12 @@ async fn bootstrap_cancellation_preserves_intent_and_reset_replaces_only_its_unf
             .start(&lifecycle_ctx::start())
             .await
             .expect_err("strict recovery retains incomplete initialization");
-        assert!(matches!(
-            error.downcast_ref::<QueryRecoveryError>(),
-            Some(QueryRecoveryError::IncompleteBootstrap)
-        ));
+        // The plugin query reports its refusal across the plugin boundary
+        // as a message, not as a typed recovery error.
+        assert!(
+            format!("{error:#}").contains("bootstrap requires explicit recovery/reset"),
+            "{error:#}"
+        );
         query.stop(&lifecycle_ctx::stop()).await?;
         assert_eq!(snapshot::managed_slot(&database).await?, abandoned);
     }
