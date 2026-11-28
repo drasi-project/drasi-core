@@ -4,7 +4,7 @@ name = "drasi-transformer-geometry"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph planar geometry transformer"
+description = "ComputationGraph planar geometry transformer"
 readme = "README.md"
 
 [lib]

@@ -3815,7 +3815,7 @@ For a separate illustration, construct a provider with an application-owned
 directory. The runnable `--state` lesson derives its paths from the supplied state
 directory; do not switch it to this illustrative `./stockroom-state` path on reopen:
 
-<!-- illustration: native-index-provider -->
+<!-- illustration: index-provider-plugin -->
 ```rust
 use drasi_core::computation::ComputationIndexProvider;
 use drasi_index_rocksdb::{
@@ -7676,7 +7676,7 @@ abort or memory fault in native code can terminate the process.
 To select the loaded native query implementation for the convenience query APIs,
 register its authoring factory explicitly:
 
-<!-- illustration: native-query-host -->
+<!-- illustration: query-plugin-host -->
 ```rust
 async fn query_host(path: &std::path::Path) -> anyhow::Result<DrasiLib> {
     let plugin = drasi_host_sdk::computation::load(path)?;

@@ -4,7 +4,7 @@ name = "drasi-reaction-http"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph HTTP sink and batch-confirming HTTP delivery consumer"
+description = "ComputationGraph HTTP sink and batch-confirming HTTP delivery consumer"
 readme = "README.md"
 
 [lib]

@@ -143,7 +143,7 @@ def compile_contexts(project):
         "continuation-chunk": "items",
         "byte-pipe": "expression",
         "time-merge": "",
-        "native-index-provider": "",
+        "index-provider-plugin": "",
         "delivery-tracking": query,
         "recovery-requirement": "",
         "sqlite-bootstrap": f"{query}, mut source: ComponentSpecification, bootstrap: ComponentSpecification, source_factory: Arc<dyn ComponentFactory>, bootstrap_factory: Arc<dyn ComponentFactory>",
@@ -175,7 +175,7 @@ def compile_contexts(project):
         "component-selection": "core: &DrasiLib",
         "component-references": "items",
         "state-partition": "items",
-        "native-query-host": "items",
+        "query-plugin-host": "items",
     }
     missing = illustrations.keys() - contexts.keys()
     if missing:
@@ -282,7 +282,7 @@ def test_starter(test, network):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test", action="store_true", help="also compile and test the complete starter")
-    parser.add_argument("--network", action="store_true", help="build native plugins and smoke-test the network lessons (Linux/macOS)")
+    parser.add_argument("--network", action="store_true", help="build plugins and smoke-test the network lessons (Linux/macOS)")
     parser.add_argument("--sync-excerpts", action="store_true", help="refresh marked excerpts from source")
     options = parser.parse_args()
     if options.sync_excerpts:

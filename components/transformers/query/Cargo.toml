@@ -4,7 +4,7 @@ name = "drasi-transformer-query"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Experimental native continuous query transformer"
+description = "Experimental continuous query transformer"
 readme = "README.md"
 
 [lib]

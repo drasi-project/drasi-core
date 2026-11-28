@@ -33,8 +33,8 @@ def verify(url, sampling):
     require(status["service"] == "drasi-observability-demo", "wrong service identity")
     config = status["config"]
     require(status["sampling"] == sampling, "trace sampling mode differs")
-    require("error" not in status["span_buffer"], "native collector reports an error")
-    require(not any(status["span_losses"].values()), "native span collection lost records")
+    require("error" not in status["span_buffer"], "plugin span collector reports an error")
+    require(not any(status["span_losses"].values()), "plugin span collection lost records")
     require(not any(status["log_losses"].values()), "component logging lost records")
     metrics = fetch(url, "/metrics", False)
     logs = fetch(url, "/logs")

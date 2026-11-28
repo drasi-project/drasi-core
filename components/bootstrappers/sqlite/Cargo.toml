@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-bootstrap-sqlite"
-description = "Native SQLite read-only file bootstrap provider"
+description = "SQLite read-only file bootstrap provider"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

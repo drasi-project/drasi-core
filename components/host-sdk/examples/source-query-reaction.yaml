@@ -13,8 +13,8 @@
 #                                  full descriptor (ports and schemas; schema text
 #                                  is stored as a list of bytes) and factory recipe
 # topology.boundary_relationships: the evens -> printer connection
-# ordinary:                        the query; its input is the counter's ID
-version: 2
+# queries:                         the query; its input is the counter's ID
+version: 3
 topology:
   version: 4
   graph_id: __drasi_lib_runtime__
@@ -1496,18 +1496,16 @@ topology:
       orphan_permitted: false
     pipe: !Bounded
       capacity: 64
-ordinary:
+queries:
 - id: 00000000-0000-4000-8000-000000000002
   name: evens
   auto_start: true
-  component:
-    type: query
-    configuration:
-      query: MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value
-      queryLanguage: Cypher
-      middleware: []
-      inputs:
-      - id: 00000000-0000-4000-8000-000000000001
-      enableBootstrap: false
-      outboxCapacity: 1000
-      bootstrapTimeoutSecs: 300
+  configuration:
+    query: MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value
+    queryLanguage: Cypher
+    middleware: []
+    inputs:
+    - id: 00000000-0000-4000-8000-000000000001
+    enableBootstrap: false
+    outboxCapacity: 1000
+    bootstrapTimeoutSecs: 300

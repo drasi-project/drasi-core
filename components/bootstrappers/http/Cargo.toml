@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "Native ComputationGraph HTTP bootstrap provider"
+description = "ComputationGraph HTTP bootstrap provider"
 
 [lib]
 crate-type = ["lib", "cdylib"]

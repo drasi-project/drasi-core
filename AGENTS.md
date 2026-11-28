@@ -18,7 +18,7 @@ Crates publish to crates.io and are consumed by downstream repos (e.g. drasi-pla
 - `make clippy` passes - do NOT use `cargo clippy --all-features` (the bundled-jq feature has a flaky source build); warnings are errors
 - `make test` runs the foundational crate gate, shared-library preparation, workspace tests and all Host SDK targets. It is also the primary CI command.
 - `make test-host-sdk` prepares matching plugins and runs every Host SDK target with its test-support, registry, fetcher and watcher features.
-- Supported additional feature configurations are explicit Cargo commands in `.github/workflows/test.yml` (plus `make test-dynamic-plugins`, which tests each plugin with its own `dynamic-plugin` exports), not custom test profiles. CI also runs `make check-native-dependencies`.
+- Supported additional feature configurations are explicit Cargo commands in `.github/workflows/test.yml` (plus `make test-dynamic-plugins`, which tests each plugin with its own `dynamic-plugin` exports), not custom test profiles. CI also runs `make check-plugin-dependencies` and `make check-code-names`, which refuses "native", "legacy" and "ordinary" in code (identifiers, file names, strings, scripts) outside comments and `components/legacy/`; its reviewed allow-list is in `ci/check_code_names.py`.
 - Container tests are ignored by default and discovered by `.github/workflows/test-integration.yml`. Local runs need a Docker-compatible daemon; this workspace uses Podman. SQL Server and prepared cross-OS peers require their documented explicit configuration.
 - Keep the root `Cargo.lock` tracked and use `--locked` for reproducible builds and tests.
 - Commits are signed off: `git commit -s` (DCO)

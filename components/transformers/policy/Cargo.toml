@@ -4,7 +4,7 @@ name = "drasi-transformer-policy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph Rego policy transformer"
+description = "ComputationGraph Rego policy transformer"
 readme = "README.md"
 
 [lib]

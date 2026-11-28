@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-source-sqlite"
-description = "Native SQLite source with an authenticated REST API, pause, managed updates and source-owned transaction replay"
+description = "SQLite source with an authenticated REST API, pause, managed updates and source-owned transaction replay"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

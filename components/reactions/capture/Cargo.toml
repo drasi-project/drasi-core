@@ -4,7 +4,7 @@ name = "drasi-reaction-capture"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph envelope file capture sink"
+description = "ComputationGraph envelope file capture sink"
 readme = "README.md"
 
 [lib]

@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-bootstrap-mysql"
-description = "Native MySQL snapshots and consumer-owned binlog handover"
+description = "MySQL snapshots and consumer-owned binlog handover"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

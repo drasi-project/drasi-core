@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-reaction-storedproc-mysql"
-description = "Native MySQL stored-procedure delivery"
+description = "MySQL stored-procedure delivery"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

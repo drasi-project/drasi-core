@@ -4,7 +4,7 @@ name = "drasi-identity-test-fixture"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Hermetic native identity provider for tests of identity binding and credentials"
+description = "Hermetic identity provider for tests of identity binding and credentials"
 readme = "README.md"
 publish = false
 

@@ -4,7 +4,7 @@ name = "drasi-transformer-arithmetic"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph arithmetic transformer and transaction participant"
+description = "ComputationGraph arithmetic transformer and transaction participant"
 readme = "README.md"
 
 [lib]

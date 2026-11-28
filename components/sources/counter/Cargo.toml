@@ -4,7 +4,7 @@ name = "drasi-source-counter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph volatile counter source"
+description = "ComputationGraph volatile counter source"
 readme = "README.md"
 
 [lib]

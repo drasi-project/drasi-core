@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Shared native component messages, schemas and interfaces without the graph runtime"
+description = "Shared component messages, schemas and interfaces without the graph runtime"
 readme = "README.md"
 
 [features]

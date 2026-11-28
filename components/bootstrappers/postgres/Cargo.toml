@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-bootstrap-postgres"
-description = "Native coordinated PostgreSQL snapshot and WAL handover provider"
+description = "Coordinated PostgreSQL snapshot and WAL handover provider"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

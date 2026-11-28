@@ -25,7 +25,7 @@ packages = json.load(sys.stdin)["packages"]
 names = sorted(p["name"] for p in packages
                if (p.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation")
 if not names:
-    sys.exit("No native plugins found in workspace metadata")
+    sys.exit("No plugins found in workspace metadata")
 print("\n".join(names))
 ')"
 build_dir="$target_dir/debug"

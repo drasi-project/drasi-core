@@ -17,7 +17,7 @@ spec.loader.exec_module(workloads)
 class WorkloadGuards(unittest.TestCase):
     def setUp(self):
         self.case = {
-            "execution": "native", "runtime": "current-thread", "workload": "aggregate",
+            "execution": "plugins", "runtime": "current-thread", "workload": "aggregate",
             "queries": 4, "payload_bytes": 4096, "window": 32, "workers": 1,
         }
         self.value = {

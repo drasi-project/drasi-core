@@ -9,7 +9,7 @@ import unittest
 
 
 SCRIPT = Path(__file__).with_name("build-test-plugins.sh").resolve()
-NATIVE = {"drasi-reaction-capture", "drasi-source-counter"}
+PLUGINS = {"drasi-reaction-capture", "drasi-source-counter"}
 FIXTURES = {
     "recovery_fixture", "consumer_progress_metadata_fixture",
     "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
@@ -40,7 +40,7 @@ package = args[args.index("-p") + 1]
 if package == os.environ.get("TEST_FAIL"):
     sys.exit(17)
 prefix, ext = os.environ["TEST_PREFIX"], os.environ["TEST_EXT"]
-# Later feature configurations can replace ordinary Cargo outputs.
+# Later feature configurations can replace plain Cargo outputs.
 for previous in (root / "custom target/debug").glob(f"*{ext}"):
     previous.write_text("rebuilt without plugin exports")
 def artifact(name, example=False):
@@ -104,7 +104,7 @@ class BuildTestPlugins(unittest.TestCase):
                 staged = root / "custom target/debug/plugins"
                 expected = {
                     f"{prefix}{name.replace('-', '_')}.{ext}"
-                    for name in NATIVE
+                    for name in PLUGINS
                 }
                 self.assertEqual({p.name for p in staged.iterdir()}, expected | {"examples"})
                 self.assertEqual(
@@ -136,7 +136,7 @@ class BuildTestPlugins(unittest.TestCase):
     def test_empty_inventory_fails(self):
         _, result = self.run_script(TEST_NO_PLUGINS="1")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No native plugins found", result.stderr)
+        self.assertIn("No plugins found", result.stderr)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-sqlite-common"
-description = "Shared SQLite schema and native graph identity mapping"
+description = "Shared SQLite schema and graph identity mapping"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

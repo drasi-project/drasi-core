@@ -13,10 +13,10 @@ from check_plugin_dependencies import (
 
 class PluginDependencyTests(unittest.TestCase):
     def test_context_is_checked_without_workspace_feature_unification(self):
-        selections = list(dependency_selections(["native-fixture"]))
+        selections = list(dependency_selections(["plugin-fixture"]))
         self.assertIn(("drasi-plugin-sdk", []), selections)
         self.assertIn(("drasi-plugin-sdk", ["otel-context"]), selections)
-        self.assertIn(("native-fixture", ["dynamic-plugin"]), selections)
+        self.assertIn(("plugin-fixture", ["dynamic-plugin"]), selections)
 
     def test_model_and_ast_packages_are_not_the_engine(self):
         self.assertEqual(

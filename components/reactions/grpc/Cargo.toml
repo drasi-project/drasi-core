@@ -4,7 +4,7 @@ name = "drasi-reaction-grpc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph gRPC graph-change sink"
+description = "ComputationGraph gRPC graph-change sink"
 readme = "README.md"
 
 [lib]

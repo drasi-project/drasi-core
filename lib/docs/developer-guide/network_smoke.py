@@ -357,13 +357,13 @@ def unsupported_destination_changes(binary, libraries):
 
 def run(binary, libraries):
     if os.name != "posix":
-        raise SystemExit("Native network smoke tests currently qualify Linux/macOS only.")
+        raise SystemExit("Network smoke tests currently qualify Linux/macOS only.")
     for scenario in (
         http_to_sse, webhook, webhook_retries_until_receiver_returns, rejected_webhook,
         live_destination, unsupported_destination_changes,
     ):
         scenario(binary, libraries)
-        print(f"Passed native network lesson: {scenario.__name__}", flush=True)
+        print(f"Passed network lesson: {scenario.__name__}", flush=True)
 
 
 if __name__ == "__main__":

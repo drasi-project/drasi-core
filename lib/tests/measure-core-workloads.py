@@ -74,7 +74,7 @@ def main():
     parser.add_argument("--queries", type=int, nargs="+", default=[1, 4])
     parser.add_argument("--windows", type=int, nargs="+", default=[1, 32])
     parser.add_argument("--payload-bytes", type=int, nargs="+", default=[0, 4096])
-    parser.add_argument("--executions", nargs="+", choices=["ordinary", "native"], default=["ordinary", "native"])
+    parser.add_argument("--executions", nargs="+", choices=["application", "plugins"], default=["application", "plugins"])
     parser.add_argument("--runtimes", nargs="+", choices=["current-thread", "multi-thread"], default=["current-thread", "multi-thread"])
     parser.add_argument("--workers", type=int, nargs="+", default=[2])
     parser.add_argument("--workloads", nargs="+", choices=["projection", "aggregate", "join", "persistent-aggregate", "cpu-heavy"], default=["projection", "aggregate"])
@@ -87,8 +87,8 @@ def main():
         parser.error("workers must be unique values in 1..64")
     if any(not 0 <= value <= 1_048_576 for value in args.payload_bytes):
         parser.error("payload bytes must be 0..1048576")
-    if "persistent-aggregate" in args.workloads and args.executions != ["native"]:
-        parser.error("persistent-aggregate requires --executions native")
+    if "persistent-aggregate" in args.workloads and args.executions != ["plugins"]:
+        parser.error("persistent-aggregate requires --executions plugins")
     axes = {
         "execution": args.executions, "runtime": args.runtimes,
         "workload": args.workloads, "queries": args.queries,
@@ -113,10 +113,10 @@ def main():
             "Use a release binary; each isolated process warms 2048 events across 64 keys.",
             "Every query result is checked against an independent projection, running-sum or 64-key join oracle.",
             "Latency ends when all queries have returned the expected result for an input.",
-            "Ordinary/native use the same queries and input, but different pipeline plumbing; not a scheduler-only comparison.",
-            "Worker count is explicit; current-thread always uses one worker. Source revision determines the native execution model.",
+            "Application/plugins use the same queries and input, but different pipeline plumbing; not a scheduler-only comparison.",
+            "Worker count is explicit; current-thread always uses one worker. Source revision determines the plugin execution model.",
             "effective_cpu_cores is full-process CPU seconds divided by full-process elapsed seconds, including startup/warmup/shutdown.",
-            "Only persistent-aggregate uses real native RocksDB; other workloads are memory-only. No dynamic libraries or external services.",
+            "Only persistent-aggregate uses real RocksDB; other workloads are memory-only. No dynamic libraries or external services.",
             "Join mode seeds 64 reference nodes and validates each joined value and payload; persistent mode is a throughput workload, not a crash test.",
             "CPU-heavy executes a 256-step reduce through the actual evaluator; an independent arithmetic oracle checks every result.",
             "Timers and actual process-crash recovery are qualified separately, not inferred from throughput.",

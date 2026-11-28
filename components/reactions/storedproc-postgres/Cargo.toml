@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-reaction-storedproc-postgres"
-description = "Native PostgreSQL stored-procedure delivery with transactional destination cursors"
+description = "PostgreSQL stored-procedure delivery with transactional destination cursors"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

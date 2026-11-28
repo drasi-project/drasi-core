@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The declared middleware kinds, configuration and pipeline shared by the native middleware and view transformers; no component factories"
+description = "The declared middleware kinds, configuration and pipeline shared by the middleware and view transformers; no component factories"
 readme = "README.md"
 
 [dependencies]

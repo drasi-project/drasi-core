@@ -35,7 +35,8 @@ jobs:
         .github/scripts/package-visibility.test.sh
         .github/scripts/release-with-retry.test.sh
         python3 .github/scripts/build-test-plugins.test.py
-        make check-native-dependencies
+        make check-code-names
+        make check-plugin-dependencies
         cargo run --locked -p xtask -- check-publish-dependency-cycles
         make test
         python3 lib/docs/developer-guide/check_book.py --test --network

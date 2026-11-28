@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The one template engine of the native sinks: compiled, strict, unescaped Handlebars with a fixed helper set and a parameter-binding SQL mode"
+description = "The one template engine of the sinks: compiled, strict, unescaped Handlebars with a fixed helper set and a parameter-binding SQL mode"
 readme = "README.md"
 
 [dependencies]

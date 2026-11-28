@@ -4,7 +4,7 @@ name = "drasi-network-common"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Shared native network configuration, admission and wire helpers; no component factories"
+description = "Shared network configuration, admission and wire helpers; no component factories"
 readme = "README.md"
 
 [features]

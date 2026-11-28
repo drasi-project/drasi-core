@@ -4,7 +4,7 @@ name = "drasi-secret-store-file"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native secret store that reads a JSON map of named secrets from a file"
+description = "Secret store that reads a JSON map of named secrets from a file"
 readme = "README.md"
 
 [lib]

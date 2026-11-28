@@ -5,13 +5,13 @@
 # RUSTFLAGS just ensures warnings are errors.
 RUSTFLAGS := -Dwarnings
 
-.PHONY: test clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-native-dependencies \
-       build-native-context-fixtures test-native-context observability-demo observability-demo-smoke observability-demo-suite-smoke \
+.PHONY: test clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-plugin-dependencies \
+       build-context-fixtures test-plugin-context observability-demo observability-demo-smoke observability-demo-suite-smoke \
        observability-demo-controls observability-demo-latency observability-demo-postgres observability-demo-postgres-smoke \
        observability-demo-incoming-trace \
-       build-native-telemetry-fixtures test-native-telemetry test-native-query-observability \
-       build-native-plugins build-native-standard-plugins build-native-network-plugins build-native-mysql-plugins build-native-postgres-plugins build-native-sqlite-plugins test-native-network test-native-mysql test-native-sqlite test-native-storedproc-crash test-native-paired-crash \
-       build-native-mssql-plugins test-native-mssql \
+       build-telemetry-fixtures test-plugin-telemetry test-query-observability \
+       test-network-plugins test-mysql-plugins test-sqlite-plugins test-storedproc-crash test-paired-crash \
+       test-mssql-plugins check-code-names \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
        publish-all publish-all-dry-run \
@@ -25,9 +25,9 @@ help:
 	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
 	@echo "  test-host-sdk             - Build test plugins and run host-sdk integration tests"
 	@echo "  test-dynamic-plugins      - Run each plugin's unit tests with its dynamic-plugin exports"
-	@echo "  test-native-context       - Build SDK-only context fixtures and qualify the native context ABI"
-	@echo "  test-native-telemetry     - Build real SDK libraries and qualify shared telemetry"
-	@echo "  test-native-query-observability - Rebuild the query library and verify authoritative observations"
+	@echo "  test-plugin-context       - Build SDK-only context fixtures and qualify the plugin context ABI"
+	@echo "  test-plugin-telemetry     - Build real SDK libraries and qualify shared telemetry"
+	@echo "  test-query-observability  - Rebuild the query library and verify authoritative observations"
 	@echo "  observability-demo        - Run the main HTTP-only telemetry demo; Ctrl-C cleans up"
 	@echo "  observability-demo-controls - Run HTTP-only signal controls"
 	@echo "  observability-demo-incoming-trace - Verify an incoming HTTP trace ID and parent, then leave the demo live"
@@ -36,14 +36,14 @@ help:
 	@echo "  observability-demo-postgres-smoke - Verify optional PostgreSQL CDC and clean up"
 	@echo "  observability-demo-smoke  - Verify demo traces/metrics/logs and clean up automatically"
 	@echo "  observability-demo-suite-smoke - Verify all three scenarios and the signal-policy matrix"
-	@echo "  build-native-plugins      - Compatibility alias for shared test-plugin preparation"
-	@echo "  test-native-network       - Build native network plugins and run wire/loopback tests"
-	@echo "  test-native-mysql         - Build native MySQL plugins and run isolated Podman consumer tests"
-	@echo "  test-native-mssql         - Run SQL Server tests with an explicitly configured isolated fixture"
-	@echo "  test-native-storedproc-crash - Kill a child delivering through the MySQL/PostgreSQL procedure sinks (Podman)"
-	@echo "  test-native-paired-crash  - Kill a child around paired source/provider handover and mid-transaction (Podman, SQLite)"
-	@echo "  test-native-sqlite        - Build native SQLite plugins and run Host component tests"
-	@echo "  check-native-dependencies - Check native plugin dependency isolation"
+	@echo "  test-network-plugins      - Build network plugins and run wire/loopback tests"
+	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman consumer tests"
+	@echo "  test-mssql-plugins        - Run SQL Server tests with an explicitly configured isolated fixture"
+	@echo "  test-storedproc-crash     - Kill a child delivering through the MySQL/PostgreSQL procedure sinks (Podman)"
+	@echo "  test-paired-crash         - Kill a child around paired source/provider handover and mid-transaction (Podman, SQLite)"
+	@echo "  test-sqlite-plugins       - Build SQLite plugins and run Host component tests"
+	@echo "  check-plugin-dependencies - Check plugin dependency isolation"
+	@echo "  check-code-names          - Refuse retired plugin-model words in code"
 	@echo "  build-plugins             - Build all dynamic plugins (debug)"
 	@echo "  build-plugins-release     - Build all dynamic plugins (release)"
 	@echo "  list-plugins              - List all discovered dynamic plugin crates"
@@ -89,7 +89,7 @@ test:
 	cargo test --locked -p drasi-host-sdk --features otel-context --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency -- --test-threads=1
 
-build-test-plugins: build-native-telemetry-fixtures
+build-test-plugins: build-telemetry-fixtures
 	bash .github/scripts/build-test-plugins.sh
 
 # Build test plugins, then run host-sdk integration tests.
@@ -99,12 +99,6 @@ test-host-sdk: build-test-plugins
 	cargo test --locked -p drasi-host-sdk --features otel-context --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency -- --test-threads=1
 	@echo "=== host-sdk integration tests passed ==="
-
-.PHONY: build-native-query-plugin
-# Older documented names share the same preparation; no second build recipe.
-build-native-plugins build-native-standard-plugins build-native-network-plugins \
-build-native-mysql-plugins build-native-mssql-plugins build-native-postgres-plugins \
-build-native-sqlite-plugins build-native-query-plugin: build-test-plugins
 
 # Run each plugin's unit tests with its dynamic-library exports enabled. One
 # package per invocation: two exporting plugins must never be linked together.
@@ -116,24 +110,28 @@ test-dynamic-plugins:
 		cargo test --locked -p $$plugin --features $$plugin/dynamic-plugin --lib -- --test-threads=1; \
 	done
 
-check-native-dependencies:
+check-plugin-dependencies:
 	python3 -B -m unittest discover -s ci -p test_plugin_dependencies.py
 	python3 ci/check_plugin_dependencies.py
 
-build-native-context-fixtures:
+check-code-names:
+	python3 -B -m unittest discover -s ci -p test_code_names.py
+	python3 ci/check_code_names.py
+
+build-context-fixtures:
 	cargo build -p drasi-plugin-sdk --example execution_context_fixture --example execution_context_base_fixture --features otel-context --locked
 
-test-native-context: build-native-context-fixtures
+test-plugin-context: build-context-fixtures
 	cargo test -p drasi-host-sdk --features otel-context --test plugin_execution_context --locked -- --test-threads=1
 
-build-native-telemetry-fixtures: build-native-context-fixtures
+build-telemetry-fixtures: build-context-fixtures
 	cargo build -p drasi-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
 
-test-native-telemetry: build-native-telemetry-fixtures test-native-query-observability
+test-plugin-telemetry: build-telemetry-fixtures test-query-observability
 	cargo test -p drasi-host-sdk --features otel-context --test plugin_telemetry --test plugin_execution_context --test plugin_handled_branch_latency --locked -- --test-threads=1
 	cargo test -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency --locked -- --test-threads=1
 
-test-native-query-observability: build-native-query-plugin
+test-query-observability: build-test-plugins
 	cargo test -p drasi-host-sdk --features otel-context --test query_observability --locked -- --test-threads=1
 	cargo test -p drasi-host-sdk --no-default-features --test query_observability --locked -- --test-threads=1
 
@@ -166,25 +164,25 @@ observability-demo-postgres-smoke:
 observability-demo-suite-smoke:
 	bash lib/examples/observability/demo.sh --suite-smoke
 
-test-native-mssql: build-test-plugins
+test-mssql-plugins: build-test-plugins
 	cargo test --locked $(foreach package,$(MSSQL_PACKAGES),-p $(package)) --lib
 	cargo test --locked -p drasi-host-sdk --test mssql_components -- --include-ignored --test-threads=1
 
-test-native-network: build-test-plugins
+test-network-plugins: build-test-plugins
 	cargo test --locked -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel
 	cargo test --locked -p drasi-host-sdk --test network_loopback --test network_wire --test otel_loopback
 
-test-native-mysql: build-test-plugins
+test-mysql-plugins: build-test-plugins
 	cargo test --locked $(foreach package,$(MYSQL_PACKAGES),-p $(package)) --lib
 	cargo test --locked -p drasi-host-sdk --test mysql_components -- --include-ignored --test-threads=1
 
-test-native-storedproc-crash: build-test-plugins
+test-storedproc-crash: build-test-plugins
 	cargo test --locked -p drasi-host-sdk --test storedproc_crash -- --include-ignored --test-threads=1
 
-test-native-paired-crash: build-test-plugins
+test-paired-crash: build-test-plugins
 	cargo test --locked -p drasi-host-sdk --test paired_crash -- --include-ignored --test-threads=1
 
-test-native-sqlite: build-test-plugins
+test-sqlite-plugins: build-test-plugins
 	cargo test --locked $(foreach package,$(SQLITE_PACKAGES),-p $(package)) --lib
 	cargo test --locked -p drasi-host-sdk --test sqlite_components -- --test-threads=1
 

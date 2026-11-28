@@ -1,7 +1,7 @@
 [package]
 rust-version.workspace = true
 name = "drasi-bootstrap-mssql"
-description = "Native SQL Server consistent CDC-barrier bootstrap"
+description = "SQL Server consistent CDC-barrier bootstrap"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

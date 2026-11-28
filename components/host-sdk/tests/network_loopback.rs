@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Requires the five separately built native network libraries:
-//! make build-native-network-plugins
+//! make build-test-plugins
 //! cargo test --offline -p drasi-host-sdk --test network_loopback
 
 #[path = "common/hooks.rs"]

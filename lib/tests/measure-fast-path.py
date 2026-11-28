@@ -72,7 +72,7 @@ def main():
     if args.events <= 0 or args.repetitions < 3:
         parser.error("positive events and at least three repetitions are required")
     if (args.baseline_plugin is None) != (args.current_plugin is None):
-        parser.error("specify both native plugin paths or neither")
+        parser.error("specify both plugin paths or neither")
     binaries = {
         "baseline": args.baseline.resolve(strict=True),
         "current": args.current.resolve(strict=True),
@@ -97,8 +97,8 @@ def main():
             "Each process warms 2048 events before steady-state counters.",
             "Allocation counts include reallocations; bytes are allocation traffic, not live memory.",
             "CPU and peak RSS include process startup, warmup and shutdown.",
-            "Current-thread ordinary projection or native arithmetic; no recovery or persistent storage.",
-            "Native allocation counters cover the host only; CPU/RSS include the plugin.",
+            "Current-thread application projection or plugin arithmetic; no recovery or persistent storage.",
+            "Allocation counters cover the host only; CPU/RSS include the plugin.",
             "Interleaved runs characterize local noise, not every production workload.",
         ],
         "runs": [],

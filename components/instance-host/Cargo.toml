@@ -4,7 +4,7 @@ name = "drasi-instance-host"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Normal native DrasiLib hosting and owned local instance supervision"
+description = "DrasiLib hosting and owned local instance supervision"
 publish = false
 
 [dependencies]

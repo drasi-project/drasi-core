@@ -4,7 +4,7 @@ name = "drasi-transformer-view"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph stateful, memory-backed view transformer"
+description = "ComputationGraph stateful, memory-backed view transformer"
 readme = "README.md"
 
 [lib]

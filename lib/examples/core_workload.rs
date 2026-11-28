@@ -102,7 +102,7 @@ impl Options {
             "payload must not exceed 1048576 bytes"
         );
         ensure!(
-            matches!(options.execution.as_str(), "plain" | "plugin"),
+            matches!(options.execution.as_str(), "application" | "plugins"),
             "unknown execution"
         );
         ensure!(
@@ -122,8 +122,8 @@ impl Options {
             "unknown workload"
         );
         ensure!(
-            options.workload != "persistent-aggregate" || options.execution == "plugin",
-            "persistent-aggregate requires execution"
+            options.workload != "persistent-aggregate" || options.execution == "plugins",
+            "persistent-aggregate requires the plugins execution"
         );
         Ok(options)
     }
@@ -683,7 +683,7 @@ fn main() -> Result<()> {
         tokio::runtime::Builder::new_current_thread()
     };
     let value = runtime.enable_all().build()?.block_on(async {
-        if options.execution == "plugin" {
+        if options.execution == "plugins" {
             run_plugins(&options).await
         } else {
             run_application(&options).await

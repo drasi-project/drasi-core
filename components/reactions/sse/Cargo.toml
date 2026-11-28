@@ -4,7 +4,7 @@ name = "drasi-reaction-sse"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native ComputationGraph browser SSE query-result sink"
+description = "ComputationGraph browser SSE query-result sink"
 readme = "README.md"
 
 [lib]

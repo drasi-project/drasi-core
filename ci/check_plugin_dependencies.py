@@ -2,7 +2,7 @@
 # Copyright 2026 The Drasi Authors.
 # Licensed under the Apache License, Version 2.0.
 
-"""Check independently selected native builds, not a feature-unified workspace."""
+"""Check independently selected plugin builds, not a feature-unified workspace."""
 
 import json
 import pathlib
@@ -41,10 +41,10 @@ def forbidden_dependencies(tree, package=None):
     )
 
 
-def dependency_selections(native):
-    packages = ["drasi-core-types", "drasi-contracts", "drasi-plugin-sdk", *native]
+def dependency_selections(plugins):
+    packages = ["drasi-core-types", "drasi-contracts", "drasi-plugin-sdk", *plugins]
     for package in packages:
-        yield package, ["dynamic-plugin"] if package in native else []
+        yield package, ["dynamic-plugin"] if package in plugins else []
     yield "drasi-plugin-sdk", ["otel-context"]
 
 
@@ -64,16 +64,16 @@ def retired_packages(metadata):
 def main():
     metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1"))
     members = set(metadata["workspace_members"])
-    native = sorted(
+    plugins = sorted(
         package["name"]
         for package in metadata["packages"]
         if package["id"] in members
         and (package.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation"
     )
-    if not native:
-        raise RuntimeError("No native plugin declarations were found; isolation was not checked.")
+    if not plugins:
+        raise RuntimeError("No plugin declarations were found; isolation was not checked.")
     failed = []
-    for package, features in dependency_selections(native):
+    for package, features in dependency_selections(plugins):
         arguments = ["tree", "--locked", "-p", package, "--edges", "normal,build", "--prefix", "none", "--format", "{p}"]
         if features:
             arguments += ["--features", ",".join(features)]
@@ -82,14 +82,14 @@ def main():
         if unwanted:
             failed.append(f"{label}: {', '.join(sorted(unwanted))}")
         else:
-            print(f"{label}: native dependency policy satisfied")
+            print(f"{label}: plugin dependency policy satisfied")
     retired = retired_packages(metadata)
     if retired:
         failed.append(f"the dependency graph uses crates under {RETIRED_DIRECTORY}: " + ", ".join(retired))
     else:
         print(f"dependency graph: no crate under {RETIRED_DIRECTORY}")
     if failed:
-        raise RuntimeError("Native dependency isolation failed:\n" + "\n".join(failed))
+        raise RuntimeError("Plugin dependency isolation failed:\n" + "\n".join(failed))
 
 
 if __name__ == "__main__":

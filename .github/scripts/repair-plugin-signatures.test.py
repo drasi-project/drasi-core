@@ -187,7 +187,7 @@ class Fixture:
         value = self.artifacts[index]["manifest_digest"]
         tag = "sha256-" + value[7:]
         path = {
-            "legacy": "manifests/" + tag + ".sig", "bundle": "manifests/" + tag,
+            "sig-tag": "manifests/" + tag + ".sig", "bundle": "manifests/" + tag,
             "referrers": "referrers/" + value,
         }[location]
         return self.url(index, path)
@@ -226,9 +226,9 @@ class Fixture:
                 descriptor = repair.CONFIG if layer == "config" else artifact[layer]
                 if url == self.url(index, "blobs/" + descriptor["digest"]):
                     return 200, "application/octet-stream", self.blobs[kind][layer]
-            for location in ("legacy", "bundle", "referrers"):
+            for location in ("sig-tag", "bundle", "referrers"):
                 if url == self.sig_url(index, location):
-                    if kind in self.signed and location == "legacy":
+                    if kind in self.signed and location == "sig-tag":
                         return 200, repair.MANIFEST_TYPE, b'{"existing":"signature"}'
                     return 404, "application/json", encoded({
                         "errors": [{"code": "MANIFEST_UNKNOWN", "message": "manifest unknown"}],
@@ -417,7 +417,7 @@ class RepairTests(unittest.TestCase):
             for layer in ("binary", "metadata"):
                 self.assertIn(self.fixture.url(index, "blobs/" + artifact[layer]["digest"]),
                               before_write)
-            for location in ("legacy", "bundle", "referrers"):
+            for location in ("sig-tag", "bundle", "referrers"):
                 self.assertIn(self.fixture.sig_url(index, location), before_write)
         self.fixture.calls.clear()
         code, report, logs, _, _ = self.fixture.invoke("execute")
@@ -625,7 +625,7 @@ class RepairTests(unittest.TestCase):
         self.assert_no_writes()
 
     def test_existing_signature_at_any_supported_location_is_not_absence(self):
-        for location in ("legacy", "bundle", "referrers"):
+        for location in ("sig-tag", "bundle", "referrers"):
             with self.subTest(location=location):
                 url = self.fixture.sig_url(0, location)
                 self.fixture.http_overrides[url] = 200, repair.INDEX_TYPE, b'{"malformed":true}'
@@ -643,7 +643,7 @@ class RepairTests(unittest.TestCase):
         self.assert_no_writes()
 
     def test_auth_network_and_unexpected_404_are_not_absence(self):
-        url = self.fixture.sig_url(0, "legacy")
+        url = self.fixture.sig_url(0, "sig-tag")
         for status, content_type, body in (
             (401, "application/json", SECRET.encode()),
             (403, "application/json", SECRET.encode()),
@@ -730,7 +730,7 @@ class RepairTests(unittest.TestCase):
 
     def test_signature_appearing_after_preflight_is_not_overwritten(self):
         self.fixture.inputs["repair_action"] = "execute"
-        self.fixture.http_sequences[self.fixture.sig_url(0, "legacy")] = [404, 200]
+        self.fixture.http_sequences[self.fixture.sig_url(0, "sig-tag")] = [404, 200]
         self.assert_failure("execute", "existing signatures")
         self.assertEqual([], self.fixture.operations("sign"))
 

@@ -209,7 +209,7 @@ jobs:
           set -euo pipefail
           plugin_packages="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '
             [.packages[] | select(.metadata["drasi-plugin"]["abi-family"] == "computation") | .name]
-            | if length == 0 then error("no native plugins selected for coverage") else .[] end')"
+            | if length == 0 then error("no plugins selected for coverage") else .[] end')"
           package_args=()
           while IFS= read -r package; do
             package_args+=(-p "$package")
