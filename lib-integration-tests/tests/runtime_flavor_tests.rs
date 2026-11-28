@@ -16,7 +16,7 @@ use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, Propert
 use drasi_lib::channels::ResultDiff;
 use drasi_lib::computation::v1::{ComponentBatch, ComponentLifecycle, StreamId};
 use drasi_lib::{ComponentStatus, DrasiLib, Query};
-use drasi_reaction_application::ApplicationReactionBuilder;
+use futures::StreamExt;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -119,23 +119,13 @@ async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentI
 
 /// Drive a full source -> query -> diff cycle and assert the result is delivered.
 ///
-/// This exercises source dispatch, continuous query evaluation, and reaction
+/// This exercises source dispatch, continuous query evaluation, and query
 /// result delivery under whichever Tokio runtime flavor the test runs on,
 /// validating that the library functions correctly (and not just initializes)
 /// on a single-threaded runtime.
 async fn run_source_query_diff_cycle(instance_id: &str) {
     let (app_source, app_handle) =
         application_source("flavor-source", "00000000-0000-0000-0000-00000000013b");
-
-    let (app_reaction, reaction_handle) = ApplicationReactionBuilder::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000013c")
-            .expect("fixture UUID"),
-    )
-    .with_query_by_name(
-        drasi_core::ComponentName::try_new("flavor-query").expect("fixture component name"),
-    )
-    .with_auto_start(true)
-    .build();
 
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("flavor-query").expect("fixture component name"),
@@ -154,11 +144,6 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
             .with_id(instance_id)
             .with_components(app_source)
             .with_query(query)
-            .with_reaction(
-                drasi_core::ComponentName::try_new("flavor-reaction")
-                    .expect("fixture component name"),
-                app_reaction,
-            )
             .build()
             .await
             .expect("build DrasiLib"),
@@ -180,17 +165,12 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
     )
     .await;
     wait_for_running(&drasi, query_id.clone()).await;
-    wait_for_running(
-        &drasi,
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000013c")
-            .expect("fixture UUID"),
-    )
-    .await;
 
-    let mut subscription = reaction_handle
-        .subscribe_with_options(Default::default())
+    let mut subscription = drasi
+        .subscribe_query_results_by_id(&query_id)
         .await
-        .expect("subscribe to reaction");
+        .expect("subscribe to query results")
+        .stream;
 
     app_handle
         .send_node_insert(
@@ -203,10 +183,11 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
         .await
         .expect("send node insert");
 
-    let result = timeout(Duration::from_secs(5), subscription.recv())
+    let result = timeout(Duration::from_secs(5), subscription.next())
         .await
         .expect("timed out waiting for query result")
-        .expect("reaction subscription closed without a result");
+        .expect("query result stream closed without a result")
+        .expect("query result");
 
     assert_eq!(result.query_id, query_id);
     assert!(

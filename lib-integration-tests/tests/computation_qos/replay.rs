@@ -237,8 +237,7 @@ async fn query(path: &Path) -> Result<Query> {
 
 /// A persistent query from the continuous query plugin.
 async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
-    let provider =
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false)));
+    let provider = lib_integration_tests::rocksdb_indexes(path);
     let plugin = drasi_host_sdk::computation::NativePlugin::from_definition(
         drasi_computation_transformer_query::plugin()?,
     )?;
@@ -270,8 +269,7 @@ async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
 }
 
 async fn output_channel(path: &Path, definition: QosChannelDefinition) -> Result<Arc<QosChannel>> {
-    let provider =
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false)));
+    let provider = lib_integration_tests::rocksdb_indexes(path);
     let channel = QosChannel::persistent(
         definition,
         provider
@@ -487,11 +485,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
                 .await?;
             producer.stop(&lifecycle_contexts::stop()).await?;
         }
-        let provider = LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-            directory.path(),
-            false,
-            false,
-        )));
+        let provider = lib_integration_tests::rocksdb_indexes(directory.path());
         let indexes = provider
             .create_indexes(
                 "query-graph",

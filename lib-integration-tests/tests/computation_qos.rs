@@ -10,7 +10,6 @@ use drasi_core::{
     computation::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::computation::v1::*;
 
 #[path = "computation_qos/configured.rs"]
@@ -85,8 +84,7 @@ async fn received(
 }
 
 async fn persistent(root: &Path, definition: QosChannelDefinition) -> Result<Arc<QosChannel>> {
-    let provider =
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(root, false, false)));
+    let provider = lib_integration_tests::rocksdb_indexes(root);
     let indexes = provider
         .create_indexes(
             "qos",
@@ -130,11 +128,7 @@ async fn persisted_qos_corruption_is_rejected_before_delivery_or_new_acceptance(
         channel.shutdown().await?;
         drop(channel);
 
-        let provider = LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-            directory.path(),
-            false,
-            false,
-        )));
+        let provider = lib_integration_tests::rocksdb_indexes(directory.path());
         let indexes = provider
             .create_indexes(
                 "qos",
@@ -1220,8 +1214,7 @@ async fn uncertain_indexes_after(
     gate: Option<Arc<CommitGate>>,
     skip: usize,
 ) -> Result<drasi_core::computation::ComputationIndexes> {
-    let provider =
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(root, false, false)));
+    let provider = lib_integration_tests::rocksdb_indexes(root);
     let original = provider
         .create_indexes(
             "qos",
@@ -1839,11 +1832,7 @@ async fn admission_metadata_corruption_cannot_fabricate_a_retry_receipt() -> Res
         channel.admit(&second, 1, &event(2)?).await?;
         channel.shutdown().await?;
         drop(channel);
-        let provider = LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-            directory.path(),
-            false,
-            false,
-        )));
+        let provider = lib_integration_tests::rocksdb_indexes(directory.path());
         let indexes = provider
             .create_indexes(
                 "qos",

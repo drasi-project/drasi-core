@@ -8,14 +8,7 @@ use drasi_core::{
     computation::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
-use drasi_lib::{
-    computation::v1::*,
-    management::*,
-    wal::{WalProvider, WriteAheadLogConfig},
-    DrasiLib,
-};
-use drasi_wal_redb::RedbWalProvider;
+use drasi_lib::{computation::v1::*, management::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -55,7 +48,7 @@ fn effect_sequences(root: &Path, instance: &str) -> Result<Vec<u64>> {
 }
 
 struct Resources {
-    wal: Arc<RedbWalProvider>,
+    root: PathBuf,
     consumers: Arc<dyn ComputationIndexProvider>,
     indexes: BTreeMap<String, Arc<dyn ComputationIndexProvider>>,
     configuration: Arc<RedbConfigurationStore>,
@@ -69,16 +62,12 @@ impl Resources {
             .into_iter()
             .map(|instance| {
                 let provider: Arc<dyn ComputationIndexProvider> =
-                    LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-                        root.join("indexes").join(instance),
-                        false,
-                        false,
-                    )));
+                    lib_integration_tests::rocksdb_indexes(root.join("indexes").join(instance));
                 (instance.to_owned(), provider)
             })
             .collect();
         Ok(Arc::new(Self {
-            wal: Arc::new(RedbWalProvider::new(root.join("wal"))),
+            root: root.to_owned(),
             consumers: Arc::new(
                 drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
                     root.join("consumers"),
@@ -110,23 +99,196 @@ impl Resources {
             .cloned()
             .context("query catalog")
     }
+    fn log(&self, instance: &str) -> PathBuf {
+        self.root.join(format!("{instance}-input.log"))
+    }
+    /// Append item `id` to the instance's input log, outside the graph.
     async fn append(&self, instance: &str, id: u64) -> Result<()> {
-        let namespace = format!("{instance}-input");
-        let scope =
-            drasi_lib::StorageScope::new(instance).nested(&drasi_lib::StorageScope::new("input"));
-        let owner = source_descriptor()?.id().clone();
-        let change = SourceChange::Insert {
-            element: Element::Node {
-                metadata: ElementMetadata {
-                    reference: ElementReference::new(&namespace, &id.to_string()),
-                    labels: Arc::from([Arc::from("Item")]),
-                    effective_from: id,
-                },
-                properties: ElementPropertyMap::from(json!({"value":1})),
-            },
-        };
-        assert_eq!(self.wal.append(&scope, &owner, &change).await?, id);
+        let path = self.log(instance);
+        let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+        writeln!(file, "{id}")?;
+        file.sync_all()?;
+        assert_eq!(std::fs::read_to_string(&path)?.lines().count() as u64, id);
         Ok(())
+    }
+}
+
+/// An append-only item log outside the graph: the input of the item-log
+/// source, which may grow while the source is stopped.
+struct ItemLog(PathBuf);
+
+/// Reads the item log from the position its query has committed: a source
+/// with an external store that replays what its consumer has not processed.
+struct ItemLogSource {
+    descriptor: ComponentDescriptor,
+    log: Arc<ItemLog>,
+    stream: StreamId,
+    cursor: u64,
+    progress: Option<Arc<QuerySourceProgress>>,
+}
+
+#[async_trait]
+impl ComputationComponent for ItemLogSource {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+        self.cursor = 0;
+        if let Some(progress) = &self.progress {
+            let snapshot = progress.wait_ready().await?;
+            anyhow::ensure!(snapshot.persistent, "resume requires persistent progress");
+            let committed = snapshot
+                .checkpoints
+                .get(&SourceProgressKey::Stream(self.stream.clone()))
+                .map_or(0, |checkpoint| checkpoint.sequence);
+            let transported = snapshot
+                .transport_sequences
+                .get(&self.stream)
+                .copied()
+                .unwrap_or(0);
+            self.cursor = committed.max(transported);
+        }
+        Ok(())
+    }
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
+    async fn dispose(
+        &mut self,
+        context: &drasi_lib::computation::v1::DisposeContext,
+    ) -> Result<()> {
+        anyhow::ensure!(
+            !context.erases_owned_state(),
+            "this component does not support permanent state removal"
+        );
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl EnvelopeSource for ItemLogSource {
+    fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
+        self.progress.clone()
+    }
+
+    async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
+        loop {
+            let items = match std::fs::read_to_string(&self.log.0) {
+                Ok(text) => text.lines().count() as u64,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+                Err(error) => return Err(error.into()),
+            };
+            if items > self.cursor {
+                let id = self.cursor + 1;
+                let change = SourceChange::Insert {
+                    element: Element::Node {
+                        metadata: ElementMetadata {
+                            reference: ElementReference::new("input", &id.to_string()),
+                            labels: Arc::from([Arc::from("Item")]),
+                            effective_from: id,
+                        },
+                        properties: ElementPropertyMap::from(json!({"value":1})),
+                    },
+                };
+                let envelope = GraphChangeCodec::encode_change(
+                    change,
+                    self.stream.clone(),
+                    id,
+                    chrono::DateTime::from_timestamp_millis(i64::try_from(id)?),
+                )?;
+                self.cursor = id;
+                return Ok(Some(OutputEnvelope {
+                    execution_context: Default::default(),
+                    port: PortId::try_new("out")?,
+                    envelope,
+                }));
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+}
+
+struct ItemLogSourceFactory(FactoryDescriptor);
+
+impl ItemLogSourceFactory {
+    fn new() -> Result<Self> {
+        Ok(Self(FactoryDescriptor {
+            implementation: ImplementationIdentity::try_new("test/item-log-source", "1")?,
+            role: ComponentRole::Source,
+            configuration_version: 1,
+            configuration: ConfigurationSchema {
+                fields: BTreeMap::from([(
+                    Arc::from("stream"),
+                    ConfigurationField {
+                        constraint: None,
+                        value_type: ConfigurationType::String,
+                        required: true,
+                        secret: false,
+                    },
+                )]),
+                allow_additional: false,
+            },
+            dependencies: BTreeMap::from([
+                (
+                    Arc::from("log"),
+                    ResourceRequirement::exactly_one::<ItemLog>(ResourceRole::StateStore),
+                ),
+                (
+                    Arc::from("source_progress"),
+                    ResourceRequirement::exactly_one::<QuerySourceProgressResource>(
+                        ResourceRole::Checkpoint,
+                    ),
+                ),
+            ]),
+        }))
+    }
+}
+
+#[async_trait]
+impl ComponentFactory for ItemLogSourceFactory {
+    fn describe(
+        &self,
+        _context: &drasi_lib::computation::v1::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
+        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+    }
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.0
+    }
+    fn validate(&self, _: &ComponentSpecification) -> Result<()> {
+        Ok(())
+    }
+    async fn create(
+        &self,
+        context: ConstructionContext,
+    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        let creation = || -> Result<ItemLogSource> {
+            let log = context
+                .resources::<ItemLog>("log")?
+                .pop()
+                .context("item log")?;
+            let progress = context
+                .resources::<QuerySourceProgressResource>("source_progress")?
+                .pop()
+                .context("source progress")?;
+            let stream = context.configuration()["stream"]
+                .as_str()
+                .context("source stream")?;
+            Ok(ItemLogSource {
+                descriptor: context.specification.descriptor.clone(),
+                log,
+                stream: StreamId::try_new(stream)?,
+                cursor: 0,
+                progress: Some(progress.0.clone()),
+            })
+        };
+        Ok(ConstructedComponent::source(Box::new(
+            creation().map_err(ComponentCreationError::terminal)?,
+        )))
     }
 }
 
@@ -150,22 +312,10 @@ impl ManagementResourceResolver for Resources {
         config: &Value,
     ) -> Result<ResourceHandle> {
         let handle = match config["kind"].as_str().context("resource kind")? {
-            "wal" => {
-                let scope = drasi_lib::StorageScope::new(instance)
-                    .nested(&drasi_lib::StorageScope::new("input"));
-                let source_id = source_descriptor()?.id().clone();
-                self.wal
-                    .register(&scope, &source_id, WriteAheadLogConfig::default())
-                    .await?;
-                ResourceHandle::new(
-                    ResourceRole::Wal,
-                    Arc::new(WalSourceResource {
-                        provider: self.wal.clone(),
-                        scope,
-                        source_id,
-                    }),
-                )
-            }
+            "log" => ResourceHandle::new(
+                ResourceRole::StateStore,
+                Arc::new(ItemLog(self.log(instance))),
+            ),
             "indexes" => drasi_lib::computation::v1::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
                 self.indexes[instance].clone(),
@@ -369,7 +519,7 @@ fn incoming_definition() -> QosChannelDefinition {
 fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredInstance> {
     let mut topology = DesiredInstance::default().topology;
     for (id, role, owned) in [
-        ("wal", ResourceRole::Wal, false),
+        ("log", ResourceRole::StateStore, false),
         ("indexes", ResourceRole::IndexBackend, false),
         ("progress", ResourceRole::Checkpoint, false),
         ("catalog", ResourceRole::QueryCatalog, false),
@@ -405,7 +555,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
         descriptor: source_descriptor()?,
         role: ComponentRole::Source,
         completion: None,
-        implementation: WalReplaySourceFactory::default()
+        implementation: ItemLogSourceFactory::new()?
             .descriptor()
             .implementation
             .clone(),
@@ -415,7 +565,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
             ConfigurationValue::Literal(json!("source/out")),
         )]),
         dependencies: BTreeMap::from([
-            (Arc::from("wal"), vec![resource("wal")]),
+            (Arc::from("log"), vec![resource("log")]),
             (Arc::from("source_progress"), vec![resource("progress")]),
         ]),
     };
@@ -517,6 +667,7 @@ async fn open_instance(
     reaction_available: bool,
 ) -> Result<DrasiLib> {
     let mut factories = FactoryRegistry::standard();
+    factories.register(Arc::new(ItemLogSourceFactory::new()?))?;
     if reaction_available {
         factories.register(Arc::new(ReactionFactory::new()?))?;
     }
@@ -883,10 +1034,12 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
     stage(&core, "source", true).await?;
     stage(&core, "reaction", true).await?;
     wait_delivery(&resources, "left", 5).await?;
+    // The restarted source resumes after the position already transported
+    // into the pipe, so the pipe holds no duplicate of the unprocessed item.
     tokio::time::timeout(DEADLINE, async {
         loop {
             let input = resources.channel("left", "incoming")?.progress().await?;
-            if input.accepted == 6 && input.processed["query"] == 6 {
+            if input.accepted == 5 && input.processed["query"] == 5 {
                 break;
             }
             tokio::task::yield_now().await;

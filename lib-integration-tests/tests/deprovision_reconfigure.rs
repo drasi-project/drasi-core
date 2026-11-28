@@ -14,34 +14,26 @@
 
 //! Integration tests for the deprovision and reconfigure features.
 //!
-//! These tests exercise the full DrasiLib public API for:
-//! - `remove_source(id, cleanup: bool)` / `remove_reaction(id, cleanup: bool)`
-//! - registered source/reaction definition updates through the configuration owner
-//! - Lifecycle event streaming during deprovision and reconfigure operations
-//! - Log history preservation across reconfigure cycles
+//! These tests exercise the DrasiLib public API on factory-managed graph
+//! sources and reactions:
+//! - `remove_source(id, cleanup: bool)` / `remove_reaction(id, cleanup: bool)`:
+//!   removal with cleanup disposes the component with `Erase`, without cleanup
+//!   it preserves its state
+//! - definition updates through the configuration owner, which the factory
+//!   plans as a reconstruction
+//! - lifecycle event streaming during deprovision and reconfigure operations
+//! - log history preservation across reconfigure cycles
 
 use async_trait::async_trait;
 use drasi_lib::{
-    channels::QueryResult,
-    computation::v1::{
-        ComponentId, ComponentName, ComponentUpdateData, ComponentUpdateDirective,
-        ComponentUpdateMode, ComponentUpdatePlan,
-    },
-    config::ComponentReference,
-    management::{
-        OrdinaryComponent, OrdinaryComponentDefinition, OrdinaryComponentRecord,
-        OrdinaryComponentResolver,
-    },
-    ComponentEvent, ComponentStatus, DrasiLib, MemoryStateStoreProvider, Query, Reaction,
-    ReactionRuntimeContext, Source, SourceBase, SourceBaseParams, SourceRuntimeContext,
-    SourceSubscriptionSettings, StateStoreProvider, SubscriptionResponse,
+    computation::v1::*, management::ComponentDefinition, ComponentEvent, ComponentStatus, DrasiLib,
 };
-use std::collections::HashMap;
+use serde_json::json;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::timeout;
-use tracing::Instrument;
 
 // ============================================================================
 // Helpers
@@ -131,258 +123,83 @@ struct LifecycleProbe {
 }
 
 // ============================================================================
-// Test Source with deprovision/reconfigure support
+// Factory-managed test components with deprovision/reconfigure support
 // ============================================================================
 
-struct TestSource {
-    base: SourceBase,
+const SOURCE_KIND: &str = "test/lifecycle-source";
+const REACTION_KIND: &str = "test/lifecycle-reaction";
+
+/// A source or reaction that records its lifecycle in a probe and logs it.
+struct ProbeComponent {
+    descriptor: ComponentDescriptor,
     probe: LifecycleProbe,
+    label: &'static str,
 }
 
-impl TestSource {
-    fn new(id: drasi_core::ComponentId) -> anyhow::Result<Self> {
-        Self::with_probe(id, LifecycleProbe::default())
+#[async_trait]
+impl ComputationComponent for ProbeComponent {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
     }
 
-    fn with_probe(id: drasi_core::ComponentId, probe: LifecycleProbe) -> anyhow::Result<Self> {
-        let params = SourceBaseParams::new(id);
-        Ok(Self {
-            base: SourceBase::new(params)?,
-            probe,
-        })
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+
+    async fn start(&mut self, _context: &StartContext) -> anyhow::Result<()> {
+        tracing::info!("{} starting", self.label);
+        self.probe.start_count.fetch_add(1, Ordering::SeqCst);
+        tracing::info!("{} started", self.label);
+        Ok(())
+    }
+
+    async fn stop(&mut self, _context: &StopContext) -> anyhow::Result<()> {
+        tracing::info!("{} stopping", self.label);
+        self.probe.stop_count.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+
+    async fn dispose(&mut self, context: &DisposeContext) -> anyhow::Result<()> {
+        if context.erases_owned_state() {
+            self.probe
+                .delete_owned_resources_called
+                .store(true, Ordering::SeqCst);
+        }
+        Ok(())
     }
 }
 
 #[async_trait]
-impl Source for TestSource {
-    fn id(&self) -> &drasi_core::ComponentId {
-        self.base.get_id()
-    }
-
-    fn type_name(&self) -> &str {
-        "deprovision-test-source"
-    }
-
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        HashMap::new()
-    }
-
-    fn auto_start(&self) -> bool {
-        self.base.auto_start
-    }
-
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> anyhow::Result<()> {
-        self.probe.start_count.fetch_add(1, Ordering::SeqCst);
-        let source_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_source_start",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-        async {
-            tracing::info!("TestSource starting");
-        }
-        .instrument(span)
-        .await;
-
-        self.base
-            .set_status(ComponentStatus::Running, Some("Started".to_string()))
-            .await;
-        Ok(())
-    }
-
-    async fn stop(&self) -> anyhow::Result<()> {
-        self.probe.stop_count.fetch_add(1, Ordering::SeqCst);
-        let source_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_source_stop",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-        async {
-            tracing::info!("TestSource stopping");
-        }
-        .instrument(span)
-        .await;
-
-        self.base.stop_common().await
-    }
-
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
-    }
-
-    async fn subscribe(
-        &self,
-        settings: SourceSubscriptionSettings,
-    ) -> anyhow::Result<SubscriptionResponse> {
-        self.base
-            .subscribe_with_bootstrap(&settings, "test-source")
-            .await
-    }
-
-    async fn delete_owned_resources(&self) -> anyhow::Result<()> {
-        self.probe
-            .delete_owned_resources_called
-            .store(true, Ordering::SeqCst);
-        self.base.delete_owned_resources_common().await?;
-        Ok(())
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-}
-
-// ============================================================================
-// Test Reaction with deprovision/reconfigure support
-// ============================================================================
-
-struct TestReaction {
-    base: drasi_lib::ReactionBase,
-    probe: LifecycleProbe,
-}
-
-impl TestReaction {
-    fn with_probe(
-        id: drasi_core::ComponentId,
-        query_ids: Vec<drasi_lib::config::ComponentReference>,
-        probe: LifecycleProbe,
-    ) -> Self {
-        let params = drasi_lib::ReactionBaseParams::new(id, query_ids);
-        Self {
-            base: drasi_lib::ReactionBase::new(params),
-            probe,
-        }
+impl EnvelopeSource for ProbeComponent {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        std::future::pending().await
     }
 }
 
 #[async_trait]
-impl Reaction for TestReaction {
-    fn id(&self) -> &drasi_core::ComponentId {
-        self.base.get_id()
+impl EnvelopeSink for ProbeComponent {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
     }
 
-    fn type_name(&self) -> &str {
-        "deprovision-test-reaction"
-    }
-
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        HashMap::new()
-    }
-
-    fn query_inputs(&self) -> Vec<drasi_lib::config::ComponentReference> {
-        self.base.query_inputs().to_vec()
-    }
-
-    fn auto_start(&self) -> bool {
-        self.base.get_auto_start()
-    }
-
-    async fn bind_runtime_context(&self, context: ReactionRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> anyhow::Result<()> {
-        self.probe.start_count.fetch_add(1, Ordering::SeqCst);
-        let reaction_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_reaction_start",
-            instance_id = %instance_id,
-            component_id = %reaction_id,
-            component_type = "reaction"
-        );
-        async {
-            tracing::info!("TestReaction starting");
-        }
-        .instrument(span)
-        .await;
-
-        self.base
-            .set_status(ComponentStatus::Running, Some("Started".to_string()))
-            .await;
+    async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
-    }
-
-    async fn stop(&self) -> anyhow::Result<()> {
-        self.probe.stop_count.fetch_add(1, Ordering::SeqCst);
-        let reaction_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_reaction_stop",
-            instance_id = %instance_id,
-            component_id = %reaction_id,
-            component_type = "reaction"
-        );
-        async {
-            tracing::info!("TestReaction stopping");
-        }
-        .instrument(span)
-        .await;
-
-        self.base.stop_common().await
-    }
-
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
-    }
-
-    async fn delete_owned_resources(&self) -> anyhow::Result<()> {
-        self.probe
-            .delete_owned_resources_called
-            .store(true, Ordering::SeqCst);
-        self.base.delete_owned_resources_common().await?;
-        Ok(())
-    }
-
-    async fn enqueue_query_result(&self, result: QueryResult) -> anyhow::Result<()> {
-        self.base.enqueue_query_result(result).await
     }
 }
 
+/// Probes by key; a component's configuration names its probe.
 #[derive(Default)]
-struct TestOrdinaryResolver {
-    probes: Mutex<HashMap<String, LifecycleProbe>>,
-}
+struct Probes(Mutex<HashMap<String, LifecycleProbe>>);
 
-impl TestOrdinaryResolver {
+impl Probes {
     fn register(&self, key: &str) -> LifecycleProbe {
         let probe = LifecycleProbe::default();
         assert!(
-            self.probes
+            self.0
                 .lock()
                 .expect("lifecycle probe registry lock")
                 .insert(key.to_string(), probe.clone())
@@ -392,17 +209,8 @@ impl TestOrdinaryResolver {
         probe
     }
 
-    fn probe(&self, definition: &OrdinaryComponentRecord) -> anyhow::Result<LifecycleProbe> {
-        let configuration = match &definition.component {
-            OrdinaryComponent::Source { configuration, .. }
-            | OrdinaryComponent::Reaction { configuration, .. } => configuration,
-            _ => anyhow::bail!("lifecycle fixture requires a source or reaction definition"),
-        };
-        let key = configuration
-            .get("probe")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| anyhow::anyhow!("lifecycle fixture requires a probe key"))?;
-        self.probes
+    fn get(&self, key: &str) -> anyhow::Result<LifecycleProbe> {
+        self.0
             .lock()
             .expect("lifecycle probe registry lock")
             .get(key)
@@ -411,28 +219,98 @@ impl TestOrdinaryResolver {
     }
 }
 
+struct ProbeFactory {
+    descriptor: FactoryDescriptor,
+    probes: Arc<Probes>,
+}
+
+impl ProbeFactory {
+    fn new(kind: &str, role: ComponentRole, probes: Arc<Probes>) -> Self {
+        Self {
+            descriptor: FactoryDescriptor {
+                implementation: ImplementationIdentity::try_new(kind, "1").expect("implementation"),
+                role,
+                configuration_version: 1,
+                configuration: ConfigurationSchema {
+                    fields: BTreeMap::new(),
+                    allow_additional: true,
+                },
+                dependencies: BTreeMap::new(),
+            },
+            probes,
+        }
+    }
+
+    fn is_source(&self) -> bool {
+        self.descriptor.role == ComponentRole::Source
+    }
+}
+
 #[async_trait]
-impl OrdinaryComponentResolver for TestOrdinaryResolver {
+impl ComponentFactory for ProbeFactory {
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.descriptor
+    }
+
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: serde_json::Value,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let (port, direction, schema) = if self.is_source() {
+            (
+                "out",
+                PortDirection::Output,
+                GraphChangeCodec::schema().descriptor().clone(),
+            )
+        } else {
+            (
+                "in",
+                PortDirection::Input,
+                QueryChangeCodec::schema().descriptor().clone(),
+            )
+        };
+        let mut descriptor = ComponentDescriptor::try_new(
+            id,
+            vec![PortDescriptor::new(
+                PortId::try_new(port)?,
+                direction,
+                schema,
+                PipeRequirements::default(),
+            )],
+        )?;
+        if !self.is_source() {
+            descriptor = descriptor.with_semantic_kind(ComponentSemanticKind::Reaction);
+        }
+        Ok(ComponentSpecification {
+            descriptor,
+            role: self.descriptor.role,
+            completion: (!self.is_source()).then_some(SinkCompletion::Handled),
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: 1,
+            configuration: configuration
+                .as_object()
+                .ok_or_else(|| anyhow::anyhow!("configuration must be an object"))?
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        Arc::from(key.as_str()),
+                        ConfigurationValue::Literal(value.clone()),
+                    )
+                })
+                .collect(),
+            dependencies: BTreeMap::new(),
+        })
+    }
+
     fn plan_update(
         &self,
-        _instance_id: &str,
-        current: &OrdinaryComponentRecord,
-        proposed: &OrdinaryComponentRecord,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
     ) -> anyhow::Result<ComponentUpdatePlan> {
-        anyhow::ensure!(current.id == proposed.id, "component UUID changed");
-        anyhow::ensure!(current.name == proposed.name, "component name changed");
         anyhow::ensure!(
-            matches!(
-                (&current.component, &proposed.component),
-                (
-                    OrdinaryComponent::Source { .. },
-                    OrdinaryComponent::Source { .. }
-                ) | (
-                    OrdinaryComponent::Reaction { .. },
-                    OrdinaryComponent::Reaction { .. }
-                )
-            ),
-            "component role changed"
+            current.descriptor == proposed.descriptor && current.role == proposed.role,
+            "lifecycle fixture updates may only change the configuration"
         );
         Ok(ComponentUpdatePlan {
             mode: ComponentUpdateMode::Recreate,
@@ -440,91 +318,63 @@ impl OrdinaryComponentResolver for TestOrdinaryResolver {
         })
     }
 
-    async fn create_source(
-        &self,
-        _instance_id: &str,
-        definition: &OrdinaryComponentRecord,
-        _update: Option<&ComponentUpdateDirective>,
-    ) -> anyhow::Result<(Box<dyn Source>, HashMap<String, String>)> {
-        Ok((
-            Box::new(TestSource::with_probe(
-                definition.id.clone(),
-                self.probe(definition)?,
-            )?),
-            HashMap::new(),
-        ))
+    fn describe(&self, _context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
+        Ok(ComponentDescription::undeclared())
     }
 
-    async fn create_reaction(
+    fn validate(&self, _specification: &ComponentSpecification) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn create(
         &self,
-        _instance_id: &str,
-        definition: &OrdinaryComponentRecord,
-        inputs: &[ComponentId],
-        _update: Option<&ComponentUpdateDirective>,
-    ) -> anyhow::Result<(Box<dyn Reaction>, HashMap<String, String>)> {
-        Ok((
-            Box::new(TestReaction::with_probe(
-                definition.id.clone(),
-                inputs
-                    .iter()
-                    .cloned()
-                    .map(ComponentReference::by_id)
-                    .collect(),
-                self.probe(definition)?,
-            )),
-            HashMap::new(),
-        ))
+        context: ConstructionContext,
+    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        let probe = context
+            .configuration()
+            .get("probe")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| anyhow::anyhow!("lifecycle fixture requires a probe key"))
+            .and_then(|key| self.probes.get(key))
+            .map_err(ComponentCreationError::terminal)?;
+        let label = if self.is_source() {
+            "TestSource"
+        } else {
+            "TestReaction"
+        };
+        let component = ProbeComponent {
+            descriptor: context.specification.descriptor.clone(),
+            probe,
+            label,
+        };
+        Ok(if self.is_source() {
+            ConstructedComponent::source(Box::new(component))
+        } else {
+            ConstructedComponent::sink(Box::new(component))
+        })
     }
 }
 
-// ============================================================================
-// Helper
-// ============================================================================
+/// An instance whose factories construct the probed test components.
+async fn instance(probes: &Arc<Probes>) -> DrasiLib {
+    let mut factories = FactoryRegistry::standard();
+    for (kind, role) in [
+        (SOURCE_KIND, ComponentRole::Source),
+        (REACTION_KIND, ComponentRole::Sink),
+    ] {
+        factories
+            .register(Arc::new(ProbeFactory::new(kind, role, probes.clone())))
+            .expect("unique factory");
+    }
+    lib_integration_tests::query_builder()
+        .with_component_factories(factories)
+        .build()
+        .await
+        .expect("instance")
+}
 
 fn component_name(name: &str) -> ComponentName {
     ComponentName::try_new(name).expect("component name")
-}
-
-fn source_definition(
-    id: ComponentId,
-    name: &str,
-    auto_start: bool,
-    probe: &str,
-) -> OrdinaryComponentRecord {
-    OrdinaryComponentRecord {
-        id,
-        name: component_name(name),
-        auto_start,
-        component: OrdinaryComponent::Source {
-            kind: "lifecycle-fixture".into(),
-            configuration: serde_json::json!({"probe": probe}),
-        },
-    }
-}
-
-fn reaction_definition(
-    id: ComponentId,
-    name: &str,
-    query_name: Option<&str>,
-    auto_start: bool,
-    probe: &str,
-) -> OrdinaryComponentRecord {
-    OrdinaryComponentRecord {
-        id,
-        name: component_name(name),
-        auto_start,
-        component: OrdinaryComponent::Reaction {
-            kind: "lifecycle-fixture".into(),
-            configuration: serde_json::json!({"probe": probe}),
-            inputs: query_name
-                .map(|name| {
-                    vec![ComponentReference::by_name(
-                        drasi_core::ComponentName::try_new(name).expect("fixture component name"),
-                    )]
-                })
-                .unwrap_or_default(),
-        },
-    }
 }
 
 async fn settle_managed_configuration(drasi: &DrasiLib) {
@@ -550,35 +400,44 @@ async fn settle_managed_configuration(drasi: &DrasiLib) {
     .expect("managed configuration should settle");
 }
 
-async fn create_managed_source(
+/// Create a managed source (`kind` = [`SOURCE_KIND`]) or reaction whose
+/// configuration names the probe registered under `probe_key`.
+async fn create_managed(
     drasi: &DrasiLib,
-    resolver: &TestOrdinaryResolver,
+    probes: &Probes,
+    kind: &str,
     name: &str,
-    auto_start: bool,
     probe_key: &str,
 ) -> (ComponentId, LifecycleProbe) {
-    let probe = resolver.register(probe_key);
-    let template = source_definition(ComponentId::generate(), name, auto_start, probe_key);
+    let probe = probes.register(probe_key);
+    let streams = if kind == SOURCE_KIND {
+        BTreeMap::from([(
+            PortId::try_new("out").expect("port"),
+            StreamId::try_new(format!("{name}/out")).expect("stream"),
+        )])
+    } else {
+        BTreeMap::new()
+    };
     let receipt = drasi
-        .create_managed_ordinary_component(
+        .create_managed_component(
             drasi
                 .desired_configuration()
-                .expect("managed source configuration")
+                .expect("managed configuration")
                 .revision,
-            format!("create-source-{name}"),
-            OrdinaryComponentDefinition {
+            format!("create-{name}"),
+            ComponentDefinition {
+                name: component_name(name),
                 id: None,
-                name: template.name,
-                auto_start: template.auto_start,
-                component: template.component,
+                implementation: ImplementationIdentity::try_new(kind, "1").expect("implementation"),
+                configuration: json!({"probe": probe_key}),
+                dependencies: BTreeMap::new(),
+                streams,
+                lifecycle: LifecyclePolicy { auto_start: true },
             },
         )
         .await
-        .expect("managed source acceptance");
-    let id = receipt
-        .creation
-        .expect("source creation receipt")
-        .components[0]
+        .expect("managed component acceptance");
+    let id = receipt.creation.expect("creation receipt").components[0]
         .id
         .clone();
     settle_managed_configuration(drasi).await;
@@ -586,65 +445,43 @@ async fn create_managed_source(
         Duration::from_secs(5),
         drasi
             .component_by_id(&id)
-            .expect("managed source handle")
+            .expect("managed component handle")
             .wait_created(),
     )
     .await
-    .expect("source construction should finish")
-    .expect("source construction should succeed");
+    .expect("construction should finish")
+    .expect("construction should succeed");
     (id, probe)
 }
 
-async fn create_managed_reaction(
-    drasi: &DrasiLib,
-    resolver: &TestOrdinaryResolver,
-    name: &str,
-    query_name: &str,
-    auto_start: bool,
-    probe_key: &str,
-) -> (ComponentId, LifecycleProbe) {
-    let probe = resolver.register(probe_key);
-    let template = reaction_definition(
-        ComponentId::generate(),
-        name,
-        Some(query_name),
-        auto_start,
-        probe_key,
+/// Accept a definition update that names a different probe.
+async fn update_probe(drasi: &DrasiLib, name: &str, probe_key: &str) {
+    let saved = drasi
+        .desired_configuration()
+        .expect("managed configuration");
+    let mut desired = saved.desired;
+    let component = desired
+        .topology
+        .components
+        .iter_mut()
+        .find(|component| component.name == component_name(name))
+        .expect("managed component definition");
+    let ComponentConstruction::Factory(specification) = &mut component.construction else {
+        panic!("managed component is factory-constructed");
+    };
+    specification.configuration.insert(
+        Arc::from("probe"),
+        ConfigurationValue::Literal(json!(probe_key)),
     );
-    let receipt = drasi
-        .create_managed_ordinary_component(
-            drasi
-                .desired_configuration()
-                .expect("managed reaction configuration")
-                .revision,
-            format!("create-reaction-{name}"),
-            OrdinaryComponentDefinition {
-                id: None,
-                name: template.name,
-                auto_start: template.auto_start,
-                component: template.component,
-            },
+    drasi
+        .apply_desired_state(
+            saved.revision,
+            format!("update-{name}-{probe_key}"),
+            desired,
         )
         .await
-        .expect("managed reaction acceptance");
-    let id = receipt
-        .creation
-        .expect("reaction creation receipt")
-        .components[0]
-        .id
-        .clone();
+        .expect("update acceptance");
     settle_managed_configuration(drasi).await;
-    timeout(
-        Duration::from_secs(5),
-        drasi
-            .component_by_id(&id)
-            .expect("managed reaction handle")
-            .wait_created(),
-    )
-    .await
-    .expect("reaction construction should finish")
-    .expect("reaction construction should succeed");
-    (id, probe)
 }
 
 async fn collect_events(
@@ -678,149 +515,72 @@ async fn collect_events(
 // Source Deprovision Tests
 // ============================================================================
 
+/// Remove a running (or first stopped) managed component.
+async fn removal(kind: &str, cleanup: bool, stop_first: bool) -> bool {
+    let probes = Arc::new(Probes::default());
+    let drasi = instance(&probes).await;
+    let name = format!("deprov-{}", if kind == SOURCE_KIND { "src" } else { "rxn" });
+    let (_, probe) = create_managed(&drasi, &probes, kind, &name, "probe").await;
+    let name = component_name(&name);
+    drasi.start().await.expect("lifecycle fixture operation");
+    if kind == SOURCE_KIND {
+        wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
+        if stop_first {
+            drasi
+                .stop_source_by_name(&name)
+                .await
+                .expect("lifecycle fixture operation");
+            wait_for_source_status(&drasi, &name, ComponentStatus::Stopped).await;
+        }
+        drasi
+            .remove_source_by_name(&name, cleanup)
+            .await
+            .expect("lifecycle fixture operation");
+        assert!(
+            !drasi
+                .list_sources()
+                .await
+                .expect("lifecycle fixture operation")
+                .iter()
+                .any(|source| source.name == name),
+            "Source should be removed"
+        );
+    } else {
+        wait_for_reaction_status(&drasi, &name, ComponentStatus::Running).await;
+        drasi
+            .remove_reaction_by_name(&name, cleanup)
+            .await
+            .expect("lifecycle fixture operation");
+    }
+    let _ = drasi.stop().await;
+    probe.delete_owned_resources_called.load(Ordering::SeqCst)
+}
+
 /// Removing a source with cleanup=true calls deprovision.
 #[tokio::test]
 async fn test_source_remove_with_cleanup_calls_deprovision() {
-    let probe = LifecycleProbe::default();
-    let deprov_flag = probe.delete_owned_resources_called.clone();
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("deprov-src-1").expect("fixture component name"),
-            true,
-            move |id| TestSource::with_probe(id.clone(), probe),
-        )
-        .build()
-        .await
-        .unwrap();
-
-    drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("deprov-src-1").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    drasi
-        .remove_source_by_name(
-            &drasi_core::ComponentName::try_new("deprov-src-1").expect("fixture component name"),
-            true,
-        )
-        .await
-        .unwrap();
-
     assert!(
-        deprov_flag.load(Ordering::SeqCst),
-        "deprovision() should have been called with cleanup=true"
+        removal(SOURCE_KIND, true, false).await,
+        "deprovision should have been requested with cleanup=true"
     );
-
-    // Source should no longer be listed
-    let sources = drasi.list_sources().await.unwrap();
-    assert!(
-        !sources.iter().any(|source| {
-            source.name
-                == drasi_core::ComponentName::try_new("deprov-src-1")
-                    .expect("fixture component name")
-        }),
-        "Source should be removed"
-    );
-
-    let _ = drasi.stop().await;
 }
 
 /// Removing a source with cleanup=false does NOT call deprovision.
 #[tokio::test]
 async fn test_source_remove_without_cleanup_skips_deprovision() {
-    let probe = LifecycleProbe::default();
-    let deprov_flag = probe.delete_owned_resources_called.clone();
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("deprov-src-2").expect("fixture component name"),
-            true,
-            move |id| TestSource::with_probe(id.clone(), probe),
-        )
-        .build()
-        .await
-        .unwrap();
-
-    drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("deprov-src-2").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    drasi
-        .remove_source_by_name(
-            &drasi_core::ComponentName::try_new("deprov-src-2").expect("fixture component name"),
-            false,
-        )
-        .await
-        .unwrap();
-
     assert!(
-        !deprov_flag.load(Ordering::SeqCst),
-        "deprovision() should NOT have been called with cleanup=false"
+        !removal(SOURCE_KIND, false, false).await,
+        "deprovision should NOT have been requested with cleanup=false"
     );
-
-    let _ = drasi.stop().await;
 }
 
 /// Removing a stopped source with cleanup=true still calls deprovision.
 #[tokio::test]
 async fn test_source_remove_stopped_with_cleanup() {
-    let probe = LifecycleProbe::default();
-    let deprov_flag = probe.delete_owned_resources_called.clone();
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("deprov-src-3").expect("fixture component name"),
-            true,
-            move |id| TestSource::with_probe(id.clone(), probe),
-        )
-        .build()
-        .await
-        .unwrap();
-
-    drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("deprov-src-3").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    // Stop first, then remove
-    drasi
-        .stop_source_by_name(
-            &drasi_core::ComponentName::try_new("deprov-src-3").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("deprov-src-3").expect("fixture component name"),
-        ComponentStatus::Stopped,
-    )
-    .await;
-
-    drasi
-        .remove_source_by_name(
-            &drasi_core::ComponentName::try_new("deprov-src-3").expect("fixture component name"),
-            true,
-        )
-        .await
-        .unwrap();
-
     assert!(
-        deprov_flag.load(Ordering::SeqCst),
-        "deprovision() should be called even on a stopped source"
+        removal(SOURCE_KIND, true, true).await,
+        "deprovision should be requested even for a stopped source"
     );
-
-    let _ = drasi.stop().await;
 }
 
 // ============================================================================
@@ -829,192 +589,59 @@ async fn test_source_remove_stopped_with_cleanup() {
 
 /// Removing a reaction with cleanup=true calls deprovision.
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_remove_with_cleanup_calls_deprovision() {
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("deprov-rxn-q-1").expect("fixture component name"),
-    )
-    .from_input_by_name(
-        drasi_core::ComponentName::try_new("deprov-rxn-src-1").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query configuration");
-    let probe = LifecycleProbe::default();
-    let deprov_flag = probe.delete_owned_resources_called.clone();
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("deprov-rxn-src-1").expect("fixture component name"),
-            true,
-            |id| TestSource::new(id.clone()),
-        )
-        .with_query(query)
-        .with_reaction_factory(
-            drasi_core::ComponentName::try_new("deprov-rxn-1").expect("fixture component name"),
-            vec![drasi_lib::config::ComponentReference::by_name(
-                drasi_core::ComponentName::try_new("deprov-rxn-q-1")
-                    .expect("fixture component name"),
-            )],
-            true,
-            move |id, inputs| {
-                Ok(TestReaction::with_probe(
-                    id,
-                    inputs
-                        .into_iter()
-                        .map(drasi_lib::config::ComponentReference::by_id)
-                        .collect(),
-                    probe,
-                ))
-            },
-        )
-        .build()
-        .await
-        .unwrap();
-
-    drasi.start().await.unwrap();
-    wait_for_reaction_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("deprov-rxn-1").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    drasi
-        .remove_reaction_by_name(
-            &drasi_core::ComponentName::try_new("deprov-rxn-1").expect("fixture component name"),
-            true,
-        )
-        .await
-        .unwrap();
-
     assert!(
-        deprov_flag.load(Ordering::SeqCst),
-        "deprovision() should have been called with cleanup=true"
+        removal(REACTION_KIND, true, false).await,
+        "deprovision should have been requested with cleanup=true"
     );
-
-    let _ = drasi.stop().await;
 }
 
 /// Removing a reaction with cleanup=false does NOT call deprovision.
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_remove_without_cleanup_skips_deprovision() {
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("deprov-rxn-q-2").expect("fixture component name"),
-    )
-    .from_input_by_name(
-        drasi_core::ComponentName::try_new("deprov-rxn-src-2").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query configuration");
-    let probe = LifecycleProbe::default();
-    let deprov_flag = probe.delete_owned_resources_called.clone();
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("deprov-rxn-src-2").expect("fixture component name"),
-            true,
-            |id| TestSource::new(id.clone()),
-        )
-        .with_query(query)
-        .with_reaction_factory(
-            drasi_core::ComponentName::try_new("deprov-rxn-2").expect("fixture component name"),
-            vec![drasi_lib::config::ComponentReference::by_name(
-                drasi_core::ComponentName::try_new("deprov-rxn-q-2")
-                    .expect("fixture component name"),
-            )],
-            true,
-            move |id, inputs| {
-                Ok(TestReaction::with_probe(
-                    id,
-                    inputs
-                        .into_iter()
-                        .map(drasi_lib::config::ComponentReference::by_id)
-                        .collect(),
-                    probe,
-                ))
-            },
-        )
-        .build()
-        .await
-        .unwrap();
-
-    drasi.start().await.unwrap();
-    wait_for_reaction_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("deprov-rxn-2").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    drasi
-        .remove_reaction_by_name(
-            &drasi_core::ComponentName::try_new("deprov-rxn-2").expect("fixture component name"),
-            false,
-        )
-        .await
-        .unwrap();
-
     assert!(
-        !deprov_flag.load(Ordering::SeqCst),
-        "deprovision() should NOT have been called with cleanup=false"
+        !removal(REACTION_KIND, false, false).await,
+        "deprovision should NOT have been requested with cleanup=false"
     );
-
-    let _ = drasi.stop().await;
 }
 
 // ============================================================================
 // Source Reconfigure Tests
 // ============================================================================
 
-/// Updating a running source stops it, replaces the instance, and restarts it.
-#[tokio::test]
-async fn test_source_update_running_stops_and_restarts() {
-    let resolver = Arc::new(TestOrdinaryResolver::default());
-    let drasi = lib_integration_tests::query_builder()
-        .with_ordinary_component_resolver(resolver.clone())
-        .build()
-        .await
-        .unwrap();
-    let (source_id, initial_probe) =
-        create_managed_source(&drasi, resolver.as_ref(), "reconfig-src-1", true, "initial").await;
+async fn wait_for_status(
+    drasi: &DrasiLib,
+    kind: &str,
+    name: &ComponentName,
+    status: ComponentStatus,
+) {
+    if kind == SOURCE_KIND {
+        wait_for_source_status(drasi, name, status).await;
+    } else {
+        wait_for_reaction_status(drasi, name, status).await;
+    }
+}
 
-    drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-src-1").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    // Should be running
-    let status = drasi
-        .get_source_status_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-src-1").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, ComponentStatus::Running);
+/// Updating a running component stops it, replaces the instance, and restarts it.
+async fn update_running(kind: &str, name: &str) {
+    let probes = Arc::new(Probes::default());
+    let drasi = instance(&probes).await;
+    let (_, initial_probe) = create_managed(&drasi, &probes, kind, name, "initial").await;
+    let name = component_name(name);
+    drasi.start().await.expect("lifecycle fixture operation");
+    wait_for_status(&drasi, kind, &name, ComponentStatus::Running).await;
     assert_eq!(initial_probe.start_count.load(Ordering::SeqCst), 1);
 
-    let replacement_probe = resolver.register("replacement");
-
-    drasi
-        .update_source_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-src-1").expect("fixture component name"),
-            source_definition(source_id, "reconfig-src-1", true, "replacement"),
-        )
-        .await
-        .unwrap();
-
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-src-1").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
+    let replacement_probe = probes.register("replacement");
+    update_probe(&drasi, name.as_str(), "replacement").await;
+    wait_for_status(&drasi, kind, &name, ComponentStatus::Running).await;
+    timeout(Duration::from_secs(5), async {
+        while replacement_probe.start_count.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("replacement start");
 
     // Old instance was stopped
     assert_eq!(
@@ -1028,62 +655,39 @@ async fn test_source_update_running_stops_and_restarts() {
         1,
         "should have started new instance"
     );
-
-    // Should be running again
-    let status = drasi
-        .get_source_status_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-src-1").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status, ComponentStatus::Running);
-
+    if kind == SOURCE_KIND {
+        assert_eq!(
+            drasi
+                .get_source_status_by_name(&name)
+                .await
+                .expect("lifecycle fixture operation"),
+            ComponentStatus::Running
+        );
+    }
     let _ = drasi.stop().await;
+}
+
+#[tokio::test]
+async fn test_source_update_running_stops_and_restarts() {
+    update_running(SOURCE_KIND, "reconfig-src-1").await;
 }
 
 /// Updating a stopped source replaces the instance without restart.
 #[tokio::test]
 async fn test_source_update_stopped_replaces_without_restart() {
-    let resolver = Arc::new(TestOrdinaryResolver::default());
-    let drasi = lib_integration_tests::query_builder()
-        .with_ordinary_component_resolver(resolver.clone())
-        .build()
-        .await
-        .unwrap();
-    let (source_id, _) =
-        create_managed_source(&drasi, resolver.as_ref(), "reconfig-src-2", true, "initial").await;
-
+    let probes = Arc::new(Probes::default());
+    let drasi = instance(&probes).await;
+    create_managed(&drasi, &probes, SOURCE_KIND, "reconfig-src-2", "initial").await;
+    let name = component_name("reconfig-src-2");
     drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-src-2").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
+    wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
 
     // Stop the source
-    drasi
-        .stop_source_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-src-2").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-src-2").expect("fixture component name"),
-        ComponentStatus::Stopped,
-    )
-    .await;
+    drasi.stop_source_by_name(&name).await.unwrap();
+    wait_for_source_status(&drasi, &name, ComponentStatus::Stopped).await;
 
-    let replacement_probe = resolver.register("replacement");
-
-    drasi
-        .update_source_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-src-2").expect("fixture component name"),
-            source_definition(source_id, "reconfig-src-2", true, "replacement"),
-        )
-        .await
-        .unwrap();
+    let replacement_probe = probes.register("replacement");
+    update_probe(&drasi, "reconfig-src-2", "replacement").await;
 
     // New instance should NOT have been started (was stopped)
     assert_eq!(
@@ -1091,7 +695,6 @@ async fn test_source_update_stopped_replaces_without_restart() {
         0,
         "should NOT restart a stopped source"
     );
-
     let _ = drasi.stop().await;
 }
 
@@ -1101,145 +704,45 @@ async fn test_source_update_stopped_replaces_without_restart() {
 
 /// Updating a running reaction stops it, replaces the instance, and restarts it.
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_update_running_stops_and_restarts() {
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("reconfig-rxn-q-1").expect("fixture component name"),
-    )
-    .from_input_by_name(
-        drasi_core::ComponentName::try_new("reconfig-rxn-src-1").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query configuration");
-    let resolver = Arc::new(TestOrdinaryResolver::default());
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("reconfig-rxn-src-1")
-                .expect("fixture component name"),
-            true,
-            |id| TestSource::new(id.clone()),
-        )
-        .with_query(query)
-        .with_ordinary_component_resolver(resolver.clone())
-        .build()
-        .await
-        .unwrap();
-    let (reaction_id, initial_probe) = create_managed_reaction(
-        &drasi,
-        resolver.as_ref(),
-        "reconfig-rxn-1",
-        "reconfig-rxn-q-1",
-        true,
-        "initial",
-    )
-    .await;
-
-    drasi.start().await.unwrap();
-    wait_for_reaction_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-rxn-1").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    let replacement_probe = resolver.register("replacement");
-
-    drasi
-        .update_reaction_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-rxn-1").expect("fixture component name"),
-            reaction_definition(
-                reaction_id,
-                "reconfig-rxn-1",
-                Some("reconfig-rxn-q-1"),
-                true,
-                "replacement",
-            ),
-        )
-        .await
-        .unwrap();
-
-    wait_for_reaction_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-rxn-1").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    assert_eq!(
-        initial_probe.stop_count.load(Ordering::SeqCst),
-        1,
-        "should have stopped old instance"
-    );
-    assert_eq!(
-        replacement_probe.start_count.load(Ordering::SeqCst),
-        1,
-        "should have started new instance"
-    );
-
-    let _ = drasi.stop().await;
+    update_running(REACTION_KIND, "reconfig-rxn-1").await;
 }
 
 // ============================================================================
 // Lifecycle Event Streaming Tests
 // ============================================================================
 
-/// Verify that Reconfiguring event is emitted during source update.
-#[tokio::test]
-async fn test_source_update_emits_reconfiguring_event() {
-    let resolver = Arc::new(TestOrdinaryResolver::default());
-    let drasi = lib_integration_tests::query_builder()
-        .with_ordinary_component_resolver(resolver.clone())
-        .build()
-        .await
-        .unwrap();
-    let (source_id, _) = create_managed_source(
-        &drasi,
-        resolver.as_ref(),
-        "reconfig-evt-src",
-        true,
-        "initial",
-    )
-    .await;
-
-    drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-evt-src").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    // Subscribe to events before update
-    let (_history, mut event_rx) = drasi
-        .subscribe_source_events_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-evt-src")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-
+/// An update of a running component emits Reconfiguring, then Running.
+async fn update_events(kind: &str, name: &str) {
+    let probes = Arc::new(Probes::default());
+    let drasi = instance(&probes).await;
+    create_managed(&drasi, &probes, kind, name, "initial").await;
+    let name = component_name(name);
+    drasi.start().await.expect("lifecycle fixture operation");
+    let (_history, mut event_rx) = if kind == SOURCE_KIND {
+        wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
+        drasi
+            .subscribe_source_events_by_name(&name)
+            .await
+            .expect("lifecycle fixture operation")
+    } else {
+        wait_for_reaction_status(&drasi, &name, ComponentStatus::Running).await;
+        drasi
+            .subscribe_reaction_events_by_name(&name)
+            .await
+            .expect("lifecycle fixture operation")
+    };
     // Drain any pending events from initial startup that may not have
     // been dispatched yet
     tokio::task::yield_now().await;
     while event_rx.try_recv().is_ok() {}
 
-    resolver.register("replacement");
-
-    drasi
-        .update_source_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-evt-src")
-                .expect("fixture component name"),
-            source_definition(source_id, "reconfig-evt-src", true, "replacement"),
-        )
-        .await
-        .unwrap();
+    probes.register("replacement");
+    update_probe(&drasi, name.as_str(), "replacement").await;
 
     // Collect events — expect Reconfiguring and Running
     let events = collect_events(&mut event_rx, ComponentStatus::Running, 3).await;
     let statuses: Vec<_> = events.iter().map(|e| &e.status).collect();
-    println!("Source update events: {statuses:?}");
-
     assert!(
         events
             .iter()
@@ -1250,96 +753,19 @@ async fn test_source_update_emits_reconfiguring_event() {
         events.iter().any(|e| e.status == ComponentStatus::Running),
         "Expected Running event after reconfigure, got: {statuses:?}"
     );
-
     let _ = drasi.stop().await;
+}
+
+/// Verify that Reconfiguring event is emitted during source update.
+#[tokio::test]
+async fn test_source_update_emits_reconfiguring_event() {
+    update_events(SOURCE_KIND, "reconfig-evt-src").await;
 }
 
 /// Verify that Reconfiguring event is emitted during reaction update.
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_update_emits_reconfiguring_event() {
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("reconfig-evt-rxn-q").expect("fixture component name"),
-    )
-    .from_input_by_name(
-        drasi_core::ComponentName::try_new("reconfig-evt-rxn-src").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query configuration");
-    let resolver = Arc::new(TestOrdinaryResolver::default());
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("reconfig-evt-rxn-src")
-                .expect("fixture component name"),
-            true,
-            |id| TestSource::new(id.clone()),
-        )
-        .with_query(query)
-        .with_ordinary_component_resolver(resolver.clone())
-        .build()
-        .await
-        .unwrap();
-    let (reaction_id, _) = create_managed_reaction(
-        &drasi,
-        resolver.as_ref(),
-        "reconfig-evt-rxn",
-        "reconfig-evt-rxn-q",
-        true,
-        "initial",
-    )
-    .await;
-
-    drasi.start().await.unwrap();
-    wait_for_reaction_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-evt-rxn").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    let (_history, mut event_rx) = drasi
-        .subscribe_reaction_events_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-evt-rxn")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-
-    // Drain any pending events from initial startup that may not have
-    // been dispatched yet
-    tokio::task::yield_now().await;
-    while event_rx.try_recv().is_ok() {}
-
-    resolver.register("replacement");
-
-    drasi
-        .update_reaction_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-evt-rxn")
-                .expect("fixture component name"),
-            reaction_definition(
-                reaction_id,
-                "reconfig-evt-rxn",
-                Some("reconfig-evt-rxn-q"),
-                true,
-                "replacement",
-            ),
-        )
-        .await
-        .unwrap();
-
-    let events = collect_events(&mut event_rx, ComponentStatus::Running, 3).await;
-    let statuses: Vec<_> = events.iter().map(|e| &e.status).collect();
-    println!("Reaction update events: {statuses:?}");
-
-    assert!(
-        events
-            .iter()
-            .any(|e| e.status == ComponentStatus::Reconfiguring),
-        "Expected Reconfiguring event, got: {statuses:?}"
-    );
-
-    let _ = drasi.stop().await;
+    update_events(REACTION_KIND, "reconfig-evt-rxn").await;
 }
 
 // ============================================================================
@@ -1349,37 +775,15 @@ async fn test_reaction_update_emits_reconfiguring_event() {
 /// Source log history is preserved across a reconfigure cycle.
 #[tokio::test]
 async fn test_source_update_preserves_log_history() {
-    let resolver = Arc::new(TestOrdinaryResolver::default());
-    let drasi = lib_integration_tests::query_builder()
-        .with_ordinary_component_resolver(resolver.clone())
-        .build()
-        .await
-        .unwrap();
-    let (source_id, _) = create_managed_source(
-        &drasi,
-        resolver.as_ref(),
-        "reconfig-log-src",
-        true,
-        "initial",
-    )
-    .await;
+    let probes = Arc::new(Probes::default());
+    let drasi = instance(&probes).await;
+    create_managed(&drasi, &probes, SOURCE_KIND, "reconfig-log-src", "initial").await;
+    let name = component_name("reconfig-log-src");
 
     // Subscribe to logs before starting to detect log arrival
-    let (_, mut log_rx) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-log-src")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-
+    let (_, mut log_rx) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
     drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-log-src").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
+    wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
 
     // Wait for at least one log to arrive (event-based instead of sleep)
     let _ = timeout(Duration::from_secs(5), log_rx.recv())
@@ -1387,78 +791,42 @@ async fn test_source_update_preserves_log_history() {
         .expect("Timed out waiting for source logs to arrive");
 
     // Capture pre-update log count
-    let (pre_logs, _) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-log-src")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let (pre_logs, _) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
     let pre_count = pre_logs.len();
     assert!(pre_count > 0, "Expected logs before update");
 
     // Now update
-    resolver.register("replacement");
-    drasi
-        .update_source_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-log-src")
-                .expect("fixture component name"),
-            source_definition(source_id, "reconfig-log-src", true, "replacement"),
-        )
-        .await
-        .unwrap();
-
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("reconfig-log-src").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
+    probes.register("replacement");
+    update_probe(&drasi, "reconfig-log-src", "replacement").await;
+    wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
 
     // Post-update logs should include pre-update logs plus new ones
-    let (post_logs, _) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-log-src")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let (post_logs, _) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
     assert!(
         post_logs.len() >= pre_count,
         "Log history should be preserved: pre={pre_count}, post={}",
         post_logs.len()
     );
-
     let _ = drasi.stop().await;
 }
 
 /// Active log subscribers continue receiving logs through a reconfigure.
 #[tokio::test]
 async fn test_source_update_active_log_stream_continues() {
-    let resolver = Arc::new(TestOrdinaryResolver::default());
-    let drasi = lib_integration_tests::query_builder()
-        .with_ordinary_component_resolver(resolver.clone())
-        .build()
-        .await
-        .unwrap();
-    let (source_id, _) = create_managed_source(
+    let probes = Arc::new(Probes::default());
+    let drasi = instance(&probes).await;
+    create_managed(
         &drasi,
-        resolver.as_ref(),
+        &probes,
+        SOURCE_KIND,
         "reconfig-stream-src",
-        true,
         "initial",
     )
     .await;
+    let name = component_name("reconfig-stream-src");
 
     // Subscribe to logs before start
-    let (_initial, mut log_rx) = drasi
-        .subscribe_source_logs_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-stream-src")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-
+    let (_initial, mut log_rx) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
     drasi.start().await.unwrap();
 
     // Collect initial startup logs
@@ -1475,15 +843,8 @@ async fn test_source_update_active_log_stream_continues() {
     assert!(!pre_logs.is_empty(), "Should receive startup logs");
 
     // Now reconfigure
-    resolver.register("replacement");
-    drasi
-        .update_source_by_name(
-            &drasi_core::ComponentName::try_new("reconfig-stream-src")
-                .expect("fixture component name"),
-            source_definition(source_id, "reconfig-stream-src", true, "replacement"),
-        )
-        .await
-        .unwrap();
+    probes.register("replacement");
+    update_probe(&drasi, "reconfig-stream-src", "replacement").await;
 
     // The same subscriber should receive new logs from the restart
     let mut post_logs = Vec::new();
@@ -1496,12 +857,10 @@ async fn test_source_update_active_log_stream_continues() {
         }
     })
     .await;
-
     assert!(
         !post_logs.is_empty(),
         "Active log subscriber should continue receiving logs after reconfigure"
     );
-
     let _ = drasi.stop().await;
 }
 
@@ -1517,35 +876,10 @@ async fn test_remove_nonexistent_source_fails() {
         .await
         .unwrap();
     drasi.start().await.unwrap();
-
     let result = drasi
-        .remove_source_by_name(
-            &drasi_core::ComponentName::try_new("does-not-exist").expect("fixture component name"),
-            true,
-        )
+        .remove_source_by_name(&component_name("does-not-exist"), true)
         .await;
     assert!(result.is_err());
-
-    let _ = drasi.stop().await;
-}
-
-/// Updating a non-existent source returns an error.
-#[tokio::test]
-async fn test_update_nonexistent_source_fails() {
-    let drasi = lib_integration_tests::query_builder()
-        .build()
-        .await
-        .unwrap();
-    drasi.start().await.unwrap();
-
-    let result = drasi
-        .update_source_by_name(
-            &drasi_core::ComponentName::try_new("does-not-exist").expect("fixture component name"),
-            source_definition(ComponentId::generate(), "does-not-exist", true, "missing"),
-        )
-        .await;
-    assert!(result.is_err());
-
     let _ = drasi.stop().await;
 }
 
@@ -1557,171 +891,9 @@ async fn test_remove_nonexistent_reaction_fails() {
         .await
         .unwrap();
     drasi.start().await.unwrap();
-
     let result = drasi
-        .remove_reaction_by_name(
-            &drasi_core::ComponentName::try_new("does-not-exist").expect("fixture component name"),
-            true,
-        )
+        .remove_reaction_by_name(&component_name("does-not-exist"), true)
         .await;
     assert!(result.is_err());
-
-    let _ = drasi.stop().await;
-}
-
-/// Updating a non-existent reaction returns an error.
-#[tokio::test]
-async fn test_update_nonexistent_reaction_fails() {
-    let drasi = lib_integration_tests::query_builder()
-        .build()
-        .await
-        .unwrap();
-    drasi.start().await.unwrap();
-
-    let result = drasi
-        .update_reaction_by_name(
-            &drasi_core::ComponentName::try_new("does-not-exist").expect("fixture component name"),
-            reaction_definition(
-                ComponentId::generate(),
-                "does-not-exist",
-                None,
-                true,
-                "missing",
-            ),
-        )
-        .await;
-    assert!(result.is_err());
-
-    let _ = drasi.stop().await;
-}
-
-// ============================================================================
-// State Store Cleanup Tests
-// ============================================================================
-
-/// Removing a source with cleanup=true clears its state store partition.
-#[tokio::test]
-async fn test_source_remove_with_cleanup_clears_state_store() {
-    let state_store = Arc::new(MemoryStateStoreProvider::new());
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("cleanup-src").expect("fixture component name"),
-            true,
-            |id| TestSource::new(id.clone()),
-        )
-        .with_state_store_provider(state_store.clone() as Arc<dyn StateStoreProvider>)
-        .build()
-        .await
-        .unwrap();
-    let source_id = drasi
-        .component_by_name(
-            &drasi_core::ComponentName::try_new("cleanup-src").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .clone();
-    let source_partition = drasi_core::interface::StorePartition::component(source_id);
-
-    // Pre-populate state store with data for this source UUID.
-    state_store
-        .set(&source_partition, "key1", b"value1".to_vec())
-        .await
-        .unwrap();
-    state_store
-        .set(&source_partition, "key2", b"value2".to_vec())
-        .await
-        .unwrap();
-
-    let keys = state_store.list_keys(&source_partition).await.unwrap();
-    assert_eq!(
-        keys.len(),
-        2,
-        "State store should have 2 keys before delete"
-    );
-
-    drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("cleanup-src").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    drasi
-        .remove_source_by_name(
-            &drasi_core::ComponentName::try_new("cleanup-src").expect("fixture component name"),
-            true,
-        )
-        .await
-        .unwrap();
-
-    let keys = state_store.list_keys(&source_partition).await.unwrap();
-    assert!(
-        keys.is_empty(),
-        "State store should be empty after delete with cleanup=true, got {} keys",
-        keys.len()
-    );
-
-    let _ = drasi.stop().await;
-}
-
-/// Removing a source with cleanup=false preserves its state store partition.
-#[tokio::test]
-async fn test_source_remove_without_cleanup_preserves_state_store() {
-    let state_store = Arc::new(MemoryStateStoreProvider::new());
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_source_factory(
-            drasi_core::ComponentName::try_new("no-cleanup-src").expect("fixture component name"),
-            true,
-            |id| TestSource::new(id.clone()),
-        )
-        .with_state_store_provider(state_store.clone() as Arc<dyn StateStoreProvider>)
-        .build()
-        .await
-        .unwrap();
-    let source_id = drasi
-        .component_by_name(
-            &drasi_core::ComponentName::try_new("no-cleanup-src").expect("fixture component name"),
-        )
-        .unwrap()
-        .id()
-        .clone();
-    let source_partition = drasi_core::interface::StorePartition::component(source_id);
-
-    // Pre-populate state store with data for this source UUID.
-    state_store
-        .set(&source_partition, "key1", b"value1".to_vec())
-        .await
-        .unwrap();
-    state_store
-        .set(&source_partition, "key2", b"value2".to_vec())
-        .await
-        .unwrap();
-
-    drasi.start().await.unwrap();
-    wait_for_source_status(
-        &drasi,
-        &drasi_core::ComponentName::try_new("no-cleanup-src").expect("fixture component name"),
-        ComponentStatus::Running,
-    )
-    .await;
-
-    drasi
-        .remove_source_by_name(
-            &drasi_core::ComponentName::try_new("no-cleanup-src").expect("fixture component name"),
-            false,
-        )
-        .await
-        .unwrap();
-
-    let keys = state_store.list_keys(&source_partition).await.unwrap();
-    assert_eq!(
-        keys.len(),
-        2,
-        "State store should still have 2 keys after delete with cleanup=false"
-    );
-
     let _ = drasi.stop().await;
 }

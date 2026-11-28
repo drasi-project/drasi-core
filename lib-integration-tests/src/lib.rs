@@ -32,3 +32,27 @@ pub fn query_builder() -> drasi_lib::DrasiLibBuilder {
         .with_allow_external_component_ids(true)
         .with_query_factory(query_factory())
 }
+
+/// A RocksDB index provider at `path`: the provider the `drasi.rocksdb/indexes`
+/// plugin factory creates.
+pub fn rocksdb_indexes(
+    path: impl Into<std::path::PathBuf>,
+) -> Arc<drasi_index_rocksdb::computation::RocksDbComputationProvider> {
+    Arc::new(
+        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+            path,
+            drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+        ),
+    )
+}
+
+/// The resource handle binding `provider` as a graph's index backend.
+pub fn index_resource(
+    provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+) -> drasi_lib::computation::v1::ResourceHandle {
+    drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+        drasi_lib::computation::v1::ResourceRole::IndexBackend,
+        provider.clone(),
+    )
+    .with_shared_identity(provider)
+}

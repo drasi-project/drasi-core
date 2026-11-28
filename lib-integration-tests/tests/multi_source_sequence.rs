@@ -14,10 +14,9 @@
 
 //! Multi-source sequence isolation (issue #828).
 //!
-//! When a continuous query joins two sources, the priority queue orders each
-//! source's events by that source's own monotonic `sequence`. That only works
-//! if every `SourceBase` owns an **independent** sequence counter — not a single
-//! process-global one.
+//! When a continuous query joins two sources, each input is ordered by its
+//! source's own monotonic `sequence`. That only works if every source owns an
+//! **independent** sequence counter, not a single process-global one.
 //!
 //! This test drives two sources with **interleaved** writes (A, B, A, B, A, B)
 //! and asserts each source stamps its own `1, 2, 3`. A shared global counter
@@ -26,88 +25,53 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::{num::NonZeroUsize, time::Duration};
 
-use drasi_lib::channels::events::SourceEventWrapper;
-use drasi_lib::channels::ChangeReceiver;
-use drasi_lib::config::SourceSubscriptionSettings;
-use drasi_lib::Source;
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig, PropertyMapBuilder};
+use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
+use drasi_lib::computation::v1::{
+    CancellationToken, ComputationComponent, EnvelopeSource, OperationScope, StartContext,
+    StopContext, StopMode, StreamId,
+};
 
-/// Streaming subscription settings (no bootstrap, no resume).
-fn streaming_settings(
-    source_id: drasi_core::ComponentId,
-    query_id: drasi_core::ComponentId,
-) -> SourceSubscriptionSettings {
-    SourceSubscriptionSettings {
-        source_id,
-        query_id,
-        enable_bootstrap: false,
-        nodes: HashSet::new(),
-        relations: HashSet::new(),
-        resume_sequence: None,
-        request_position_handle: false,
-        resume_from: None,
-    }
+fn scope() -> OperationScope {
+    OperationScope::new("test", "component", 1, None, CancellationToken::new())
 }
 
-/// Receive the next event and return its framework-stamped sequence.
-async fn next_sequence(rx: &mut Box<dyn ChangeReceiver<SourceEventWrapper>>) -> u64 {
-    let event = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+fn source(
+    id: &str,
+) -> (
+    ApplicationSource,
+    drasi_lib::application::ApplicationSourceHandle,
+) {
+    ApplicationSource::channel(
+        "sequence-test",
+        "sequence-graph",
+        drasi_core::ComponentId::try_new(id).expect("fixture UUID"),
+        StreamId::try_new(format!("{id}/out")).unwrap(),
+        NonZeroUsize::new(8).unwrap(),
+    )
+    .unwrap()
+}
+
+/// Receive the next envelope and return the sequence the source stamped on it.
+async fn next_sequence(source: &mut ApplicationSource) -> u64 {
+    tokio::time::timeout(Duration::from_secs(3), source.next())
         .await
         .expect("timed out waiting for event")
-        .expect("event stream closed unexpectedly");
-    event.sequence
+        .unwrap()
+        .expect("event stream closed unexpectedly")
+        .envelope
+        .system()
+        .sequence()
 }
 
 #[tokio::test]
 async fn two_joined_sources_maintain_independent_sequences() {
-    // Two independent sources, as a cross-source join would subscribe to.
-    let (source_a, handle_a) = ApplicationSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000012e")
-            .expect("fixture UUID"),
-        ApplicationSourceConfig {
-            properties: HashMap::new(),
-            durability: None,
-        },
-    )
-    .unwrap();
-    let (source_b, handle_b) = ApplicationSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000012f")
-            .expect("fixture UUID"),
-        ApplicationSourceConfig {
-            properties: HashMap::new(),
-            durability: None,
-        },
-    )
-    .unwrap();
-
-    // Subscribe directly to each source's change stream so we can observe the
-    // raw per-source sequence stamped by the framework.
-    let mut rx_a = source_a
-        .subscribe(streaming_settings(
-            drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000012e")
-                .expect("fixture UUID"),
-            drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000043e")
-                .expect("fixture UUID"),
-        ))
-        .await
-        .unwrap()
-        .receiver;
-    let mut rx_b = source_b
-        .subscribe(streaming_settings(
-            drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000012f")
-                .expect("fixture UUID"),
-            drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000043f")
-                .expect("fixture UUID"),
-        ))
-        .await
-        .unwrap()
-        .receiver;
-
-    source_a.start().await.unwrap();
-    source_b.start().await.unwrap();
+    // Two independent sources, as a cross-source join would read.
+    let (mut source_a, handle_a) = source("00000000-0000-0000-0000-00000000012e");
+    let (mut source_b, handle_b) = source("00000000-0000-0000-0000-00000000012f");
+    source_a.start(&StartContext::new(scope())).await.unwrap();
+    source_b.start(&StartContext::new(scope())).await.unwrap();
 
     // Interleave writes across the two sources.
     for i in 1..=3 {
@@ -132,14 +96,18 @@ async fn two_joined_sources_maintain_independent_sequences() {
     let mut seqs_a = Vec::new();
     let mut seqs_b = Vec::new();
     for _ in 0..3 {
-        seqs_a.push(next_sequence(&mut rx_a).await);
+        seqs_a.push(next_sequence(&mut source_a).await);
     }
     for _ in 0..3 {
-        seqs_b.push(next_sequence(&mut rx_b).await);
+        seqs_b.push(next_sequence(&mut source_b).await);
     }
 
-    source_a.stop().await.unwrap();
-    source_b.stop().await.unwrap();
+    for source in [&mut source_a, &mut source_b] {
+        source
+            .stop(&StopContext::new(scope(), StopMode::Drain))
+            .await
+            .unwrap();
+    }
 
     // Each source counts from 1 independently.
     assert_eq!(

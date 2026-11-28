@@ -662,8 +662,9 @@ From the drasi-core repository root, run the recovery scenarios against the
 single runtime:
 
 ```bash
-cargo test --locked -p lib-integration-tests --test reaction_recovery_conformance
-cargo test --locked -p drasi-reaction-http -p drasi-reaction-grpc --test recovery_e2e
+make build-test-plugins
+cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher \
+  --test native_network_loopback sink_crash -- --test-threads=1
 
 cargo test --locked -p lib-integration-tests --test computation_middleware_durability
 ```

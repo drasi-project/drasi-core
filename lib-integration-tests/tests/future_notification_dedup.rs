@@ -8,7 +8,7 @@ use drasi_lib::channels::{ComponentStatus, ResultDiff};
 use drasi_lib::computation::v1::GraphEntityId;
 use drasi_lib::computation::v1::{ComponentBatch, StreamId};
 use drasi_lib::{test_support::QueryTestControl, DrasiLib, Query};
-use drasi_reaction_application::ApplicationReactionBuilder;
+use futures::StreamExt;
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -108,15 +108,6 @@ async fn run_future_notification_dedup(runtime: &str) {
             .expect("fixture UUID");
         let clock = QueryTestControl::new(INITIAL_TIME);
         let (source, source_handle) = application_source(&source_name, source_component_id);
-        let (reaction, reaction_handle) = ApplicationReactionBuilder::new(
-            drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000141")
-                .expect("fixture UUID"),
-        )
-        .with_query_by_name(
-            drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
-        )
-        .with_auto_start(true)
-        .build();
         let query = Query::cypher(
             drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
         )
@@ -141,15 +132,11 @@ async fn run_future_notification_dedup(runtime: &str) {
                 drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
                 clock.clone(),
             )
-            .with_reaction(
-                drasi_core::ComponentName::try_new("results").expect("fixture component name"),
-                reaction,
-            )
             .build()
             .await
             .expect("build timer fixture");
         drasi.start().await.expect("start timer fixture");
-        for component_name in [source_id, "deadlines", "results"] {
+        for component_name in [source_id, "deadlines"] {
             let component_id = drasi
                 .component_by_name(
                     &drasi_core::ComponentName::try_new(component_name)
@@ -160,20 +147,24 @@ async fn run_future_notification_dedup(runtime: &str) {
                 .clone();
             wait_for_running(&drasi, component_id).await;
         }
-        let mut subscription = reaction_handle
-            .subscribe_with_options(Default::default())
+        let mut subscription = drasi
+            .subscribe_query_results_by_name(
+                &drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
+            )
             .await
-            .expect("subscribe to reaction results");
+            .expect("subscribe to query results")
+            .stream;
 
         for index in 0..129 {
             source_handle
                 .send(insert(source_id, &format!("warmup-{index}"), "warmup", 0))
                 .await
                 .expect("send warmup input");
-            let result = timeout(WAIT, subscription.recv())
+            let result = timeout(WAIT, subscription.next())
                 .await
                 .expect("warmup result timed out")
-                .expect("reaction result stream closed");
+                .expect("query result stream closed")
+                .expect("query result");
             assert!(matches!(&result.results[0], ResultDiff::Add { data, .. }
                 if data.get("due").and_then(|value| value.as_bool()) == Some(true)));
         }
@@ -182,10 +173,11 @@ async fn run_future_notification_dedup(runtime: &str) {
             .send(insert(source_id, "scheduled", "scheduled", DUE_TIME))
             .await
             .expect("send scheduled input");
-        let initial = timeout(WAIT, subscription.recv())
+        let initial = timeout(WAIT, subscription.next())
             .await
             .expect("initial query result timed out")
-            .expect("reaction result stream closed");
+            .expect("query result stream closed")
+            .expect("query result");
         assert!(matches!(&initial.results[0], ResultDiff::Add { data, .. }
             if data.get("name").and_then(|value| value.as_str()) == Some("scheduled")
                 && data.get("due").and_then(|value| value.as_bool()) == Some(false)));
@@ -200,10 +192,11 @@ async fn run_future_notification_dedup(runtime: &str) {
             .await
             .expect("drain at the deadline");
         assert_eq!(due.output_sequence, initial.sequence + 1);
-        let due_result = timeout(WAIT, subscription.recv())
+        let due_result = timeout(WAIT, subscription.next())
             .await
             .unwrap_or_else(|_| panic!("future notification suppressed for source '{source_id}'"))
-            .expect("reaction result stream closed");
+            .expect("query result stream closed")
+            .expect("query result");
         assert_eq!(due_result.sequence, due.output_sequence);
         assert!(due_result.results.iter().any(|diff| matches!(diff,
             ResultDiff::Update { after, .. }

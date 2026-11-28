@@ -20,7 +20,6 @@ use drasi_core::models::{
     SourceMiddlewareConfig,
 };
 use drasi_core::{evaluation::variable_value::VariableValue, middleware::MiddlewareTypeRegistry};
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
     computation::v1::*,
@@ -138,7 +137,7 @@ async fn persistent_query_named(
             graph_id: "middleware-durability".into(),
             generation: 1,
         },
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false))),
+        lib_integration_tests::rocksdb_indexes(path),
     )?;
     query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;
@@ -153,7 +152,7 @@ async fn durable_middleware(
     let mut middleware = MiddlewareTransformer::new_durable(
         definition()?,
         registry,
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false))),
+        lib_integration_tests::rocksdb_indexes(path),
         DurableMiddlewareOptions {
             graph_id: "middleware-durability".into(),
             outbox_capacity: NonZeroUsize::new(capacity).expect("capacity"),

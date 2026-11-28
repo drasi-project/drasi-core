@@ -1,37 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use std::{
-    collections::{BTreeSet, HashMap},
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
-use drasi_lib::application::PropertyMapBuilder;
-use drasi_lib::{
-    computation::v1::*,
-    config::{AssignedQueryConfig, ComponentReference, QueryConfig},
-    management::{
-        OrdinaryComponent, OrdinaryComponentDefinition, OrdinaryComponentRecord,
-        OrdinaryComponentResolver,
-    },
-    ComponentStatus, DrasiLib, Query,
-};
-use drasi_reaction_application::{ApplicationReaction, ApplicationReactionHandle};
-use drasi_source_application::{
-    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle,
-};
+use drasi_lib::application::{ApplicationReaction, PropertyMapBuilder};
+use drasi_lib::{channels::QueryResult, computation::v1::*, ComponentStatus, DrasiLib, Query};
 use serde_json::json;
+use tokio::sync::mpsc;
 
 const DEADLINE: Duration = Duration::from_secs(10);
-
-fn source_config() -> ApplicationSourceConfig {
-    ApplicationSourceConfig {
-        properties: Default::default(),
-        durability: None,
-    }
-}
 
 /// A built-in graph source named `name`, ready to add to an instance.
 fn graph_source(
@@ -78,132 +56,44 @@ async fn named_query(
         .map_err(anyhow::Error::msg)
 }
 
+/// Query results reaching an application reaction connected to a query's output.
+struct ResultReceiver(mpsc::Receiver<InputEnvelope>);
+
+impl ResultReceiver {
+    async fn recv(&mut self) -> Option<QueryResult> {
+        let input = self.0.recv().await?;
+        Some(QueryChangeCodec::to_legacy_result(&input.envelope).expect("query result envelope"))
+    }
+}
+
 async fn add_application_reaction(
     core: &DrasiLib,
     name: drasi_core::ComponentName,
-    query_names: &[&str],
-) -> Result<ApplicationReactionHandle> {
-    let output = Arc::new(Mutex::new(None));
-    let capture = output.clone();
-    let inputs = query_names
-        .iter()
-        .map(|name| {
-            drasi_core::ComponentName::try_new(*name)
-                .map(ComponentReference::by_name)
-                .map_err(anyhow::Error::from)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let handle = core
-        .create_reaction(name, inputs, true, move |id, inputs| {
-            let (reaction, output) = ApplicationReaction::new(
-                id.clone(),
-                inputs
-                    .iter()
-                    .cloned()
-                    .map(ComponentReference::by_id)
-                    .collect(),
-            );
-            *capture.lock().expect("reaction handle slot lock") = Some(output);
-            Ok(reaction)
-        })
+    query_name: &str,
+) -> Result<ResultReceiver> {
+    let query = named_id(core, &drasi_core::ComponentName::try_new(query_name)?)?;
+    let (reaction, receiver) = ApplicationReaction::channel(
+        ComponentId::generate(),
+        QueryChangeCodec::schema().descriptor().clone(),
+        std::num::NonZeroUsize::new(16).expect("capacity"),
+    )?;
+    let input = reaction.input();
+    let mut batch = ComponentBatch::builder()
+        .sink(name, Box::new(reaction))
+        .build()?;
+    batch.definition.relationships.push(DesiredRelationship {
+        definition: EdgeDefinition::new(
+            Endpoint::new(query, PortId::try_new("out")?),
+            input.clone(),
+        ),
+        pipe: DesiredPipe::Bounded { capacity: 16 },
+        policy: RelationshipPolicy::default(),
+    });
+    core.add_components(batch).await?;
+    core.component_by_id(&input.component)?
+        .wait_created()
         .await?;
-    handle.wait_created().await?;
-    let output = output
-        .lock()
-        .expect("reaction handle slot lock")
-        .take()
-        .context("application reaction handle was not constructed")?;
-    Ok(output)
-}
-
-fn assigned(
-    mut config: QueryConfig,
-    query_id: ComponentId,
-    source_id: &ComponentId,
-) -> AssignedQueryConfig {
-    for input in &mut config.inputs {
-        input.component = ComponentReference::by_id(source_id.clone());
-    }
-    config.with_assigned_id(query_id)
-}
-
-#[derive(Default)]
-struct ManagedApplicationSources {
-    handles: Mutex<HashMap<String, ApplicationSourceHandle>>,
-}
-
-impl ManagedApplicationSources {
-    fn take(&self, key: &str) -> Result<ApplicationSourceHandle> {
-        self.handles
-            .lock()
-            .expect("managed source handle registry lock")
-            .remove(key)
-            .with_context(|| format!("managed source handle {key} was not constructed"))
-    }
-
-    fn key(definition: &OrdinaryComponentRecord) -> Result<&str> {
-        let OrdinaryComponent::Source { configuration, .. } = &definition.component else {
-            anyhow::bail!("managed application fixture requires a source definition");
-        };
-        configuration
-            .get("handle")
-            .and_then(serde_json::Value::as_str)
-            .context("managed application fixture requires a handle key")
-    }
-}
-
-#[async_trait::async_trait]
-impl OrdinaryComponentResolver for ManagedApplicationSources {
-    fn plan_update(
-        &self,
-        _instance_id: &str,
-        current: &OrdinaryComponentRecord,
-        proposed: &OrdinaryComponentRecord,
-    ) -> Result<ComponentUpdatePlan> {
-        anyhow::ensure!(current.id == proposed.id, "component UUID changed");
-        anyhow::ensure!(current.name == proposed.name, "component name changed");
-        Ok(ComponentUpdatePlan {
-            mode: ComponentUpdateMode::Recreate,
-            data: ComponentUpdateData::Preserve,
-        })
-    }
-
-    async fn create_source(
-        &self,
-        _instance_id: &str,
-        definition: &OrdinaryComponentRecord,
-        _update: Option<&ComponentUpdateDirective>,
-    ) -> Result<(Box<dyn drasi_lib::Source>, HashMap<String, String>)> {
-        let key = Self::key(definition)?.to_string();
-        let (source, handle) = ApplicationSource::new(definition.id.clone(), source_config())?;
-        self.handles
-            .lock()
-            .expect("managed source handle registry lock")
-            .insert(key, handle);
-        Ok((Box::new(source), HashMap::new()))
-    }
-
-    async fn create_reaction(
-        &self,
-        _instance_id: &str,
-        _definition: &OrdinaryComponentRecord,
-        _inputs: &[ComponentId],
-        _update: Option<&ComponentUpdateDirective>,
-    ) -> Result<(Box<dyn drasi_lib::Reaction>, HashMap<String, String>)> {
-        anyhow::bail!("managed application fixture does not construct reactions")
-    }
-}
-
-fn managed_source_definition(id: ComponentId, name: &str, handle: &str) -> OrdinaryComponentRecord {
-    OrdinaryComponentRecord {
-        id,
-        name: ComponentName::try_new(name).expect("component name"),
-        auto_start: true,
-        component: OrdinaryComponent::Source {
-            kind: "application".into(),
-            configuration: json!({"handle": handle}),
-        },
-    }
+    Ok(ResultReceiver(receiver))
 }
 
 async fn settle_managed(core: &DrasiLib) -> Result<()> {
@@ -221,36 +111,6 @@ async fn settle_managed(core: &DrasiLib) -> Result<()> {
     })
     .await
     .context("managed reconciliation timed out")?
-}
-
-async fn create_managed_application_source(
-    core: &DrasiLib,
-    resolver: &ManagedApplicationSources,
-    name: &str,
-    handle: &str,
-) -> Result<(ComponentId, ApplicationSourceHandle)> {
-    let template = managed_source_definition(ComponentId::generate(), name, handle);
-    let receipt = core
-        .create_managed_ordinary_component(
-            core.desired_configuration()?.revision,
-            format!("create-{name}"),
-            OrdinaryComponentDefinition {
-                id: None,
-                name: template.name,
-                auto_start: template.auto_start,
-                component: template.component,
-            },
-        )
-        .await?;
-    let id = receipt
-        .creation
-        .context("managed source creation receipt")?
-        .components[0]
-        .id
-        .clone();
-    settle_managed(core).await?;
-    core.component_by_id(&id)?.wait_created().await?;
-    Ok((id, resolver.take(handle)?))
 }
 
 async fn accept_native_removal(core: &DrasiLib, components: &BTreeSet<ComponentId>) -> Result<()> {
@@ -336,20 +196,18 @@ async fn query_mutations(native: bool) -> Result<()> {
     core.add_query(config).await?;
     core.add_query(sibling).await?;
     let native_items: Option<BTreeSet<ComponentId>> = None;
-    let output = add_application_reaction(
+    let mut received = add_application_reaction(
         &core,
         drasi_core::ComponentName::try_new("capture").expect("fixture component name"),
-        &["items"],
+        "items",
     )
     .await?;
-    let mut received = output.take_receiver().await.context("capture receiver")?;
-    let output = add_application_reaction(
+    let mut sibling_received = add_application_reaction(
         &core,
         drasi_core::ComponentName::try_new("sibling-capture").expect("fixture component name"),
-        &["sibling"],
+        "sibling",
     )
     .await?;
-    let mut sibling_received = output.take_receiver().await.context("sibling receiver")?;
     core.start().await?;
     for id in ["capture", "sibling-capture"] {
         tokio::time::timeout(

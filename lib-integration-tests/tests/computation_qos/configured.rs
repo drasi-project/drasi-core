@@ -5,8 +5,7 @@ async fn open(
     definition: QosChannelDefinition,
     recovery: QosRecoveryOptions,
 ) -> Result<Arc<QosChannel>> {
-    let provider =
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false)));
+    let provider = lib_integration_tests::rocksdb_indexes(path);
     let indexes = provider
         .create_indexes(
             "qos",
@@ -23,8 +22,7 @@ async fn open(
 }
 
 async fn metadata(path: &Path) -> Result<Option<Bytes>> {
-    let provider =
-        LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(path, false, false)));
+    let provider = lib_integration_tests::rocksdb_indexes(path);
     let indexes = provider
         .create_indexes(
             "qos",

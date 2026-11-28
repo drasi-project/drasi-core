@@ -21,7 +21,6 @@ use drasi_core::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::computation::v1::*;
 use serde_json::json;
 use std::{
@@ -177,7 +176,7 @@ impl TransactionalTransformerFactory for ArithmeticFactory {
 }
 
 fn storage(root: &Path) -> Arc<dyn ComputationIndexProvider> {
-    LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(root, false, false)))
+    lib_integration_tests::rocksdb_indexes(root)
 }
 
 async fn transaction(root: &Path, crash_before_commit: bool) -> Result<TransactionTransformer> {

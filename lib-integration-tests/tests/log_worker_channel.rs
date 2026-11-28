@@ -19,13 +19,17 @@
 //! - Logs work across different tokio runtime configurations
 //! - High volume logging doesn't cause unbounded memory growth
 //! - The worker thread is independent of the caller's runtime
+//!
+//! The log emitter is a graph source whose lifecycle hooks log; the graph
+//! attributes those records, and the tasks it spawns, to the component.
 
 use async_trait::async_trait;
-use drasi_lib::{
-    ComponentStatus, DrasiLib, LogLevel, Source, SourceBase, SourceBaseParams,
-    SourceRuntimeContext, SourceSubscriptionSettings, SubscriptionResponse,
+use drasi_lib::computation::v1::{
+    ComponentBatch, ComponentDescriptor, ComputationComponent, EnvelopeSource, GraphChangeCodec,
+    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StartContext,
+    StreamId,
 };
-use std::collections::HashMap;
+use drasi_lib::{ComponentStatus, DrasiLib, LogLevel};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,187 +37,138 @@ use tokio::time::timeout;
 use tracing::Instrument;
 
 // ============================================================================
-// Test Source Implementations
+// Test Source Implementation
 // ============================================================================
 
-/// A source that emits many logs for high-volume testing.
-struct HighVolumeLogSource {
-    base: SourceBase,
+/// A source that logs while it starts: one line, `log_count` lines, or
+/// `tasks` concurrent tasks each logging `per_task` lines.
+struct LogSource {
+    descriptor: ComponentDescriptor,
     log_count: usize,
+    tasks: usize,
+    per_task: usize,
+    counter: Arc<AtomicUsize>,
 }
 
-impl HighVolumeLogSource {
-    fn new(id: drasi_core::ComponentId, log_count: usize) -> anyhow::Result<Self> {
-        let params = SourceBaseParams::new(id);
-        Ok(Self {
-            base: SourceBase::new(params)?,
-            log_count,
-        })
+impl LogSource {
+    fn new(id: drasi_core::ComponentId) -> Self {
+        let descriptor = ComponentDescriptor::try_new(
+            id,
+            vec![PortDescriptor::new(
+                PortId::try_new("out").expect("port"),
+                PortDirection::Output,
+                GraphChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+        )
+        .expect("source descriptor");
+        Self {
+            descriptor,
+            log_count: 0,
+            tasks: 0,
+            per_task: 0,
+            counter: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn high_volume(mut self, log_count: usize) -> Self {
+        self.log_count = log_count;
+        self
+    }
+
+    fn concurrent(mut self, tasks: usize, per_task: usize, counter: Arc<AtomicUsize>) -> Self {
+        self.tasks = tasks;
+        self.per_task = per_task;
+        self.counter = counter;
+        self
+    }
+
+    /// A batch adding this source under `name`.
+    fn batch(self, name: &str) -> ComponentBatch {
+        let output = drasi_lib::computation::v1::Endpoint::new(
+            self.descriptor.id().clone(),
+            PortId::try_new("out").expect("port"),
+        );
+        let stream = StreamId::try_new(format!("{}/out", self.descriptor.id())).expect("stream");
+        ComponentBatch::builder()
+            .source(
+                drasi_core::ComponentName::try_new(name).expect("fixture component name"),
+                Box::new(self),
+            )
+            .bind_stream(output, stream)
+            .build()
+            .expect("source batch")
     }
 }
 
 #[async_trait]
-impl Source for HighVolumeLogSource {
-    fn id(&self) -> &drasi_core::ComponentId {
-        self.base.get_id()
+impl ComputationComponent for LogSource {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
     }
 
-    fn type_name(&self) -> &str {
-        "high-volume-source"
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
     }
 
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        HashMap::new()
-    }
-
-    fn auto_start(&self) -> bool {
-        self.base.auto_start
-    }
-
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> anyhow::Result<()> {
-        let source_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "high_volume_source",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-
-        let log_count = self.log_count;
-        async move {
-            // Emit many logs rapidly
-            for i in 0..log_count {
-                tracing::info!("High volume log message {}", i);
-            }
+    async fn start(&mut self, _context: &StartContext) -> anyhow::Result<()> {
+        if self.log_count == 0 && self.tasks == 0 {
+            tracing::info!("LogSource starting");
         }
-        .instrument(span)
-        .await;
-
-        self.base
-            .set_status(ComponentStatus::Running, Some("Started".to_string()))
-            .await;
-
+        // Emit many logs rapidly
+        for i in 0..self.log_count {
+            tracing::info!("High volume log message {}", i);
+        }
+        let mut handles = Vec::new();
+        for task_id in 0..self.tasks {
+            let counter = self.counter.clone();
+            let per_task = self.per_task;
+            handles.push(tokio::spawn(
+                async move {
+                    for i in 0..per_task {
+                        tracing::info!("Task {} log {}", task_id, i);
+                        counter.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+                .in_current_span(),
+            ));
+        }
+        for handle in handles {
+            handle.await?;
+        }
         Ok(())
     }
 
-    async fn stop(&self) -> anyhow::Result<()> {
-        self.base.stop_common().await
-    }
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+    drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
 
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
-    }
-
-    async fn subscribe(
-        &self,
-        settings: SourceSubscriptionSettings,
-    ) -> anyhow::Result<SubscriptionResponse> {
-        self.base
-            .subscribe_with_bootstrap(&settings, "high-volume-source")
-            .await
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-}
-
-/// A simple source for basic log testing.
-struct SimpleLogSource {
-    base: SourceBase,
-}
-
-impl SimpleLogSource {
-    fn new(id: drasi_core::ComponentId) -> anyhow::Result<Self> {
-        let params = SourceBaseParams::new(id);
-        Ok(Self {
-            base: SourceBase::new(params)?,
-        })
+    async fn dispose(
+        &mut self,
+        _context: &drasi_lib::computation::v1::DisposeContext,
+    ) -> anyhow::Result<()> {
+        Ok(())
     }
 }
 
 #[async_trait]
-impl Source for SimpleLogSource {
-    fn id(&self) -> &drasi_core::ComponentId {
-        self.base.get_id()
+impl EnvelopeSource for LogSource {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        std::future::pending().await
     }
+}
 
-    fn type_name(&self) -> &str {
-        "simple-log-source"
+fn component_id(id: &str) -> drasi_core::ComponentId {
+    drasi_core::ComponentId::try_new(id).expect("fixture UUID")
+}
+
+async fn instance(instance_id: Option<&str>, source: LogSource, name: &str) -> DrasiLib {
+    let mut builder = lib_integration_tests::query_builder().with_components(source.batch(name));
+    if let Some(instance_id) = instance_id {
+        builder = builder.with_id(instance_id);
     }
-
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        HashMap::new()
-    }
-
-    fn auto_start(&self) -> bool {
-        self.base.auto_start
-    }
-
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> anyhow::Result<()> {
-        let source_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "simple_source",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-
-        async {
-            tracing::info!("SimpleLogSource starting");
-        }
-        .instrument(span)
-        .await;
-
-        self.base
-            .set_status(ComponentStatus::Running, Some("Started".to_string()))
-            .await;
-
-        Ok(())
-    }
-
-    async fn stop(&self) -> anyhow::Result<()> {
-        self.base.stop_common().await
-    }
-
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
-    }
-
-    async fn subscribe(
-        &self,
-        settings: SourceSubscriptionSettings,
-    ) -> anyhow::Result<SubscriptionResponse> {
-        self.base
-            .subscribe_with_bootstrap(&settings, "simple-log-source")
-            .await
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    builder.build().await.expect("Failed to build DrasiLib")
 }
 
 /// Wait for a component to reach Running status via event notification.
@@ -254,21 +209,9 @@ async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentI
 /// Test that logs flow correctly through the bounded channel.
 #[tokio::test]
 async fn test_logs_flow_through_channel() {
-    let source = SimpleLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e5")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    let source = LogSource::new(component_id("00000000-0000-0000-0000-0000000003e5"));
 
-    let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("channel-flow-source")
-                .expect("fixture component name"),
-            source,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    let drasi = instance(None, source, "channel-flow-source").await;
 
     // Subscribe to logs
     let (_history, mut log_receiver) = drasi
@@ -310,22 +253,10 @@ async fn test_logs_flow_through_channel() {
 #[tokio::test]
 async fn test_high_volume_logging() {
     let log_count = 1000;
-    let source = HighVolumeLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000350")
-            .expect("fixture UUID"),
-        log_count,
-    )
-    .expect("Failed to create source");
+    let source =
+        LogSource::new(component_id("00000000-0000-0000-0000-000000000350")).high_volume(log_count);
 
-    let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("high-volume-source")
-                .expect("fixture component name"),
-            source,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    let drasi = instance(None, source, "high-volume-source").await;
 
     // Subscribe to logs
     let (_history, mut log_receiver) = drasi
@@ -399,21 +330,9 @@ async fn test_high_volume_logging() {
 /// Test that the log worker works with multi-threaded runtime.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_multi_thread_runtime() {
-    let source = SimpleLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e6")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    let source = LogSource::new(component_id("00000000-0000-0000-0000-0000000003e6"));
 
-    let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("multi-thread-source")
-                .expect("fixture component name"),
-            source,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    let drasi = instance(None, source, "multi-thread-source").await;
 
     // Subscribe to logs
     let (_history, mut log_receiver) = drasi
@@ -452,21 +371,9 @@ async fn test_multi_thread_runtime() {
 /// Test that the log worker works with current-thread runtime.
 #[tokio::test(flavor = "current_thread")]
 async fn test_current_thread_runtime() {
-    let source = SimpleLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e7")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    let source = LogSource::new(component_id("00000000-0000-0000-0000-0000000003e7"));
 
-    let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("current-thread-source")
-                .expect("fixture component name"),
-            source,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    let drasi = instance(None, source, "current-thread-source").await;
 
     // Subscribe to logs
     let (_history, mut log_receiver) = drasi
@@ -505,33 +412,18 @@ async fn test_current_thread_runtime() {
 /// Test concurrent logging from multiple tasks.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_concurrent_logging_from_multiple_tasks() {
-    let source = SimpleLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e8")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    // The source spawns tasks that log concurrently while it starts.
+    let log_counter = Arc::new(AtomicUsize::new(0));
+    let tasks_count = 10;
+    let logs_per_task = 50;
+    let source = LogSource::new(component_id("00000000-0000-0000-0000-0000000003e8")).concurrent(
+        tasks_count,
+        logs_per_task,
+        log_counter.clone(),
+    );
 
     let instance_id = "concurrent-test-instance";
-    let drasi = lib_integration_tests::query_builder()
-        .with_id(instance_id)
-        .with_source(
-            drasi_core::ComponentName::try_new("concurrent-log-source")
-                .expect("fixture component name"),
-            source,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
-
-    drasi.start().await.expect("Failed to start DrasiLib");
-
-    // Wait for source to reach Running
-    wait_for_running(
-        &drasi,
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e8")
-            .expect("fixture UUID"),
-    )
-    .await;
+    let drasi = instance(Some(instance_id), source, "concurrent-log-source").await;
 
     let source_id = drasi
         .component_by_name(
@@ -551,40 +443,10 @@ async fn test_concurrent_logging_from_multiple_tasks() {
         .await
         .expect("Failed to subscribe to source logs");
 
-    // Spawn multiple tasks that log concurrently
-    let log_counter = Arc::new(AtomicUsize::new(0));
-    let tasks_count = 10;
-    let logs_per_task = 50;
+    drasi.start().await.expect("Failed to start DrasiLib");
 
-    let mut handles = Vec::new();
-    for task_id in 0..tasks_count {
-        let instance_id = instance_id.to_string();
-        let source_id = source_id.clone();
-        let counter = log_counter.clone();
-
-        handles.push(tokio::spawn(async move {
-            let span = tracing::info_span!(
-                "concurrent_task",
-                instance_id = %instance_id,
-                component_id = %source_id,
-                component_type = "source"
-            );
-
-            async move {
-                for i in 0..logs_per_task {
-                    tracing::info!("Task {} log {}", task_id, i);
-                    counter.fetch_add(1, Ordering::SeqCst);
-                }
-            }
-            .instrument(span)
-            .await;
-        }));
-    }
-
-    // Wait for all tasks to complete
-    for handle in handles {
-        handle.await.expect("Task panicked");
-    }
+    // Wait for source to reach Running (its tasks have completed by then)
+    wait_for_running(&drasi, source_id.clone()).await;
 
     let total_logged = log_counter.load(Ordering::SeqCst);
     println!("Total logs emitted: {total_logged}");
@@ -637,36 +499,12 @@ async fn test_concurrent_logging_from_multiple_tasks() {
 #[tokio::test]
 async fn test_multiple_drasi_instances_logging() {
     // Create two DrasiLib instances with different IDs
-    let source1 = SimpleLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000351")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source1");
-    let source2 = SimpleLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000352")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source2");
+    let source1 = LogSource::new(component_id("00000000-0000-0000-0000-000000000351"));
+    let source2 = LogSource::new(component_id("00000000-0000-0000-0000-000000000352"));
 
-    let drasi1 = lib_integration_tests::query_builder()
-        .with_id("drasi-instance-1")
-        .with_source(
-            drasi_core::ComponentName::try_new("instance1-source").expect("fixture component name"),
-            source1,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib 1");
+    let drasi1 = instance(Some("drasi-instance-1"), source1, "instance1-source").await;
 
-    let drasi2 = lib_integration_tests::query_builder()
-        .with_id("drasi-instance-2")
-        .with_source(
-            drasi_core::ComponentName::try_new("instance2-source").expect("fixture component name"),
-            source2,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib 2");
+    let drasi2 = instance(Some("drasi-instance-2"), source2, "instance2-source").await;
 
     // Subscribe to logs from both instances
     let (_h1, mut receiver1) = drasi1
@@ -746,17 +584,7 @@ async fn test_rapid_start_stop_cycles() {
         let source_id =
             drasi_core::ComponentId::try_new(format!("00000000-0000-0000-0004-{i:012x}"))
                 .expect("fixture UUID");
-        let source = SimpleLogSource::new(source_id).expect("Failed to create source");
-
-        let drasi = lib_integration_tests::query_builder()
-            .with_source(
-                drasi_core::ComponentName::try_new(source_name.clone())
-                    .expect("fixture component name"),
-                source,
-            )
-            .build()
-            .await
-            .expect("Failed to build DrasiLib");
+        let drasi = instance(None, LogSource::new(source_id), &source_name).await;
 
         // Subscribe
         let (_history, mut receiver) = drasi
@@ -786,21 +614,9 @@ async fn test_rapid_start_stop_cycles() {
 /// Test that log level filtering works through the channel.
 #[tokio::test]
 async fn test_log_level_filtering_through_channel() {
-    let source = SimpleLogSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e9")
-            .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    let source = LogSource::new(component_id("00000000-0000-0000-0000-0000000003e9"));
 
-    let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("level-filter-source")
-                .expect("fixture component name"),
-            source,
-        )
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    let drasi = instance(None, source, "level-filter-source").await;
 
     // Subscribe to logs before starting to detect log arrival
     let (_, mut log_rx) = drasi

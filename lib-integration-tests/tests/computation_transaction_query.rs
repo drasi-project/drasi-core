@@ -18,7 +18,6 @@ use drasi_core::{
     evaluation::variable_value::VariableValue,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
 use drasi_lib::computation::v1::*;
 
@@ -26,7 +25,7 @@ use drasi_lib::computation::v1::*;
 mod reliability;
 
 fn provider(root: &Path) -> Arc<dyn ComputationIndexProvider> {
-    LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(root, false, false)))
+    lib_integration_tests::rocksdb_indexes(root)
 }
 
 fn component_id(value: u128) -> ComponentId {

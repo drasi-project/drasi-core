@@ -1,622 +1,361 @@
 // Copyright 2026 The Drasi Authors.
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// Licensed under the Apache License, Version 2.0.
 
-#![cfg(test)]
+//! A persistent query reading two durable inputs recovers from each input's
+//! own committed position. An input that never delivered anything has no
+//! committed position: the query keeps its committed rows and output
+//! generation, replays that input from its start and the other input after
+//! its position, under both recovery policies.
 
 use anyhow::{Context, Result};
-use async_trait::async_trait;
-use bytes::Bytes;
-use drasi_core::models::{
-    Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
+use drasi_core::{
+    computation::ComputationIndexProvider,
+    interface::FailureMode,
+    models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
-use drasi_lib::{
-    bootstrap::{BootstrapContext, BootstrapProvider, BootstrapRequest, BootstrapResult},
-    channels::{BootstrapEvent, BootstrapEventSender, SubscriptionResponse},
-    computation::v1::{
-        LegacyPluginServices, LegacySourceSubscription, SourcePluginHost,
-        SourceSubscriptionOptions, StreamId,
-    },
-    queries::SnapshotResponse,
-    sources::SourceError,
-    wal::WalProvider,
-    CapacityPolicy, ComponentStatus, DispatchMode, DrasiLib, DurabilityConfig, Query,
-    RecoveryPolicy, Source, SourceRuntimeContext, SourceSubscriptionSettings, StorageBackendRef,
-};
-use drasi_source_application::{
-    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle,
-};
-use drasi_wal_redb::RedbWalProvider;
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering},
-        Arc, Mutex, Weak,
-    },
-    time::Duration,
-};
-use tokio::time::{sleep, timeout};
+use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationSource};
+use drasi_lib::computation::v1::*;
+use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 
-const QUERY: &str = "names";
+const GRAPH: &str = "source-recovery";
+const QUERY: &str = "1b1f2a44-5c4f-5a0e-9a53-3a0e6cf4e7d1";
 const DEADLINE: Duration = Duration::from_secs(15);
 
-#[derive(Clone)]
-struct Subscription {
-    settings: SourceSubscriptionSettings,
-    position: Option<Weak<AtomicU64>>,
-    unavailable: bool,
-}
-
-#[derive(Default)]
-struct Observations {
-    subscriptions: Mutex<Vec<Subscription>>,
-    bootstraps: AtomicUsize,
-}
-
-impl Observations {
-    fn subscriptions(&self) -> Vec<Subscription> {
-        self.subscriptions.lock().unwrap().clone()
-    }
-
-    fn latest(&self) -> Subscription {
-        self.subscriptions().last().unwrap().clone()
-    }
-
-    fn confirmed(&self) -> Option<u64> {
-        self.latest()
-            .position
-            .and_then(|position| position.upgrade())
-            .map(|position| position.load(Ordering::Acquire))
-    }
-}
-
-struct ObservedApplication {
-    inner: ApplicationSource,
-    observations: Arc<Observations>,
-    dispatch_mode: DispatchMode,
-}
-
-#[async_trait]
-impl Source for ObservedApplication {
-    fn id(&self) -> &drasi_core::ComponentId {
-        self.inner.id()
-    }
-
-    fn type_name(&self) -> &str {
-        self.inner.type_name()
-    }
-
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        self.inner.properties()
-    }
-
-    fn dispatch_mode(&self) -> DispatchMode {
-        // Exercise the runtime's declared lossy admission policy independently
-        // of the production source's dedicated WAL replay receiver.
-        self.dispatch_mode
-    }
-
-    fn supports_replay(&self) -> bool {
-        self.inner.supports_replay()
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.inner.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> Result<()> {
-        self.inner.start().await
-    }
-
-    async fn stop(&self) -> Result<()> {
-        self.inner.stop().await
-    }
-
-    async fn status(&self) -> ComponentStatus {
-        self.inner.status().await
-    }
-
-    async fn subscribe(
-        &self,
-        settings: SourceSubscriptionSettings,
-    ) -> Result<SubscriptionResponse> {
-        let result = self.inner.subscribe(settings.clone()).await;
-        let unavailable = result.as_ref().err().is_some_and(|error| {
-            matches!(
-                error.downcast_ref::<SourceError>(),
-                Some(SourceError::PositionUnavailable { .. })
-            )
-        });
-        self.observations
-            .subscriptions
-            .lock()
-            .unwrap()
-            .push(Subscription {
-                settings,
-                position: result
-                    .as_ref()
-                    .ok()
-                    .and_then(|response| response.position_handle.as_ref().map(Arc::downgrade)),
-                unavailable,
-            });
-        result
-    }
-
-    async fn remove_position_handle(&self, query_id: &drasi_core::ComponentId) {
-        self.inner.remove_position_handle(query_id).await;
-    }
-
-    async fn on_subscriptions_complete(&self) {
-        self.inner.on_subscriptions_complete().await;
-    }
-}
-
-#[derive(Default)]
-struct Snapshot {
-    changes: Vec<SourceChange>,
-    position: u64,
-}
-
-struct SnapshotProvider {
-    snapshot: Arc<Mutex<Snapshot>>,
-    observations: Arc<Observations>,
-}
-
-#[async_trait]
-impl BootstrapProvider for SnapshotProvider {
-    async fn bootstrap(
-        &self,
-        _request: BootstrapRequest,
-        context: &BootstrapContext,
-        events: BootstrapEventSender,
-        _settings: Option<&SourceSubscriptionSettings>,
-    ) -> Result<BootstrapResult> {
-        self.observations.bootstraps.fetch_add(1, Ordering::AcqRel);
-        let (changes, position) = {
-            let snapshot = self.snapshot.lock().unwrap();
-            (snapshot.changes.clone(), snapshot.position)
-        };
-        let event_count = changes.len();
-        for change in changes {
-            events
-                .send(BootstrapEvent {
-                    source_id: context.source_id.clone(),
-                    change,
-                    timestamp: chrono::Utc::now(),
-                    sequence: context.next_sequence(),
-                })
-                .await?;
-        }
-        Ok(BootstrapResult {
-            event_count,
-            source_position: Some(Bytes::copy_from_slice(&position.to_be_bytes())),
-        })
-    }
-}
-
 struct Input {
-    name: String,
-    handle: ApplicationSourceHandle,
-    observations: Arc<Observations>,
-    snapshot: Arc<Mutex<Snapshot>>,
+    name: &'static str,
+    source: &'static str,
+    producer: &'static str,
 }
 
-struct Fixture {
-    core: DrasiLib,
-    wal: Arc<RedbWalProvider>,
-    inputs: BTreeMap<drasi_core::ComponentId, Input>,
-    directory: tempfile::TempDir,
+const ACTIVE: Input = Input {
+    name: "active",
+    source: "5d0f3c62-7a3e-5c55-8a5c-2d6b0b9f5a11",
+    producer: "8f6e1f0a-3b2c-5d4e-9f8a-1b2c3d4e5f60",
+};
+const QUIET: Input = Input {
+    name: "quiet",
+    source: "0b8a7e3d-4c2f-5e1a-8d9b-6c5a4f3e2d10",
+    producer: "2a3b4c5d-6e7f-5a8b-9c0d-1e2f3a4b5c6d",
+};
+
+fn size(value: usize) -> NonZeroUsize {
+    NonZeroUsize::new(value).expect("nonzero test bound")
 }
 
-fn application(
-    id: drasi_core::ComponentId,
-) -> Result<(ApplicationSource, ApplicationSourceHandle)> {
-    ApplicationSource::new(
-        id,
-        ApplicationSourceConfig {
-            properties: HashMap::new(),
-            durability: Some(DurabilityConfig {
-                enabled: true,
-                max_events: 128,
-                capacity_policy: CapacityPolicy::RejectIncoming,
-            }),
-        },
-    )
+fn stream(input: &Input) -> Result<StreamId> {
+    Ok(StreamId::try_new(format!("{}/out", input.name))?)
 }
 
-impl Fixture {
-    async fn new(
-        policy: RecoveryPolicy,
-        dispatch_mode: DispatchMode,
-        sources: &[(&str, drasi_core::ComponentId)],
-        bootstrap: bool,
-    ) -> Result<Self> {
-        let root = "target/computation-source-recovery";
-        std::fs::create_dir_all(root)?;
-        let directory = tempfile::Builder::new()
-            .prefix("runtime-")
-            .tempdir_in(root)?;
-        let wal = Arc::new(RedbWalProvider::new(directory.path().join("wal")));
-        let mut builder = lib_integration_tests::query_builder()
-            .with_id("source-recovery")
-            .with_wal_provider(wal.clone())
-            .with_index_provider(
-                "rocks",
-                Arc::new(RocksDbIndexProvider::new(
-                    directory.path().join("indexes"),
-                    false,
-                    false,
-                )),
-            );
-        let mut query = Query::cypher(
-            drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-        )
-        .query("MATCH (p:Person) RETURN p.name AS name")
-        .enable_bootstrap(bootstrap)
-        .with_storage_backend(StorageBackendRef::Named("rocks".into()))
-        .with_recovery_policy(policy);
-        let mut inputs = BTreeMap::new();
-        for (name, id) in sources {
-            let (source, handle) = application(id.clone())?;
-            let observations = Arc::new(Observations::default());
-            let snapshot = Arc::new(Mutex::new(Snapshot::default()));
-            if bootstrap {
-                source
-                    .set_bootstrap_provider(Box::new(SnapshotProvider {
-                        snapshot: snapshot.clone(),
-                        observations: observations.clone(),
-                    }))
-                    .await;
-            }
-            builder = builder.with_source(
-                drasi_core::ComponentName::try_new(*name)?,
-                ObservedApplication {
-                    inner: source,
-                    observations: observations.clone(),
-                    dispatch_mode,
-                },
-            );
-            query = query.from_input_by_name(drasi_core::ComponentName::try_new(*name)?);
-            inputs.insert(
-                id.clone(),
-                Input {
-                    name: (*name).to_owned(),
-                    handle,
-                    observations,
-                    snapshot,
-                },
-            );
-        }
-        let core = builder.with_query(query.build()?).build().await?;
-        core.start().await?;
-        wait_running(&core).await?;
-        Ok(Self {
-            core,
-            wal,
-            inputs,
-            directory,
-        })
-    }
-
-    async fn send(&self, source: &drasi_core::ComponentId, id: &str) -> Result<u64> {
-        let input = &self.inputs[source];
-        let change = SourceChange::Insert {
+fn event(input: &Input, sequence: u64, name: &str) -> Result<ChangeEnvelope> {
+    GraphChangeCodec::encode_change(
+        SourceChange::Insert {
             element: Element::Node {
                 metadata: ElementMetadata {
-                    reference: ElementReference::new(&input.name, id),
-                    labels: vec![Arc::from("Person")].into(),
-                    effective_from: chrono::Utc::now().timestamp_millis() as u64,
+                    reference: ElementReference::new(input.name, name),
+                    labels: Arc::from(vec![Arc::from("Item")]),
+                    effective_from: sequence,
                 },
-                properties: ElementPropertyMap::from(serde_json::json!({"name": id})),
+                properties: serde_json::json!({ "name": name }).into(),
             },
-        };
-        input.handle.send(change.clone()).await?;
-        let position = self
-            .wal
-            .head_sequence(&drasi_core::interface::StorageScope::default(), source)
-            .await?;
-        let mut snapshot = input.snapshot.lock().unwrap();
-        snapshot.changes.push(change);
-        snapshot.position = position;
-        Ok(position)
-    }
-
-    fn observations(&self, source: &str) -> &Observations {
-        &self
-            .inputs
-            .values()
-            .find(|input| input.name == source)
-            .expect("fixture source")
-            .observations
-    }
-
-    async fn wait_confirmed(&self, source: &str, sequence: u64) -> Result<()> {
-        timeout(DEADLINE, async {
-            while self.observations(source).confirmed() != Some(sequence) {
-                sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .with_context(|| format!("source {source} was not acknowledged at {sequence}"))?;
-        Ok(())
-    }
-
-    async fn restart(&self) -> Result<()> {
-        timeout(
-            DEADLINE,
-            self.core.start_query_by_name(
-                &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-            ),
-        )
-        .await
-        .context("query restart timed out")??;
-        wait_running(&self.core).await
-    }
-
-    async fn stop_query(&self) -> Result<()> {
-        self.core
-            .stop_query_by_name(
-                &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-            )
-            .await?;
-        wait_status(&self.core, ComponentStatus::Stopped).await
-    }
-
-    async fn shutdown(self) -> Result<()> {
-        timeout(DEADLINE, self.core.shutdown())
-            .await
-            .context("shutdown timed out")??;
-        drop(self.inputs);
-        drop(self.core);
-        drop(self.wal);
-        self.directory.close()?;
-        Ok(())
-    }
-}
-
-async fn wait_running(core: &DrasiLib) -> Result<()> {
-    wait_status(core, ComponentStatus::Running).await
-}
-
-async fn wait_status(core: &DrasiLib, expected: ComponentStatus) -> Result<()> {
-    timeout(DEADLINE, async {
-        loop {
-            match core
-                .get_query_status_by_name(
-                    &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-                )
-                .await?
-            {
-                status if status == expected => return Ok(()),
-                ComponentStatus::Error => anyhow::bail!("query failed while starting"),
-                _ => sleep(Duration::from_millis(10)).await,
-            }
-        }
-    })
-    .await
-    .with_context(|| format!("query did not reach {expected:?}"))?
-}
-
-async fn rows(core: &DrasiLib, expected: &[&str]) -> Result<SnapshotResponse> {
-    let mut expected: Vec<_> = expected.iter().map(|name| (*name).to_owned()).collect();
-    expected.sort();
-    timeout(DEADLINE, async {
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(
-                &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-            )
-            .await
-            .map_err(anyhow::Error::msg)?;
-        loop {
-            let snapshot = query.fetch_snapshot().await?;
-            let mut actual: Vec<_> = snapshot
-                .to_vec()
-                .iter()
-                .map(|row| row["name"].as_str().unwrap().to_owned())
-                .collect();
-            actual.sort();
-            if actual == expected {
-                return Ok(snapshot);
-            }
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .with_context(|| format!("query did not recover rows {expected:?}"))?
-}
-
-#[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
-async fn ordinary_runtime_replays_uncheckpointed_wal_without_reset_in_both_dispatch_modes(
-) -> Result<()> {
-    for dispatch in [DispatchMode::Channel, DispatchMode::Broadcast] {
-        for policy in [RecoveryPolicy::Strict, RecoveryPolicy::AutoReset] {
-            let fixture = Fixture::new(
-                policy,
-                dispatch,
-                &[(
-                    "people",
-                    drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000336")?,
-                )],
-                false,
-            )
-            .await?;
-            let before = rows(&fixture.core, &[]).await?;
-            assert_eq!(
-                fixture.observations("people").confirmed(),
-                Some(u64::MAX),
-                "{policy:?}/{dispatch:?}"
-            );
-            fixture.stop_query().await?;
-            fixture
-                .send(
-                    &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000336")
-                        .expect("fixture UUID"),
-                    "missed",
-                )
-                .await?;
-            assert_ne!(fixture.observations("people").confirmed(), Some(1));
-            fixture.restart().await?;
-
-            let recovered = rows(&fixture.core, &["missed"]).await?;
-            assert_eq!(recovered.output_generation, before.output_generation);
-            assert_eq!(recovered.as_of_sequence, before.as_of_sequence + 1);
-            let resumed = fixture.observations("people").latest();
-            assert_eq!(resumed.settings.resume_from, None);
-            assert_eq!(resumed.settings.resume_sequence, Some(0));
-            assert!(resumed.settings.request_position_handle);
-            assert!(!resumed.settings.enable_bootstrap);
-            fixture.wait_confirmed("people", 1).await?;
-
-            fixture
-                .send(
-                    &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000336")
-                        .expect("fixture UUID"),
-                    "live",
-                )
-                .await?;
-            let live = rows(&fixture.core, &["missed", "live"]).await?;
-            assert_eq!(live.as_of_sequence, recovered.as_of_sequence + 1);
-            fixture.wait_confirmed("people", 2).await?;
-
-            fixture.stop_query().await?;
-            fixture.restart().await?;
-            let again = rows(&fixture.core, &["missed", "live"]).await?;
-            assert_eq!(again.output_generation, before.output_generation);
-            assert_eq!(again.as_of_sequence, live.as_of_sequence);
-            let resumed = fixture.observations("people").latest();
-            assert_eq!(resumed.settings.resume_sequence, Some(2));
-            assert_eq!(
-                resumed.settings.resume_from.as_deref(),
-                Some(2u64.to_be_bytes().as_slice())
-            );
-            fixture.shutdown().await?;
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
-async fn ordinary_multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_missing(
-) -> Result<()> {
-    for policy in [RecoveryPolicy::Strict, RecoveryPolicy::AutoReset] {
-        let fixture = Fixture::new(
-            policy,
-            DispatchMode::Channel,
-            &[
-                (
-                    "active",
-                    drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000428")?,
-                ),
-                (
-                    "quiet",
-                    drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000002f2")?,
-                ),
-            ],
-            false,
-        )
-        .await?;
-        fixture
-            .send(
-                &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000428")
-                    .expect("fixture UUID"),
-                "committed",
-            )
-            .await?;
-        let before = rows(&fixture.core, &["committed"]).await?;
-        fixture.wait_confirmed("active", 1).await?;
-        assert_eq!(fixture.observations("quiet").confirmed(), Some(u64::MAX));
-        fixture.stop_query().await?;
-        fixture
-            .send(
-                &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000428")
-                    .expect("fixture UUID"),
-                "active-missed",
-            )
-            .await?;
-        fixture
-            .send(
-                &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000002f2")
-                    .expect("fixture UUID"),
-                "quiet-missed",
-            )
-            .await?;
-        fixture.restart().await?;
-
-        let recovered = rows(
-            &fixture.core,
-            &["committed", "active-missed", "quiet-missed"],
-        )
-        .await?;
-        assert_eq!(recovered.output_generation, before.output_generation);
-        assert_eq!(recovered.as_of_sequence, before.as_of_sequence + 2);
-        let active = fixture.observations("active").latest().settings;
-        assert_eq!(active.resume_sequence, Some(1));
-        assert_eq!(
-            active.resume_from.as_deref(),
-            Some(1u64.to_be_bytes().as_slice())
-        );
-        let quiet = fixture.observations("quiet").latest().settings;
-        assert_eq!(quiet.resume_sequence, Some(0));
-        assert!(quiet.resume_from.is_none());
-        fixture.wait_confirmed("active", 2).await?;
-        fixture.wait_confirmed("quiet", 1).await?;
-        fixture.shutdown().await?;
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn broadcast_replay_still_requires_explicit_loss_permission() -> Result<()> {
-    let (source, _input) = application(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003d4")
-            .expect("fixture UUID"),
-    )?;
-    let host = SourcePluginHost::owned(
-        Box::new(ObservedApplication {
-            inner: source,
-            observations: Arc::new(Observations::default()),
-            dispatch_mode: DispatchMode::Broadcast,
-        }),
-        LegacyPluginServices::empty("test"),
-    );
-    let stream = StreamId::try_new("broadcast/out")?;
-    assert!(LegacySourceSubscription::new(
-        host.clone(),
-        SourceSubscriptionOptions::default(),
-        stream.clone(),
-        None,
-        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000131")
-            .expect("fixture UUID"),
-    )
-    .is_err());
-    LegacySourceSubscription::new(
-        host,
-        SourceSubscriptionOptions {
-            allow_broadcast_loss: true,
-            ..Default::default()
         },
-        stream,
-        None,
-        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000131")
-            .expect("fixture UUID"),
+        stream(input)?,
+        sequence,
+        chrono::DateTime::from_timestamp_millis(i64::try_from(sequence)?),
+    )
+    .map_err(Into::into)
+}
+
+async fn journal(directory: &Path, input: &Input) -> Result<Arc<QosChannel>> {
+    let provider = lib_integration_tests::rocksdb_indexes(directory.join(input.name));
+    let mut codec = EnvelopeCodec::new(size(1024 * 1024));
+    codec.register_schema(GraphChangeCodec::schema())?;
+    Ok(QosChannel::persistent_with_recovery(
+        QosChannelDefinition {
+            stream: stream(input)?,
+            capacity: size(8),
+            durable: true,
+            retention: RetentionPolicy::Backpressure,
+            subscribers: BTreeMap::from([("query".into(), SubscriptionStart::Earliest)]),
+        },
+        provider
+            .create_indexes(GRAPH, &ComponentId::try_new(input.source)?)
+            .await?,
+        codec,
+        input.name,
+        QosRecoveryOptions::Admission(AdmissionOptions {
+            construction_scope: GRAPH.into(),
+            graph_id: GRAPH.into(),
+            component_id: ComponentId::try_new(input.source)?,
+            failure_scope: FailureMode::ProcessRestart,
+            max_producers: size(2),
+            receipts_per_producer: size(8),
+        }),
+    )
+    .await?)
+}
+
+struct Run {
+    graph: ComputationGraph,
+    journals: Vec<Arc<QosChannel>>,
+    admissions: Vec<Arc<SourceAdmission>>,
+    catalog: QueryResultsCatalog,
+}
+
+async fn open(directory: &Path, policy: &str) -> Result<Run> {
+    let query_factory = lib_integration_tests::query_factory();
+    let mut query = query_factory.specification_from_config(
+        ComponentId::try_new(QUERY)?,
+        serde_json::json!({
+            "query": "MATCH (n:Item) RETURN n.name AS name",
+            "stream": "query/out",
+            "outbox_capacity": 16,
+            "recovery": policy,
+        }),
     )?;
+    let catalog = QueryResultsCatalog::new(GRAPH)?;
+    let query_input = Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("in")?);
+    let mut builder = ComputationGraph::builder(GRAPH);
+    // An empty bootstrap: a reset would lose the committed rows.
+    for (dependency, role, handle) in [
+        (
+            "indexes",
+            ResourceRole::IndexBackend,
+            lib_integration_tests::index_resource(lib_integration_tests::rocksdb_indexes(
+                directory.join("query"),
+            )),
+        ),
+        (
+            "catalog",
+            ResourceRole::QueryCatalog,
+            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
+        ),
+        (
+            "bootstrap",
+            ResourceRole::Bootstrap,
+            ResourceHandle::new(
+                ResourceRole::Bootstrap,
+                Arc::new(QueryBootstrapResource(Arc::new(
+                    ApplicationBootstrapProvider::new(),
+                ))),
+            ),
+        ),
+    ] {
+        let id = ResourceId::try_new(format!("query-{dependency}"))?;
+        query
+            .dependencies
+            .insert(Arc::from(dependency), vec![id.clone()]);
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: id.clone(),
+                role,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from(format!("query-{dependency}")),
+            })?
+            .provide_resource(id, handle)?;
+    }
+    let mut builder = builder.component(ComponentName::try_new("query")?, query, query_factory);
+    let mut journals = Vec::new();
+    let mut admissions = Vec::new();
+    for input in [&ACTIVE, &QUIET] {
+        let channel = journal(directory, input).await?;
+        let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
+        let source =
+            ApplicationSource::durable(ComponentId::try_new(input.source)?, admission.clone())?;
+        let output = source.output();
+        let resource = ResourceId::try_new(format!("{}-journal", input.name))?;
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: resource.clone(),
+                role: ResourceRole::StateStore,
+                ownership: ResourceOwnership::Borrowed,
+                binding: format!("{}-journal", input.name).into(),
+            })?
+            .provide_resource(resource.clone(), channel.resource())?
+            .source(ComponentName::try_new(input.name)?, Box::new(source))
+            .bind_stream(output.clone(), stream(input)?)
+            .connect(
+                EdgeDefinition::new(output, query_input.clone()),
+                Box::new(channel.definition().pipe(resource, "query")),
+            );
+        journals.push(channel);
+        admissions.push(admission);
+    }
+    Ok(Run {
+        graph: builder
+            .bind_stream(
+                Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("out")?),
+                StreamId::try_new("query/out")?,
+            )
+            .build()?,
+        journals,
+        admissions,
+        catalog,
+    })
+}
+
+async fn admit(
+    admission: &SourceAdmission,
+    input: &Input,
+    sequence: u64,
+    name: &str,
+) -> Result<()> {
+    tokio::time::timeout(DEADLINE, async {
+        while !admission.is_active()? {
+            tokio::task::yield_now().await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .with_context(|| format!("{} source activation", input.name))??;
+    let session = admission
+        .register_producer(ComponentId::try_new(input.producer)?)
+        .await?;
+    let envelope = event(input, sequence, name)?;
+    loop {
+        match admission.admit(&session, sequence, &envelope).await {
+            Err(PipeError::Backend(error))
+                if error.downcast_ref::<AdmissionRejection>()
+                    == Some(&AdmissionRejection::Busy) =>
+            {
+                tokio::task::yield_now().await;
+            }
+            result => return result.map(|_| ()).map_err(Into::into),
+        }
+    }
+}
+
+/// Wait until the query's committed rows are `expected` and return the snapshot.
+async fn rows(catalog: &QueryResultsCatalog, expected: &[&str]) -> Result<QueryResultSnapshot> {
+    let mut expected: Vec<_> = expected.iter().map(|name| name.to_string()).collect();
+    expected.sort();
+    tokio::time::timeout(DEADLINE, async {
+        loop {
+            let snapshot = catalog
+                .snapshot(&ComponentId::try_new(QUERY)?, DEADLINE)
+                .await?;
+            let mut names = snapshot
+                .rows
+                .values()
+                .map(|row| {
+                    Ok(QueryChangeCodec::row_values_to_json(
+                        &QueryChangeCodec::decode_row(row)?.values,
+                    )["name"]
+                        .as_str()
+                        .context("row name")?
+                        .to_string())
+                })
+                .collect::<Result<Vec<_>>>()?;
+            names.sort();
+            if names == expected {
+                return anyhow::Ok(snapshot);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("query rows did not become {expected:?}"))?
+}
+
+async fn shutdown(run: Run, control: GraphControl) -> Result<()> {
+    control.cancel();
+    let Run {
+        mut graph,
+        journals,
+        admissions,
+        ..
+    } = run;
+    graph.shutdown().await?;
+    drop((graph, admissions));
+    for journal in journals {
+        journal.shutdown().await?;
+    }
+    Ok(())
+}
+
+async fn scenario(policy: &str) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut run = open(directory.path(), policy).await?;
+    let running = run.graph.start()?;
+    let control = running.control();
+    let work = async {
+        control.startup_report().await?;
+        admit(&run.admissions[0], &ACTIVE, 1, "committed").await?;
+        let before = rows(&run.catalog, &["committed"]).await?;
+        control
+            .component_handle_by_id(&ComponentId::try_new(QUERY)?)?
+            .stop()
+            .await?;
+        admit(&run.admissions[0], &ACTIVE, 2, "active-missed").await?;
+        admit(&run.admissions[1], &QUIET, 1, "quiet-missed").await?;
+        for journal in &run.journals {
+            let progress = journal.progress().await?;
+            anyhow::ensure!(progress.accepted > progress.processed["query"]);
+        }
+        anyhow::Ok(before)
+    };
+    let (running, before) = tokio::time::timeout(Duration::from_secs(30), async {
+        let work = async {
+            let result = work.await;
+            control.cancel();
+            result
+        };
+        tokio::join!(running, work)
+    })
+    .await?;
+    assert!(matches!(running, Err(GraphError::Cancelled)), "{running:?}");
+    let before = before?;
+    shutdown(run, control).await?;
+
+    let mut run = open(directory.path(), policy).await?;
+    let running = run.graph.start()?;
+    let control = running.control();
+    let work = async {
+        let result = async {
+            control.startup_report().await?;
+            let recovered = rows(
+                &run.catalog,
+                &["committed", "active-missed", "quiet-missed"],
+            )
+            .await?;
+            assert_eq!(
+                recovered.generation, before.generation,
+                "{policy}: a missing checkpoint of one input must not reset the query"
+            );
+            assert_eq!(recovered.as_of_sequence, before.as_of_sequence + 2);
+            for journal in &run.journals {
+                tokio::time::timeout(DEADLINE, async {
+                    loop {
+                        let progress = journal.progress().await?;
+                        if progress.processed["query"] == progress.accepted {
+                            return anyhow::Ok(());
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .context("journal fully processed after recovery")??;
+            }
+            anyhow::Ok(())
+        }
+        .await;
+        control.cancel();
+        result
+    };
+    let (running, work) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(running, work)
+    })
+    .await?;
+    assert!(matches!(running, Err(GraphError::Cancelled)), "{running:?}");
+    work?;
+    shutdown(run, control).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recovery_keeps_committed_rows_when_only_one_input_has_a_checkpoint() -> Result<()> {
+    for policy in ["strict", "auto_reset"] {
+        scenario(policy)
+            .await
+            .with_context(|| format!("recovery policy {policy}"))?;
+    }
     Ok(())
 }

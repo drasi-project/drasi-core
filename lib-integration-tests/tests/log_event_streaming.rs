@@ -21,17 +21,19 @@
 
 use async_trait::async_trait;
 use drasi_lib::application::ApplicationSource;
-use drasi_lib::computation::v1::{ComponentBatch, StreamId};
-use drasi_lib::{
-    channels::QueryResult, computation::v1::GraphEntityId, ComponentEvent, ComponentStatus,
-    ComponentType, DrasiLib, LogLevel, Query, Reaction, ReactionRuntimeContext, Source, SourceBase,
-    SourceBaseParams, SourceRuntimeContext, SourceSubscriptionSettings, SubscriptionResponse,
+use drasi_lib::computation::v1::{
+    ComponentBatch, ComponentDescriptor, ComponentSemanticKind, ComputationComponent, DesiredPipe,
+    DesiredRelationship, EdgeDefinition, Endpoint, EnvelopeSink, EnvelopeSource, GraphChangeCodec,
+    InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    QueryChangeCodec, RelationshipPolicy, SinkCompletion, StartContext, StopContext, StreamId,
 };
-use std::collections::HashMap;
+use drasi_lib::{
+    computation::v1::GraphEntityId, ComponentEvent, ComponentStatus, ComponentType, DrasiLib,
+    LogLevel, Query,
+};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use tokio::time::timeout;
-use tracing::Instrument;
 
 /// Built-in graph input named `name`, ready to add to the instance `scope`.
 fn application_input(scope: &str, name: &str, id: &str) -> ComponentBatch {
@@ -60,123 +62,84 @@ fn application_input(scope: &str, name: &str, id: &str) -> ComponentBatch {
 // Test Source Implementation
 // ============================================================================
 
-/// A simple test source that emits logs during lifecycle operations.
+fn port(name: &str) -> PortId {
+    PortId::try_new(name).expect("port")
+}
+
+/// A graph source that logs during its lifecycle operations.
 struct TestSource {
-    base: SourceBase,
+    descriptor: ComponentDescriptor,
 }
 
 impl TestSource {
-    fn new(id: drasi_core::ComponentId) -> anyhow::Result<Self> {
-        let params = SourceBaseParams::new(id);
-        Ok(Self {
-            base: SourceBase::new(params)?,
-        })
+    fn new(id: drasi_core::ComponentId) -> Self {
+        Self {
+            descriptor: ComponentDescriptor::try_new(
+                id,
+                vec![PortDescriptor::new(
+                    port("out"),
+                    PortDirection::Output,
+                    GraphChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )
+            .expect("source descriptor"),
+        }
+    }
+
+    /// A batch adding this source under `name`.
+    fn batch(self, name: &str) -> ComponentBatch {
+        let output = Endpoint::new(self.descriptor.id().clone(), port("out"));
+        let stream = StreamId::try_new(format!("{}/out", self.descriptor.id())).expect("stream");
+        ComponentBatch::builder()
+            .source(
+                drasi_core::ComponentName::try_new(name).expect("fixture component name"),
+                Box::new(self),
+            )
+            .bind_stream(output, stream)
+            .build()
+            .expect("source batch")
     }
 }
 
 #[async_trait]
-impl Source for TestSource {
-    fn id(&self) -> &drasi_core::ComponentId {
-        self.base.get_id()
+impl ComputationComponent for TestSource {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
     }
 
-    fn type_name(&self) -> &str {
-        "test-source"
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
     }
 
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        HashMap::new()
-    }
-
-    fn auto_start(&self) -> bool {
-        self.base.auto_start
-    }
-
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> anyhow::Result<()> {
-        // Log during startup using tracing with component span
-        let source_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_source_start",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-        async {
-            tracing::info!("TestSource is starting up");
-            tracing::debug!("Initializing internal state");
-        }
-        .instrument(span)
-        .await;
-
-        self.base
-            .set_status(ComponentStatus::Running, Some("Started".to_string()))
-            .await;
-
-        let span = tracing::info_span!(
-            "test_source_running",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-        async {
-            tracing::info!("TestSource started successfully");
-        }
-        .instrument(span)
-        .await;
-
+    async fn start(&mut self, _context: &StartContext) -> anyhow::Result<()> {
+        tracing::info!("TestSource is starting up");
+        tracing::debug!("Initializing internal state");
+        tracing::info!("TestSource started successfully");
         Ok(())
     }
 
-    async fn stop(&self) -> anyhow::Result<()> {
-        let source_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_source_stop",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-        async {
-            tracing::info!("TestSource stopping");
-        }
-        .instrument(span)
-        .await;
-
-        self.base.stop_common().await
+    async fn stop(&mut self, _context: &StopContext) -> anyhow::Result<()> {
+        tracing::info!("TestSource stopping");
+        Ok(())
     }
 
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
-    }
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
 
-    async fn subscribe(
-        &self,
-        settings: SourceSubscriptionSettings,
-    ) -> anyhow::Result<SubscriptionResponse> {
-        self.base
-            .subscribe_with_bootstrap(&settings, "test-source")
-            .await
+    async fn dispose(
+        &mut self,
+        _context: &drasi_lib::computation::v1::DisposeContext,
+    ) -> anyhow::Result<()> {
+        Ok(())
     }
+}
 
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
+#[async_trait]
+impl EnvelopeSource for TestSource {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        std::future::pending().await
     }
 }
 
@@ -184,120 +147,88 @@ impl Source for TestSource {
 // Test Reaction Implementation
 // ============================================================================
 
-/// A simple test reaction that emits logs during lifecycle operations.
+/// A reaction (sink) that logs during its lifecycle operations.
 struct TestReaction {
-    base: drasi_lib::ReactionBase,
+    descriptor: ComponentDescriptor,
 }
 
 impl TestReaction {
-    fn new(
-        id: drasi_core::ComponentId,
-        query_ids: Vec<drasi_lib::config::ComponentReference>,
-    ) -> Self {
-        let params = drasi_lib::ReactionBaseParams::new(id, query_ids);
+    fn new(id: drasi_core::ComponentId) -> Self {
         Self {
-            base: drasi_lib::ReactionBase::new(params),
+            descriptor: ComponentDescriptor::try_new(
+                id,
+                vec![PortDescriptor::new(
+                    port("in"),
+                    PortDirection::Input,
+                    QueryChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )
+            .expect("reaction descriptor")
+            .with_semantic_kind(ComponentSemanticKind::Reaction),
         }
+    }
+
+    /// A batch adding this reaction under `name`, reading the output of `query`.
+    fn batch(self, name: &str, query: &drasi_core::ComponentId) -> ComponentBatch {
+        let input = Endpoint::new(self.descriptor.id().clone(), port("in"));
+        let mut batch = ComponentBatch::builder()
+            .sink(
+                drasi_core::ComponentName::try_new(name).expect("fixture component name"),
+                Box::new(self),
+            )
+            .build()
+            .expect("reaction batch");
+        batch.definition.relationships.push(DesiredRelationship {
+            definition: EdgeDefinition::new(Endpoint::new(query.clone(), port("out")), input),
+            pipe: DesiredPipe::Bounded { capacity: 16 },
+            policy: RelationshipPolicy::default(),
+        });
+        batch
     }
 }
 
 #[async_trait]
-impl Reaction for TestReaction {
-    fn id(&self) -> &drasi_core::ComponentId {
-        self.base.get_id()
+impl ComputationComponent for TestReaction {
+    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+        drasi_lib::computation::v1::ComponentDescription::undeclared()
     }
 
-    fn type_name(&self) -> &str {
-        "test-reaction"
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
     }
 
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        HashMap::new()
-    }
-
-    fn query_inputs(&self) -> Vec<drasi_lib::config::ComponentReference> {
-        self.base.query_inputs().to_vec()
-    }
-
-    fn auto_start(&self) -> bool {
-        self.base.get_auto_start()
-    }
-
-    async fn bind_runtime_context(&self, context: ReactionRuntimeContext) {
-        self.base.bind_runtime_context(context).await;
-    }
-
-    async fn start(&self) -> anyhow::Result<()> {
-        // Log during startup using tracing with component span
-        let reaction_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_reaction_start",
-            instance_id = %instance_id,
-            component_id = %reaction_id,
-            component_type = "reaction"
-        );
-        async {
-            tracing::info!("TestReaction is starting up");
-        }
-        .instrument(span)
-        .await;
-
-        self.base
-            .set_status(ComponentStatus::Running, Some("Started".to_string()))
-            .await;
-
-        let span = tracing::info_span!(
-            "test_reaction_running",
-            instance_id = %instance_id,
-            component_id = %reaction_id,
-            component_type = "reaction"
-        );
-        async {
-            tracing::info!("TestReaction started successfully");
-        }
-        .instrument(span)
-        .await;
-
+    async fn start(&mut self, _context: &StartContext) -> anyhow::Result<()> {
+        tracing::info!("TestReaction is starting up");
+        tracing::info!("TestReaction started successfully");
         Ok(())
     }
 
-    async fn stop(&self) -> anyhow::Result<()> {
-        let reaction_id = self.base.get_id().to_string();
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-
-        let span = tracing::info_span!(
-            "test_reaction_stop",
-            instance_id = %instance_id,
-            component_id = %reaction_id,
-            component_type = "reaction"
-        );
-        async {
-            tracing::info!("TestReaction stopping");
-        }
-        .instrument(span)
-        .await;
-
-        self.base.stop_common().await
+    async fn stop(&mut self, _context: &StopContext) -> anyhow::Result<()> {
+        tracing::info!("TestReaction stopping");
+        Ok(())
     }
 
-    async fn status(&self) -> ComponentStatus {
-        self.base.get_status().await
+    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+
+    async fn dispose(
+        &mut self,
+        _context: &drasi_lib::computation::v1::DisposeContext,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl EnvelopeSink for TestReaction {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
     }
 
-    async fn enqueue_query_result(&self, result: QueryResult) -> anyhow::Result<()> {
-        self.base.enqueue_query_result(result).await
+    async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
+        Ok(())
     }
 }
 
@@ -345,14 +276,10 @@ async fn test_source_log_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003d5")
             .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    );
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("test-source-logs").expect("fixture component name"),
-            source,
-        )
+        .with_components(source.batch("test-source-logs"))
         .build()
         .await
         .expect("Failed to build DrasiLib");
@@ -413,15 +340,10 @@ async fn test_source_event_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003d6")
             .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    );
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("test-source-events")
-                .expect("fixture component name"),
-            source,
-        )
+        .with_components(source.batch("test-source-events"))
         .build()
         .await
         .expect("Failed to build DrasiLib");
@@ -625,17 +547,19 @@ async fn test_query_log_streaming() {
 
 /// Test that reaction events are captured and can be streamed.
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_event_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003da")
             .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    );
 
+    let query_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000a7c01")
+        .expect("fixture UUID");
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("reaction-event-query").expect("fixture component name"),
     )
+    .with_id(query_id.clone())
+    .enable_bootstrap(false)
     .from_input_by_name(
         drasi_core::ComponentName::try_new("reaction-event-source")
             .expect("fixture component name"),
@@ -647,24 +571,12 @@ async fn test_reaction_event_streaming() {
     let reaction = TestReaction::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000448")
             .expect("fixture UUID"),
-        vec![drasi_lib::config::ComponentReference::by_name(
-            drasi_core::ComponentName::try_new("reaction-event-query")
-                .expect("fixture component name"),
-        )],
     );
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("reaction-event-source")
-                .expect("fixture component name"),
-            source,
-        )
+        .with_components(source.batch("reaction-event-source"))
         .with_query(query)
-        .with_reaction(
-            drasi_core::ComponentName::try_new("test-reaction-events")
-                .expect("fixture component name"),
-            reaction,
-        )
+        .with_components(reaction.batch("test-reaction-events", &query_id))
         .build()
         .await
         .expect("Failed to build DrasiLib");
@@ -727,17 +639,19 @@ async fn test_reaction_event_streaming() {
 
 /// Test that reaction logs are captured and can be streamed.
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_reaction_log_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003db")
             .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    );
 
+    let query_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000a7c02")
+        .expect("fixture UUID");
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("reaction-log-query").expect("fixture component name"),
     )
+    .with_id(query_id.clone())
+    .enable_bootstrap(false)
     .from_input_by_name(
         drasi_core::ComponentName::try_new("reaction-log-source").expect("fixture component name"),
     )
@@ -748,24 +662,12 @@ async fn test_reaction_log_streaming() {
     let reaction = TestReaction::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000449")
             .expect("fixture UUID"),
-        vec![drasi_lib::config::ComponentReference::by_name(
-            drasi_core::ComponentName::try_new("reaction-log-query")
-                .expect("fixture component name"),
-        )],
     );
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("reaction-log-source")
-                .expect("fixture component name"),
-            source,
-        )
+        .with_components(source.batch("reaction-log-source"))
         .with_query(query)
-        .with_reaction(
-            drasi_core::ComponentName::try_new("test-reaction-logs")
-                .expect("fixture component name"),
-            reaction,
-        )
+        .with_components(reaction.batch("test-reaction-logs", &query_id))
         .build()
         .await
         .expect("Failed to build DrasiLib");
@@ -815,17 +717,19 @@ async fn test_reaction_log_streaming() {
 
 /// Test full lifecycle with log and event streaming for all component types.
 #[tokio::test]
-#[ignore = "legacy Source input; port in legacy-removal activity 7"]
 async fn test_full_lifecycle_streaming() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003dc")
             .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    );
 
+    let query_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000a7c03")
+        .expect("fixture UUID");
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("full-lifecycle-query").expect("fixture component name"),
     )
+    .with_id(query_id.clone())
+    .enable_bootstrap(false)
     .from_input_by_name(
         drasi_core::ComponentName::try_new("full-lifecycle-source")
             .expect("fixture component name"),
@@ -837,24 +741,12 @@ async fn test_full_lifecycle_streaming() {
     let reaction = TestReaction::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000044a")
             .expect("fixture UUID"),
-        vec![drasi_lib::config::ComponentReference::by_name(
-            drasi_core::ComponentName::try_new("full-lifecycle-query")
-                .expect("fixture component name"),
-        )],
     );
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("full-lifecycle-source")
-                .expect("fixture component name"),
-            source,
-        )
+        .with_components(source.batch("full-lifecycle-source"))
         .with_query(query)
-        .with_reaction(
-            drasi_core::ComponentName::try_new("full-lifecycle-reaction")
-                .expect("fixture component name"),
-            reaction,
-        )
+        .with_components(reaction.batch("full-lifecycle-reaction", &query_id))
         .build()
         .await
         .expect("Failed to build DrasiLib");
@@ -1022,15 +914,10 @@ async fn test_log_levels_captured() {
     let source = TestSource::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003dd")
             .expect("fixture UUID"),
-    )
-    .expect("Failed to create source");
+    );
 
     let drasi = lib_integration_tests::query_builder()
-        .with_source(
-            drasi_core::ComponentName::try_new("log-levels-source")
-                .expect("fixture component name"),
-            source,
-        )
+        .with_components(source.batch("log-levels-source"))
         .build()
         .await
         .expect("Failed to build DrasiLib");

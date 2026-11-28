@@ -1123,10 +1123,9 @@ Decisions taken while implementing it:
 - Port the keyring and Azure Key Vault secret stores and the AWS and Azure
   identity providers (`components/secret_stores/{keyring,azure-keyvault}`,
   `components/identity/{aws,azure}`) to provider plugins.
-- Move the remaining users of `LegacyIndexProviderAdapter` and the
-  descriptor-based `lib-integration-tests/tests/static_rocksdb_index_e2e.rs`
-  to the RocksDB index factory, then delete `IndexBackendPluginDescriptor` and
-  the index crates' `plugin-descriptor` feature with the descriptor loader.
+- Move the remaining users of `LegacyIndexProviderAdapter` to the RocksDB
+  index factory, then delete `IndexBackendPluginDescriptor` and the index
+  crates' `plugin-descriptor` feature with the descriptor loader.
 - Add identity to unpaired bootstrap creation (`BootstrapCreateRequest`) when
   a ported provider needs it, and a `recreateOnActivation` identity flag if a
   port needs per-activation provider construction.

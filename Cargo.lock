@@ -1055,7 +1055,6 @@ checksum = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
 dependencies = [
  "axum-core 0.5.6",
  "bytes",
- "form_urlencoded",
  "futures-util",
  "http",
  "http-body",
@@ -1069,15 +1068,11 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "serde_core",
- "serde_json",
- "serde_path_to_error",
- "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tower 0.5.3",
  "tower-layer",
  "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -1117,7 +1112,6 @@ dependencies = [
  "sync_wrapper",
  "tower-layer",
  "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -7848,11 +7842,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "axum 0.8.9",
- "bincode",
  "bytes",
  "chrono",
- "drasi-bootstrap-noop",
  "drasi-computation-bootstrap-sqlite",
  "drasi-computation-contracts",
  "drasi-computation-plugin-sdk",
@@ -7865,39 +7856,16 @@ dependencies = [
  "drasi-index-garnet",
  "drasi-index-rocksdb",
  "drasi-lib",
- "drasi-plugin-sdk",
- "drasi-reaction-application",
- "drasi-reaction-grpc",
- "drasi-reaction-http",
- "drasi-source-application",
- "drasi-source-grpc",
- "drasi-source-http",
- "drasi-source-otel",
- "drasi-source-postgres",
- "drasi-state-store-redb",
- "drasi-wal-redb",
  "futures",
- "metrics",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
- "prost-types 0.14.4",
  "reqwest 0.12.28",
  "rmp-serde",
  "rusqlite",
  "serde",
  "serde_json",
- "serial_test",
  "shared-tests",
  "tempfile",
- "testcontainers",
- "testcontainers-modules",
  "tokio",
- "tokio-postgres",
- "tokio-stream",
- "tonic",
  "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
 ]
 
 [[package]]

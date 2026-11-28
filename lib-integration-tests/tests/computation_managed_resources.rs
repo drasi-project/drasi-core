@@ -17,7 +17,6 @@ use drasi_core::{
     computation::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::{computation::v1::*, management::*, DrasiLib};
 
 fn component_id(value: u128) -> ComponentId {
@@ -47,11 +46,7 @@ struct Journals {
 impl Journals {
     fn new(directory: &std::path::Path) -> Arc<Self> {
         Arc::new(Self {
-            indexes: LegacyIndexProviderAdapter::new(Arc::new(RocksDbIndexProvider::new(
-                directory.join("data"),
-                false,
-                false,
-            ))),
+            indexes: lib_integration_tests::rocksdb_indexes(directory.join("data")),
             latest: Mutex::new(None),
             fail: AtomicBool::new(false),
             crash: std::sync::atomic::AtomicUsize::new(0),

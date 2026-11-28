@@ -8,7 +8,6 @@ use drasi_core::{
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::application::{ApplicationReaction, ApplicationSource};
 use drasi_lib::computation::v1::*;
 use std::{
@@ -42,9 +41,7 @@ fn event(sequence: u64) -> Result<ChangeEnvelope> {
 }
 
 async fn channel(directory: &Path) -> Result<Arc<QosChannel>> {
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(
-        RocksDbIndexProvider::new(directory, false, false).with_memory_budget_bytes(32 << 20)?,
-    ));
+    let provider = lib_integration_tests::rocksdb_indexes(directory);
     let mut codec = EnvelopeCodec::new(size(1024 * 1024));
     codec.register_schema(GraphChangeCodec::schema())?;
     Ok(QosChannel::persistent_with_recovery(
@@ -557,10 +554,7 @@ async fn query_contract() -> Result<()> {
         admission.clone(),
     )?;
     let output = source.output();
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(
-        RocksDbIndexProvider::new(directory.path(), false, false)
-            .with_memory_budget_bytes(32 << 20)?,
-    ));
+    let provider = lib_integration_tests::rocksdb_indexes(directory.path());
     let query_id = ComponentId::try_new("bcabe476-8ac6-5d54-8fe4-8f803b96ab96")?;
     let query_factory = lib_integration_tests::query_factory();
     let mut query = query_factory.specification_from_config(
@@ -726,9 +720,7 @@ fn native_durable_application_input_runs_through_a_persistent_query_and_native_r
 /// The durable input journal of a DrasiLib instance's application source,
 /// held as a graph-owned resource.
 async fn instance_channel(directory: &Path, instance: &str) -> Result<Arc<QosChannel>> {
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(
-        RocksDbIndexProvider::new(directory, false, false).with_memory_budget_bytes(32 << 20)?,
-    ));
+    let provider = lib_integration_tests::rocksdb_indexes(directory);
     let mut codec = EnvelopeCodec::new(size(1024 * 1024));
     codec.register_schema(GraphChangeCodec::schema())?;
     Ok(QosChannel::persistent_with_recovery(
@@ -847,9 +839,7 @@ const REACTION: &str = "00000000-0000-0000-0000-000000000137";
 /// QoS journal between the query and the reaction keeps each result until
 /// the callback returns.
 async fn results_channel(directory: &Path) -> Result<Arc<QosChannel>> {
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(
-        RocksDbIndexProvider::new(directory, false, false).with_memory_budget_bytes(32 << 20)?,
-    ));
+    let provider = lib_integration_tests::rocksdb_indexes(directory);
     let mut codec = EnvelopeCodec::new(size(1024 * 1024));
     codec.register_schema(QueryChangeCodec::schema())?;
     Ok(QosChannel::persistent(
@@ -886,9 +876,7 @@ fn reaction_graph(
         admission.clone(),
     )?;
     let output = source.output();
-    let provider = LegacyIndexProviderAdapter::new(Arc::new(
-        RocksDbIndexProvider::new(directory, false, false).with_memory_budget_bytes(32 << 20)?,
-    ));
+    let provider = lib_integration_tests::rocksdb_indexes(directory);
     let query_factory = lib_integration_tests::query_factory();
     let mut query = query_factory.specification_from_config(
         ComponentId::try_new(QUERY)?,
