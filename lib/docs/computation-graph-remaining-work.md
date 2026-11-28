@@ -92,8 +92,8 @@ current Core. Each moves to the plugin model in its own repository; the
 **Publishing.** release-plz publishes a package only when its version is above
 the one on crates.io. Several packages here are not:
 
-- reused names: `drasi-plugin-sdk` and `drasi-host-sdk` are 0.11.3 here but
-  0.12.0 on crates.io (the legacy releases);
+- `drasi-plugin-sdk` (a reused name: 0.12.0 on crates.io is the legacy SDK)
+  and `drasi-host-sdk` are 0.11.3 here but 0.12.0 on crates.io;
 - packages released from `main` after this branch diverged, such as
   `drasi-core`, `drasi-lib`, the query and function crates, `drasi-middleware`,
   `drasi-{mssql,mysql,postgres}-common` and the index crates, are one patch
