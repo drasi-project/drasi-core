@@ -503,7 +503,6 @@ mod tests {
     // ========================================================================
 
     #[tokio::test]
-    #[ignore = "start_source_by_name cannot activate the fixture graph source; port the start/stop phases to graph lifecycle calls"]
     async fn test_multi_component_full_lifecycle_events() {
         let core = create_test_core().await;
         let mut event_rx = core.subscribe_all_component_events();
@@ -523,10 +522,12 @@ mod tests {
         assert_eq!(src_added[0].status, ComponentStatus::Added);
 
         // Add query (depends on source)
+        // The application source supplies no initial state.
         let query_config = Query::cypher(
             drasi_core_types::ComponentName::try_new("mc-query").expect("fixture component name"),
         )
         .query("MATCH (n) RETURN n")
+        .enable_bootstrap(false)
         .from_input_by_name(
             drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
         )
