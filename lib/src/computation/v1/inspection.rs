@@ -171,7 +171,7 @@ pub struct ComputationInspectionResource(pub ComputationInspector);
 /// `ComputationPluginFamily` nodes with version and distinct-component counts.
 ///
 /// `ComputationPipe` nodes and `INPUT_TO_PIPE`/`OUTPUT_FROM_PIPE` links describe
-/// each data path. `representation` distinguishes `nativeProvider` from
+/// each data path. `representation` distinguishes `graphProvider` from
 /// `hostSubscription`. Host subscriptions have observed endpoint generations,
 /// startup/lifecycle state and readiness policies, not native ports, capabilities
 /// or binding guarantees. Current peer-readiness flags are not in these snapshots.

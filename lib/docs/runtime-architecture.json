@@ -403,7 +403,7 @@
     "lib/src/observability/logging.rs",
     "lib/src/observability/mod.rs",
     "lib/src/observability/native_query.rs",
-    "lib/src/observability/native_spans.rs",
+    "lib/src/observability/plugin_spans.rs",
     "lib/src/observability/operations.rs",
     "lib/src/observability/plugin_telemetry.rs",
     "lib/src/observability/queues.rs",
@@ -21243,7 +21243,7 @@
           "condition": ""
         },
         {
-          "name": "native_components",
+          "name": "graph_components",
           "declaration": "Option < super :: v1 :: GraphConfigurationSnapshot >",
           "variant": "",
           "line": 30,
@@ -21266,7 +21266,7 @@
           "condition": ""
         },
         {
-          "name": "native_factories",
+          "name": "graph_factories",
           "declaration": "Vec < super :: components :: ComponentBatchDeclaration >",
           "variant": "",
           "line": 44,
@@ -21467,7 +21467,7 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::runtime::native_query::NativeQuery",
+      "name": "drasi_lib::computation::runtime::native_query::GraphQuery",
       "kind": "struct",
       "file": "lib/src/computation/runtime/native_query.rs",
       "line": 849,
@@ -21504,7 +21504,7 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::runtime::native_query::NativeQueryUpdate",
+      "name": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
       "kind": "struct",
       "file": "lib/src/computation/runtime/native_query.rs",
       "line": 359,
@@ -21534,7 +21534,7 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::runtime::native_query::NativeReceiver",
+      "name": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
       "kind": "struct",
       "file": "lib/src/computation/runtime/native_query.rs",
       "line": 1009,
@@ -21572,14 +21572,14 @@
       "fields": [
         {
           "name": "query",
-          "declaration": "Arc < NativeQuery >",
+          "declaration": "Arc < GraphQuery >",
           "variant": "",
           "line": 1033,
           "condition": ""
         },
         {
           "name": "receiver",
-          "declaration": "NativeReceiver",
+          "declaration": "GraphQueryReceiver",
           "variant": "",
           "line": 1034,
           "condition": ""
@@ -36512,7 +36512,7 @@
           "condition": ""
         },
         {
-          "name": "native_sources",
+          "name": "graph_sources",
           "declaration": "BTreeMap < ComponentId , Option < Endpoint > >",
           "variant": "",
           "line": 145,
@@ -38473,7 +38473,7 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::v1::query_api::NativeQueryProgress",
+      "name": "drasi_lib::computation::v1::query_api::GraphQueryProgress",
       "kind": "struct",
       "file": "lib/src/computation/v1/query_api.rs",
       "line": 34,
@@ -38531,8 +38531,8 @@
           "condition": ""
         },
         {
-          "name": "native_progress",
-          "declaration": "Arc < std :: sync :: Mutex < Option < NativeQueryProgress > > >",
+          "name": "graph_progress",
+          "declaration": "Arc < std :: sync :: Mutex < Option < GraphQueryProgress > > >",
           "variant": "",
           "line": 47,
           "condition": ""
@@ -45285,7 +45285,7 @@
           "condition": ""
         },
         {
-          "name": "native_factories",
+          "name": "graph_factories",
           "declaration": "Vec < crate :: computation :: components :: ComponentBatchDeclaration >",
           "variant": "Initial",
           "line": 42,
@@ -47417,7 +47417,7 @@
           "condition": ""
         },
         {
-          "name": "legacy_targets",
+          "name": "plugin_targets",
           "declaration": "std :: result :: Result < Targets , FilterError >",
           "variant": "",
           "line": 63,
@@ -47442,7 +47442,7 @@
         {
           "name": "0",
           "declaration": "FilterError",
-          "variant": "LegacyFilter",
+          "variant": "PluginLogFilter",
           "line": 31,
           "condition": ""
         },
@@ -47619,7 +47619,7 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_query::NativeQueryObserver",
+      "name": "drasi_lib::observability::native_query::QueryTransactionObserver",
       "kind": "struct",
       "file": "lib/src/observability/native_query.rs",
       "line": 180,
@@ -47827,9 +47827,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::<local@343>::Exit",
+      "name": "drasi_lib::observability::plugin_spans::<local@343>::Exit",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 343,
       "condition": "",
       "fields": [
@@ -47850,9 +47850,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::<local@381>::Processing",
+      "name": "drasi_lib::observability::plugin_spans::<local@381>::Processing",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 381,
       "condition": "",
       "fields": [
@@ -47873,9 +47873,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::NativeSpanCollector",
+      "name": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 123,
       "condition": "",
       "fields": [
@@ -47889,9 +47889,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::NativeTelemetryError",
+      "name": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
       "kind": "enum",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 19,
       "condition": "",
       "fields": [
@@ -47926,9 +47926,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::Owner",
+      "name": "drasi_lib::observability::plugin_spans::Owner",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 105,
       "condition": "",
       "fields": [
@@ -47977,9 +47977,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::Pending",
+      "name": "drasi_lib::observability::plugin_spans::Pending",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 75,
       "condition": "",
       "fields": [
@@ -48000,9 +48000,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::Queue",
+      "name": "drasi_lib::observability::plugin_spans::Queue",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 39,
       "condition": "",
       "fields": [
@@ -48037,9 +48037,9 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::Reservation",
+      "name": "drasi_lib::observability::plugin_spans::Reservation",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 54,
       "condition": "",
       "fields": [
@@ -48060,17 +48060,17 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans::Result",
+      "name": "drasi_lib::observability::plugin_spans::Result",
       "kind": "type alias",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 37,
       "condition": "",
       "fields": []
     },
     {
-      "name": "drasi_lib::observability::native_spans::State",
+      "name": "drasi_lib::observability::plugin_spans::State",
       "kind": "struct",
-      "file": "lib/src/observability/native_spans.rs",
+      "file": "lib/src/observability/plugin_spans.rs",
       "line": 46,
       "condition": "",
       "fields": [
@@ -48540,7 +48540,7 @@
         },
         {
           "name": "spans",
-          "declaration": "Option < NativeSpanCollector >",
+          "declaration": "Option < PluginSpanCollector >",
           "variant": "",
           "line": 87,
           "condition": ""
@@ -48731,8 +48731,8 @@
           "condition": ""
         },
         {
-          "name": "native_spans",
-          "declaration": "Option < super :: NativeSpanCollector >",
+          "name": "plugin_spans",
+          "declaration": "Option < super :: PluginSpanCollector >",
           "variant": "",
           "line": 163,
           "condition": ""
@@ -48840,8 +48840,8 @@
           "condition": ""
         },
         {
-          "name": "native_spans",
-          "declaration": "Option < super :: NativeSpanCollector >",
+          "name": "plugin_spans",
+          "declaration": "Option < super :: PluginSpanCollector >",
           "variant": "",
           "line": 37,
           "condition": ""
@@ -64398,7 +64398,7 @@
     {
       "from": "drasi_lib::computation::instance_ops::InstanceConfigurationSnapshot",
       "to": "drasi_lib::computation::v1::graph::configuration::GraphConfigurationSnapshot",
-      "field": "native_components",
+      "field": "graph_components",
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
@@ -64428,7 +64428,7 @@
     {
       "from": "drasi_lib::computation::runtime::InitialDeclarations",
       "to": "std::ops::FnOnce",
-      "field": "native_factories",
+      "field": "graph_factories",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries / alias drasi_lib::computation::components::ComponentBatchDeclaration / owned box / trait object; concrete implementation erased / task/future/callback handle; captures and output not inferred",
@@ -64656,7 +64656,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQuery",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
       "to": "drasi_lib::computation::runtime::Runtime",
       "field": "owner",
       "variant": "",
@@ -64666,7 +64666,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQuery",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
       "to": "drasi_lib::computation::v1::graph::GraphControl",
       "field": "control",
       "variant": "",
@@ -64676,7 +64676,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQuery",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
       "to": "drasi_lib::computation::v1::graph::addition::ComponentHandle",
       "field": "handle",
       "variant": "",
@@ -64686,7 +64686,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQuery",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQuery",
       "to": "drasi_lib::config::schema::AssignedQueryConfig",
       "field": "config",
       "variant": "",
@@ -64696,7 +64696,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQueryUpdate",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
       "to": "drasi_core_types::component_identity::ComponentId",
       "field": "members",
       "variant": "",
@@ -64706,7 +64706,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQueryUpdate",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
       "to": "drasi_lib::computation::v1::graph::controller::reconcile::DesiredMutation",
       "field": "changes",
       "variant": "",
@@ -64716,7 +64716,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQueryUpdate",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
       "to": "drasi_lib::computation::v1::graph::topology::TopologyBindings",
       "field": "bindings",
       "variant": "",
@@ -64726,7 +64726,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeQueryUpdate",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQueryUpdate",
       "to": "drasi_lib::computation::v1::lifecycle::ComponentGeneration",
       "field": "members",
       "variant": "",
@@ -64736,7 +64736,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeReceiver",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
       "to": "drasi_lib::computation::v1::graph::GraphControl",
       "field": "control",
       "variant": "",
@@ -64746,7 +64746,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeReceiver",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
       "to": "drasi_lib::computation::v1::graph::addition::ComponentHandle",
       "field": "handle",
       "variant": "",
@@ -64756,7 +64756,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::runtime::native_query::NativeReceiver",
+      "from": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
       "to": "drasi_lib::computation::v1::query_catalog::CatalogSubscription",
       "field": "receiver",
       "variant": "",
@@ -64767,7 +64767,7 @@
     },
     {
       "from": "drasi_lib::computation::runtime::native_query::QueryResultReader",
-      "to": "drasi_lib::computation::runtime::native_query::NativeQuery",
+      "to": "drasi_lib::computation::runtime::native_query::GraphQuery",
       "field": "query",
       "variant": "",
       "cardinality": "1",
@@ -64777,7 +64777,7 @@
     },
     {
       "from": "drasi_lib::computation::runtime::native_query::QueryResultReader",
-      "to": "drasi_lib::computation::runtime::native_query::NativeReceiver",
+      "to": "drasi_lib::computation::runtime::native_query::GraphQueryReceiver",
       "field": "receiver",
       "variant": "",
       "cardinality": "1",
@@ -79068,7 +79068,7 @@
     {
       "from": "drasi_lib::computation::v1::pipeline::ComputationPipelineBuilder",
       "to": "drasi_core_types::component_identity::ComponentId",
-      "field": "native_sources",
+      "field": "graph_sources",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
@@ -79088,7 +79088,7 @@
     {
       "from": "drasi_lib::computation::v1::pipeline::ComputationPipelineBuilder",
       "to": "drasi_lib::computation::v1::graph::Endpoint",
-      "field": "native_sources",
+      "field": "graph_sources",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries / Option",
@@ -80826,7 +80826,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::v1::query_api::NativeQueryProgress",
+      "from": "drasi_lib::computation::v1::query_api::GraphQueryProgress",
       "to": "drasi_contracts::output_read::OutputCursor",
       "field": "cursor",
       "variant": "",
@@ -80836,7 +80836,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::v1::query_api::NativeQueryProgress",
+      "from": "drasi_lib::computation::v1::query_api::GraphQueryProgress",
       "to": "drasi_contracts::progress::SourceProgressSnapshot",
       "field": "input",
       "variant": "",
@@ -80847,8 +80847,8 @@
     },
     {
       "from": "drasi_lib::computation::v1::query_api::QueryApi",
-      "to": "drasi_lib::computation::v1::query_api::NativeQueryProgress",
-      "field": "native_progress",
+      "to": "drasi_lib::computation::v1::query_api::GraphQueryProgress",
+      "field": "graph_progress",
       "variant": "",
       "cardinality": "0..1",
       "relationship": "shared strong / Mutex / Option",
@@ -86538,7 +86538,7 @@
     {
       "from": "drasi_lib::management::runtime::AuthoringOperation",
       "to": "std::ops::FnOnce",
-      "field": "native_factories",
+      "field": "graph_factories",
       "variant": "Initial",
       "cardinality": "0..*",
       "relationship": "Vec entries / alias drasi_lib::computation::components::ComponentBatchDeclaration / owned box / trait object; concrete implementation erased / task/future/callback handle; captures and output not inferred",
@@ -88298,7 +88298,7 @@
     {
       "from": "drasi_lib::observability::log_runtime::LogPolicy",
       "to": "std::error::Error",
-      "field": "legacy_targets",
+      "field": "plugin_targets",
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Result alternative / alias drasi_lib::observability::log_runtime::FilterError / shared strong / trait object; concrete implementation erased",
@@ -88318,7 +88318,7 @@
     {
       "from": "drasi_lib::observability::log_runtime::LogPolicy",
       "to": "tracing_subscriber::filter::Targets",
-      "field": "legacy_targets",
+      "field": "plugin_targets",
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Result alternative",
@@ -88339,7 +88339,7 @@
       "from": "drasi_lib::observability::log_runtime::LoggingError",
       "to": "std::error::Error",
       "field": "0",
-      "variant": "LegacyFilter",
+      "variant": "PluginLogFilter",
       "cardinality": "0..1",
       "relationship": "alias drasi_lib::observability::log_runtime::FilterError / shared strong / trait object; concrete implementation erased",
       "line": 31,
@@ -88506,7 +88506,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_query::NativeQueryObserver",
+      "from": "drasi_lib::observability::native_query::QueryTransactionObserver",
       "to": "drasi_lib::observability::native_query::QueryTransactionScope",
       "field": "scope",
       "variant": "",
@@ -88686,8 +88686,8 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::<local@343>::Exit",
-      "to": "drasi_lib::observability::native_spans::State",
+      "from": "drasi_lib::observability::plugin_spans::<local@343>::Exit",
+      "to": "drasi_lib::observability::plugin_spans::State",
       "field": "state",
       "variant": "",
       "cardinality": "1",
@@ -88696,7 +88696,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::<local@381>::Processing",
+      "from": "drasi_lib::observability::plugin_spans::<local@381>::Processing",
       "to": "drasi_contracts::telemetry::lifetime::TelemetryDiagnostics",
       "field": "diagnostics",
       "variant": "",
@@ -88706,8 +88706,8 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::NativeSpanCollector",
-      "to": "drasi_lib::observability::native_spans::Owner",
+      "from": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
+      "to": "drasi_lib::observability::plugin_spans::Owner",
       "field": "0",
       "variant": "",
       "cardinality": "1",
@@ -88716,7 +88716,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::NativeTelemetryError",
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
       "to": "drasi_contracts::telemetry::TelemetryError",
       "field": "0",
       "variant": "Configuration",
@@ -88726,7 +88726,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::NativeTelemetryError",
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
       "to": "drasi_contracts::workers::WorkerCleanupError",
       "field": "0",
       "variant": "Cleanup",
@@ -88736,7 +88736,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::NativeTelemetryError",
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
       "to": "std::io::Error",
       "field": "0",
       "variant": "Startup",
@@ -88746,7 +88746,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::NativeTelemetryError",
+      "from": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
       "to": "std::time::Duration",
       "field": "0",
       "variant": "TimedOut",
@@ -88756,7 +88756,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Owner",
+      "from": "drasi_lib::observability::plugin_spans::Owner",
       "to": "drasi_contracts::telemetry::plugin::CompletedSpanProcessor",
       "field": "processor",
       "variant": "",
@@ -88766,18 +88766,18 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Owner",
-      "to": "drasi_lib::observability::native_spans::NativeTelemetryError",
+      "from": "drasi_lib::observability::plugin_spans::Owner",
+      "to": "drasi_lib::observability::plugin_spans::PluginTelemetryError",
       "field": "terminal",
       "variant": "",
       "cardinality": "0..1",
-      "relationship": "Mutex / Option / alias drasi_lib::observability::native_spans::Result / Result alternative",
+      "relationship": "Mutex / Option / alias drasi_lib::observability::plugin_spans::Result / Result alternative",
       "line": 111,
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Owner",
-      "to": "drasi_lib::observability::native_spans::State",
+      "from": "drasi_lib::observability::plugin_spans::Owner",
+      "to": "drasi_lib::observability::plugin_spans::State",
       "field": "state",
       "variant": "",
       "cardinality": "1",
@@ -88786,7 +88786,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Owner",
+      "from": "drasi_lib::observability::plugin_spans::Owner",
       "to": "std::thread::JoinHandle",
       "field": "thread",
       "variant": "",
@@ -88796,7 +88796,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Owner",
+      "from": "drasi_lib::observability::plugin_spans::Owner",
       "to": "tokio::task::JoinHandle",
       "field": "join",
       "variant": "",
@@ -88806,7 +88806,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Pending",
+      "from": "drasi_lib::observability::plugin_spans::Pending",
       "to": "drasi_contracts::telemetry::plugin::CollectedSpan",
       "field": "span",
       "variant": "",
@@ -88816,8 +88816,8 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Pending",
-      "to": "drasi_lib::observability::native_spans::Reservation",
+      "from": "drasi_lib::observability::plugin_spans::Pending",
+      "to": "drasi_lib::observability::plugin_spans::Reservation",
       "field": "_reservation",
       "variant": "",
       "cardinality": "1",
@@ -88826,8 +88826,8 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Queue",
-      "to": "drasi_lib::observability::native_spans::Pending",
+      "from": "drasi_lib::observability::plugin_spans::Queue",
+      "to": "drasi_lib::observability::plugin_spans::Pending",
       "field": "pending",
       "variant": "",
       "cardinality": "0..*",
@@ -88836,8 +88836,8 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::Reservation",
-      "to": "drasi_lib::observability::native_spans::State",
+      "from": "drasi_lib::observability::plugin_spans::Reservation",
+      "to": "drasi_lib::observability::plugin_spans::State",
       "field": "state",
       "variant": "",
       "cardinality": "1",
@@ -88846,7 +88846,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::State",
+      "from": "drasi_lib::observability::plugin_spans::State",
       "to": "drasi_contracts::telemetry::lifetime::TelemetryDiagnostics",
       "field": "diagnostics",
       "variant": "",
@@ -88856,7 +88856,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::State",
+      "from": "drasi_lib::observability::plugin_spans::State",
       "to": "drasi_contracts::telemetry::records::TelemetryLimits",
       "field": "limits",
       "variant": "",
@@ -88866,8 +88866,8 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::State",
-      "to": "drasi_lib::observability::native_spans::Queue",
+      "from": "drasi_lib::observability::plugin_spans::State",
+      "to": "drasi_lib::observability::plugin_spans::Queue",
       "field": "queue",
       "variant": "",
       "cardinality": "1",
@@ -88876,7 +88876,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::State",
+      "from": "drasi_lib::observability::plugin_spans::State",
       "to": "std::sync::Condvar",
       "field": "changed",
       "variant": "",
@@ -88886,7 +88886,7 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::observability::native_spans::State",
+      "from": "drasi_lib::observability::plugin_spans::State",
       "to": "tokio::sync::Notify",
       "field": "drained",
       "variant": "",
@@ -89237,7 +89237,7 @@
     },
     {
       "from": "drasi_lib::observability::plugin_telemetry::RuntimePluginTelemetry",
-      "to": "drasi_lib::observability::native_spans::NativeSpanCollector",
+      "to": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
       "field": "spans",
       "variant": "",
       "cardinality": "0..1",
@@ -89507,8 +89507,8 @@
     },
     {
       "from": "drasi_lib::observability::telemetry::GraphTelemetry",
-      "to": "drasi_lib::observability::native_spans::NativeSpanCollector",
-      "field": "native_spans",
+      "to": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
+      "field": "plugin_spans",
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
@@ -89617,8 +89617,8 @@
     },
     {
       "from": "drasi_lib::observability::telemetry::TelemetryOptions",
-      "to": "drasi_lib::observability::native_spans::NativeSpanCollector",
-      "field": "native_spans",
+      "to": "drasi_lib::observability::plugin_spans::PluginSpanCollector",
+      "field": "plugin_spans",
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
@@ -93626,11 +93626,11 @@
       ]
     },
     {
-      "name": "drasi_lib::observability::native_spans",
+      "name": "drasi_lib::observability::plugin_spans",
       "code_lines": 381,
       "types": 10,
       "files": [
-        "lib/src/observability/native_spans.rs"
+        "lib/src/observability/plugin_spans.rs"
       ]
     },
     {

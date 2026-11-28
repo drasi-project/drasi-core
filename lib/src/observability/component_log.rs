@@ -133,7 +133,7 @@ impl ComponentLogType {
         }
     }
 
-    pub(crate) fn legacy_category(&self) -> Self {
+    pub(crate) fn component_type_category(&self) -> Self {
         match self {
             Self::Transformer | Self::Service => Self::Query,
             Self::Sink => Self::Reaction,
@@ -917,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn native_roles_and_ordinary_service_adapters_have_distinct_log_categories() {
+    fn component_roles_and_service_adapters_have_distinct_log_categories() {
         for role in [
             ComponentRole::Source,
             ComponentRole::Transformer,
@@ -963,10 +963,10 @@ mod tests {
     }
 
     #[test]
-    fn legacy_log_serialization_is_unchanged() {
+    fn log_message_serialization_matches_the_component_type_shape() {
         #[derive(Serialize, Deserialize)]
         #[serde(rename = "LogMessage")]
-        struct LegacyLogMessage {
+        struct ComponentTypeLogMessage {
             timestamp: DateTime<Utc>,
             level: LogLevel,
             message: String,
@@ -990,7 +990,7 @@ mod tests {
                     .expect("fixture UUID"),
                 category.clone(),
             );
-            let legacy = LegacyLogMessage {
+            let legacy = ComponentTypeLogMessage {
                 timestamp: message.timestamp,
                 level: message.level,
                 message: message.message.clone(),
@@ -1014,7 +1014,7 @@ mod tests {
                 bincode::serialize(&message).unwrap(),
                 bincode::serialize(&legacy).unwrap()
             );
-            let decoded: LegacyLogMessage =
+            let decoded: ComponentTypeLogMessage =
                 rmp_serde::from_slice(&rmp_serde::to_vec_named(&message).unwrap()).unwrap();
             assert_eq!(decoded.component_type, legacy.component_type);
             let decoded: LogMessage =
@@ -1024,7 +1024,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_roles_keep_separate_history_live_streams_and_cleanup() {
+    async fn roles_keep_separate_history_live_streams_and_cleanup() {
         let registry = ComponentLogRegistry::new();
         let categories = [
             ComponentLogType::for_component(ComponentRole::Source, None),

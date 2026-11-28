@@ -1092,8 +1092,8 @@ measurements, and their lifetime remains owned by the resource.
 
 ### Shared native telemetry
 
-Supply a host-owned `NativeSpanCollector` using
-`TelemetryOptions::with_native_span_collector(...)` to collect native internal
+Supply a host-owned `PluginSpanCollector` using
+`TelemetryOptions::with_plugin_span_collector(...)` to collect native internal
 spans. Collection is bounded and nonblocking at submission; metrics do not use
 its queue. Logs still use `ComponentLogRuntime`, independently of
 tracing and sampling. Native log records preserve original timestamps, target,
@@ -1103,7 +1103,7 @@ constructors and old serialized log fields remain available; Rust callers using
 
 With `otel-context`, wrap a host processor in `OpenTelemetrySpanProcessor`,
 compose a clone and its `sampler()` into the host tracer provider, and supply
-another clone to `NativeSpanCollector::new`. Both paths share the processor and
+another clone to `PluginSpanCollector::new`. Both paths share the processor and
 resource; native IDs, parentage and timestamps are not recreated as new spans.
 Use bounded batch processors/exporters for production. After stopping producers,
 await collector shutdown and logging drain before shutting down the provider.

@@ -33,7 +33,7 @@ pub fn graph(
     instance: &str,
     metrics: &RecordingMetrics,
     logging: ComponentLogRuntime,
-    spans: Option<NativeSpanCollector>,
+    spans: Option<PluginSpanCollector>,
     tracing: bool,
 ) -> Result<ComputationGraph> {
     let mut options = TelemetryOptions::new(
@@ -47,7 +47,7 @@ pub fn graph(
         Default::default(),
     )?);
     if let Some(spans) = spans {
-        options = options.with_native_span_collector(spans);
+        options = options.with_plugin_span_collector(spans);
     }
     Ok(ComputationGraph::builder("telemetry-graph")
         .with_telemetry(options)

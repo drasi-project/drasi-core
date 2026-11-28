@@ -535,7 +535,7 @@ impl ComponentObservations {
         }
     }
 
-    pub(super) fn native_query_event(
+    pub(super) fn graph_query_event(
         &self,
         event: super::QueryObservationEvent,
         lifetime: &super::TelemetryLifetime,
@@ -543,7 +543,7 @@ impl ComponentObservations {
         use super::QueryObservationEvent;
         lifetime.with_active(|| {
             if let QueryObservationEvent::Input { phase } = event {
-                super::native_query::query_input(self, phase)?;
+                super::query_transaction::query_input(self, phase)?;
             }
             let Some(query) = self.query.get() else {
                 return Ok(());
@@ -813,7 +813,7 @@ impl ComponentObservations {
         Ok(observation)
     }
 
-    pub(super) fn begin_native_query(
+    pub(super) fn begin_graph_query(
         self: &Arc<Self>,
         request: &super::QueryObservationRequest,
         parent: &ExecutionContext,

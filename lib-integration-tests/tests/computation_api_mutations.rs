@@ -62,7 +62,7 @@ struct ResultReceiver(mpsc::Receiver<InputEnvelope>);
 impl ResultReceiver {
     async fn recv(&mut self) -> Option<QueryResult> {
         let input = self.0.recv().await?;
-        Some(QueryChangeCodec::to_legacy_result(&input.envelope).expect("query result envelope"))
+        Some(QueryChangeCodec::to_query_result(&input.envelope).expect("query result envelope"))
     }
 }
 

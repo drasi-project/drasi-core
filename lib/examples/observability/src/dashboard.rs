@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
 };
 use drasi_lib::observability::{
-    ComponentLogKey, ComponentLogRuntime, ComponentLogType, NativeSpanCollector,
+    ComponentLogKey, ComponentLogRuntime, ComponentLogType, PluginSpanCollector,
 };
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde_json::{json, Value};
@@ -21,7 +21,7 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 pub struct DashboardState {
     pub metrics: PrometheusHandle,
     pub logging: ComponentLogRuntime,
-    pub spans: NativeSpanCollector,
+    pub spans: PluginSpanCollector,
     pub lab: Arc<super::scenarios::Lab>,
     pub jaeger: String,
     pub postgres_command: Option<String>,

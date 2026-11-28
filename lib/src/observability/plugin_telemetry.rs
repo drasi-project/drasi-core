@@ -69,7 +69,7 @@ pub(super) fn bind(
             metrics,
             diagnostics,
             logging,
-            spans: graph.native_spans(),
+            spans: graph.plugin_spans(),
         }));
         bindings.insert(kind.into(), binding.clone());
         Ok(binding)
@@ -84,7 +84,7 @@ struct RuntimePluginTelemetry {
     metrics: Arc<LocalMetricBinding>,
     diagnostics: TelemetryDiagnostics,
     logging: Option<ComponentLogRuntime>,
-    spans: Option<NativeSpanCollector>,
+    spans: Option<PluginSpanCollector>,
 }
 
 impl RuntimePluginTelemetry {
@@ -178,12 +178,15 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
         if !self.supports_query_observations() {
             return Ok(None);
         }
-        super::native_query::RuntimeQueryObservation::begin(owner, self.lifetime.clone(), request)
+        super::query_transaction::RuntimeQueryObservation::begin(
+            owner,
+            self.lifetime.clone(),
+            request,
+        )
     }
     fn query_observation_event(&self, event: QueryObservationEvent) -> Result<()> {
         event.validate()?;
-        self.query_owner()?
-            .native_query_event(event, &self.lifetime)
+        self.query_owner()?.graph_query_event(event, &self.lifetime)
     }
     fn is_active(&self) -> Result<bool> {
         self.lifetime.is_active()
@@ -257,7 +260,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
                 context: record.context.clone(),
             });
             logging
-                .try_native_log(&record.target, message)
+                .try_plugin_log(&record.target, message)
                 .map_err(|error| TelemetryError::Invalid(error.to_string()))
         }) {
             Ok(outcome) => outcome,

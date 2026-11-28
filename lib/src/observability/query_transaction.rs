@@ -128,7 +128,7 @@ impl QueryTransactionScope {
             .owner
             .observes_query_operations(self.0.detail)
             .then(|| {
-                Arc::new(NativeQueryObserver {
+                Arc::new(QueryTransactionObserver {
                     scope: self.clone(),
                 }) as Arc<dyn drasi_core::computation::QueryObserver>
             })
@@ -177,7 +177,7 @@ impl QueryTransactionScope {
     }
 }
 
-struct NativeQueryObserver {
+struct QueryTransactionObserver {
     scope: QueryTransactionScope,
 }
 
@@ -208,7 +208,7 @@ impl drasi_core::computation::QueryObservation for UnarmedObservation {
     fn finish(&mut self, _: bool, _: Option<usize>) {}
 }
 
-impl drasi_core::computation::QueryObserver for NativeQueryObserver {
+impl drasi_core::computation::QueryObserver for QueryTransactionObserver {
     fn start(
         &self,
         operation: drasi_core::computation::QueryOperation,
@@ -300,7 +300,7 @@ impl RuntimeQueryObservation {
                 .filter(|transaction| Arc::ptr_eq(&transaction.0.owner, &owner))
         };
         let observation = owner
-            .begin_native_query(request, &parent)?
+            .begin_graph_query(request, &parent)?
             .map(|observation| observation.with_lifetime(lifetime.clone()));
         let root_kind = matches!(
             request.kind,

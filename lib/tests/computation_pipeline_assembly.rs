@@ -91,7 +91,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
                 .create_components(move |ids| {
                     let query_id = ids.allocate()?;
                     pipeline
-                        .native_source(output)?
+                        .graph_source(output)?
                         .query(config.with_assigned_id(query_id))
                         .build_owned(ids)
                 })

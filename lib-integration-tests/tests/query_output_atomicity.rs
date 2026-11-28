@@ -144,7 +144,7 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
             Some(scope) => assert_eq!(scope, projection.projector()),
             None => output_scope = Some(projection.projector().clone()),
         }
-        let result = QueryChangeCodec::to_legacy_result(&envelope)
+        let result = QueryChangeCodec::to_query_result(&envelope)
             .context("project the durable query envelope")?;
         let metadata = QueryChangeCodec::result_metadata(&envelope)
             .context("read durable query input origin")?;

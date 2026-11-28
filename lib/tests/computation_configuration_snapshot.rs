@@ -190,7 +190,7 @@ async fn instance_snapshot_covers_ordinary_and_native_components_without_pausing
     assert_eq!(snapshot.version, 2);
     assert_eq!(snapshot.instance.instance_id, "configuration-owner");
     assert_eq!(snapshot.instance.queries[0].config.query, "RETURN 1");
-    let root = snapshot.native_components.as_ref().expect("native root");
+    let root = snapshot.graph_components.as_ref().expect("native root");
     assert_eq!(
         root.topology.components.len(),
         2,
@@ -233,7 +233,7 @@ async fn instance_snapshot_covers_ordinary_and_native_components_without_pausing
     let encoded = serde_json::to_string(&snapshot).expect("encode privileged configuration");
     let decoded: InstanceConfigurationSnapshot = serde_json::from_str(&encoded).expect("decode");
     assert_eq!(
-        values(decoded.native_components.as_ref().unwrap(), handle.id()),
+        values(decoded.graph_components.as_ref().unwrap(), handle.id()),
         values(root, handle.id())
     );
     core.shutdown().await.expect("shutdown");
@@ -420,7 +420,7 @@ async fn factory_definition_survives_creation_failure_and_exports_without_an_ins
     );
     let definition = factory.specification_for(assigned.clone(), "retain-me");
     let snapshot = core.snapshot_computation_configuration().await.unwrap();
-    let captured = snapshot.native_components.as_ref().unwrap();
+    let captured = snapshot.graph_components.as_ref().unwrap();
     assert!(matches!(
         &captured.configurations[&assigned],
         CapturedComponentConfiguration::Declared { values } if values == &definition.configuration

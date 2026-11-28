@@ -339,7 +339,7 @@ async fn hosted_file_snapshot() -> Result<()> {
                 .build()?,
         )
         .await?;
-        let mut pipeline = core.computation_pipeline()?.native_source(output.clone())?;
+        let mut pipeline = core.computation_pipeline()?.graph_source(output.clone())?;
         for query in ["query", "observer"] {
             let query_name =
                 drasi_core_types::ComponentName::try_new(query).expect("fixture component name");

@@ -563,7 +563,7 @@ async fn native_http_bootstrap_oauth_pagination_retry_and_live_update_share_one_
             )?;
             let pipeline = core
                 .computation_pipeline()?
-                .native_source(output)?
+                .graph_source(output)?
                 .query_bootstrap(&query_id, snapshot)?
                 .query(
                     drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))

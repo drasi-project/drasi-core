@@ -59,7 +59,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
     let pipeline = core
         .computation_pipeline()
         .expect("pipeline builder")
-        .native_source(output)
+        .graph_source(output)
         .expect("source binding")
         .query({
             let config = Query::cypher(

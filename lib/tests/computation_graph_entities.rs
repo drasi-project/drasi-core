@@ -830,7 +830,7 @@ fn subscription_pipes_preserve_endpoint_observations_without_native_binding_clai
                 .expect("fixture UUID"),
         ),
     );
-    assert_eq!(native.representation(), PipeRepresentation::NativeProvider);
+    assert_eq!(native.representation(), PipeRepresentation::GraphProvider);
     assert!(native.capabilities.is_some());
     let keys: BTreeSet<_> = topology.nodes.keys().cloned().collect();
     Arc::make_mut(&mut inspection.observed)
@@ -1021,7 +1021,7 @@ async fn ordinary_source_query_reaction_subscriptions_are_first_class_pipe_nodes
         }
         assert_eq!(
             elements[&native_id.key()].get_property("representation"),
-            &ElementValue::String(Arc::from("nativeProvider"))
+            &ElementValue::String(Arc::from("graphProvider"))
         );
         assert!(elements[&native_id.key()]
             .get_properties()

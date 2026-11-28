@@ -397,7 +397,7 @@ impl crate::DrasiLib {
             .accept(
                 expected_revision,
                 request_id.into(),
-                AuthoringOperation::Native(Box::new(construct)),
+                AuthoringOperation::Topology(Box::new(construct)),
             )
             .await
             .map_err(Into::into)

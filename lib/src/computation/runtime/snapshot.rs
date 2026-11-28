@@ -54,7 +54,7 @@ impl Runtime {
             if kind == "query" {
                 metadata.insert(
                     "query".into(),
-                    self.native_query_configuration_at(&publication, id)?.query,
+                    self.graph_query_configuration_at(&publication, id)?.query,
                 );
             }
             if let Some(failure) = &state.failure {

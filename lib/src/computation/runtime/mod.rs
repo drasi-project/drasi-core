@@ -14,11 +14,11 @@
 
 mod configuration;
 mod events;
+pub(crate) mod graph_query;
 #[cfg(test)]
 mod group_lifecycle_tests;
 mod inspection;
 pub(crate) mod managed;
-pub(crate) mod native_query;
 mod query_assembly;
 mod snapshot;
 #[cfg(test)]
@@ -31,7 +31,7 @@ use crate::{
     queries::Query as QueryTrait,
     ComponentStatus, DrasiLib,
 };
-pub(crate) use native_query::NativeQuery;
+pub(crate) use graph_query::GraphQuery;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::{Arc, OnceLock, Weak},
@@ -41,7 +41,7 @@ use tokio::sync::{watch, Mutex};
 /// Components declared on the builder, accepted when the instance initializes.
 pub(crate) struct InitialDeclarations {
     pub(crate) native: Vec<Arc<super::instance::PendingComponents>>,
-    pub(crate) native_factories: Vec<super::components::ComponentBatchDeclaration>,
+    pub(crate) graph_factories: Vec<super::components::ComponentBatchDeclaration>,
 }
 
 pub(crate) async fn build(
@@ -57,7 +57,7 @@ pub(crate) async fn build(
 ) -> crate::Result<DrasiLib> {
     let InitialDeclarations {
         native,
-        native_factories,
+        graph_factories,
     } = declarations;
     let mut core = DrasiLib::new_with_observability(
         config.clone(),
@@ -81,7 +81,7 @@ pub(crate) async fn build(
         for batch in &native {
             batch.attach_control(core.instance_graph.get().await?.control());
         }
-        if !config.queries.is_empty() || !native.is_empty() || !native_factories.is_empty() {
+        if !config.queries.is_empty() || !native.is_empty() || !graph_factories.is_empty() {
             let owner = core
                 .management
                 .get()
@@ -90,7 +90,7 @@ pub(crate) async fn build(
                 .accept_auto(crate::management::AuthoringOperation::Initial {
                     queries: config.queries.clone(),
                     native,
-                    native_factories,
+                    graph_factories,
                 })
                 .await?;
             if let Some(creation) = receipt.creation {
@@ -475,7 +475,7 @@ impl Runtime {
             .send_modify(|value| *value = value.wrapping_add(1));
     }
 
-    pub(super) fn native_result_catalog(
+    pub(super) fn graph_result_catalog(
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
         api: &QueryApi,
@@ -604,7 +604,7 @@ impl Runtime {
                 let handle = control.component_handle_by_id(&query)?;
                 return self.start_query_handle(&handle).await;
             }
-            return native_query::start_query(&control, &id.clone(), None).await;
+            return graph_query::start_query(&control, &id.clone(), None).await;
         }
         anyhow::ensure!(
             !matches!(
@@ -649,7 +649,7 @@ impl Runtime {
         let publication = control.registry_snapshot();
         let observed = self.component_observation_at(&publication, id, kind)?;
         if kind == "query" {
-            return native_query::stop_query(&control, &id.clone(), None).await;
+            return graph_query::stop_query(&control, &id.clone(), None).await;
         }
         ensure_stoppable(kind, id, observed)?;
         let handle = control.component_handle_by_id(&id.clone())?;
@@ -685,7 +685,7 @@ impl Runtime {
                 let observed = &publication.observed.components[id];
                 if publication.desired.lifecycle_policies[id].auto_start && !is_active(observed) {
                     if let Err(error) =
-                        native_query::start_query(&self.control()?, id, Some(observed.generation))
+                        graph_query::start_query(&self.control()?, id, Some(observed.generation))
                             .await
                     {
                         let observed = self.control()?.observed();
@@ -728,7 +728,7 @@ impl Runtime {
     ) -> anyhow::Result<Vec<ComponentId>> {
         let mut declared = BTreeSet::new();
         for id in self.query_declarations_at(publication)?.keys() {
-            declared.extend(native_query::query_members(publication, id).into_keys());
+            declared.extend(graph_query::query_members(publication, id).into_keys());
         }
         Ok(publication
             .desired
@@ -739,7 +739,7 @@ impl Runtime {
             .cloned()
             .collect())
     }
-    pub(crate) async fn start_native_components(&self, managed: bool) -> anyhow::Result<()> {
+    pub(crate) async fn start_graph_components(&self, managed: bool) -> anyhow::Result<()> {
         let control = self.control()?;
         let publication = control.registry_snapshot();
         let desired = &publication.desired;
@@ -870,8 +870,8 @@ impl Runtime {
         // configuration as it is when it reaches them.
         let current = control.registry_snapshot();
         for id in self.query_declarations_at(&current)?.keys() {
-            if native_query::query_needs_stop(&current, id) {
-                if let Err(error) = native_query::stop_query(&control, id, None).await {
+            if graph_query::query_needs_stop(&current, id) {
+                if let Err(error) = graph_query::stop_query(&control, id, None).await {
                     failures.push(error);
                 }
             }
@@ -900,8 +900,8 @@ impl Runtime {
         if kind == "query" {
             components.extend(self.query_declarations_at(&publication)?.into_keys());
             for id in &components {
-                if native_query::query_needs_stop(&publication, id) {
-                    if let Err(error) = native_query::stop_query(&control, id, None).await {
+                if graph_query::query_needs_stop(&publication, id) {
+                    if let Err(error) = graph_query::stop_query(&control, id, None).await {
                         failures.push(error);
                     }
                 }
@@ -950,16 +950,16 @@ impl Runtime {
     pub(crate) async fn query(
         self: &Arc<Self>,
         id: &ComponentId,
-    ) -> anyhow::Result<Arc<NativeQuery>> {
+    ) -> anyhow::Result<Arc<GraphQuery>> {
         let control = self.control()?;
         let publication = control.registry_snapshot();
-        let config = self.native_query_configuration_at(&publication, id)?;
+        let config = self.graph_query_configuration_at(&publication, id)?;
         let handle = control.component_handle_by_id(&id.clone())?;
         anyhow::ensure!(
             publication.observed.components[handle.id()].generation == handle.generation(),
             GraphError::StaleGeneration
         );
-        Ok(Arc::new(NativeQuery {
+        Ok(Arc::new(GraphQuery {
             config,
             handle,
             control,

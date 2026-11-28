@@ -78,7 +78,7 @@ pub(crate) fn named_component_id(name: &str) -> crate::computation::v1::Componen
     ComponentId::derive_owned(&namespace, name).expect("fixture component identity")
 }
 
-pub(crate) fn native_query_value(
+pub(crate) fn query_result_value(
     value: &drasi_core::evaluation::variable_value::VariableValue,
 ) -> serde_json::Value {
     use crate::computation::v1::*;
@@ -103,7 +103,7 @@ pub(crate) fn native_query_value(
     )
     .unwrap()
     .unwrap();
-    let result = QueryChangeCodec::to_legacy_result(&envelope).unwrap();
+    let result = QueryChangeCodec::to_query_result(&envelope).unwrap();
     let crate::channels::ResultDiff::Add { data, .. } = &result.results[0] else {
         panic!("expected a projected query row");
     };

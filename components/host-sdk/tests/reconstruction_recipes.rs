@@ -911,7 +911,7 @@ async fn ordinary_factory_facades_retain_failures_retry_and_restore_the_same_con
     let exported = core
         .snapshot_computation_configuration()
         .await?
-        .native_components
+        .graph_components
         .context("native recipes")?
         .reconstructible_topology()?;
     assert_eq!(
@@ -1061,7 +1061,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         assert_eq!(progress.identity().construction_scope(), "recipe-instance");
         let snapshot = core.snapshot_computation_configuration().await?;
         let exported = snapshot
-            .native_components
+            .graph_components
             .context("native recipes")?
             .reconstructible_topology()?;
         let saved = core.desired_configuration()?.desired;

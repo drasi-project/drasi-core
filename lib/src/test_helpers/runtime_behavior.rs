@@ -88,8 +88,8 @@ async fn pipeline(
         .unwrap();
 
     {
-        use crate::computation::{runtime::NativeQuery, v1::*};
-        let native = query.as_any().downcast_ref::<NativeQuery>().unwrap();
+        use crate::computation::{runtime::GraphQuery, v1::*};
+        let native = query.as_any().downcast_ref::<GraphQuery>().unwrap();
         let snapshot = native.inspector().snapshot();
         let id = assigned_id(&core, "query");
         let specification = &snapshot.desired.specifications[&id];
@@ -140,7 +140,7 @@ async fn receive(
 }
 
 #[tokio::test]
-async fn native_runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
+async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
     use std::collections::BTreeMap;
 
     fn normalized(
@@ -372,7 +372,7 @@ async fn bounded_fanout_preserves_complete_results_multi_thread() {
 }
 
 #[tokio::test]
-async fn native_slow_subscriber_does_not_block_other_deliveries() {
+async fn slow_subscriber_does_not_block_other_deliveries() {
     let (core, query, source) = pipeline("MATCH (n:Person) RETURN n.name AS name", 1).await;
     let mut slow = query
         .subscribe(
@@ -467,7 +467,7 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
 }
 
 #[tokio::test]
-async fn partially_started_native_instance_can_stop_its_successful_components() {
+async fn partially_started_instance_can_stop_its_successful_components() {
     use crate::computation::v1::{
         ComponentBatch, ComponentDescriptor, ComputationComponent, EnvelopeSource,
         GraphChangeCodec, LifecyclePolicy, OutputEnvelope, PipeRequirements, PortDescriptor,

@@ -610,7 +610,7 @@ mod tests {
             );
             let snapshot = core.snapshot_computation_configuration().await?;
             let captured = snapshot
-                .native_components
+                .graph_components
                 .context("the instance has no native components")?;
             ensure!(
                 matches!(

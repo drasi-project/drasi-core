@@ -571,7 +571,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ranked_inputs_require_source_metadata_but_allow_untimed_native_events() {
+    async fn ranked_inputs_require_source_metadata_but_allow_untimed_events() {
         let queue = RankedInputQueue::new(1).expect("queue");
         let mut config = config(&ResourceId::try_new("queue").expect("id"), 0, "source", 1);
         // Type validation may defer unresolved resources; creation still rejects them.

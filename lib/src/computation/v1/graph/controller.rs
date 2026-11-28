@@ -8334,7 +8334,7 @@ fn handle_command<'a>(
                 Some(Command::PrepareQueryUpdate { component, reply }) => {
                     let result = (|| {
                         let index = *graph.ids.get(&component).ok_or(GraphError::StaleGeneration)?;
-                        let selected = crate::computation::runtime::native_query::query_members(
+                        let selected = crate::computation::runtime::graph_query::query_members(
                             &graph.registry.borrow(), &component)
                             .keys().map(|id| graph.ids[id]).collect::<BTreeSet<_>>();
                         let lease = match graph.components[index].take() {

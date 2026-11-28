@@ -17,7 +17,7 @@ use std::{
 use tokio::sync::{Notify, RwLock};
 
 #[derive(Debug, Clone, thiserror::Error)]
-pub enum NativeTelemetryError {
+pub enum PluginTelemetryError {
     #[error(transparent)]
     Configuration(#[from] TelemetryError),
     #[error("native telemetry worker could not start: {0}")]
@@ -34,7 +34,7 @@ pub enum NativeTelemetryError {
     Cleanup(Arc<WorkerCleanupError>),
 }
 
-type Result<T> = std::result::Result<T, NativeTelemetryError>;
+type Result<T> = std::result::Result<T, PluginTelemetryError>;
 
 struct Queue {
     open: bool,
@@ -93,7 +93,7 @@ impl State {
             let mut queue = self
                 .queue
                 .lock()
-                .map_err(|_| NativeTelemetryError::Poisoned)?;
+                .map_err(|_| PluginTelemetryError::Poisoned)?;
             std::mem::take(&mut queue.pending)
         };
         self.diagnostics.record_many(reason, pending.len() as u64);
@@ -123,19 +123,19 @@ impl Drop for Owner {
 /// Application-owned collection shared across native bindings. Shutdown does
 /// not shut down the supplied processor/exporter or stop component producers.
 #[derive(Clone)]
-pub struct NativeSpanCollector(Arc<Owner>);
+pub struct PluginSpanCollector(Arc<Owner>);
 
-impl std::fmt::Debug for NativeSpanCollector {
+impl std::fmt::Debug for PluginSpanCollector {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("NativeSpanCollector")
+            .debug_struct("PluginSpanCollector")
             .field("limits", &self.0.state.limits)
             .field("losses", &self.losses())
             .finish_non_exhaustive()
     }
 }
 
-impl NativeSpanCollector {
+impl PluginSpanCollector {
     pub fn new(
         processor: Arc<dyn CompletedSpanProcessor>,
         limits: TelemetryLimits,
@@ -158,7 +158,7 @@ impl NativeSpanCollector {
         let thread = std::thread::Builder::new()
             .name("drasi-native-telemetry".into())
             .spawn(move || run(worker_state, worker_processor))
-            .map_err(|error| NativeTelemetryError::Startup(Arc::new(error)))?;
+            .map_err(|error| PluginTelemetryError::Startup(Arc::new(error)))?;
         Ok(Self(Arc::new(Owner {
             state,
             processor,
@@ -181,7 +181,7 @@ impl NativeSpanCollector {
             .state
             .queue
             .lock()
-            .map_err(|_| NativeTelemetryError::Poisoned)?;
+            .map_err(|_| PluginTelemetryError::Poisoned)?;
         Ok((queue.records, queue.bytes))
     }
 
@@ -274,7 +274,7 @@ impl NativeSpanCollector {
             }
         })
         .await
-        .map_err(|_| NativeTelemetryError::TimedOut(timeout))?
+        .map_err(|_| PluginTelemetryError::TimedOut(timeout))?
     }
 
     pub async fn shutdown(&self, timeout: Duration) -> Result<()> {
@@ -284,12 +284,12 @@ impl NativeSpanCollector {
         self.0.state.close();
         let _cleanup = tokio::time::timeout_at(deadline, self.0.cleanup.lock())
             .await
-            .map_err(|_| NativeTelemetryError::TimedOut(timeout))?;
+            .map_err(|_| PluginTelemetryError::TimedOut(timeout))?;
         if let Some(result) = self
             .0
             .terminal
             .lock()
-            .map_err(|_| NativeTelemetryError::Poisoned)?
+            .map_err(|_| PluginTelemetryError::Poisoned)?
             .clone()
         {
             return result;
@@ -300,14 +300,14 @@ impl NativeSpanCollector {
                 let thread = owner
                     .thread
                     .lock()
-                    .map_err(|_| NativeTelemetryError::Poisoned)?
+                    .map_err(|_| PluginTelemetryError::Poisoned)?
                     .take()
                     .ok_or_else(|| {
                         TelemetryError::Invalid("native telemetry join owner is missing".into())
                     })?;
                 thread
                     .join()
-                    .map_err(|_| NativeTelemetryError::WorkerPanic)?
+                    .map_err(|_| PluginTelemetryError::WorkerPanic)?
             })
             .await
             .map_err(|error| {
@@ -320,21 +320,21 @@ impl NativeSpanCollector {
         let result = join_owned_worker_gracefully(&mut *self.0.join.write().await, remaining).await;
         let result = match result {
             Ok(WorkerCompletion::Completed(result)) => result,
-            Ok(WorkerCompletion::Cancelled) => return Err(NativeTelemetryError::Cancelled),
+            Ok(WorkerCompletion::Cancelled) => return Err(PluginTelemetryError::Cancelled),
             Ok(WorkerCompletion::Absent) => {
                 Err(TelemetryError::Invalid("native telemetry join owner is missing".into()).into())
             }
             Err(WorkerCleanupError::TimedOut { .. }) => {
                 self.0.state.discard(TelemetryLoss::ShutdownTimeout)?;
-                return Err(NativeTelemetryError::TimedOut(timeout));
+                return Err(PluginTelemetryError::TimedOut(timeout));
             }
-            Err(error) => Err(NativeTelemetryError::Cleanup(Arc::new(error))),
+            Err(error) => Err(PluginTelemetryError::Cleanup(Arc::new(error))),
         };
         *self
             .0
             .terminal
             .lock()
-            .map_err(|_| NativeTelemetryError::Poisoned)? = Some(result.clone());
+            .map_err(|_| PluginTelemetryError::Poisoned)? = Some(result.clone());
         result
     }
 }
@@ -363,7 +363,7 @@ fn run(state: Arc<State>, processor: Arc<dyn CompletedSpanProcessor>) -> Result<
             let mut queue = state
                 .queue
                 .lock()
-                .map_err(|_| NativeTelemetryError::Poisoned)?;
+                .map_err(|_| PluginTelemetryError::Poisoned)?;
             loop {
                 if let Some(pending) = queue.pending.pop_front() {
                     break Some(pending);
@@ -374,7 +374,7 @@ fn run(state: Arc<State>, processor: Arc<dyn CompletedSpanProcessor>) -> Result<
                 queue = state
                     .changed
                     .wait(queue)
-                    .map_err(|_| NativeTelemetryError::Poisoned)?;
+                    .map_err(|_| PluginTelemetryError::Poisoned)?;
             }
         };
         let Some(pending) = pending else { break };
@@ -459,7 +459,7 @@ mod tests {
     fn setup(
         limits: TelemetryLimits,
     ) -> (
-        NativeSpanCollector,
+        PluginSpanCollector,
         Arc<Processor>,
         Release,
         std::sync::mpsc::Receiver<()>,
@@ -472,7 +472,7 @@ mod tests {
             started: Mutex::new(Some(started)),
             spans: Mutex::new(vec![]),
         });
-        let collector = NativeSpanCollector::new(processor.clone(), limits).unwrap();
+        let collector = PluginSpanCollector::new(processor.clone(), limits).unwrap();
         let config = PluginTelemetryConfig {
             scope: TelemetryScope::graph("instance", "graph")
                 .unwrap()
@@ -590,7 +590,7 @@ mod tests {
         );
         assert!(matches!(
             collector.shutdown(Duration::from_millis(10)).await,
-            Err(NativeTelemetryError::TimedOut(_))
+            Err(PluginTelemetryError::TimedOut(_))
         ));
         assert_eq!(collector.losses().shutdown_timeout, (expected - 1) as u64);
         assert_eq!(collector.retained().unwrap(), (1, bytes.len()));

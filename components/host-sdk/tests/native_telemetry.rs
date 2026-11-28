@@ -25,7 +25,7 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
         .with_sampler(processor.sampler())
         .with_span_processor(processor.clone())
         .build();
-    let collector = NativeSpanCollector::new(Arc::new(processor), Default::default())?;
+    let collector = PluginSpanCollector::new(Arc::new(processor), Default::default())?;
     let logging = ComponentLogRuntime::new(LogPolicy::new("info")?)?;
     let metrics = RecordingMetrics::default();
     let graph = graph(
@@ -179,7 +179,7 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
         roots: 0.into(),
     });
     let _release = ReleaseProcessor(processor.clone());
-    let collector = NativeSpanCollector::new(
+    let collector = PluginSpanCollector::new(
         processor.clone(),
         TelemetryLimits {
             records: 4,
@@ -242,7 +242,7 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
     drop(component);
     assert!(matches!(
         collector.shutdown(Duration::from_millis(10)).await,
-        Err(NativeTelemetryError::TimedOut(_))
+        Err(PluginTelemetryError::TimedOut(_))
     ));
     assert_eq!(collector.losses().shutdown_timeout, 3);
     processor.release();

@@ -160,7 +160,7 @@ impl DrasiLib {
             .query_declarations_at(&publication)?
             .contains_key(id)
         {
-            let owned = crate::computation::runtime::native_query::query_members(&publication, id);
+            let owned = crate::computation::runtime::graph_query::query_members(&publication, id);
             dependents.retain(|dependent| !owned.contains_key(dependent));
         }
         if !dependents.is_empty() {

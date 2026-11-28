@@ -1096,7 +1096,7 @@ mod traces {
             .with_sampler(processor.sampler())
             .with_span_processor(processor.clone())
             .build();
-        let collector = NativeSpanCollector::new(Arc::new(processor), Default::default())?;
+        let collector = PluginSpanCollector::new(Arc::new(processor), Default::default())?;
         let metrics = RecordingMetrics::default();
         let subscriber = tracing_subscriber::registry().with(
             tracing_opentelemetry::layer().with_tracer(provider.tracer("native-query-tests")),
@@ -1111,7 +1111,7 @@ mod traces {
                             Default::default(),
                         )?)
                         .with_context_adapter(Arc::new(OpenTelemetryContextAdapter))
-                        .with_native_span_collector(collector.clone()),
+                        .with_plugin_span_collector(collector.clone()),
                 )
                 .build()?;
             let execution = binding(&graph, instance)?

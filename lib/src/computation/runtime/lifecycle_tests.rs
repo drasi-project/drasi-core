@@ -921,7 +921,7 @@ async fn query_component_ownership() {
         .await
         .unwrap();
     let before = right_graph.snapshot();
-    let right_members = crate::computation::runtime::native_query::query_members(
+    let right_members = crate::computation::runtime::graph_query::query_members(
         &root.registry_snapshot(),
         right.id(),
     );

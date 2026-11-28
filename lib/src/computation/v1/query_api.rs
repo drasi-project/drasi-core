@@ -25,14 +25,14 @@ pub(super) enum QueryApiOutput {
     // Only the unit-test query evaluator uses this.
     #[cfg_attr(not(test), allow(dead_code))]
     Local(LocalQueryOutput),
-    Native {
+    Graph {
         reader: Arc<dyn QueryViewProvider>,
         progress: Option<Arc<super::QuerySourceProgress>>,
     },
 }
 
 #[derive(Clone)]
-pub(super) struct NativeQueryProgress {
+pub(super) struct GraphQueryProgress {
     input: Option<Arc<super::SourceProgressSnapshot>>,
     cursor: OutputCursor,
     generation: u64,
@@ -44,15 +44,15 @@ pub struct QueryApi {
     pub(crate) config: QueryConfig,
     pub(crate) catalog: Option<QueryResultsCatalog>,
     pub(crate) metrics: Arc<QueryOutputMetrics>,
-    pub(super) native_progress: Arc<std::sync::Mutex<Option<NativeQueryProgress>>>,
+    pub(super) graph_progress: Arc<std::sync::Mutex<Option<GraphQueryProgress>>>,
     pub(super) output: Arc<QueryApiOutput>,
     pub(super) _registration: Option<super::query_catalog::QueryRegistration>,
 }
 
 impl QueryApi {
-    pub(crate) fn native_activation_recorded(&self) -> anyhow::Result<bool> {
+    pub(crate) fn graph_activation_recorded(&self) -> anyhow::Result<bool> {
         Ok(self
-            .native_progress
+            .graph_progress
             .lock()
             .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?
             .is_some())
@@ -61,7 +61,7 @@ impl QueryApi {
     pub fn recovery_reader(&self) -> Option<Arc<dyn drasi_contracts::QueryRecoveryReader>> {
         match self.output.as_ref() {
             QueryApiOutput::Local(output) => Some(Arc::new(output.results.clone())),
-            QueryApiOutput::Native { reader, .. } => reader.clone().recovery_reader(),
+            QueryApiOutput::Graph { reader, .. } => reader.clone().recovery_reader(),
         }
     }
 
@@ -75,16 +75,13 @@ impl QueryApi {
 
     pub(crate) fn output_metrics(&self) -> Option<Arc<QueryOutputMetrics>> {
         match self.output.as_ref() {
-            QueryApiOutput::Native { reader, .. } if !reader.supports_observations() => None,
+            QueryApiOutput::Graph { reader, .. } if !reader.supports_observations() => None,
             _ => Some(self.metrics.clone()),
         }
     }
 
-    fn record_native_observation(
-        &self,
-        observation: &QueryOutputObservation,
-    ) -> anyhow::Result<()> {
-        let QueryApiOutput::Native { reader, .. } = self.output.as_ref() else {
+    fn record_graph_observation(&self, observation: &QueryOutputObservation) -> anyhow::Result<()> {
+        let QueryApiOutput::Graph { reader, .. } = self.output.as_ref() else {
             anyhow::bail!("native observation requires a native query");
         };
         observation.validate(&self.config.id, &reader.description())?;
@@ -101,7 +98,7 @@ impl QueryApi {
     /// Capture the actual initial frontier before the host admits query input.
     /// This retains progress metadata only, never another result projection.
     pub async fn initialize_progress(&self) -> anyhow::Result<()> {
-        let QueryApiOutput::Native {
+        let QueryApiOutput::Graph {
             reader, progress, ..
         } = self.output.as_ref()
         else {
@@ -109,16 +106,16 @@ impl QueryApi {
         };
         let (head, generation) = if reader.supports_observations() {
             let observation = reader.query_observation().await?;
-            self.record_native_observation(&observation)?;
+            self.record_graph_observation(&observation)?;
             (observation.cursor, observation.generation)
         } else {
             reader.query_head().await?
         };
         *self
-            .native_progress
+            .graph_progress
             .lock()
             .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))? =
-            Some(NativeQueryProgress {
+            Some(GraphQueryProgress {
                 input: progress.as_ref().map(|progress| progress.snapshot()),
                 cursor: head,
                 generation,
@@ -132,7 +129,7 @@ impl QueryApi {
         outputs: &[super::OutputEnvelope],
         observation: Option<&QueryOutputObservation>,
     ) -> anyhow::Result<()> {
-        let QueryApiOutput::Native {
+        let QueryApiOutput::Graph {
             progress, reader, ..
         } = self.output.as_ref()
         else {
@@ -140,7 +137,7 @@ impl QueryApi {
         };
         let description = reader.description();
         let mut stored = self
-            .native_progress
+            .graph_progress
             .lock()
             .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?;
         let mut next = stored
@@ -208,7 +205,7 @@ impl QueryApi {
             "native query output observation does not match its negotiated emission"
         );
         if let Some(observation) = observation {
-            self.record_native_observation(observation)?;
+            self.record_graph_observation(observation)?;
         }
         let advances = if next.generation == previous.generation {
             next.cursor.sequence() - previous.cursor.sequence()
@@ -227,7 +224,7 @@ impl QueryApi {
     }
 
     pub(crate) fn reads_require_activation(&self) -> bool {
-        matches!(self.output.as_ref(), QueryApiOutput::Native { .. })
+        matches!(self.output.as_ref(), QueryApiOutput::Graph { .. })
     }
 
     /// Attach read-only query APIs to an actual component-provided reader.
@@ -273,8 +270,8 @@ impl QueryApi {
             config,
             catalog: None,
             metrics: Arc::new(QueryOutputMetrics::new()),
-            native_progress: Default::default(),
-            output: Arc::new(QueryApiOutput::Native { reader, progress }),
+            graph_progress: Default::default(),
+            output: Arc::new(QueryApiOutput::Graph { reader, progress }),
             _registration: None,
         }))
     }
@@ -314,7 +311,7 @@ impl QueryApi {
         catalog: Option<QueryResultsCatalog>,
         default_dispatch_capacity: usize,
     ) -> anyhow::Result<Arc<Self>> {
-        let QueryApiOutput::Native { reader, .. } = self.output.as_ref() else {
+        let QueryApiOutput::Graph { reader, .. } = self.output.as_ref() else {
             anyhow::bail!("linked queries bind their catalogue on the executing transformer");
         };
         let description = reader.description();
@@ -362,7 +359,7 @@ impl QueryApi {
             config,
             catalog,
             metrics: self.metrics.clone(),
-            native_progress: self.native_progress.clone(),
+            graph_progress: self.graph_progress.clone(),
             output: self.output.clone(),
             _registration: registration,
         }))
@@ -372,7 +369,7 @@ impl QueryApi {
         &self,
         component: &super::ObservedComponent,
     ) -> anyhow::Result<Option<crate::metrics::QueryProgressMetricsSnapshot>> {
-        if let QueryApiOutput::Native {
+        if let QueryApiOutput::Graph {
             reader, progress, ..
         } = self.output.as_ref()
         {
@@ -385,7 +382,7 @@ impl QueryApi {
                 return Ok(None);
             }
             let cached = self
-                .native_progress
+                .graph_progress
                 .lock()
                 .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?
                 .clone();
@@ -459,7 +456,7 @@ impl QueryApi {
     ) -> Result<OutboxResponse, FetchError> {
         let output = match self.output.as_ref() {
             QueryApiOutput::Local(output) => output,
-            QueryApiOutput::Native { reader, .. } => {
+            QueryApiOutput::Graph { reader, .. } => {
                 let description = reader.description();
                 let read = async {
                     let (head, generation) = reader.query_head().await?;
@@ -529,9 +526,9 @@ impl QueryApi {
     pub(crate) async fn generation(&self) -> anyhow::Result<u64> {
         match self.output.as_ref() {
             QueryApiOutput::Local(output) => Ok(output.results.snapshot()?.generation),
-            QueryApiOutput::Native { reader, .. } => {
+            QueryApiOutput::Graph { reader, .. } => {
                 let observed = self
-                    .native_progress
+                    .graph_progress
                     .lock()
                     .map_err(|_| anyhow::anyhow!("native query metrics poisoned"))?
                     .as_ref()
@@ -567,7 +564,7 @@ impl QueryApiOutput {
     pub(super) fn same_owner(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Local(left), Self::Local(right)) => left.results.same_owner(&right.results),
-            (Self::Native { reader: left, .. }, Self::Native { reader: right, .. }) => {
+            (Self::Graph { reader: left, .. }, Self::Graph { reader: right, .. }) => {
                 Arc::ptr_eq(left, right)
             }
             _ => false,
@@ -577,7 +574,7 @@ impl QueryApiOutput {
     pub(super) fn configuration_hash(&self) -> u64 {
         match self {
             Self::Local(output) => output.config_hash,
-            Self::Native { reader, .. } => reader.description().configuration_hash,
+            Self::Graph { reader, .. } => reader.description().configuration_hash,
         }
     }
 
@@ -589,7 +586,7 @@ impl QueryApiOutput {
                 }
                 output.results.wait_ready().await?;
             }
-            Self::Native {
+            Self::Graph {
                 reader, progress, ..
             } => {
                 if let Some(progress) = progress {
@@ -615,7 +612,7 @@ impl QueryApiOutput {
                         .map_err(|_| anyhow::anyhow!("query output identity poisoned"))?,
                 ))
             }
-            Self::Native { reader, .. } => {
+            Self::Graph { reader, .. } => {
                 let (cursor, generation) = reader.query_head().await?;
                 Ok((
                     cursor.sequence(),
@@ -630,7 +627,7 @@ impl QueryApiOutput {
     pub(super) async fn view(&self) -> anyhow::Result<QueryOutputView> {
         match self {
             Self::Local(output) => Ok(output.reader.query_view()?),
-            Self::Native { reader, .. } => Ok(reader.query_view().await?.1),
+            Self::Graph { reader, .. } => Ok(reader.query_view().await?.1),
         }
     }
 
@@ -640,7 +637,7 @@ impl QueryApiOutput {
                 output.results.wait_ready().await?;
                 Ok(output.reader.query_view()?.snapshot)
             }
-            Self::Native { reader, .. } => {
+            Self::Graph { reader, .. } => {
                 let (snapshot, generation) = reader.query_snapshot().await?;
                 let description = reader.description();
                 Ok(QueryResultSnapshot {
@@ -662,7 +659,7 @@ impl QueryApiOutput {
                 let (head, _) = output.reader.query_head()?;
                 output.reader.query_replay(&head.at_sequence(after))?.0
             }
-            Self::Native { reader, .. } => {
+            Self::Graph { reader, .. } => {
                 let (head, _) = reader.query_head().await?;
                 reader.query_replay(&head.at_sequence(after)).await?.0
             }
@@ -673,7 +670,7 @@ impl QueryApiOutput {
     pub(super) fn is_persistent(&self) -> anyhow::Result<bool> {
         let output = match self {
             QueryApiOutput::Local(output) => output,
-            QueryApiOutput::Native { reader, .. } => return Ok(!reader.description().volatile),
+            QueryApiOutput::Graph { reader, .. } => return Ok(!reader.description().volatile),
         };
         output
             .output_persistence
@@ -704,7 +701,7 @@ pub(super) fn snapshot_response_parts(
             snapshot.as_of_sequence,
         ),
     )?;
-    let result = QueryChangeCodec::to_legacy_result(&envelope)?;
+    let result = QueryChangeCodec::to_query_result(&envelope)?;
     let mut rows = im::HashMap::new();
     for row in result.results {
         match row {
@@ -769,7 +766,7 @@ fn outbox_response_parts(
         .iter()
         .filter(|event| event.system().sequence() > after)
         .map(|event| {
-            QueryChangeCodec::to_legacy_result(event)
+            QueryChangeCodec::to_query_result(event)
                 .map(Arc::new)
                 .map_err(|error| {
                     log::error!("Cannot decode native query history: {error}");

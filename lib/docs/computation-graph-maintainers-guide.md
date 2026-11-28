@@ -691,7 +691,7 @@ treat scheduling controls or snapshot and progress recovery frames as ordinary
 notifications. Check
 [`network-common/src/wire.rs`](../../components/network-common/src/wire.rs)
 and [`graph_view.rs`](../../components/contracts/src/graph_view.rs)
-separately from the ordinary reaction's `QueryChangeCodec::to_legacy_result`
+separately from the ordinary reaction's `QueryChangeCodec::to_query_result`
 boundary.
 
 **There is no mandatory state store or materializer.** Each component owns
@@ -1878,7 +1878,7 @@ cross a replacement.
 Start with [`output_catalogue.rs`](../src/computation/v1/output_catalogue.rs),
 [`query_output.rs`](../../components/query-common/src/query_output.rs),
 [`query_catalog.rs`](../src/computation/v1/query_catalog.rs) and
-[`runtime/native_query.rs`](../src/computation/runtime/native_query.rs).
+[`runtime/graph_query.rs`](../src/computation/runtime/graph_query.rs).
 [Native read transport limits](#native-output-read-services) are separate from
 the in-process provider's limits.
 
@@ -3077,7 +3077,7 @@ the span and metric catalogue is in the
 | [`event_history.rs`](../src/observability/event_history.rs) | Bounded lifecycle-event history and live event streams |
 | [`telemetry.rs`](../src/observability/telemetry.rs) | `TelemetryOptions` and the per-graph `GraphTelemetry` policy |
 | [`operations.rs`](../src/observability/operations.rs), [`queues.rs`](../src/observability/queues.rs), [`worker.rs`](../src/observability/worker.rs), [`handled_branch.rs`](../src/observability/handled_branch.rs) | Spans and metrics at graph-owned operation boundaries, for physical queues and ordinary reaction workers, and handled-branch latency |
-| [`plugin_telemetry.rs`](../src/observability/plugin_telemetry.rs), [`native_spans.rs`](../src/observability/native_spans.rs) | Native plugin telemetry and `NativeSpanCollector` |
+| [`plugin_telemetry.rs`](../src/observability/plugin_telemetry.rs), [`plugin_spans.rs`](../src/observability/plugin_spans.rs) | Native plugin telemetry and `PluginSpanCollector` |
 
 ### Logs are independent of telemetry
 
@@ -3168,8 +3168,8 @@ extension keeps the Host's own observations, and the missing internal telemetry
 is reported; required native metrics fail before construction, and a malformed
 advertised extension is rejected.
 
-`NativeSpanCollector` collects native internal spans with bounded, nonblocking
-submission and an owned worker (`TelemetryOptions::with_native_span_collector`).
+`PluginSpanCollector` collects native internal spans with bounded, nonblocking
+submission and an owned worker (`TelemetryOptions::with_plugin_span_collector`).
 With `otel-context`, wrap the host's span processor in
 `OpenTelemetrySpanProcessor` and share it between the host's tracer provider and
 the collector, so native IDs, parentage and timestamps are kept rather than
@@ -3178,7 +3178,7 @@ recreated.
 ### Shut telemetry down in order
 
 1. Stop the producers: shut down every `DrasiLib` instance and any other input.
-2. Await `NativeSpanCollector::shutdown(timeout)`.
+2. Await `PluginSpanCollector::shutdown(timeout)`.
 3. Await `ComponentLogRuntime::shutdown(timeout)`.
 4. Shut down the tracer and meter providers.
 
@@ -3239,7 +3239,7 @@ ownership and metadata refreshes that do not change the desired revision.
 
 Query discovery uses the semantic role and the captured read capabilities, not a
 hard-coded factory name. Inspect
-[`runtime/native_query.rs`](../src/computation/runtime/native_query.rs) and
+[`runtime/graph_query.rs`](../src/computation/runtime/graph_query.rs) and
 [`query_api.rs`](../src/computation/v1/query_api.rs) when a native query is
 missing from the ordinary query APIs. Result reads do not create another
 evaluator; live ordinary subscriptions require the outlet and catalogue

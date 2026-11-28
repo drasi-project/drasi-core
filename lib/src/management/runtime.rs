@@ -28,7 +28,7 @@ mod update_planning;
 
 pub(crate) enum AuthoringOperation {
     Definitions(ConfigurationRequest),
-    Native(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<DesiredTopology> + Send>),
+    Topology(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<DesiredTopology> + Send>),
     Scoped(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<ComponentBatch> + Send>),
     Provided(ComponentBatch),
     QueryUpdate {
@@ -39,7 +39,7 @@ pub(crate) enum AuthoringOperation {
     Initial {
         queries: Vec<crate::config::QueryConfig>,
         native: Vec<Arc<crate::computation::instance::PendingComponents>>,
-        native_factories: Vec<crate::computation::components::ComponentBatchDeclaration>,
+        graph_factories: Vec<crate::computation::components::ComponentBatchDeclaration>,
     },
     Edit {
         generations: BTreeMap<ComponentId, ComponentGeneration>,
@@ -565,7 +565,7 @@ impl Management {
         self.apply_configuration(
             expected,
             request,
-            ConfigurationRequest::adding([NewComponentDefinition::Native(definition)]),
+            ConfigurationRequest::adding([NewComponentDefinition::Component(definition)]),
         )
         .await
     }
@@ -1705,7 +1705,7 @@ fn observed_definition(
     }
     for record in &desired.queries {
         ids.extend(
-            crate::computation::runtime::native_query::query_members(&publication, &record.id)
+            crate::computation::runtime::graph_query::query_members(&publication, &record.id)
                 .into_keys(),
         );
     }

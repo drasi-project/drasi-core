@@ -579,7 +579,7 @@ async fn evaluate(
 
 /// The `value` of each row a result envelope adds.
 fn added(envelope: &ChangeEnvelope) -> Vec<u64> {
-    QueryChangeCodec::to_legacy_result(envelope)
+    QueryChangeCodec::to_query_result(envelope)
         .expect("result")
         .results
         .into_iter()

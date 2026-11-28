@@ -90,7 +90,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
     };
     let pipeline = drasi
         .computation_pipeline()?
-        .native_source(output)?
+        .graph_source(output)?
         .query(query(
             drasi_core_types::ComponentName::try_new("primary").expect("fixture component name"),
             1,

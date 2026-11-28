@@ -24,7 +24,7 @@ For an architectural explanation rather than an API reference, use the
 | `ComputationInspector` | Consistent snapshots and the most recent 256 controller publications |
 | `ResourceHandle` | An actual supplied object and, where applicable, its cleanup owner |
 | `InstanceGraph` (internal) | Owns the DrasiLib instance's ComputationGraph task and cleanup |
-| `NativeQuery` (internal) | Generation-fenced API adapter for a query already owned by the instance graph; no evaluator or driver |
+| `GraphQuery` (internal) | Generation-fenced API adapter for a query already owned by the instance graph; no evaluator or driver |
 | `ComponentBatch` | Component declarations and supplied bindings added to the instance graph |
 | `ComputationInventory` | Coherent view of the instance graph, including queries, their helpers and shared provider relationships |
 | `QueryApi` | Optional read capability for a graph-owned query's configuration, output and metrics |
@@ -779,7 +779,7 @@ let json = serde_json::to_string_pretty(&snapshot)?;
 ```
 
 The versioned result contains `instance` (the ordinary configuration) and
-`native_components` (native declarations and resource recipes in the same
+`graph_components` (native declarations and resource recipes in the same
 ComputationGraph). Generated ordinary-query helpers are reconstructed from the
 ordinary query configuration, not duplicated in the native section.
 

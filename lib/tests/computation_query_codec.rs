@@ -220,7 +220,7 @@ fn query_envelopes_preserve_order_aggregation_flags_and_legacy_projection() {
     assert!(*default_before);
     assert!(!default_after);
     assert_eq!(grouping_keys, &["value"]);
-    let legacy = QueryChangeCodec::to_legacy_result(&envelope).expect("legacy projection");
+    let legacy = QueryChangeCodec::to_query_result(&envelope).expect("legacy projection");
     assert_eq!(
         legacy.query_id,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
@@ -284,7 +284,7 @@ fn row_identity_is_scoped_by_dataset_and_a_foreign_projection_cannot_relabel_a_s
         .expect("foreign projection");
     envelope.append_annotation(projection).expect("append");
     assert!(matches!(
-        QueryChangeCodec::to_legacy_result(&envelope),
+        QueryChangeCodec::to_query_result(&envelope),
         Err(QueryCodecError::InvalidRow)
     ));
 }
@@ -327,7 +327,7 @@ fn direct_network_row_projection_matches_the_existing_result_json_contract() {
         )
         .expect("encode")
         .expect("output");
-        let legacy = QueryChangeCodec::to_legacy_result(&envelope).expect("legacy projection");
+        let legacy = QueryChangeCodec::to_query_result(&envelope).expect("legacy projection");
         let [ResultDiff::Add { data, .. }] = legacy.results.as_slice() else {
             panic!("expected one added row");
         };

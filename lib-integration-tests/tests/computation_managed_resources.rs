@@ -167,7 +167,7 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
     assert!(core.reconcile_desired_state().await?.converged());
     let configuration = core.snapshot_computation_configuration().await?;
     let native = configuration
-        .native_components
+        .graph_components
         .as_ref()
         .context("resource-only configuration")?;
     assert!(native.topology.components.is_empty());

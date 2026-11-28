@@ -34,7 +34,7 @@ pub struct TelemetryOptions {
     trace_directives: Option<String>,
     context_adapter: Option<Arc<dyn TraceContextAdapter>>,
     link_limits: TraceLinkLimits,
-    native_spans: Option<super::NativeSpanCollector>,
+    plugin_spans: Option<super::PluginSpanCollector>,
     plugin_limits: TelemetryLimits,
 }
 
@@ -54,9 +54,9 @@ impl From<TelemetryProfile> for TelemetryOptions {
 }
 
 impl TelemetryOptions {
-    pub fn with_native_span_collector(mut self, collector: super::NativeSpanCollector) -> Self {
+    pub fn with_plugin_span_collector(mut self, collector: super::PluginSpanCollector) -> Self {
         self.plugin_limits = collector.limits();
-        self.native_spans = Some(collector);
+        self.plugin_spans = Some(collector);
         self
     }
 
@@ -143,7 +143,7 @@ impl TelemetryOptions {
             filter: Arc::new(filter),
             context_adapter: self.context_adapter.clone(),
             link_limits,
-            native_spans: self.native_spans.clone(),
+            plugin_spans: self.plugin_spans.clone(),
             plugin_limits,
             handled_branch,
             owners: Arc::new(Mutex::new(BTreeMap::new())),
@@ -160,7 +160,7 @@ pub struct GraphTelemetry {
     filter: Arc<EnvFilter>,
     context_adapter: Option<Arc<dyn TraceContextAdapter>>,
     link_limits: TraceLinkLimits,
-    native_spans: Option<super::NativeSpanCollector>,
+    plugin_spans: Option<super::PluginSpanCollector>,
     plugin_limits: TelemetryLimits,
     handled_branch: Option<Arc<HandledBranchTracker>>,
     owners: Arc<Mutex<BTreeMap<drasi_contracts::ComponentId, Arc<super::ComponentObservations>>>>,
@@ -197,7 +197,7 @@ impl Default for GraphTelemetry {
             filter: Arc::new(EnvFilter::new("trace")),
             context_adapter: None,
             link_limits: TraceLinkLimits::default(),
-            native_spans: None,
+            plugin_spans: None,
             plugin_limits: TelemetryLimits::default(),
             handled_branch: None,
             owners: Arc::new(Mutex::new(BTreeMap::new())),
@@ -377,8 +377,8 @@ impl GraphTelemetry {
         super::plugin_telemetry::bind(&owner, scope, kind, logging)
     }
 
-    pub(super) fn native_spans(&self) -> Option<super::NativeSpanCollector> {
-        self.native_spans.clone()
+    pub(super) fn plugin_spans(&self) -> Option<super::PluginSpanCollector> {
+        self.plugin_spans.clone()
     }
     pub(super) fn plugin_limits(&self) -> TelemetryLimits {
         self.plugin_limits

@@ -179,7 +179,7 @@ impl Runtime {
             .ok_or_else(|| anyhow::anyhow!("{kind} '{id}' has no graph observation"))
     }
 
-    fn native_component_properties(
+    fn graph_component_properties(
         &self,
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
@@ -232,7 +232,7 @@ impl Runtime {
         Ok((implementation, properties))
     }
 
-    pub(super) fn native_query_configuration_at(
+    pub(super) fn graph_query_configuration_at(
         &self,
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
@@ -375,12 +375,12 @@ impl Runtime {
 
     pub(crate) async fn source_info(&self, id: &ComponentId) -> anyhow::Result<SourceRuntime> {
         let publication = self.control()?.registry_snapshot();
-        self.native_source_info_at(&publication, id)
+        self.source_info_at(&publication, id)
     }
 
     pub(crate) async fn query_info(&self, id: &ComponentId) -> anyhow::Result<QueryRuntime> {
         let publication = self.control()?.registry_snapshot();
-        let config = self.native_query_configuration_at(&publication, id)?;
+        let config = self.graph_query_configuration_at(&publication, id)?;
         let observed = self.query_observation_at(&publication, id)?;
         Ok(QueryRuntime {
             id: id.to_owned(),
@@ -399,17 +399,17 @@ impl Runtime {
 
     pub(crate) async fn reaction_info(&self, id: &ComponentId) -> anyhow::Result<ReactionRuntime> {
         let publication = self.control()?.registry_snapshot();
-        self.native_reaction_info_at(&publication, id)
+        self.reaction_info_at(&publication, id)
     }
 
-    fn native_source_info_at(
+    fn source_info_at(
         &self,
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
     ) -> anyhow::Result<SourceRuntime> {
         let state = self.component_observation_at(publication, id, "source")?;
         let (source_type, properties) =
-            self.native_component_properties(publication, id, "source")?;
+            self.graph_component_properties(publication, id, "source")?;
         Ok(SourceRuntime {
             id: id.clone(),
             name: publication
@@ -429,14 +429,14 @@ impl Runtime {
         })
     }
 
-    fn native_reaction_info_at(
+    fn reaction_info_at(
         &self,
         publication: &GraphRegistrySnapshot,
         id: &ComponentId,
     ) -> anyhow::Result<ReactionRuntime> {
         let state = self.component_observation_at(publication, id, "reaction")?;
         let (reaction_type, properties) =
-            self.native_component_properties(publication, id, "reaction")?;
+            self.graph_component_properties(publication, id, "reaction")?;
         let queries = Self::query_dependencies_at(publication, id)
             .into_iter()
             .map(crate::config::ComponentReference::by_id)
@@ -709,8 +709,7 @@ impl Runtime {
                 .iter()
                 .any(|config| &config.id == node.descriptor.id())
             {
-                configs
-                    .push(self.native_query_configuration_at(publication, node.descriptor.id())?);
+                configs.push(self.graph_query_configuration_at(publication, node.descriptor.id())?);
             }
         }
         configs.sort_by(|a, b| a.id.cmp(&b.id));
@@ -722,7 +721,7 @@ impl Runtime {
         id: &ComponentId,
     ) -> anyhow::Result<QueryConfig> {
         let publication = self.control()?.registry_snapshot();
-        self.native_query_configuration_at(&publication, id)
+        self.graph_query_configuration_at(&publication, id)
     }
 
     pub(crate) fn component_log_key(
@@ -798,7 +797,7 @@ impl Runtime {
         use crate::component_graph::{GraphEdge, RelationshipKind};
         let mut inputs = BTreeSet::new();
         for query in queries {
-            let helpers = super::native_query::query_members(publication, query);
+            let helpers = super::graph_query::query_members(publication, query);
             for edge in publication.desired.edges.iter() {
                 let producer = &edge.definition.from.component;
                 if &edge.definition.to.component == query
@@ -843,7 +842,7 @@ impl Runtime {
             let id = node.descriptor.id();
             match Self::public_component_kind(&publication.desired, node) {
                 Some("source") if !snapshot.sources.iter().any(|source| &source.id == id) => {
-                    let info = self.native_source_info_at(&publication, id)?;
+                    let info = self.source_info_at(&publication, id)?;
                     snapshot.sources.push(crate::config::SourceSnapshot {
                         id: id.clone(),
                         name: node.name.clone(),
@@ -861,7 +860,7 @@ impl Runtime {
                 Some("reaction")
                     if !snapshot.reactions.iter().any(|reaction| &reaction.id == id) =>
                 {
-                    let info = self.native_reaction_info_at(&publication, id)?;
+                    let info = self.reaction_info_at(&publication, id)?;
                     snapshot.reactions.push(crate::config::ReactionSnapshot {
                         id: id.clone(),
                         name: node.name.clone(),
@@ -918,7 +917,7 @@ impl Runtime {
                     .push(crate::config::QueryConfigurationSnapshot {
                         id: id.to_owned(),
                         name: node.name.clone(),
-                        config: self.native_query_configuration_at(&publication, id)?,
+                        config: self.graph_query_configuration_at(&publication, id)?,
                         status: events::observed_status(
                             self.query_observation_at(&publication, id)?,
                             ComponentStatus::Added,
@@ -963,7 +962,7 @@ impl Runtime {
         };
         let declared_queries = self.query_declarations_at(publication)?;
         for id in declared_queries.keys() {
-            let mut config = self.native_query_configuration_at(publication, id)?;
+            let mut config = self.graph_query_configuration_at(publication, id)?;
             config.auto_start = publication.desired.lifecycle_policies[id].auto_start;
             snapshot.queries.push(QueryConfigurationSnapshot {
                 id: id.clone(),

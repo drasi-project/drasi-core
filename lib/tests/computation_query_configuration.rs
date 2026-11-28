@@ -403,7 +403,7 @@ async fn native_query_executes_synthetic_joins_and_the_configured_source_middlew
         "middleware applies only to orders"
     );
     let output = events.lock().unwrap().clone();
-    let legacy = QueryChangeCodec::to_legacy_result(&output[0]).expect("result");
+    let legacy = QueryChangeCodec::to_query_result(&output[0]).expect("result");
     assert!(
         matches!(&legacy.results[0], drasi_lib::channels::ResultDiff::Add { data, .. } if *data == serde_json::json!({"item":"normalized:order","customer":"Ada"}))
     );

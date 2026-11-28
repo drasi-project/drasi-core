@@ -591,7 +591,7 @@ async fn native_grpc_source_query_and_batched_sink_execute_in_one_drasi_instance
                     .build()?,
             )
             .await?;
-            let pipeline = core.computation_pipeline()?.native_source(output)?.query(
+            let pipeline = core.computation_pipeline()?.graph_source(output)?.query(
                 drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
                     .query("MATCH (r:Room) RETURN r.value AS value")
                     .from_input_by_id(source_id)

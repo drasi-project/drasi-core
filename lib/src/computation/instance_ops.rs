@@ -28,7 +28,7 @@ pub struct InstanceConfigurationSnapshot {
     pub version: u32,
     pub instance: crate::ConfigurationSnapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_components: Option<super::v1::GraphConfigurationSnapshot>,
+    pub graph_components: Option<super::v1::GraphConfigurationSnapshot>,
 }
 
 impl DrasiLib {
@@ -83,7 +83,7 @@ impl DrasiLib {
         let receipt = owner
             .accept_auto(crate::management::AuthoringOperation::Definitions(
                 crate::management::ConfigurationRequest::adding([
-                    crate::management::NewComponentDefinition::Native(definition),
+                    crate::management::NewComponentDefinition::Component(definition),
                 ]),
             ))
             .await?;
@@ -152,7 +152,7 @@ impl DrasiLib {
                 .keys()
             {
                 query_members
-                    .extend(super::runtime::native_query::query_members(&root, id).into_keys());
+                    .extend(super::runtime::graph_query::query_members(&root, id).into_keys());
             }
             let declared: BTreeSet<_> = instance
                 .sources
@@ -167,7 +167,7 @@ impl DrasiLib {
                 )
                 .chain(query_members.iter().map(|id| id.as_str()))
                 .collect();
-            let native_ids: BTreeSet<_> = root
+            let graph_ids: BTreeSet<_> = root
                 .desired
                 .nodes
                 .iter()
@@ -178,26 +178,26 @@ impl DrasiLib {
             let infrastructure = self
                 .computation_runtime
                 .infrastructure_resources(&root, &declared)?;
-            let native_resources: Vec<_> = root
+            let graph_resources: Vec<_> = root
                 .desired
                 .resources
                 .keys()
                 .filter(|id| !infrastructure.contains(*id))
                 .cloned()
                 .collect();
-            let native_components = if native_ids.is_empty() && native_resources.is_empty() {
+            let graph_components = if graph_ids.is_empty() && graph_resources.is_empty() {
                 None
             } else {
                 let mut snapshot = root.configuration_snapshot().map_err(anyhow::Error::from)?;
-                let mut native_resources: BTreeSet<_> = native_resources.into_iter().collect();
+                let mut graph_resources: BTreeSet<_> = graph_resources.into_iter().collect();
                 snapshot
                     .topology
-                    .include_resource_dependencies(&mut native_resources);
+                    .include_resource_dependencies(&mut graph_resources);
                 snapshot.topology = root
                     .desired
-                    .select(GraphSelection::Exact(native_ids.iter().cloned().collect()))
+                    .select(GraphSelection::Exact(graph_ids.iter().cloned().collect()))
                     .map_err(anyhow::Error::from)?;
-                for id in native_resources {
+                for id in graph_resources {
                     if !snapshot
                         .topology
                         .resources
@@ -224,7 +224,7 @@ impl DrasiLib {
                 }
                 snapshot
                     .configurations
-                    .retain(|id, _| native_ids.contains(id));
+                    .retain(|id, _| graph_ids.contains(id));
                 Some(snapshot)
             };
             if !root.same_configuration_as(&control.registry_snapshot()) {
@@ -233,7 +233,7 @@ impl DrasiLib {
             return Ok(InstanceConfigurationSnapshot {
                 version: 2,
                 instance,
-                native_components,
+                graph_components,
             });
         }
         Err(DrasiError::invalid_state(
@@ -407,7 +407,7 @@ impl DrasiLib {
             .into());
         }
         if let Err(error) = runtime
-            .start_native_components(self.management.get().is_some())
+            .start_graph_components(self.management.get().is_some())
             .await
         {
             failures.push(error.context("native components"));
@@ -451,7 +451,9 @@ impl DrasiLib {
             .computation_runtime
             .component_log_key(&publication, component_id)?;
         let requested = component_type.into();
-        if requested != key.component_type && requested != key.component_type.legacy_category() {
+        if requested != key.component_type
+            && requested != key.component_type.component_type_category()
+        {
             return Err(DrasiError::invalid_config(format!(
                 "component '{component_id}' logs use '{}', not '{}'",
                 key.component_type.as_str(),

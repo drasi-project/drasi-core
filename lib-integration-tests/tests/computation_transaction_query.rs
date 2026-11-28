@@ -579,7 +579,7 @@ async fn timer_burst_reconstruction() -> Result<()> {
         }
         loop {
             for output in &pending {
-                let results = QueryChangeCodec::to_legacy_result(&output.envelope)?;
+                let results = QueryChangeCodec::to_query_result(&output.envelope)?;
                 for result in results.results {
                     let drasi_lib::channels::ResultDiff::Add { data, .. } = result else {
                         anyhow::bail!("unexpected scheduled result: {result:?}");
@@ -674,7 +674,7 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
             .is_empty());
         let added = query.on_wakeup().await?;
         assert_eq!(added.len(), 1);
-        let result = QueryChangeCodec::to_legacy_result(&added[0].envelope)?;
+        let result = QueryChangeCodec::to_query_result(&added[0].envelope)?;
         assert!(
             matches!(result.results.as_slice(), [drasi_lib::channels::ResultDiff::Add { data, .. }] if data == &serde_json::json!({"name":"one"}))
         );
@@ -724,7 +724,7 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
         assert_eq!(replay.len(), 1);
         assert_eq!(QueryChangeCodec::query_sequence(&replay[0].envelope)?, 2);
         assert_eq!(replay[0].envelope.system().sequence(), 3);
-        let result = QueryChangeCodec::to_legacy_result(&replay[0].envelope)?;
+        let result = QueryChangeCodec::to_query_result(&replay[0].envelope)?;
         assert!(
             matches!(result.results.as_slice(), [drasi_lib::channels::ResultDiff::Delete { data, .. }] if data == &serde_json::json!({"name":"one"}))
         );

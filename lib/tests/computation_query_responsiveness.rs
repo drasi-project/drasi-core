@@ -152,7 +152,7 @@ impl EnvelopeSink for Counter {
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         if let Some(producers) = &self.producers {
-            let output = QueryChangeCodec::to_legacy_result(&input.envelope)?;
+            let output = QueryChangeCodec::to_query_result(&input.envelope)?;
             let mut producers = producers.lock().expect("producer observations");
             for result in output.results {
                 let row = match result {

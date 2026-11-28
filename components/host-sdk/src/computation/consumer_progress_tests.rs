@@ -1153,7 +1153,7 @@ mod graph_fanout {
         sequence: u64,
         signatures: &mut BTreeMap<String, u64>,
     ) -> anyhow::Result<Value> {
-        let result = QueryChangeCodec::to_legacy_result(envelope)?;
+        let result = QueryChangeCodec::to_query_result(envelope)?;
         anyhow::ensure!(
             result.query_id == named_id(query) && result.sequence == sequence,
             "{result:?}"

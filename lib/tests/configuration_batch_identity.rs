@@ -555,8 +555,8 @@ async fn general_authoring_validates_all_new_members_and_single_creation_is_a_ba
     let factory = Factory::new();
     let core = core(&factory, false, false).await?;
     let request = ConfigurationRequest::adding([
-        NewComponentDefinition::Native(factory.definition("same")),
-        NewComponentDefinition::Native(factory.definition("same")),
+        NewComponentDefinition::Component(factory.definition("same")),
+        NewComponentDefinition::Component(factory.definition("same")),
     ]);
     assert!(core
         .apply_configuration(0, "conflict", request)
@@ -573,7 +573,7 @@ async fn general_authoring_validates_all_new_members_and_single_creation_is_a_ba
         .apply_configuration(
             0,
             "single",
-            ConfigurationRequest::adding([NewComponentDefinition::Native(single)]),
+            ConfigurationRequest::adding([NewComponentDefinition::Component(single)]),
         )
         .await?;
     assert_eq!(retry, receipt);

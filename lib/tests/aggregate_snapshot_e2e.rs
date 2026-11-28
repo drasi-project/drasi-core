@@ -100,7 +100,7 @@ async fn add_bootstrapped_query(
     let id = ComponentId::generate();
     let mut pipeline = core.computation_pipeline()?;
     for source in sources {
-        pipeline = pipeline.native_source(Endpoint::new(
+        pipeline = pipeline.graph_source(Endpoint::new(
             ComponentId::try_new(*source)?,
             PortId::try_new("out")?,
         ))?;

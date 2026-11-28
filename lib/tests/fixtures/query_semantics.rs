@@ -120,7 +120,7 @@ impl Case {
                         output.len() == 1,
                         "one input batch must produce one envelope"
                     );
-                    let result = QueryChangeCodec::to_legacy_result(&output[0].envelope)?;
+                    let result = QueryChangeCodec::to_query_result(&output[0].envelope)?;
                     let actual = result
                         .results
                         .into_iter()

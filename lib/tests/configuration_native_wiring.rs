@@ -354,7 +354,7 @@ async fn managed_native_wiring() -> anyhow::Result<()> {
             )
             .await?;
         let result = output.recv().await.context("application reaction closed")?;
-        let result = QueryChangeCodec::to_legacy_result(&result.envelope)?;
+        let result = QueryChangeCodec::to_query_result(&result.envelope)?;
         assert_eq!(result.query_id, query.id().clone());
         assert!(
             matches!(result.results.as_slice(), [ResultDiff::Add { data, .. }]

@@ -28,9 +28,9 @@ pub enum LoggingError {
     #[error("invalid logging configuration: {0}")]
     Configuration(String),
     #[error("plugin log capture requires static target/level directives: {0}")]
-    LegacyFilter(#[source] FilterError),
+    PluginLogFilter(#[source] FilterError),
     #[error("plugin log callback records do not carry the host span context required by span/field directives")]
-    LegacySpanContext,
+    PluginLogSpanContext,
     #[error("cannot create the component-log runtime: {0}")]
     Startup(#[source] Arc<std::io::Error>),
     #[error("a host logger is already installed; supply a composed ComponentLogRuntime instead of automatic setup")]
@@ -60,7 +60,7 @@ pub type LoggingResult<T> = std::result::Result<T, LoggingError>;
 pub struct LogPolicy {
     filter: EnvFilter,
     maximum: log::LevelFilter,
-    legacy_targets: std::result::Result<Targets, FilterError>,
+    plugin_targets: std::result::Result<Targets, FilterError>,
 }
 
 impl LogPolicy {
@@ -76,8 +76,8 @@ impl LogPolicy {
             _ => log::LevelFilter::Trace,
         };
         let canonical = filter.to_string();
-        let legacy_targets = if canonical.contains('[') {
-            let error: FilterError = Arc::new(LoggingError::LegacySpanContext);
+        let plugin_targets = if canonical.contains('[') {
+            let error: FilterError = Arc::new(LoggingError::PluginLogSpanContext);
             Err(error)
         } else {
             canonical
@@ -87,7 +87,7 @@ impl LogPolicy {
         Ok(Self {
             filter,
             maximum,
-            legacy_targets,
+            plugin_targets,
         })
     }
 
@@ -105,9 +105,9 @@ impl LogPolicy {
 
     fn allows_target(&self, target: &str, level: LogLevel) -> LoggingResult<bool> {
         let targets = self
-            .legacy_targets
+            .plugin_targets
             .as_ref()
-            .map_err(|error| LoggingError::LegacyFilter(error.clone()))?;
+            .map_err(|error| LoggingError::PluginLogFilter(error.clone()))?;
         let level = match level {
             LogLevel::Error => tracing::Level::ERROR,
             LogLevel::Warn => tracing::Level::WARN,
@@ -363,7 +363,7 @@ impl ComponentLogRuntime {
         self.inner.submit(message)
     }
 
-    pub(crate) fn try_native_log(
+    pub(crate) fn try_plugin_log(
         &self,
         target: &str,
         message: LogMessage,

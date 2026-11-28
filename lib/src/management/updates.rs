@@ -18,8 +18,8 @@ use super::QueryRecord;
     deny_unknown_fields
 )]
 pub enum ComponentUpdateDefinition {
-    /// A native registered factory recipe, without resolved secrets or runtime handles.
-    Native(ComponentSpecification),
+    /// A registered factory recipe, without resolved secrets or runtime handles.
+    Component(ComponentSpecification),
     /// A query recipe, without its generated graph members and resources.
     Query(QueryRecord),
 }
@@ -55,8 +55,8 @@ impl AcceptedComponentUpdate {
         );
         match (&self.current, &self.proposed) {
             (
-                ComponentUpdateDefinition::Native(current),
-                ComponentUpdateDefinition::Native(proposed),
+                ComponentUpdateDefinition::Component(current),
+                ComponentUpdateDefinition::Component(proposed),
             ) => {
                 anyhow::ensure!(
                     current.descriptor.id() == &self.component_id

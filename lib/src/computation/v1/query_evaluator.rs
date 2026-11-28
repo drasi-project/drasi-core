@@ -1406,7 +1406,7 @@ impl ComputationComponent for ContinuousQueryTransformer {
                         config,
                         catalog: self.catalog.clone(),
                         metrics: self.metrics.clone().expect("query metrics"),
-                        native_progress: Default::default(),
+                        graph_progress: Default::default(),
                         _registration: None,
                         output: Arc::new(super::query_api::QueryApiOutput::Local(
                             super::query_catalog::LocalQueryOutput {

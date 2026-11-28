@@ -127,7 +127,7 @@ impl Application {
         let mut pipeline = self
             .core
             .computation_pipeline()?
-            .native_source(self.output.clone())?;
+            .graph_source(self.output.clone())?;
         let enable_bootstrap = bootstrap.is_some();
         if let Some(bootstrap) = bootstrap {
             pipeline = pipeline.query_bootstrap(&query_id, bootstrap)?;
@@ -698,7 +698,7 @@ async fn late_source_case(
         let output = Endpoint::new(initial_source_id.clone(), PortId::try_new("out")?);
         let mut batch = core
             .computation_pipeline()?
-            .native_source(output.clone())?
+            .graph_source(output.clone())?
             .query(
                 drasi_lib::Query::cypher(
                     drasi_core::ComponentName::try_new("waiting").expect("fixture component name"),
@@ -988,7 +988,7 @@ async fn deferred_native_primary_preserves_resources() -> Result<()> {
         let batch = app
             .core
             .computation_pipeline()?
-            .native_source(Endpoint::new(later_id.clone(), PortId::try_new("data")?))?
+            .graph_source(Endpoint::new(later_id.clone(), PortId::try_new("data")?))?
             .query_bootstrap(&names_id, bootstrap)?
             .query_provider(&names_id, indexes.clone(), QueryPublicationMode::NonAtomic)?
             .query(
@@ -1502,7 +1502,7 @@ async fn native_pipeline_validates_configuration() -> Result<()> {
         ] {
             let error = core
                 .computation_pipeline()?
-                .native_source(output.clone())?
+                .graph_source(output.clone())?
                 .query_bootstrap(&bootstrap_id, bootstrap.clone())?
                 .query(
                     drasi_lib::Query::cypher(
@@ -1530,7 +1530,7 @@ async fn native_pipeline_validates_configuration() -> Result<()> {
         query.inputs[0].nodes.push("Person".into());
         let error = core
             .computation_pipeline()?
-            .native_source(output.clone())?
+            .graph_source(output.clone())?
             .query(query)
             .build()
             .err()
@@ -1538,7 +1538,7 @@ async fn native_pipeline_validates_configuration() -> Result<()> {
         assert!(error.to_string().contains("label selection"), "{error}");
         let mut batch = core
             .computation_pipeline()?
-            .native_source(output.clone())?
+            .graph_source(output.clone())?
             .query(
                 drasi_lib::Query::cypher(
                     drasi_core::ComponentName::try_new("names").expect("fixture component name"),

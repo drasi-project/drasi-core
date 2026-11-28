@@ -176,7 +176,7 @@ let application = ComponentId::try_new("f3575e54-d6d6-4b5c-90de-44858521dbe0")?;
 let query = ComponentId::derive_owned(&application, "q1")?;
 let source = drasi.component_by_name("source")?;
 let pipeline = drasi.computation_pipeline()?
-    .native_source(Endpoint::new(
+    .graph_source(Endpoint::new(
         source.id().clone(),
         PortId::try_new("out")?,
     ))?

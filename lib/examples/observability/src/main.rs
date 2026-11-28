@@ -17,7 +17,7 @@ use drasi_lib::{
     error::OperationFailures,
     observability::{
         ComponentLogRuntime, ComponentLogType, ExecutionContext, ExecutionScope, LogLevel,
-        LogMessage, LogMetadata, LogPolicy, MetricRegistrationContext, NativeSpanCollector,
+        LogMessage, LogMetadata, LogPolicy, MetricRegistrationContext, PluginSpanCollector,
         OpenTelemetryContextAdapter, OpenTelemetrySpanProcessor, TelemetryAttribute,
         TelemetryOptions, TELEMETRY_TARGET,
     },
@@ -166,7 +166,7 @@ async fn main() -> Result<()> {
         .with_resource(Resource::builder_empty().with_service_name(SERVICE).build())
         .build();
     let logging = ComponentLogRuntime::new(LogPolicy::new(&config.logs)?)?;
-    let native_spans = NativeSpanCollector::new(Arc::new(processor), Default::default())?;
+    let plugin_spans = PluginSpanCollector::new(Arc::new(processor), Default::default())?;
     let recorder = Arc::new(
         PrometheusBuilder::new()
             .set_buckets(&[0.00001, 0.0001, 0.001, 0.01, 0.1, 1.0, 10.0])?
@@ -190,7 +190,7 @@ async fn main() -> Result<()> {
             .try_init()?;
         run(
             logging.clone(),
-            native_spans.clone(),
+            plugin_spans.clone(),
             metrics,
             recorder.handle(),
             config,
@@ -198,7 +198,7 @@ async fn main() -> Result<()> {
         .await
     }
     .await;
-    let spans = native_spans
+    let spans = plugin_spans
         .shutdown(Duration::from_secs(3))
         .await
         .map_err(Into::into);
@@ -215,7 +215,7 @@ async fn main() -> Result<()> {
 
 async fn run(
     logging: ComponentLogRuntime,
-    native_spans: NativeSpanCollector,
+    plugin_spans: PluginSpanCollector,
     metrics: MetricRegistrationContext,
     metric_handle: metrics_exporter_prometheus::PrometheusHandle,
     config: scenarios::Config,
@@ -499,7 +499,7 @@ async fn run(
                 .with_context_adapter(Arc::new(OpenTelemetryContextAdapter))
                 .with_trace_directives("drasi::telemetry=trace,drasi_demo=info")
                 .with_metric_context(metrics)
-                .with_native_span_collector(native_spans.clone()),
+                .with_plugin_span_collector(plugin_spans.clone()),
         )
         .with_components(batch.build()?)
         .build()
@@ -510,7 +510,7 @@ async fn run(
         dashboard::DashboardState {
             metrics: metric_handle,
             logging: logging.clone(),
-            spans: native_spans,
+            spans: plugin_spans,
             lab: lab.clone(),
             jaeger: setting("JAEGER_URL", "http://127.0.0.1:16689")?,
             postgres_command: if source == "postgres" {

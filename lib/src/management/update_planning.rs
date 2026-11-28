@@ -135,7 +135,7 @@ impl Driver {
                         *record = current.clone();
                     }
                 }
-                ComponentUpdateDefinition::Native(_) => {}
+                ComponentUpdateDefinition::Component(_) => {}
             }
         }
         let old_batch = if recipes {
@@ -168,7 +168,7 @@ impl Driver {
                 anyhow::bail!("accepted update no longer has a registered target");
             };
             let mut current = match &update.current {
-                ComponentUpdateDefinition::Native(current) => current.clone(),
+                ComponentUpdateDefinition::Component(current) => current.clone(),
                 ComponentUpdateDefinition::Query(_) => {
                     let node = old_batch
                         .as_ref()
@@ -188,7 +188,7 @@ impl Driver {
                     current.clone()
                 }
             };
-            if !matches!(update.current, ComponentUpdateDefinition::Native(_)) {
+            if !matches!(update.current, ComponentUpdateDefinition::Component(_)) {
                 current.dependencies = proposed.dependencies.clone();
             }
             let factory = self
@@ -625,8 +625,8 @@ impl Driver {
                 component_id: id.clone(),
                 operation_id: operation_id(request, id),
                 plan,
-                current: ComponentUpdateDefinition::Native(current.clone()),
-                proposed: ComponentUpdateDefinition::Native(proposed.clone()),
+                current: ComponentUpdateDefinition::Component(current.clone()),
+                proposed: ComponentUpdateDefinition::Component(proposed.clone()),
             });
         }
         updates.sort_by(|left, right| left.component_id.cmp(&right.component_id));

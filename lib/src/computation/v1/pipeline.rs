@@ -142,7 +142,7 @@ pub struct ComputationPipelineBuilder {
     default_recovery: RecoveryPolicy,
     input_capacity: usize,
     output_capacity: usize,
-    native_sources: BTreeMap<ComponentId, Option<Endpoint>>,
+    graph_sources: BTreeMap<ComponentId, Option<Endpoint>>,
     bootstraps: BTreeMap<ComponentId, Arc<dyn ComputationBootstrapProvider>>,
     queries: Vec<QueryConfig>,
     overrides: BTreeMap<ComponentId, (Arc<dyn ComputationIndexProvider>, QueryPublicationMode)>,
@@ -221,7 +221,7 @@ impl ComputationPipelineBuilder {
             default_recovery,
             input_capacity,
             output_capacity,
-            native_sources: BTreeMap::new(),
+            graph_sources: BTreeMap::new(),
             bootstraps: BTreeMap::new(),
             queries: Vec::new(),
             overrides: BTreeMap::new(),
@@ -253,30 +253,30 @@ impl ComputationPipelineBuilder {
     /// The binding uses this output's state capability when initialization is
     /// enabled. An explicit query seed takes precedence. Admitted durable
     /// sources require their actual QoS connections instead of ranked pipes.
-    pub fn native_source(self, output: Endpoint) -> GraphResult<Self> {
+    pub fn graph_source(self, output: Endpoint) -> GraphResult<Self> {
         let id = output.component.clone();
-        self.native_source_binding(id, Some(output))
+        self.graph_source_binding(id, Some(output))
     }
 
-    pub(crate) fn pending_native_source(self, component: &ComponentId) -> GraphResult<Self> {
-        self.native_source_binding(component.to_owned(), None)
+    pub(crate) fn pending_graph_source(self, component: &ComponentId) -> GraphResult<Self> {
+        self.graph_source_binding(component.to_owned(), None)
     }
 
-    fn native_source_binding(
+    fn graph_source_binding(
         mut self,
         id: ComponentId,
         output: Option<Endpoint>,
     ) -> GraphResult<Self> {
-        if self.native_sources.contains_key(&id) {
+        if self.graph_sources.contains_key(&id) {
             return Err(GraphError::Topology {
                 reason: "duplicate source".into(),
             });
         }
-        self.native_sources.insert(id, output);
+        self.graph_sources.insert(id, output);
         Ok(self)
     }
 
-    pub(crate) fn pending_native_endpoint(
+    pub(crate) fn pending_graph_endpoint(
         query: &ComponentId,
         input: &ComponentId,
     ) -> GraphResult<Endpoint> {
@@ -363,7 +363,7 @@ impl ComputationPipelineBuilder {
         if !self.queries.is_empty() && query_authoring.is_none() {
             return Err(invalid(QueryFactoryNotRegistered.to_string()));
         }
-        let mut native_inputs = Vec::new();
+        let mut graph_inputs = Vec::new();
         let mut query_ids = BTreeSet::new();
         let mut prepared = Vec::new();
         for query in &self.queries {
@@ -383,7 +383,7 @@ impl ComputationPipelineBuilder {
             let mut settings = Vec::with_capacity(query.inputs.len());
             for input in &query.inputs {
                 let source = input.id().map_err(|error| invalid(error.to_string()))?;
-                if !self.native_sources.contains_key(source) {
+                if !self.graph_sources.contains_key(source) {
                     return Err(invalid(format!(
                         "query {} input {source} is not a graph component output",
                         query.id
@@ -425,7 +425,7 @@ impl ComputationPipelineBuilder {
                     input
                         .component
                         .as_id()
-                        .is_none_or(|id| !self.native_sources.contains_key(id))
+                        .is_none_or(|id| !self.graph_sources.contains_key(id))
                 })
             {
                 return Err(invalid(
@@ -572,11 +572,11 @@ impl ComputationPipelineBuilder {
                 binding: Arc::from(format!("query-progress:{}", config.id)),
             })?;
             for (source_rank, (source, enable_bootstrap)) in settings.into_iter().enumerate() {
-                let output = match &self.native_sources[&source] {
+                let output = match &self.graph_sources[&source] {
                     Some(output) => output.clone(),
-                    None => Self::pending_native_endpoint(&config.id, &source)?,
+                    None => Self::pending_graph_endpoint(&config.id, &source)?,
                 };
-                native_inputs.push(DesiredRelationship {
+                graph_inputs.push(DesiredRelationship {
                     definition: EdgeDefinition::new(output, endpoint(query_id.clone(), "in")),
                     policy: RelationshipPolicy::query_input(
                         enable_bootstrap
@@ -684,7 +684,7 @@ impl ComputationPipelineBuilder {
                         config.id
                     )));
                 }
-                native_inputs.push(Self::seed_relationship(&query_id, provider));
+                graph_inputs.push(Self::seed_relationship(&query_id, provider));
             }
             let bootstrap = self.bootstraps.get(&config.id).filter(|_| local.is_none());
             let bootstrap_id = if let Some(bootstrap) = bootstrap {
@@ -914,10 +914,7 @@ impl ComputationPipelineBuilder {
         }
         let graph = builder.build()?;
         let mut batch = graph.into_component_batch()?;
-        batch
-            .definition
-            .boundary_relationships
-            .extend(native_inputs);
+        batch.definition.boundary_relationships.extend(graph_inputs);
         Ok(batch)
     }
 }

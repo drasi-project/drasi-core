@@ -85,7 +85,7 @@ impl Runtime {
             "replacement query ID does not match '{id}'"
         );
         let publication = self.control()?.registry_snapshot();
-        let current = self.native_query_configuration_at(&publication, id)?;
+        let current = self.graph_query_configuration_at(&publication, id)?;
         anyhow::ensure!(
             current.name == config.name,
             "use rename_component to change a component name"
@@ -252,7 +252,7 @@ impl Runtime {
         let observed = self.component_observation_at(&publication, id, kind)?;
         let id = id.clone();
         let members = if kind == "query" {
-            native_query::query_members(&publication, &id)
+            graph_query::query_members(&publication, &id)
         } else {
             BTreeMap::from([(id.clone(), observed.generation)])
         };
@@ -351,7 +351,7 @@ impl Runtime {
                             .topology
                             .recovery_requirements
                             .retain(|requirement| !selected.contains(&requirement.consumer));
-                        native_query::remove_unused_resources(
+                        graph_query::remove_unused_resources(
                             &mut desired.topology,
                             candidates,
                             &infrastructure,

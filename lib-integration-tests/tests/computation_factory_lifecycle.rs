@@ -407,7 +407,7 @@ impl EnvelopeSink for RecordingReaction {
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let sequence = QueryChangeCodec::query_sequence(&input.envelope)?;
-        let legacy = QueryChangeCodec::to_legacy_result(&input.envelope)?;
+        let legacy = QueryChangeCodec::to_query_result(&input.envelope)?;
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)

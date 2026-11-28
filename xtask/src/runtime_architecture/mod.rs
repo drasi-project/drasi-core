@@ -2613,7 +2613,7 @@ mod tests {
             ),
             (
                 "drasi_lib::computation::v1::pipeline::ComputationPipelineBuilder",
-                "native_sources",
+                "graph_sources",
                 "drasi_lib::computation::v1::graph::Endpoint",
                 "0..*",
             ),

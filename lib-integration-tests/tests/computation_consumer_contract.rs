@@ -50,7 +50,7 @@ impl Applied {
         {
             Vec::new()
         } else {
-            QueryChangeCodec::to_legacy_result(envelope)
+            QueryChangeCodec::to_query_result(envelope)
                 .with_context(|| format!("sink projection: replace={replace}"))?
                 .results
         };

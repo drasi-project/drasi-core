@@ -190,7 +190,7 @@ impl PluginFamilyEntity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PipeRepresentation {
-    NativeProvider,
+    GraphProvider,
     HostSubscription,
 }
 
@@ -208,7 +208,7 @@ pub struct PipeEntity {
 
 impl PipeEntity {
     pub fn representation(&self) -> PipeRepresentation {
-        PipeRepresentation::NativeProvider
+        PipeRepresentation::GraphProvider
     }
 
     pub fn binding(&self) -> BindingState {

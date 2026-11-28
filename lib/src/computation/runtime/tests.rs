@@ -578,7 +578,7 @@ async fn query_manager_is_a_shared_graph_backed_facade() {
         )
         .await
         .unwrap();
-    assert!(query.as_any().is::<NativeQuery>());
+    assert!(query.as_any().is::<GraphQuery>());
     core.shutdown().await.unwrap();
 }
 
@@ -2508,7 +2508,7 @@ async fn native_startup_starts_an_unconnected_source_and_reports_only_real_failu
         .unwrap();
     let error = tokio::time::timeout(
         Duration::from_secs(3),
-        runtime.start_native_components(false),
+        runtime.start_graph_components(false),
     )
     .await
     .expect("an unused output or a failed sibling must not leave startup waiting")

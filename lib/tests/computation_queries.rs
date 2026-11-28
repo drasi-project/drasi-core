@@ -338,7 +338,7 @@ async fn room_totals_chain(second_time: u64) {
     )
     .await
     .iter()
-    .flat_map(|event| QueryChangeCodec::to_legacy_result(event).unwrap().results)
+    .flat_map(|event| QueryChangeCodec::to_query_result(event).unwrap().results)
     .collect();
     assert!(
         matches!(changes.first(), Some(ResultDiff::Add { data, .. }) if data["total"] == 20.0),
@@ -511,16 +511,16 @@ async fn real_cypher_query_runs_inside_computation_graph_with_typed_add_update_d
     )
     .await;
     assert_eq!(output.len(), 3);
-    let first = QueryChangeCodec::to_legacy_result(&output[0]).expect("projection");
+    let first = QueryChangeCodec::to_query_result(&output[0]).expect("projection");
     assert!(matches!(&first.results[0], ResultDiff::Add { data, .. } if data["name"] == "Alice"));
     assert!(matches!(
-        QueryChangeCodec::to_legacy_result(&output[1])
+        QueryChangeCodec::to_query_result(&output[1])
             .expect("projection")
             .results[0],
         ResultDiff::Update { .. }
     ));
     assert!(matches!(
-        QueryChangeCodec::to_legacy_result(&output[2])
+        QueryChangeCodec::to_query_result(&output[2])
             .expect("projection")
             .results[0],
         ResultDiff::Delete { .. }
@@ -780,7 +780,7 @@ async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &
         }
         let changes: Vec<_> = first
             .iter()
-            .flat_map(|event| QueryChangeCodec::to_legacy_result(event).unwrap().results)
+            .flat_map(|event| QueryChangeCodec::to_query_result(event).unwrap().results)
             .collect();
         assert_eq!(changes.len(), 3);
         assert!(matches!(&changes[0], ResultDiff::Add { data, .. }
@@ -1416,7 +1416,7 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
             .lock()
             .unwrap()
             .iter()
-            .flat_map(|event| QueryChangeCodec::to_legacy_result(event).unwrap().results)
+            .flat_map(|event| QueryChangeCodec::to_query_result(event).unwrap().results)
             .collect();
         let expected = if name == "ahead" { 1 } else { 2 };
         assert_eq!(changes.len(), expected, "{name}: {changes:?}");
@@ -1538,7 +1538,7 @@ async fn graph_query_atomically_persists_and_recovers_typed_output_without_legac
     .await;
     assert_eq!(reopened.output.len(), 1);
     assert!(matches!(
-        &QueryChangeCodec::to_legacy_result(&reopened.output[0])
+        &QueryChangeCodec::to_query_result(&reopened.output[0])
             .expect("projection")
             .results[..],
         [ResultDiff::Update { before, after, .. }] if before["name"] == "Alice" && after["name"] == "Bob"
@@ -1561,7 +1561,7 @@ async fn gql_and_multi_change_envelopes_use_the_same_graph_owned_query_path() {
     .await;
     assert_eq!(output.len(), 1);
     assert!(
-        matches!(&QueryChangeCodec::to_legacy_result(&output[0]).expect("row").results[0],
+        matches!(&QueryChangeCodec::to_query_result(&output[0]).expect("row").results[0],
         ResultDiff::Add { data, .. } if data["name"] == "Alice")
     );
 }

@@ -84,12 +84,12 @@ pub(super) async fn start_query(
     let report = request_query_start(control, id, expected).await?;
     if report.summary != OperationSummary::Completed {
         let observed = control.observed();
-        let native_declaration = control
+        let graph_declaration = control
             .desired_snapshot()
             .specifications
             .get(id)
             .is_some_and(|spec| !spec.dependencies.contains_key("declaration"));
-        if native_declaration
+        if graph_declaration
             && observed.components.get(id).is_some_and(|node| {
                 node.realization != RealizationState::Created && node.failure.is_none()
             })
@@ -356,18 +356,18 @@ pub(super) fn query_resource_changes(
     Ok(changes)
 }
 
-pub(crate) struct NativeQueryUpdate {
+pub(crate) struct GraphQueryUpdate {
     pub(crate) members: BTreeMap<ComponentId, ComponentGeneration>,
     pub(crate) changes: Vec<DesiredMutation>,
     pub(crate) bindings: TopologyBindings,
 }
 
 impl Runtime {
-    pub(crate) async fn native_query_update_plan(
+    pub(crate) async fn graph_query_update_plan(
         &self,
         id: &ComponentId,
         mut config: QueryConfig,
-    ) -> anyhow::Result<NativeQueryUpdate> {
+    ) -> anyhow::Result<GraphQueryUpdate> {
         anyhow::ensure!(
             &config.id == id,
             "New query ID '{}' does not match existing query ID '{id}'",
@@ -421,7 +421,7 @@ impl Runtime {
             })
         }) && publication
             .query_api(id)
-            .map(|api| api.native_activation_recorded())
+            .map(|api| api.graph_activation_recorded())
             .transpose()?
             .is_none_or(|activated| !activated);
         anyhow::ensure!(
@@ -438,7 +438,7 @@ impl Runtime {
             "initialized query reconstruction cannot change live inputs"
         );
         if config == original_config {
-            return Ok(NativeQueryUpdate {
+            return Ok(GraphQueryUpdate {
                 members: query_members(&publication, id),
                 changes: Vec::new(),
                 bindings: TopologyBindings::default(),
@@ -471,7 +471,7 @@ impl Runtime {
             .descriptor()
             .implementation
             .clone();
-        let mut native_sources = BTreeMap::new();
+        let mut graph_sources = BTreeMap::new();
         let seed_edge = original_config
             .bootstrap_provider
             .as_ref()
@@ -528,9 +528,9 @@ impl Runtime {
             if spec.is_some_and(|spec| spec.implementation == timer) {
                 continue;
             }
-            let mut native_input = None;
+            let mut graph_input = None;
             for (rank, input) in original_config.inputs.iter().enumerate() {
-                let pending = ComputationPipelineBuilder::pending_native_endpoint(id, input.id()?)?;
+                let pending = ComputationPipelineBuilder::pending_graph_endpoint(id, input.id()?)?;
                 if edge.from == pending
                     || (input.component.as_id() == Some(&edge.from.component)
                         && input
@@ -538,11 +538,11 @@ impl Runtime {
                             .as_ref()
                             .is_none_or(|port| port == &edge.from.port))
                 {
-                    native_input = Some((rank, input, edge.from != pending));
+                    graph_input = Some((rank, input, edge.from != pending));
                     break;
                 }
             }
-            if let (Some((rank, input, resolved)), DesiredPipe::Ranked(pipe)) = (native_input, pipe)
+            if let (Some((rank, input, resolved)), DesiredPipe::Ranked(pipe)) = (graph_input, pipe)
             {
                 let expected = RelationshipPolicy::query_input(
                     original_config.bootstrap_provider.is_none()
@@ -556,7 +556,7 @@ impl Runtime {
                     && input_queue.as_ref() == Some(&pipe.queue)
                     && *policy == expected
                 {
-                    native_sources.insert(input.id()?.clone(), resolved.then(|| edge.from.clone()));
+                    graph_sources.insert(input.id()?.clone(), resolved.then(|| edge.from.clone()));
                     continue;
                 }
             }
@@ -568,15 +568,15 @@ impl Runtime {
                 "query '{id}' has custom input connections; use computation topology operations"
             );
         }
-        let native_only =
-            !native_sources.is_empty() && native_sources.len() == original_config.inputs.len();
-        let mut native_members: BTreeSet<_> = native_sources
+        let graph_only =
+            !graph_sources.is_empty() && graph_sources.len() == original_config.inputs.len();
+        let mut graph_members: BTreeSet<_> = graph_sources
             .values()
             .flatten()
             .map(|output| output.component.clone())
             .collect();
         for source in &config.inputs {
-            if let Some(output) = native_sources.remove(source.id()?) {
+            if let Some(output) = graph_sources.remove(source.id()?) {
                 let component = source.id()?.clone();
                 let explicit = source.port.clone();
                 let output = if publication
@@ -592,12 +592,12 @@ impl Runtime {
                         .or(output)
                 };
                 builder = match output {
-                    Some(output) => builder.native_source(output)?,
-                    None => builder.pending_native_source(source.id()?)?,
+                    Some(output) => builder.graph_source(output)?,
+                    None => builder.pending_graph_source(source.id()?)?,
                 };
                 continue;
             }
-            let native_output = publication.desired.nodes.iter().any(|node| {
+            let graph_output = publication.desired.nodes.iter().any(|node| {
                 source.component.as_id() == Some(node.descriptor.id())
                     && node
                         .descriptor
@@ -606,7 +606,7 @@ impl Runtime {
                         .any(|port| port.direction() == PortDirection::Output)
             });
             anyhow::ensure!(
-                native_output
+                graph_output
                     || publication
                         .desired
                         .nodes
@@ -617,14 +617,14 @@ impl Runtime {
             );
             let component = source.id()?.clone();
             let explicit = source.port.clone();
-            builder = match (native_output, explicit) {
-                (false, Some(port)) => builder.native_source(Endpoint::new(component, port))?,
-                (false, None) => builder.pending_native_source(source.id()?)?,
+            builder = match (graph_output, explicit) {
+                (false, Some(port)) => builder.graph_source(Endpoint::new(component, port))?,
+                (false, None) => builder.pending_graph_source(source.id()?)?,
                 (true, explicit) => builder
-                    .native_source(publication.output_endpoint(&component, explicit.as_ref())?)?,
+                    .graph_source(publication.output_endpoint(&component, explicit.as_ref())?)?,
             };
         }
-        if native_only && config.enable_bootstrap && config.bootstrap_provider.is_none() {
+        if graph_only && config.enable_bootstrap && config.bootstrap_provider.is_none() {
             if let Some(bootstrap) = supplied_seed {
                 let bootstrap = publication
                     .resource(bootstrap)?
@@ -822,7 +822,7 @@ impl Runtime {
                 members.insert(source.clone(), observed.generation);
             }
         }
-        native_members.extend(
+        graph_members.extend(
             batch
                 .definition
                 .boundary_relationships
@@ -833,12 +833,12 @@ impl Runtime {
                 })
                 .map(|edge| edge.definition.from.component.clone()),
         );
-        for source in native_members {
+        for source in graph_members {
             if let Some(observed) = publication.observed.components.get(&source) {
                 members.insert(source, observed.generation);
             }
         }
-        Ok(NativeQueryUpdate {
+        Ok(GraphQueryUpdate {
             members,
             changes,
             bindings: batch.bindings,
@@ -846,14 +846,14 @@ impl Runtime {
     }
 }
 
-pub(crate) struct NativeQuery {
+pub(crate) struct GraphQuery {
     pub(super) config: QueryConfig,
     pub(super) handle: ComponentHandle,
     pub(super) control: GraphControl,
     pub(super) owner: std::sync::Weak<Runtime>,
 }
 
-impl NativeQuery {
+impl GraphQuery {
     #[cfg(test)]
     pub(crate) fn inspector(&self) -> ComputationInspector {
         self.control.inspector()
@@ -898,17 +898,17 @@ impl NativeQuery {
         Ok(api)
     }
 
-    async fn subscribe_native(&self) -> anyhow::Result<NativeReceiver> {
+    async fn subscribe_graph(&self) -> anyhow::Result<GraphQueryReceiver> {
         self.fetch_snapshot().await?;
         let api = self.access()?;
-        let catalog = Runtime::native_result_catalog(
+        let catalog = Runtime::graph_result_catalog(
             &self.control.registry_snapshot(),
             &self.config.id,
             &api,
         )?;
         let (receiver, _) = catalog.subscribe_query_at_head(&self.config.id).await?;
         self.handle.observed()?;
-        Ok(NativeReceiver {
+        Ok(GraphQueryReceiver {
             receiver,
             handle: self.handle.clone(),
             control: self.control.clone(),
@@ -921,7 +921,7 @@ impl NativeQuery {
         SnapshotResponse,
         impl futures::Stream<Item = anyhow::Result<Arc<QueryResult>>> + Send + 'static,
     )> {
-        let receiver = self.subscribe_native().await?;
+        let receiver = self.subscribe_graph().await?;
         let head = receiver.receiver.head()?;
         let snapshot = self.fetch_snapshot().await?;
         anyhow::ensure!(
@@ -1006,13 +1006,13 @@ impl NativeQuery {
     }
 }
 
-struct NativeReceiver {
+struct GraphQueryReceiver {
     receiver: super::CatalogSubscription,
     handle: ComponentHandle,
     control: GraphControl,
 }
 
-impl NativeReceiver {
+impl GraphQueryReceiver {
     fn require_current(&self) -> anyhow::Result<()> {
         self.handle.observed()?;
         anyhow::ensure!(
@@ -1030,8 +1030,8 @@ impl NativeReceiver {
 }
 
 struct QueryResultReader {
-    query: Arc<NativeQuery>,
-    receiver: NativeReceiver,
+    query: Arc<GraphQuery>,
+    receiver: GraphQueryReceiver,
     generation: u64,
     head: QuerySubscriptionHead,
     sequence: u64,
@@ -1127,7 +1127,9 @@ impl QueryResultReader {
 }
 
 #[async_trait]
-impl crate::query_results::ChangeReceiver<crate::query_results::QueryResult> for NativeReceiver {
+impl crate::query_results::ChangeReceiver<crate::query_results::QueryResult>
+    for GraphQueryReceiver
+{
     async fn recv(&mut self) -> anyhow::Result<Arc<crate::query_results::QueryResult>> {
         Ok(self.recv_message().await?.payload)
     }
@@ -1144,7 +1146,7 @@ impl crate::query_results::ChangeReceiver<crate::query_results::QueryResult> for
                     let message = result?;
                     self.require_current()?;
                     return Ok(crate::query_results::ChangeMessage::new(
-                        Arc::new(QueryChangeCodec::to_legacy_result(&message.envelope)?),
+                        Arc::new(QueryChangeCodec::to_query_result(&message.envelope)?),
                         message.execution_context,
                     ));
                 }
@@ -1155,7 +1157,7 @@ impl crate::query_results::ChangeReceiver<crate::query_results::QueryResult> for
 }
 
 #[async_trait]
-impl Query for NativeQuery {
+impl Query for GraphQuery {
     async fn start(&self) -> anyhow::Result<()> {
         self.owner
             .upgrade()
@@ -1187,7 +1189,7 @@ impl Query for NativeQuery {
         self
     }
     async fn subscribe(&self, _: ComponentId) -> anyhow::Result<QuerySubscriptionResponse> {
-        let receiver = self.subscribe_native().await?;
+        let receiver = self.subscribe_graph().await?;
         let as_of_sequence = receiver.receiver.head()?.sequence;
         Ok(QuerySubscriptionResponse {
             query_id: self.config.id.clone(),

@@ -16,7 +16,7 @@ global instance identity. V1/base-only plugins retain supported host observation
 while missing internal telemetry is reported; required native metric support
 fails before construction. A malformed advertised V2 extension is rejected.
 
-`NativeSpanCollector` owns bounded collection, not the graph or exporter.
+`PluginSpanCollector` owns bounded collection, not the graph or exporter.
 Stop producers, retain their callbacks through cleanup, drain the collector,
 then shut down the provider. Cancelling a public wait does not discard the
 owned worker. Recorders and sampling callbacks must perform no network I/O or

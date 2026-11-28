@@ -58,7 +58,7 @@ validation, acceptance and realization:
 
 - `apply_configuration(revision, request_id, ConfigurationRequest)` accepts
   optional replacement `desired` records plus `additions`. Each addition is a
-  `NewComponentDefinition::Native` or `::Ordinary` with an optional ID.
+  `NewComponentDefinition::Component` or `::Ordinary` with an optional ID.
 - `create_managed_component` and `create_managed_ordinary_component` submit
   one-element batches through that path.
 - `create_managed_components(revision, request_id, |ids| ...)` builds a complete

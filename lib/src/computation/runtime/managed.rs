@@ -96,7 +96,7 @@ impl Runtime {
                 .and_then(|declaration| declaration.managed.as_ref())
                 .is_some_and(|old| record.same_construction(old));
             let mut query = if reusable {
-                let members = native_query::query_members(&publication, &record.id)
+                let members = graph_query::query_members(&publication, &record.id)
                     .into_keys()
                     .collect();
                 let inputs = record
@@ -124,7 +124,7 @@ impl Runtime {
                     .await?
             };
             if retaining && publication.desired.component_by_id(&record.id).is_some() && !failed {
-                let members = native_query::query_members(&publication, &record.id)
+                let members = graph_query::query_members(&publication, &record.id)
                     .into_keys()
                     .collect();
                 let inputs = record

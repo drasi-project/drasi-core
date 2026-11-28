@@ -14,8 +14,8 @@ use super::{ComponentDefinition, DesiredInstance, QueryDefinition};
     deny_unknown_fields
 )]
 pub enum NewComponentDefinition {
-    /// A native component implemented by a registered factory.
-    Native(ComponentDefinition),
+    /// A component implemented by a registered factory.
+    Component(ComponentDefinition),
     /// A query compiled by the registered query factory.
     Query(QueryDefinition),
 }

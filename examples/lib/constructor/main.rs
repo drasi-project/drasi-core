@@ -203,7 +203,7 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
 
     let pipeline = core
         .computation_pipeline()?
-        .native_source(source_output)?
+        .graph_source(source_output)?
         .query_bootstrap(&query_id, bootstrap)?
         .query(query_config);
     core.add_components(pipeline.build()?).await?;

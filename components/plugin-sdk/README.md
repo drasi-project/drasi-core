@@ -201,7 +201,7 @@ Bootstrap and scheduled/replay framework spans remain host-owned. A wakeup is
 not proof that work exists, and saved output replay is not new evaluation.
 Do not persist trace context with snapshots, future-queue items, output records,
 or producer progress. Native span export additionally requires a host-owned
-`NativeSpanCollector`; metrics/logs remain independent of it.
+`PluginSpanCollector`; metrics/logs remain independent of it.
 
 With a V2 binding, the SDK uses a bounded library-local capture subscriber and
 portable context adapter; it needs no OTel feature or exporter. The older V1

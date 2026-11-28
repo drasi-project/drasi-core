@@ -96,7 +96,7 @@ async fn main() -> Result<()> {
             .add_components(
                 drasi
                     .computation_pipeline()?
-                    .native_source(source_output)?
+                    .graph_source(source_output)?
                     .query(query)
                     .build()?,
             )

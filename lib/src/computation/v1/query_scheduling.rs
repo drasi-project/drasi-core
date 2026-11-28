@@ -816,7 +816,7 @@ mod tests {
             loop {
                 for envelope in output {
                     actual.extend(
-                        QueryChangeCodec::to_legacy_result(&envelope.envelope)
+                        QueryChangeCodec::to_query_result(&envelope.envelope)
                             .unwrap()
                             .results,
                     );

@@ -269,7 +269,7 @@ async fn measure(
     assert!(results.len() >= 40);
     for (iteration, envelope) in results[results.len() - 40..].iter().enumerate() {
         let ready = if iteration % 2 == 0 { 2.0 } else { 0.0 };
-        let changes = QueryChangeCodec::to_legacy_result(envelope)?.results;
+        let changes = QueryChangeCodec::to_query_result(envelope)?.results;
         assert_eq!(changes.len(), 12, "update {iteration}: {changes:?}");
         for change in changes {
             let drasi_lib::channels::ResultDiff::Aggregation { after, .. } = change else {

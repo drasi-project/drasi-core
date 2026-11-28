@@ -556,7 +556,7 @@ async fn ordinary_non_atomic() -> Result<()> {
             .create_components(move |ids| {
                 let query_id = ids.allocate()?;
                 pipeline
-                    .native_source(output)?
+                    .graph_source(output)?
                     .query(query.with_assigned_id(query_id.clone()))
                     .query_provider(&query_id, provider, QueryPublicationMode::NonAtomic)?
                     .build_owned(ids)

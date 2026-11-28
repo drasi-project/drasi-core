@@ -740,7 +740,7 @@ fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrar
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[serial_test::serial(native_progress)]
+#[serial_test::serial(graph_progress)]
 async fn native_recovery_negotiation_rejects_forged_pairing_and_activation_changes() -> Result<()> {
     let old = probe_plugin(false)?;
     let new = probe_plugin(true)?;
@@ -858,7 +858,7 @@ async fn native_recovery_negotiation_rejects_forged_pairing_and_activation_chang
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[serial_test::serial(native_progress)]
+#[serial_test::serial(graph_progress)]
 async fn native_recovery_graph_factory_resolves_typed_resources_and_revokes_after_shutdown(
 ) -> Result<()> {
     let plugin = probe_plugin(true)?;

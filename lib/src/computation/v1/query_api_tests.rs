@@ -147,7 +147,7 @@ async fn retained_native_reader_uses_updated_capacity_without_replacing_api_or_m
     api.initialize_progress().await?;
     let output = api.output.clone();
     let metrics = api.output_metrics().unwrap();
-    let progress = api.native_progress.clone();
+    let progress = api.graph_progress.clone();
     let mut observation = reader.query_observation().await?;
     observation.cursor = observation.cursor.at_sequence(20);
     observation.outbox_size = 20;
@@ -160,7 +160,7 @@ async fn retained_native_reader_uses_updated_capacity_without_replacing_api_or_m
     assert_eq!(api.generation().await?, 9);
     assert!(Arc::ptr_eq(&output, &api.output));
     assert!(Arc::ptr_eq(&metrics, &api.output_metrics().unwrap()));
-    assert!(Arc::ptr_eq(&progress, &api.native_progress));
+    assert!(Arc::ptr_eq(&progress, &api.graph_progress));
     Ok(())
 }
 
@@ -177,7 +177,7 @@ async fn native_generation_remains_observable_without_reopening_stopped_read_ser
     assert!(api.output_frontier().await.is_err());
     assert!(api.snapshot(Duration::from_millis(10)).await.is_err());
     assert!(api
-        .native_progress
+        .graph_progress
         .lock()
         .unwrap()
         .as_ref()
@@ -220,7 +220,7 @@ async fn replay_and_noop_do_not_advance_or_regress_native_metrics() -> anyhow::R
     )?;
     assert_eq!(api.metrics.snapshot().result_seq_advances, 0);
     assert_eq!(
-        api.native_progress
+        api.graph_progress
             .lock()
             .unwrap()
             .as_ref()

@@ -1143,9 +1143,9 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::runtime::events::Events` — struct; [source](../../lib/src/computation/runtime/events.rs#L22).
 - `drasi_lib::computation::runtime::managed::ManagedQueryContext` — struct; [source](../../lib/src/computation/runtime/managed.rs#L7).
 - `drasi_lib::computation::runtime::managed::QueryInputDeclaration` — struct; [source](../../lib/src/computation/runtime/managed.rs#L12).
-- `drasi_lib::computation::runtime::native_query::NativeQuery` — struct; [source](../../lib/src/computation/runtime/native_query.rs#L849).
-- `drasi_lib::computation::runtime::native_query::NativeQueryUpdate` — struct; [source](../../lib/src/computation/runtime/native_query.rs#L359).
-- `drasi_lib::computation::runtime::native_query::NativeReceiver` — struct; [source](../../lib/src/computation/runtime/native_query.rs#L1009).
+- `drasi_lib::computation::runtime::native_query::GraphQuery` — struct; [source](../../lib/src/computation/runtime/native_query.rs#L849).
+- `drasi_lib::computation::runtime::native_query::GraphQueryUpdate` — struct; [source](../../lib/src/computation/runtime/native_query.rs#L359).
+- `drasi_lib::computation::runtime::native_query::GraphQueryReceiver` — struct; [source](../../lib/src/computation/runtime/native_query.rs#L1009).
 - `drasi_lib::computation::runtime::native_query::QueryResultReader` — struct; [source](../../lib/src/computation/runtime/native_query.rs#L1032).
 - `drasi_lib::computation::v1::bootstrap_ports::BindingReceiver` — struct; [source](../../lib/src/computation/v1/bootstrap_ports.rs#L50).
 - `drasi_lib::computation::v1::bootstrap_ports::BootstrapInputEdge` — struct; [source](../../lib/src/computation/v1/bootstrap_ports.rs#L23).
@@ -1612,7 +1612,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::qos_pipe::shared::Update` — struct; [source](../../lib/src/computation/v1/qos_pipe/shared.rs#L195).
 - `drasi_lib::computation::v1::query::ContinuousQueryFactory` — struct; [source](../../lib/src/computation/v1/query.rs#L156).
 - `drasi_lib::computation::v1::query::QueryIndexProviderResource` — struct; [source](../../lib/src/computation/v1/query.rs#L70).
-- `drasi_lib::computation::v1::query_api::NativeQueryProgress` — struct; [source](../../lib/src/computation/v1/query_api.rs#L34).
+- `drasi_lib::computation::v1::query_api::GraphQueryProgress` — struct; [source](../../lib/src/computation/v1/query_api.rs#L34).
 - `drasi_lib::computation::v1::query_api::QueryApi` — struct; [source](../../lib/src/computation/v1/query_api.rs#L41).
 - `drasi_lib::computation::v1::query_api::QueryApiOutput` — enum; [source](../../lib/src/computation/v1/query_api.rs#L24).
 - `drasi_lib::computation::v1::query_bootstrap::BootstrapRetirement` — trait; [source](../../lib/src/computation/v1/query_bootstrap.rs#L120).
@@ -1870,22 +1870,22 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::observability::native_query::CausalContext` — struct; [source](../../lib/src/observability/native_query.rs#L32).
 - `drasi_lib::observability::native_query::CurrentGuard` — struct; [source](../../lib/src/observability/native_query.rs#L106).
 - `drasi_lib::observability::native_query::CurrentRootGuard` — struct; [source](../../lib/src/observability/native_query.rs#L98).
-- `drasi_lib::observability::native_query::NativeQueryObserver` — struct; [source](../../lib/src/observability/native_query.rs#L180).
+- `drasi_lib::observability::native_query::QueryTransactionObserver` — struct; [source](../../lib/src/observability/native_query.rs#L180).
 - `drasi_lib::observability::native_query::QueryTransactionScope` — struct; [source](../../lib/src/observability/native_query.rs#L17).
 - `drasi_lib::observability::native_query::QueryRoot` — struct; [source](../../lib/src/observability/native_query.rs#L37).
 - `drasi_lib::observability::native_query::RuntimeQueryObservation` — struct; [source](../../lib/src/observability/native_query.rs#L256).
 - `drasi_lib::observability::native_query::TransactionScope` — struct; [source](../../lib/src/observability/native_query.rs#L22).
 - `drasi_lib::observability::native_query::UnarmedObservation` — struct; [source](../../lib/src/observability/native_query.rs#L184).
-- `drasi_lib::observability::native_spans::<local@343>::Exit` — struct; [source](../../lib/src/observability/native_spans.rs#L343).
-- `drasi_lib::observability::native_spans::<local@381>::Processing` — struct; [source](../../lib/src/observability/native_spans.rs#L381).
-- `drasi_lib::observability::native_spans::NativeSpanCollector` — struct; [source](../../lib/src/observability/native_spans.rs#L123).
-- `drasi_lib::observability::native_spans::NativeTelemetryError` — enum; [source](../../lib/src/observability/native_spans.rs#L19).
-- `drasi_lib::observability::native_spans::Owner` — struct; [source](../../lib/src/observability/native_spans.rs#L105).
-- `drasi_lib::observability::native_spans::Pending` — struct; [source](../../lib/src/observability/native_spans.rs#L75).
-- `drasi_lib::observability::native_spans::Queue` — struct; [source](../../lib/src/observability/native_spans.rs#L39).
-- `drasi_lib::observability::native_spans::Reservation` — struct; [source](../../lib/src/observability/native_spans.rs#L54).
-- `drasi_lib::observability::native_spans::Result` — type alias; [source](../../lib/src/observability/native_spans.rs#L37).
-- `drasi_lib::observability::native_spans::State` — struct; [source](../../lib/src/observability/native_spans.rs#L46).
+- `drasi_lib::observability::plugin_spans::<local@343>::Exit` — struct; [source](../../lib/src/observability/plugin_spans.rs#L343).
+- `drasi_lib::observability::plugin_spans::<local@381>::Processing` — struct; [source](../../lib/src/observability/plugin_spans.rs#L381).
+- `drasi_lib::observability::plugin_spans::PluginSpanCollector` — struct; [source](../../lib/src/observability/plugin_spans.rs#L123).
+- `drasi_lib::observability::plugin_spans::PluginTelemetryError` — enum; [source](../../lib/src/observability/plugin_spans.rs#L19).
+- `drasi_lib::observability::plugin_spans::Owner` — struct; [source](../../lib/src/observability/plugin_spans.rs#L105).
+- `drasi_lib::observability::plugin_spans::Pending` — struct; [source](../../lib/src/observability/plugin_spans.rs#L75).
+- `drasi_lib::observability::plugin_spans::Queue` — struct; [source](../../lib/src/observability/plugin_spans.rs#L39).
+- `drasi_lib::observability::plugin_spans::Reservation` — struct; [source](../../lib/src/observability/plugin_spans.rs#L54).
+- `drasi_lib::observability::plugin_spans::Result` — type alias; [source](../../lib/src/observability/plugin_spans.rs#L37).
+- `drasi_lib::observability::plugin_spans::State` — struct; [source](../../lib/src/observability/plugin_spans.rs#L46).
 - `drasi_lib::observability::operations::BindingState` — struct; [source](../../lib/src/observability/operations.rs#L262).
 - `drasi_lib::observability::operations::ComponentObservations` — struct; [source](../../lib/src/observability/operations.rs#L244).
 - `drasi_lib::observability::operations::CurrentGuard` — struct; [source](../../lib/src/observability/operations.rs#L271).
@@ -2355,7 +2355,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::observability::log_runtime` | 491 | 8 |
 | `drasi_lib::observability::logging` | 11 | 0 |
 | `drasi_lib::observability::native_query` | 409 | 9 |
-| `drasi_lib::observability::native_spans` | 381 | 10 |
+| `drasi_lib::observability::plugin_spans` | 381 | 10 |
 | `drasi_lib::observability::operations` | 1194 | 8 |
 | `drasi_lib::observability::plugin_telemetry` | 291 | 1 |
 | `drasi_lib::observability::queues` | 168 | 3 |

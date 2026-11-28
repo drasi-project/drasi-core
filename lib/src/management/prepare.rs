@@ -55,7 +55,7 @@ impl Driver {
                 }
                 (input, None, request_digest)
             }
-            AuthoringOperation::Native(construct) => {
+            AuthoringOperation::Topology(construct) => {
                 let mut native = construct(&mut ids).map_err(|error| {
                     if prior.is_some() {
                         anyhow::Error::new(ManagementError::RequestConflict).context(error)
@@ -156,7 +156,7 @@ impl Driver {
                 let (preview, bindings) = loop {
                     let plan = self
                         .runtime
-                        .native_query_update_plan(&id, configuration.clone())
+                        .graph_query_update_plan(&id, configuration.clone())
                         .await?;
                     for (member, expected) in &plan.members {
                         anyhow::ensure!(
@@ -177,7 +177,7 @@ impl Driver {
                     }
                 };
                 let mut desired = self.current.desired.clone();
-                desired.topology = self.native_projection(preview.desired().clone())?;
+                desired.topology = self.graph_projection(preview.desired().clone())?;
                 updated_helpers.extend(
                     desired
                         .topology
@@ -214,7 +214,7 @@ impl Driver {
             AuthoringOperation::Initial {
                 queries,
                 native,
-                native_factories,
+                graph_factories,
             } => {
                 anyhow::ensure!(
                     prior.is_none(),
@@ -231,7 +231,7 @@ impl Driver {
                     })
                     .collect::<Result<Vec<_>>>()?;
                 let input = ConfigurationRequest::adding(additions);
-                let mut native_definition = ComponentBatch {
+                let mut graph_definition = ComponentBatch {
                     definition: DesiredInstance::default().topology,
                     bindings: TopologyBindings::default(),
                 };
@@ -240,7 +240,7 @@ impl Driver {
                         .prepare_existing_batch(owner.clone(), &mut ids, &control, false)
                         .await?;
                     crate::computation::runtime::managed::merge(
-                        &mut native_definition,
+                        &mut graph_definition,
                         ComponentBatch {
                             definition,
                             bindings: TopologyBindings::default(),
@@ -248,13 +248,13 @@ impl Driver {
                     )?;
                     local_binding_owners.push(owner);
                 }
-                for declare in native_factories {
+                for declare in graph_factories {
                     let batch = declare(&mut ids)?;
                     let (definition, owner) = self
                         .prepare_bound_batch(batch, &mut ids, &control, true)
                         .await?;
                     crate::computation::runtime::managed::merge(
-                        &mut native_definition,
+                        &mut graph_definition,
                         ComponentBatch {
                             definition,
                             bindings: TopologyBindings::default(),
@@ -264,9 +264,9 @@ impl Driver {
                 }
                 let request_digest = digest(
                     b"initial\0",
-                    &(&input, &native_definition.definition, ids.finish()?),
+                    &(&input, &graph_definition.definition, ids.finish()?),
                 )?;
-                (input, Some(native_definition.definition), request_digest)
+                (input, Some(graph_definition.definition), request_digest)
             }
             AuthoringOperation::Edit {
                 generations,
@@ -350,7 +350,7 @@ impl Driver {
         let mut additions = Vec::new();
         for definition in input.additions {
             let (name, requested) = match &definition {
-                NewComponentDefinition::Native(definition) => (&definition.name, &definition.id),
+                NewComponentDefinition::Component(definition) => (&definition.name, &definition.id),
                 NewComponentDefinition::Query(definition) => (&definition.name, &definition.id),
             };
             if let Some(id) = requested {
@@ -373,7 +373,7 @@ impl Driver {
                     );
                     desired.queries.push(definition.with_assigned_id(id));
                 }
-                NewComponentDefinition::Native(definition) => {
+                NewComponentDefinition::Component(definition) => {
                     let factory = self
                         .factories
                         .get(&definition.implementation)
@@ -538,7 +538,7 @@ impl Driver {
                 {
                     continue;
                 }
-                let pending = ComputationPipelineBuilder::pending_native_endpoint(&config.id, id)?;
+                let pending = ComputationPipelineBuilder::pending_graph_endpoint(&config.id, id)?;
                 let explicit = input.port.clone();
                 for edge in desired
                     .topology
@@ -558,7 +558,7 @@ impl Driver {
         normalize_for_store(desired, self.guarantees)
     }
 
-    fn native_projection(&self, mut target: DesiredTopology) -> Result<DesiredTopology> {
+    fn graph_projection(&self, mut target: DesiredTopology) -> Result<DesiredTopology> {
         let previous = &self.current.desired.topology;
         let generated: BTreeSet<_> = self
             .applied

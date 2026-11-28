@@ -1665,7 +1665,7 @@ mod tests {
             let pipeline = core
                 .computation_pipeline()
                 .unwrap()
-                .native_source(Endpoint::new(
+                .graph_source(Endpoint::new(
                     source_id.clone(),
                     PortId::try_new("out").unwrap(),
                 ))

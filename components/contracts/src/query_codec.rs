@@ -993,7 +993,7 @@ impl QueryChangeCodec {
 
     /// Project native results into the ordinary query-result boundary. This is a
     /// query-facing JSON capability, not a default wire representation.
-    pub fn to_legacy_result(envelope: &ChangeEnvelope) -> Result<QueryResult, QueryCodecError> {
+    pub fn to_query_result(envelope: &ChangeEnvelope) -> Result<QueryResult, QueryCodecError> {
         let metadata = Self::result_metadata(envelope)?;
         let results = Self::decode_evaluation(envelope)?;
         let typed = typed_change::query_evaluation_to_envelope(
@@ -1211,7 +1211,7 @@ mod recovery_envelope_tests {
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
                 .expect("fixture UUID")
         );
-        assert!(QueryChangeCodec::to_legacy_result(&envelope).is_err());
+        assert!(QueryChangeCodec::to_query_result(&envelope).is_err());
 
         let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1024 * 1024).unwrap());
         codec.register_schema(QueryChangeCodec::schema()).unwrap();
@@ -1490,7 +1490,7 @@ mod projection_tests {
             QueryChangeCodec::metadata(&output),
             Err(QueryCodecError::InvalidRow)
         ));
-        assert!(QueryChangeCodec::to_legacy_result(&output).is_err());
+        assert!(QueryChangeCodec::to_query_result(&output).is_err());
         assert!(GraphChangeCodec::decode_changes(&output).is_ok());
     }
 
@@ -1673,7 +1673,7 @@ mod projection_tests {
         };
         assert_eq!(before.image(), RecordImage::Full);
 
-        let legacy = QueryChangeCodec::to_legacy_result(&envelope).unwrap();
+        let legacy = QueryChangeCodec::to_query_result(&envelope).unwrap();
         assert_eq!(legacy.query_id, component("query"));
         assert_eq!(legacy.results.len(), 4);
     }
@@ -1799,7 +1799,7 @@ mod projection_tests {
         for branch in [&wrong_identity, &wrong_ordinal, &missing] {
             assert!(!QueryChangeCodec::is_query_output(branch));
             assert!(QueryChangeCodec::decode_evaluation(branch).is_err());
-            assert!(QueryChangeCodec::to_legacy_result(branch).is_err());
+            assert!(QueryChangeCodec::to_query_result(branch).is_err());
         }
         let aggregate_add = with(0, &|meta| {
             meta.kind = QueryRowKind::Aggregation {
@@ -1869,7 +1869,7 @@ mod projection_tests {
         assert!(QueryChangeCodec::metadata(&plain).is_err());
         assert!(QueryChangeCodec::query_sequence(&plain).is_err());
         assert!(QueryChangeCodec::decode_evaluation(&plain).is_err());
-        assert!(QueryChangeCodec::to_legacy_result(&plain).is_err());
+        assert!(QueryChangeCodec::to_query_result(&plain).is_err());
 
         struct Old;
         impl RecordValidator for Old {
@@ -2110,7 +2110,7 @@ mod profiling_tests {
             expected
         );
         assert_eq!(
-            QueryChangeCodec::to_legacy_result(&envelope)
+            QueryChangeCodec::to_query_result(&envelope)
                 .unwrap()
                 .metadata,
             expected
@@ -2156,7 +2156,7 @@ mod profiling_tests {
             Some(expected.clone())
         );
         assert_eq!(
-            QueryChangeCodec::to_legacy_result(&live).unwrap().profiling,
+            QueryChangeCodec::to_query_result(&live).unwrap().profiling,
             Some(expected.clone())
         );
 
@@ -2249,7 +2249,7 @@ mod profiling_tests {
                     QueryChangeCodec::metadata(&envelope),
                     Err(QueryCodecError::InvalidRow)
                 ));
-                assert!(QueryChangeCodec::to_legacy_result(&envelope).is_err());
+                assert!(QueryChangeCodec::to_query_result(&envelope).is_err());
             }
         }
     }

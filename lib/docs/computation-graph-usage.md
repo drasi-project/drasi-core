@@ -80,7 +80,7 @@ let source_output = Endpoint::new(
     PortId::try_new("out")?,
 );
 let batch = drasi.computation_pipeline()?
-    .native_source(source_output)?
+    .graph_source(source_output)?
     .query(Query::cypher(ComponentName::try_new("order-names")?)
         .query("MATCH (o:Order) RETURN o.name AS name")
         .from_input_by_name(ComponentName::try_new("orders")?)

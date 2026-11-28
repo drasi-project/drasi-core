@@ -825,7 +825,7 @@ async fn schedule_fault(point: Fault) -> anyhow::Result<()> {
         assert_eq!(recovered.failure, None, "{point:?}");
         assert_eq!(recovered.outputs.len(), expected, "{point:?}");
         for output in &recovered.outputs {
-            let result = QueryChangeCodec::to_legacy_result(output)?;
+            let result = QueryChangeCodec::to_query_result(output)?;
             assert!(matches!(&result.results[..],
                 [drasi_lib::channels::ResultDiff::Add { data, .. }] if data["name"] == "scheduled"));
         }
@@ -935,7 +935,7 @@ async fn outbox_overflow_eviction_rolls_back_with_failed_output_and_stays_bounde
     .await;
     assert_eq!(replayed.failure, None, "recover rolled-back eviction");
     assert_eq!(replayed.outputs.len(), 1);
-    let result = QueryChangeCodec::to_legacy_result(&replayed.outputs[0]).expect("result");
+    let result = QueryChangeCodec::to_query_result(&replayed.outputs[0]).expect("result");
     assert!(matches!(
         result.results.as_slice(),
         [drasi_lib::channels::ResultDiff::Update { before, after, .. }]
@@ -1117,7 +1117,7 @@ async fn bootstrap_projection_and_completion_checkpoint_failures_keep_handoff_cl
         .await;
         assert_eq!(reset.failure, None, "complete new snapshot");
         assert_eq!(reset.outputs.len(), 1, "covered watermark");
-        let result = QueryChangeCodec::to_legacy_result(&reset.outputs[0]).expect("result");
+        let result = QueryChangeCodec::to_query_result(&reset.outputs[0]).expect("result");
         assert!(matches!(
             result.results.as_slice(),
             [drasi_lib::channels::ResultDiff::Update { after, .. }]

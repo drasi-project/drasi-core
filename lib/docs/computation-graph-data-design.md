@@ -936,7 +936,7 @@ Native HTTP/gRPC/SSE **graph-data** notification sinks handle source, transforme
 and query data through their common network path; they do not require a current
 query projection. That ordinary-data path rejects scheduling controls and
 snapshot/progress recovery frames. The **ordinary reaction adapter** instead
-uses `QueryChangeCodec::to_legacy_result`, requires current query projection and
+uses `QueryChangeCodec::to_query_result`, requires current query projection and
 checks the subscribed query identity. Do not transfer that reaction restriction
 to native graph sinks. The capture sink can record graph-change envelopes,
 including query output.
@@ -1264,7 +1264,7 @@ Reading results:
 - `QueryChangeCodec::decode_evaluation` rebuilds evaluator differences from a
   current query output and its projection. It is a query-facing capability, not a
   wire format.
-- `QueryChangeCodec::row_values_to_json` and `to_legacy_result` project typed
+- `QueryChangeCodec::row_values_to_json` and `to_query_result` project typed
   rows into the ordinary JSON `QueryResult`. These are presentations for
   readers; the stored form is the typed record.
 
@@ -2549,7 +2549,7 @@ or plugin-authoring structure.
 [query-state]: ../../components/query-common/src/query_state.rs
 [catalog]: ../src/computation/v1/query_catalog.rs
 [query-exchange]: ../src/queries/output_state.rs
-[native-query]: ../src/computation/runtime/native_query.rs
+[native-query]: ../src/computation/runtime/graph_query.rs
 [consumer-recovery]: ../src/computation/v1/consumer_recovery.rs
 [indexes]: ../../core/src/computation/indexes.rs
 [transactions]: ../../core/src/computation/transaction.rs

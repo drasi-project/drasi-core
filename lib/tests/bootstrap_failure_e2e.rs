@@ -115,7 +115,7 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
     .with_assigned_id(query_id.clone());
     let pipeline = core
         .computation_pipeline()?
-        .native_source(Endpoint::new(
+        .graph_source(Endpoint::new(
             ComponentId::try_new(SOURCE_ID)?,
             PortId::try_new("out")?,
         ))?
@@ -616,7 +616,7 @@ async fn core_with_gated_bootstrap_query() -> Result<(DrasiLib, Arc<tokio::sync:
     .with_assigned_id(query_id.clone());
     let pipeline = core
         .computation_pipeline()?
-        .native_source(Endpoint::new(
+        .graph_source(Endpoint::new(
             ComponentId::try_new(GATED_SOURCE_ID)?,
             PortId::try_new("out")?,
         ))?

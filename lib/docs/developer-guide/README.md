@@ -3348,7 +3348,7 @@ A host sets up telemetry in six steps:
    sender's trace. Metrics are never sampled, so they keep counting when
    sampling drops a trace.
 6. **Shut down in order**, on error paths too. Stop inputs and await
-   `shutdown()` on every instance. Then await `NativeSpanCollector::shutdown`,
+   `shutdown()` on every instance. Then await `PluginSpanCollector::shutdown`,
    if you use one, and `ComponentLogRuntime::shutdown`. Finally shut down the
    tracer provider: `SdkTracerProvider::shutdown` blocks while it exports the
    remaining spans, so call it through `tokio::task::spawn_blocking`. Instance
@@ -3361,8 +3361,8 @@ whether loaded from a library or registered through the Host SDK, record their
 internal spans separately. To export those too, wrap your batch span processor
 in `OpenTelemetrySpanProcessor::new(processor, sampler)`. Register a clone with
 the provider through `with_span_processor` and its `sampler()` through
-`with_sampler`, give another clone to `NativeSpanCollector::new`, and add the
-collector with `TelemetryOptions::with_native_span_collector`. Root sampling
+`with_sampler`, give another clone to `PluginSpanCollector::new`, and add the
+collector with `TelemetryOptions::with_plugin_span_collector`. Root sampling
 other than recording every trace (`TelemetrySettings::with_sampling`) needs
 `TelemetrySampler` around your provider's sampler;
 `OpenTelemetrySpanProcessor::sampler()` returns one. The
