@@ -64,7 +64,9 @@ pub(super) struct Engine<L: TransformerLogic> {
     pub(super) replay: bool,
     pub(super) output: Arc<TransformerOutput>,
     pub(super) bootstrap_configured: bool,
-    pub(super) bootstrap_complete: bool,
+    /// The initial state exists: a configured bootstrap completed, or, without
+    /// one, the state was created. Only the former commits a bootstrap marker.
+    pub(super) state_established: bool,
     pub(super) rebuild: Option<rebuild::Rebuild>,
     pub(super) state_subscribers: bool,
     pub(super) first_input_rebuild: bool,
@@ -100,6 +102,32 @@ pub(super) fn codec() -> Result<drasi_contracts::BinaryEnvelopeCodec> {
 
 pub(super) fn decode(bytes: Option<Vec<u8>>) -> Result<Option<ChangeEnvelope>> {
     bytes.map(|bytes| Ok(codec()?.decode(&bytes)?)).transpose()
+}
+
+/// Whether retained transformer state has its initial contents. Only a
+/// configured bootstrap commits a completion marker, so the Host never reports
+/// a bootstrap that did not run. State created without one has no marker and
+/// was established when created. `marker_required` refuses that for state whose
+/// stored configuration declares a bootstrap.
+pub(super) async fn state_established(
+    context: &HostProcessingContext,
+    marker_required: bool,
+) -> Result<bool> {
+    let Some(marker) = context
+        .read_checkpoint(BOOTSTRAP_COMPLETE_CHECKPOINT)
+        .await?
+    else {
+        anyhow::ensure!(
+            !marker_required,
+            "missing committed transformer bootstrap marker"
+        );
+        return Ok(true);
+    };
+    anyhow::ensure!(
+        marker.sequence <= 1 && marker.source_position.is_none(),
+        "invalid transformer bootstrap marker"
+    );
+    Ok(marker.sequence == 1)
 }
 
 pub(super) async fn number(context: &HostProcessingContext, key: &str) -> Result<u64> {
@@ -325,7 +353,7 @@ impl<L: TransformerLogic> Engine<L> {
             replay: false,
             output,
             bootstrap_configured,
-            bootstrap_complete: false,
+            state_established: false,
             rebuild: None,
             state_subscribers: false,
             first_input_rebuild: false,
@@ -435,7 +463,7 @@ impl<L: TransformerLogic> Engine<L> {
                 let bootstrap = context
                     .read_checkpoint(BOOTSTRAP_COMPLETE_CHECKPOINT)
                     .await?;
-                let bootstrap_complete = match &bootstrap {
+                let state_established = match &bootstrap {
                     Some(marker) => {
                         anyhow::ensure!(
                             marker.sequence <= 1 && marker.source_position.is_none(),
@@ -443,11 +471,15 @@ impl<L: TransformerLogic> Engine<L> {
                         );
                         marker.sequence == 1
                     }
-                    None if new_state => !bootstrap_configured || unconnected,
+                    // Only a configured bootstrap records completion; state
+                    // without one is established when it is created.
+                    None if new_state || !bootstrap_configured => {
+                        !bootstrap_configured || unconnected
+                    }
                     None => anyhow::bail!("missing committed transformer bootstrap marker"),
                 };
                 anyhow::ensure!(
-                    new_state || bootstrap_complete,
+                    new_state || state_established,
                     "incomplete durable bootstrap requires explicit recovery/reset"
                 );
                 let (producer, sequence, delivered) = if let Some(saved) = saved {
@@ -516,13 +548,15 @@ impl<L: TransformerLogic> Engine<L> {
                         .stage_checkpoint(EMISSION, reset_plan.map_or(0, |plan| plan.emission), None)
                         .await?;
                     context.stage_checkpoint(ROW_COUNT, 0, None).await?;
-                    context.stage_bootstrap_complete(bootstrap_complete).await?;
+                    if bootstrap_configured {
+                        context.stage_bootstrap_complete(state_established).await?;
+                    }
                     (candidate, sequence, sequence)
                 };
                 let first_input = first_input_boundary(
                     &context, bootstrap_configured, unconnected, new_state, false, defer_first_input,
                 ).await?;
-                let (producer, bootstrap_complete) = if first_input == FirstInput::Initialize {
+                let (producer, state_established) = if first_input == FirstInput::Initialize {
                     // A reader may already hold a cut of the disconnected
                     // output. Its cursor cannot name the newly seeded view.
                     let producer = GraphProducerIdentity::new(
@@ -532,7 +566,7 @@ impl<L: TransformerLogic> Engine<L> {
                     context.stage_checkpoint(PRODUCER, 1, Some(&serde_json::to_vec(&producer)?)).await?;
                     (producer, false)
                 } else {
-                    (producer, bootstrap_complete)
+                    (producer, state_established)
                 };
                 let expected_rows = match count {
                     Some(count) => {
@@ -659,7 +693,7 @@ impl<L: TransformerLogic> Engine<L> {
                     .lock()
                     .map_err(|_| anyhow::anyhow!("transformer hydration state poisoned"))? =
                     Some((rows, state, retained, generation));
-                Ok((producer, sequence, delivered, bootstrap_complete, first_input == FirstInput::Rebuild))
+                Ok((producer, sequence, delivered, state_established, first_input == FirstInput::Rebuild))
                 }.await;
                 match result {
                     Ok((producer, sequence, delivered, complete, first_input)) =>
@@ -671,7 +705,7 @@ impl<L: TransformerLogic> Engine<L> {
                 }
             })
             .await?;
-        let (producer, sequence, delivered, bootstrap_complete, first_input_rebuild) = match attempt
+        let (producer, sequence, delivered, state_established, first_input_rebuild) = match attempt
         {
             RecoveryAttempt::Ready(producer, sequence, delivered, complete, first_input) => {
                 (producer, sequence, delivered, complete, first_input)
@@ -694,7 +728,7 @@ impl<L: TransformerLogic> Engine<L> {
         self.producer = producer;
         self.sequence = sequence;
         self.delivered = delivered;
-        self.bootstrap_complete = bootstrap_complete;
+        self.state_established = state_established;
         self.first_input_rebuild = first_input_rebuild;
         let logic = self.logic.clone();
         self.output.restore(
@@ -707,7 +741,7 @@ impl<L: TransformerLogic> Engine<L> {
             &|envelope, producer, generation| logic.verify(envelope, producer, generation),
         )?;
         self.state = Some(state);
-        if self.bootstrap_complete {
+        if self.state_established {
             self.refresh_schedule(processing).await?;
         } else {
             self.schedule.publish(None)?;
@@ -747,7 +781,7 @@ impl<L: TransformerLogic> Engine<L> {
     pub(super) fn bootstrap_status(&self) -> BootstrapStatus {
         BootstrapStatus {
             configured: self.bootstrap_configured,
-            complete: self.bootstrap_complete && self.rebuild.is_none(),
+            complete: self.state_established && self.rebuild.is_none(),
             reset_allowed: self.recovery == RecoveryPolicy::AutoReset,
         }
     }
@@ -763,7 +797,7 @@ impl<L: TransformerLogic> Engine<L> {
             return self.observations.input(Phase::Bootstrap);
         }
         anyhow::ensure!(
-            self.bootstrap_configured && !self.bootstrap_complete,
+            self.bootstrap_configured && !self.state_established,
             "transformer is not accepting initialization"
         );
         let output = self.output.clone();
@@ -841,7 +875,7 @@ impl<L: TransformerLogic> Engine<L> {
         processing: &HostProcessing,
         completion: BootstrapCompletion,
     ) -> Result<()> {
-        if self.bootstrap_complete {
+        if self.state_established {
             anyhow::ensure!(
                 completion.watermarks.is_empty() && completion.state.is_none(),
                 "completed bootstrap cannot accept another snapshot"
@@ -898,7 +932,7 @@ impl<L: TransformerLogic> Engine<L> {
                         .await
                 })
                 .await?;
-            self.bootstrap_complete = true;
+            self.state_established = true;
             self.refresh_schedule(processing).await?;
         }
         self.output.activate()
@@ -1085,7 +1119,7 @@ impl<L: TransformerLogic> Engine<L> {
         run: super::observations::Run,
     ) -> Result<(Option<ChangeEnvelope>, u64)> {
         anyhow::ensure!(
-            self.bootstrap_complete && self.pending.is_none(),
+            self.state_established && self.pending.is_none(),
             "a transformer must complete initialization and pending output before scheduled work"
         );
         let expected = self.sequence;

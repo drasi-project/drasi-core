@@ -302,7 +302,6 @@ impl TransformStore {
             ready: true,
             admitting: true,
             recovered: true,
-            bootstrap_complete: true,
             persistent: true,
             checkpoints: self.state()?.checkpoints.clone(),
             transport_sequences: self.state()?.transport_sequences.clone(),

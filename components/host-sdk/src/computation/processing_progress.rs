@@ -1031,10 +1031,12 @@ impl Draft {
                 persistent: !self.is_volatile(),
                 ..Default::default()
             });
+        // The reset cleared the bootstrap marker. A component with a configured
+        // bootstrap stages a new one; one without a bootstrap never reports one.
         *self
             .bootstrap
             .lock()
-            .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))? = Some(false);
+            .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))? = None;
         Ok(())
     }
 

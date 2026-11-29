@@ -24,6 +24,9 @@ pub struct SourceProgressSnapshot {
     /// inputs may now buffer, but evaluation still waits for bootstrap readiness.
     pub admitting: bool,
     pub recovered: bool,
+    /// The owner's configured bootstrap committed its completion. An owner
+    /// without a configured bootstrap never reports one, even when ready, so a
+    /// source can tell a consumer that has read a snapshot from one that has not.
     pub bootstrap_complete: bool,
     pub persistent: bool,
     pub reset_generation: u64,

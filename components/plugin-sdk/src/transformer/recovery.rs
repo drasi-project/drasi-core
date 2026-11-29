@@ -10,15 +10,14 @@ use anyhow::{Context, Result};
 use drasi_contracts::{
     ChangeEnvelope, ChangeOperation, GraphProducerIdentity, GraphProducerProgress, OutputCursor,
     QueryRecoveryError as RecoveryError, QueryRecoveryPolicy as RecoveryPolicy, UpdateSemantics,
-    BOOTSTRAP_COMPLETE_CHECKPOINT,
 };
 use drasi_core_types::interface::SourceCheckpoint;
 use serde::{Deserialize, Serialize};
 
 use super::{
     engine::{
-        codec, delivered_sequence, number, row_page_limits, CONFIGURATION, EMISSION, PRODUCER,
-        UPDATE_OPERATION,
+        codec, delivered_sequence, number, row_page_limits, state_established, CONFIGURATION,
+        EMISSION, PRODUCER, UPDATE_OPERATION,
     },
     logical_sequence,
     non_atomic::{Publication, PENDING_OUTPUT},
@@ -330,14 +329,13 @@ pub(super) async fn reset_required(
         .as_deref()
         .context("missing stored transformer configuration")?
         != configuration;
-    let complete = number(context, BOOTSTRAP_COMPLETE_CHECKPOINT).await?;
-    anyhow::ensure!(complete <= 1, "invalid transformer bootstrap marker");
+    let complete = state_established(context, bootstrap_configured && !changed).await?;
     anyhow::ensure!(
         !changed || update_operation.is_none() || update_operation != previous_update,
         "update operation was reused for a different configuration"
     );
-    let updating = update_needs_reset(update_operation, previous_update, complete == 1);
-    if !changed && complete == 1 && !force && !pending && !resetting && !updating {
+    let updating = update_needs_reset(update_operation, previous_update, complete);
+    if !changed && complete && !force && !pending && !resetting && !updating {
         return Ok(None);
     }
     anyhow::ensure!(

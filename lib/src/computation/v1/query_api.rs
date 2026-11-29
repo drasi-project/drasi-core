@@ -377,7 +377,7 @@ impl QueryApi {
                 return Ok(None);
             };
             let current = progress.snapshot();
-            if !current.ready || !current.bootstrap_complete || current.failure.is_some() {
+            if !current.ready || current.failure.is_some() {
                 return Ok(None);
             }
             let cached = self
@@ -419,7 +419,7 @@ impl QueryApi {
             return Ok(None);
         };
         let progress = progress.snapshot();
-        if !progress.ready || !progress.bootstrap_complete || progress.failure.is_some() {
+        if !progress.ready || progress.failure.is_some() {
             return Ok(None);
         }
         let snapshot = output.results.snapshot()?;

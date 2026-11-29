@@ -104,7 +104,6 @@ impl InputProgress {
         snapshot.ready = true;
         snapshot.admitting = true;
         snapshot.recovered = true;
-        snapshot.bootstrap_complete = true;
         snapshot.persistent = false;
         snapshot.failure = None;
         self.progress.publish(snapshot);

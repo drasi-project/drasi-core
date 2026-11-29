@@ -1289,8 +1289,8 @@ impl PluginComponentProxy {
     }
 
     /// Whether this is the source's very first start: no consumer has a saved
-    /// live position for it or a completed bootstrap. `None` while a consumer
-    /// has not recovered its progress, unless `wait` waits for it.
+    /// live position for it or a completed configured bootstrap. `None` while
+    /// a consumer has not recovered its progress, unless `wait` waits for it.
     async fn fresh_start(&self, wait: bool) -> anyhow::Result<Option<bool>> {
         let owners = self.progress_owners();
         if owners.is_empty() {

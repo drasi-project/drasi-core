@@ -731,6 +731,11 @@ impl CommittedProgressPublication {
     }
 
     /// Called only after this owner's operation has confirmed its commit.
+    ///
+    /// `bootstrap_complete` is the bootstrap marker this operation staged or
+    /// recovered. Once a marker is published, readiness requires a completed
+    /// bootstrap. Without one, the snapshot's own flag is published: a
+    /// component without a configured bootstrap never reports one complete.
     pub fn publish_committed(
         &self,
         generation: u64,
@@ -751,7 +756,9 @@ impl CommittedProgressPublication {
         self.progress.state.send_modify(|current| {
             snapshot.ready = current.ready;
             snapshot.admitting = current.admitting;
-            snapshot.bootstrap_complete = bootstrap_complete.unwrap_or(current.bootstrap_complete);
+            if let Some(complete) = bootstrap_complete {
+                snapshot.bootstrap_complete = complete;
+            }
             snapshot.failure = current.failure.clone();
             *current = Arc::new(snapshot);
         });
@@ -778,7 +785,6 @@ impl CommittedProgressPublication {
             let snapshot = Arc::make_mut(snapshot);
             snapshot.ready = true;
             snapshot.admitting = true;
-            snapshot.bootstrap_complete = true;
             true
         });
         result

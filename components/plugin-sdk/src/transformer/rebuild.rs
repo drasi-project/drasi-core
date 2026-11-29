@@ -66,7 +66,7 @@ impl<L: TransformerLogic> Engine<L> {
     pub(super) fn begin_rebuild(&mut self, after: Option<OutputCursor>) -> Result<bool> {
         let eligible = !self.volatile
             && !self.non_atomic
-            && self.bootstrap_complete
+            && self.state_established
             && self.source_transactions.is_none()
             && self.logic.rebuild_supported()
             && match &after {

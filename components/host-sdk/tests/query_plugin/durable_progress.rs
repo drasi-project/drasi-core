@@ -254,7 +254,9 @@ async fn actual_loaded_progress() -> Result<()> {
     assert!(!view.snapshot()?.recovered);
     query.start(&crate::hooks::start_ctx()).await?;
     let ready = view.wait_ready().await?;
-    assert!(ready.recovered && ready.persistent && ready.admitting && ready.bootstrap_complete);
+    assert!(ready.recovered && ready.persistent && ready.admitting);
+    // This query has no configured bootstrap, so it reports none as complete.
+    assert!(!ready.bootstrap_complete);
     assert!(ready.checkpoints.is_empty());
     let first = positioned_input("source/out", json!(-10), 0, Some(b"\0real-zero"))?;
     let output = query.transform(first.clone()).await?;
@@ -305,6 +307,7 @@ async fn actual_loaded_progress() -> Result<()> {
     assert_eq!(recovered.checkpoints, current.checkpoints);
     assert_eq!(recovered.transport_sequences, current.transport_sequences);
     assert!(recovered.failure.is_none());
+    assert!(!recovered.bootstrap_complete);
     let output = query
         .transform(positioned_input(
             "source/out",

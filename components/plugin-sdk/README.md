@@ -1390,7 +1390,9 @@ The view is data-only. Host construction can separately obtain the processing
 owner's exact `QuerySourceProgress` resource through `processing_progress_owner()`
 for existing source/coordinator bindings. One canonical publication backs both
 interfaces and retains no storage owner. `stage_bootstrap_complete` persists the
-initialization marker and publishes it only after the actual commit.
+bootstrap marker and publishes it only after the actual commit. Only a
+component with a configured bootstrap stages it, so a ready owner without one
+reports `bootstrap_complete = false`.
 The graph-owned volatile `input_progress` binding
 remains separate and is not offered by a factory declaring committed progress.
 Factories without this opt-in acquire no progress publisher or extra gate.

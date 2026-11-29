@@ -131,7 +131,7 @@ impl StartContext {
     }
 
     /// For a source: `Some(true)` on its very first start, when no consumer
-    /// has a saved live position or a completed bootstrap. The host then holds
+    /// has a saved live position or a completed configured bootstrap. The host then holds
     /// live delivery until the first bootstrap boundary, as a legacy source
     /// waits for its first bootstrap; later consumers bootstrap while live
     /// changes continue. `None` when the host does not know.

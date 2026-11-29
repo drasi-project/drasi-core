@@ -509,7 +509,7 @@ pub struct LifecycleRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credentials: Option<crate::ActivationCredentials>,
     /// START only, for sources: `Some(true)` when no consumer has a saved
-    /// live position or a completed bootstrap, so this is the source's very
+    /// live position or a completed configured bootstrap, so this is the source's very
     /// first start; `Some(false)` when one does; `None` when the host does not
     /// know yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]

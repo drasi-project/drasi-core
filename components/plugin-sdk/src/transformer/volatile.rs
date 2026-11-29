@@ -7,12 +7,12 @@
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use drasi_contracts::{QueryRecoveryPolicy as RecoveryPolicy, BOOTSTRAP_COMPLETE_CHECKPOINT};
+use drasi_contracts::QueryRecoveryPolicy as RecoveryPolicy;
 
 use super::{
     engine::{
-        bound, first_input_boundary, number, Engine, FirstInput, CONFIGURATION, EMISSION, PRODUCER,
-        ROW_COUNT, VOLATILE_DELIVERED,
+        bound, first_input_boundary, number, state_established, Engine, FirstInput, CONFIGURATION,
+        EMISSION, PRODUCER, ROW_COUNT, VOLATILE_DELIVERED,
     },
     Rows, TransformerLogic,
 };
@@ -25,8 +25,8 @@ impl<L: TransformerLogic> Engine<L> {
         force_reset: bool,
     ) -> Result<()> {
         let updating =
-            self.update_operation.is_some() && (!self.initialized || !self.bootstrap_complete);
-        let reset = force_reset || self.initialized && !self.bootstrap_complete || updating;
+            self.update_operation.is_some() && (!self.initialized || !self.state_established);
+        let reset = force_reset || self.initialized && !self.state_established || updating;
         if reset {
             anyhow::ensure!(
                 !self.unconnected_inputs,
@@ -97,9 +97,9 @@ impl<L: TransformerLogic> Engine<L> {
                         context.stage_checkpoint(key, 0, None).await?;
                     }
                     context.stage_result_sequence(0).await?;
-                    context
-                        .stage_bootstrap_complete(!bootstrap_configured || unconnected)
-                        .await?;
+                    if bootstrap_configured {
+                        context.stage_bootstrap_complete(unconnected).await?;
+                    }
                     !bootstrap_configured || unconnected
                 } else {
                     let saved = context
@@ -113,9 +113,7 @@ impl<L: TransformerLogic> Engine<L> {
                             && number(&context, ROW_COUNT).await? == expected_count,
                         "volatile transformer state changed while stopped"
                     );
-                    let complete = number(&context, BOOTSTRAP_COMPLETE_CHECKPOINT).await?;
-                    anyhow::ensure!(complete <= 1, "invalid volatile bootstrap marker");
-                    complete == 1
+                    state_established(&context, bootstrap_configured).await?
                 };
                 let connected_epoch = if first_input_boundary(
                     &context,
@@ -181,7 +179,7 @@ impl<L: TransformerLogic> Engine<L> {
             )?;
         }
         self.initialized = true;
-        self.bootstrap_complete = complete;
+        self.state_established = complete;
         self.replay = self.pending.is_some();
         if complete {
             self.refresh_schedule(processing).await?;
