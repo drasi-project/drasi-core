@@ -2122,12 +2122,19 @@ volatile). A stateless relay is a transformer with `ProcessingRecovery`
 subscriber added after its producer started is bound the same way. A
 component's Start binds its input and output edges again, so a replacement
 instance is bound too, and the same producer and policy may bind again on a
-new path. A subscriber that reaches a producer with a policy on more than one
-live path at once (directly and through a relay, say) is refused at bind: the
-relay's derived changes carry the producer's positions, so one saved position
-cannot tell them from the changes received directly. A producer without a policy
-binds nothing, so its subscribers keep the progress of their immediate input,
-also behind a relay. Capture contracts at construction, activation and supported
+new path. Each path is bound on its own: the subscriber keeps the policy's key
+for the producer's direct edge and one `SourceProgressKey::Path { producer,
+streams }` entry (stored as `CheckpointKey::Path`) for each path through
+stateless relays, holding the producer's positions. A subscriber reached
+directly and through a relay therefore sees each change once on each path,
+and the two paths advance at their own rates. The relay's output edge is
+routed by the producer's rule (`position_binding::relay_route`), so it switches,
+filters repeats and records skips by the producer's positions, found through
+the changes' lineage. The producer's port view takes the oldest of a
+subscriber's entries, and holds a relay path that has saved nothing yet where
+the view stood when the path appeared. A producer without a policy binds
+nothing, so its subscribers keep the progress of their immediate input, also
+behind a relay. Capture contracts at construction, activation and supported
 reconfiguration, never per envelope.
 
 <a id="volatile-edges-switch-with-their-subscriber"></a>
@@ -2160,9 +2167,55 @@ read positions and are neither switched nor filtered.
   the node fails with `QueryRecoveryError::SourceResetRequired`. A subscriber
   without saved progress ignores it. Producers cannot emit this control kind.
 
-A stateless relay keeps no progress, so it ignores the marker and its own
-subscribers are not told about changes skipped while only the relay was
-stopped.
+A stateless relay keeps no progress, so it passes a marker it receives on to
+the next change on each of its output edges; its subscribers check it against
+their entry for that path. When only the relay was stopped and its producer
+re-reads, the relay's restart pins the producer for its subscribers instead
+(see [Catch-up requests](#catch-up-requests)).
+
+<a id="catch-up-requests"></a>
+
+### Catch-up requests
+
+A returning persistent subscriber whose producer passed its saved position
+catches up without changing what any other subscriber receives.
+
+- **The request.** `PipeBootstrapProvider` resumes each relayed bootstrap edge
+  with a `BootstrapRequest` carrying `catch_up_after` (`SourceCatchUp`: the
+  source and the subscriber's committed checkpoint for it). It is exclusive
+  with `resume` and `replay_after` and requires a persistent subscriber.
+- **From history.** The source's `BootstrapRelay` forwards the request to its
+  paired provider. A provider whose `catches_up()` is true is prepared
+  (`ResetRequired` means the position is gone) and answers through
+  `open_catch_up`: the source's own changes after the position, sent as
+  `bootstrap/output-replay` records and checked in the source's order by the
+  subscriber, then `Complete` with the handover watermark. They become the
+  subscriber's prepared input replay, evaluated before its live pipes; its
+  input progress drops live repeats. A source declares this in its
+  coordination offer (`BootstrapCoordination::catch_up`); plugin coordinators
+  answer through `PluginSourceBootstrapCoordinator::open_catch_up`.
+- **By re-read.** A provider that cannot answer fails the session typed
+  `CatchUpFailure::Unsupported`. A source that declares
+  `ComponentDescription::rereads` then answers itself (`BootstrapRelay::bind_reread`):
+  the position is retained, or `PositionUnavailable`. At the subscriber's
+  Start, each switched-on edge that skipped changes of such a producer (and,
+  for a direct edge, has no catch-up-capable provider) waits for the re-read:
+  it skips the producer's new changes until a position it already skipped
+  arrives. The edge's subscriber pins the producer's port view; once it has
+  recovered, the view's confirmed position moves back to the older of its
+  saved entries and the edges' last deliveries (the only backward move) and
+  `reread_generation` increases. The producer re-reads from there, every edge
+  drops what it already delivered, and the pin is released when the waiting
+  edges received the re-read or the subscriber stops. Several pins take the
+  oldest position. A relay path is always caught up this way: its changes are
+  the relay's, not the provider's.
+- **History gone.** `PositionUnavailable` makes preparation return
+  `ResetRequired`, so only that subscriber resets (AutoReset) or fails
+  (Strict). A re-read that cannot go back far enough reaches the waiting edge
+  after its first skipped position, and the start marker fails the subscriber.
+- **Replacement.** A recreated subscriber starts with the edges of the one it
+  replaced, so it catches up from the replaced instance's saved position the
+  same way.
 
 Replay and retention use each owner's physical coverage, including independently
 captured snapshots. Emission floors separately include the relevant logical and

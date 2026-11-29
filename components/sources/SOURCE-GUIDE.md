@@ -63,6 +63,15 @@ A source whose only work is network admission refuses new input while paused
   up to the view. Never wait for a particular subscriber: a stored view is
   ready at once, and a stopped subscriber does not hold it. A source whose live
   start is a coordinated snapshot's handover waits for `bootstrap_complete`.
+- A returning subscriber catches up in one of two ways. A coordinator that
+  declares `BootstrapCoordination::catch_up` (and `catches_up()`) answers
+  `open_catch_up` with a provider whose snapshot is the source's own changes
+  after the subscriber's position, in the source's order, completing with the
+  position it read up to; its `prepare` returns `ResetRequired` when that
+  history is gone. A source that declares `ComponentDescription::rereads`
+  instead re-reads its live stream from the view's confirmed position whenever
+  the view's `reread_generation` increases. With neither, a returning
+  subscriber that missed changes resets or fails.
 
 ## Management
 
