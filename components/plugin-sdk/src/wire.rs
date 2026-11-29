@@ -522,6 +522,10 @@ pub struct LifecycleRequest {
     /// current view, so replacing that view must publish its difference.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub state_subscribers: bool,
+    /// START only: the last sequence each output port has carried. A
+    /// restarted producer numbers its outputs above these floors.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub output_sequence_floors: std::collections::BTreeMap<PortId, u64>,
     /// STOP only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_mode: Option<crate::lifecycle::StopMode>,
@@ -544,6 +548,7 @@ impl std::fmt::Debug for LifecycleRequest {
                 &self.credentials.as_ref().map(|_| "<redacted>"),
             )
             .field("fresh_start", &self.fresh_start)
+            .field("output_sequence_floors", &self.output_sequence_floors)
             .field("stop_mode", &self.stop_mode)
             .field("dispose", &self.dispose)
             .finish_non_exhaustive()
@@ -576,6 +581,7 @@ impl LifecycleRequest {
             fresh_start: None,
             unconnected_inputs: false,
             state_subscribers: false,
+            output_sequence_floors: std::collections::BTreeMap::new(),
             stop_mode: None,
             dispose: None,
             update: None,
@@ -613,6 +619,14 @@ impl LifecycleRequest {
 
     pub fn with_fresh_start(mut self, fresh_start: Option<bool>) -> Self {
         self.fresh_start = fresh_start;
+        self
+    }
+
+    pub fn with_output_sequence_floors(
+        mut self,
+        floors: std::collections::BTreeMap<PortId, u64>,
+    ) -> Self {
+        self.output_sequence_floors = floors;
         self
     }
 

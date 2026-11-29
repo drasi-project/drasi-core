@@ -1158,7 +1158,12 @@ see [Live updates](#live-updates-assess-then-apply-at-a-boundary).
 The plugin SDK's `PluginComponent` has the same six hooks. Its `StartContext`
 also carries resolved activation credentials (`credentials()`,
 `take_credentials()`) and, for a source, `fresh_start()`; its `DisposeContext`
-carries credentials for an erasing dispose. The Host's proxy translates the
+carries credentials for an erasing dispose. Both `StartContext`s carry
+`output_sequence_floors()`: the last sequence each output port has carried in
+this process, which the graph tracks per port and keeps across stop, start and
+a replacement on the same stream. A producer that restarts its numbering, such
+as a memory transformer opening a new epoch, emits above it, so the port's
+sequences keep strictly increasing. The Host's proxy translates the
 in-process contexts into operations. The
 [object lifecycle tests](../tests/component_object_lifecycle.rs) and
 [runtime lifecycle tests](../tests/computation_runtime_lifecycle.rs) cover the

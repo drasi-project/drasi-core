@@ -8,7 +8,10 @@
 use std::{
     collections::VecDeque,
     num::NonZeroUsize,
-    sync::{Arc, RwLock, RwLockReadGuard},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, RwLock, RwLockReadGuard,
+    },
 };
 
 use anyhow::{Context, Result};
@@ -296,6 +299,10 @@ pub struct TransformerOutput {
     state: RwLock<OutputState>,
     notify: tokio::sync::Notify,
     observations: Observations,
+    /// The highest transport sequence this output's port has carried, from
+    /// the host's floor at Start and from this object's own emissions. It
+    /// outlives epochs, so a new epoch continues the port's numbering.
+    sequence_floor: AtomicU64,
 }
 
 impl TransformerOutput {
@@ -316,7 +323,18 @@ impl TransformerOutput {
             state: RwLock::new(OutputState::new(dataset, capacity)),
             notify: tokio::sync::Notify::new(),
             observations,
+            sequence_floor: AtomicU64::new(0),
         }
+    }
+
+    /// Never lowers the floor.
+    pub(crate) fn raise_sequence_floor(&self, sequence: u64) {
+        self.sequence_floor.fetch_max(sequence, Ordering::AcqRel);
+    }
+
+    /// The transport sequence the next emission must exceed.
+    pub(crate) fn sequence_floor(&self) -> u64 {
+        self.sequence_floor.load(Ordering::Acquire)
     }
 
     pub fn component(&self) -> &ComponentId {
@@ -837,6 +855,50 @@ mod tests {
             difference(&new, &new, StreamId::try_new("items").unwrap(), 8)
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn a_volatile_epoch_after_a_restart_continues_above_the_port_floor() {
+        let output = TransformerOutput::new(
+            "instance".into(),
+            "graph".into(),
+            ComponentId::try_new("3283a204-e18e-5bf6-8246-51c299f70b09").unwrap(),
+            StreamId::try_new("items").unwrap(),
+            "items".into(),
+            NonZeroUsize::new(4).unwrap(),
+            Observations::capture().unwrap(),
+        );
+        let open_epoch = |output: &TransformerOutput| {
+            let (producer, generation) = output.next_volatile_epoch().unwrap();
+            output
+                .restore(
+                    producer.clone(),
+                    0,
+                    Rows::new(),
+                    false,
+                    Vec::new(),
+                    generation,
+                    &|_, _, _| Ok(()),
+                )
+                .unwrap();
+            producer
+        };
+        // The host's floor at Start; a lower report never lowers it.
+        output.raise_sequence_floor(41);
+        output.raise_sequence_floor(7);
+        let first = open_epoch(&output);
+        assert_eq!(output.read().unwrap().sequence, 0);
+        assert_eq!(output.sequence_floor(), 41);
+        // This object's own emission, then a reset into a new epoch.
+        output.raise_sequence_floor(42);
+        output.clear().unwrap();
+        let second = open_epoch(&output);
+        assert_ne!(first, second);
+        assert_eq!(
+            output.sequence_floor(),
+            42,
+            "a new epoch must not restart its port's numbering"
         );
     }
 }

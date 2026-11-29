@@ -280,11 +280,23 @@ pub(super) async fn stage_output<L: TransformerLogic>(
             .await?;
     }
     context.stage_result_sequence(sequence).await?;
+    let emission = next_emission(context, state).await?;
+    Ok(codec.encode(&output.reemit(emission)?)?)
+}
+
+/// Stage the next transport sequence of `output`'s port. It continues above
+/// the port's floor, which a new epoch's emission counter may be below.
+pub(super) async fn next_emission(
+    context: &HostProcessingContext,
+    output: &TransformerOutput,
+) -> Result<u64> {
+    let stored = number(context, EMISSION).await?;
     let emission = context
-        .next_emission_sequence(number(context, EMISSION).await?)
+        .next_emission_sequence(stored.max(output.sequence_floor()))
         .await?;
     context.stage_checkpoint(EMISSION, emission, None).await?;
-    Ok(codec.encode(&output.reemit(emission)?)?)
+    output.raise_sequence_floor(emission);
+    Ok(emission)
 }
 
 impl<L: TransformerLogic> Engine<L> {
@@ -1208,6 +1220,7 @@ impl<L: TransformerLogic> Engine<L> {
             .context("missing pending transformer output")?;
         let sequence = self.sequence;
         let volatile = self.volatile;
+        let output = self.output.clone();
         let emission: u64 = processing
             .run(move |context| async move {
                 anyhow::ensure!(
@@ -1216,11 +1229,7 @@ impl<L: TransformerLogic> Engine<L> {
                             == Some(sequence),
                     "transformer replay does not match retained progress"
                 );
-                let emission = context
-                    .next_emission_sequence(number(&context, EMISSION).await?)
-                    .await?;
-                context.stage_checkpoint(EMISSION, emission, None).await?;
-                Ok(emission)
+                next_emission(&context, &output).await
             })
             .await?;
         let output = pending.reemit(emission)?;

@@ -8,7 +8,7 @@
 //! the operation identity, deadline and cancellation token. The exporter
 //! rejects invalid sequences before plugin code runs.
 
-use std::future::Future;
+use std::{collections::BTreeMap, future::Future};
 
 pub use drasi_contracts::lifecycle::{
     nothing_to_do, unsupported, ApplyError, Assessment, CancellationToken, DisposeReason,
@@ -19,6 +19,7 @@ pub use drasi_contracts::pause::{PauseControl, PauseGate, PauseState};
 use tokio::{sync::watch, task::JoinSet};
 
 use crate::ActivationCredentials;
+use drasi_contracts::PortId;
 
 macro_rules! scoped_context {
     ($name:ident) => {
@@ -56,6 +57,7 @@ pub struct StartContext {
     fresh_start: Option<bool>,
     unconnected_inputs: bool,
     state_subscribers: bool,
+    output_sequence_floors: BTreeMap<PortId, u64>,
 }
 
 /// Context for [`crate::PluginComponent::pause`].
@@ -121,6 +123,7 @@ impl StartContext {
             fresh_start: None,
             unconnected_inputs: false,
             state_subscribers: false,
+            output_sequence_floors: BTreeMap::new(),
         }
     }
 
@@ -161,6 +164,19 @@ impl StartContext {
         self.state_subscribers
     }
 
+    /// Report the last sequence each output port has carried.
+    pub fn with_output_sequence_floors(mut self, floors: BTreeMap<PortId, u64>) -> Self {
+        self.output_sequence_floors = floors;
+        self
+    }
+
+    /// The last sequence each output port has carried while the host ran.
+    /// Outputs on a port must stay above its floor, so a producer that starts
+    /// a new epoch, or replaces an earlier one, continues the numbering.
+    pub fn output_sequence_floors(&self) -> &BTreeMap<PortId, u64> {
+        &self.output_sequence_floors
+    }
+
     /// Resolved activation credentials, present only when the factory declares
     /// activation credentials. Never persist them or copy them into configuration.
     pub fn credentials(&self) -> Option<&ActivationCredentials> {
@@ -187,6 +203,7 @@ impl std::fmt::Debug for StartContext {
                 &self.credentials.as_ref().map(|_| "<redacted>"),
             )
             .field("fresh_start", &self.fresh_start)
+            .field("output_sequence_floors", &self.output_sequence_floors)
             .finish()
     }
 }

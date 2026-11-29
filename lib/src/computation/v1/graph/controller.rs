@@ -5527,7 +5527,8 @@ impl Operations {
                         .with_state_subscribers(!lease.bootstrap.outputs().is_empty())
                         .with_retained_inputs(crate::computation::v1::RetainedInputs::new(
                             lease.inputs.iter().filter_map(|input| input.receiver.retained_input()).collect(),
-                        ));
+                        ))
+                        .with_output_sequence_floors(lease.sequences.clone());
                         if !lease.bootstrap.outputs().is_empty() && lease.component.recovery_contract().output_bindings.is_some() {
                             context = context.with_rebuild_destinations(super::bound_output_destinations(
                                 &node, &lease.outputs, &admission_snapshot, &resources,

@@ -93,6 +93,8 @@ impl<L: TransformerLogic> Engine<L> {
                     context
                         .stage_checkpoint(PRODUCER, 1, Some(&serde_json::to_vec(&candidate)?))
                         .await?;
+                    // A new epoch's counters start at zero; its transport
+                    // sequences still continue above the port's floor.
                     for key in [EMISSION, ROW_COUNT, VOLATILE_DELIVERED] {
                         context.stage_checkpoint(key, 0, None).await?;
                     }

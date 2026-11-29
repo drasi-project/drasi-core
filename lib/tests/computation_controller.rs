@@ -21,7 +21,7 @@ use fixture_support::FixtureGraphBuilderExt as _;
 mod computation_support;
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
@@ -41,6 +41,7 @@ struct Calls {
     start: AtomicUsize,
     stop: AtomicUsize,
     failures: AtomicUsize,
+    floors: Mutex<Vec<BTreeMap<PortId, u64>>>,
 }
 
 struct ControlledSource {
@@ -60,9 +61,14 @@ impl ComputationComponent for ControlledSource {
 
     async fn start(
         &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
+        context: &drasi_lib::computation::v1::StartContext,
     ) -> anyhow::Result<()> {
         self.calls.start.fetch_add(1, Ordering::SeqCst);
+        self.calls
+            .floors
+            .lock()
+            .expect("floors")
+            .push(context.output_sequence_floors().clone());
         if self
             .calls
             .failures
@@ -993,6 +999,61 @@ async fn independent_activation() {
 }
 
 both_tokio_flavors!(source_failure_is_not_eof, independent_activation);
+
+async fn restart_reports_each_port_floor() {
+    let source_id = component(77);
+    let sink_id = component(101);
+    let source_calls = Arc::new(Calls::default());
+    let (received_tx, mut received) = mpsc::channel(4);
+    let mut graph = ComputationGraph::builder("restart-port-floors")
+        .fixture_source(source(
+            &source_id,
+            source_calls.clone(),
+            vec![
+                output(root(&source_id, "source", 3, &[1])),
+                output(root(&source_id, "source", 5, &[2])),
+            ],
+        ))
+        .fixture_sink(sink(&sink_id, Arc::default(), received_tx))
+        .bind_stream(endpoint(&source_id, "out"), stream("source"))
+        .connect(
+            edge(&source_id, &sink_id),
+            Box::new(BoundedPipeConfig { capacity: 2 }),
+        )
+        .build()
+        .expect("valid graph");
+    let run = graph.start().expect("scope");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        control.startup_report().await.expect("startup report");
+        for expected in [[1], [2]] {
+            assert_eq!(values(&received.recv().await.expect("output")), expected);
+        }
+        control
+            .stop_components(
+                GraphRevision(1),
+                GraphSelection::Exact(vec![source_id.clone()]),
+            )
+            .await
+            .expect("stop source");
+        control
+            .start_components(
+                GraphRevision(1),
+                GraphSelection::Exact(vec![source_id.clone()]),
+            )
+            .await
+            .expect("restart source");
+        assert_eq!(
+            *source_calls.floors.lock().expect("floors"),
+            [BTreeMap::new(), BTreeMap::from([(port("out"), 5)])],
+            "a restart must continue above the last sequence its port carried"
+        );
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)));
+}
+
+both_tokio_flavors!(restart_port_floors, restart_reports_each_port_floor);
 
 async fn revision_and_generation() {
     let source_calls = Arc::new(Calls::default());

@@ -18,6 +18,8 @@ mod corrupt_recovery;
 mod destinations;
 #[path = "input_middleware.rs"]
 mod input_middleware;
+#[path = "memory_restart.rs"]
+mod memory_restart;
 #[path = "non_atomic.rs"]
 mod non_atomic;
 #[path = "non_atomic_store.rs"]

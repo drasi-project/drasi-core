@@ -2619,7 +2619,13 @@ async fn execute_payload(
                 .with_unconnected_inputs(
                     call.context.as_ref().is_some_and(|c| c.unconnected_inputs),
                 )
-                .with_state_subscribers(call.context.as_ref().is_some_and(|c| c.state_subscribers));
+                .with_state_subscribers(call.context.as_ref().is_some_and(|c| c.state_subscribers))
+                .with_output_sequence_floors(
+                    call.context
+                        .as_ref()
+                        .map(|context| context.output_sequence_floors.clone())
+                        .unwrap_or_default(),
+                );
             // Workers of an earlier activation were joined by its STOP.
             instance.damaged.clear_worker_failure();
             let started = run_hook(&scope, component.base_mut().start(&mut context)).await;

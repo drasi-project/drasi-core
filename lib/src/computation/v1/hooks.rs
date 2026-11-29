@@ -66,6 +66,7 @@ pub struct StartContext {
     state_subscribers: bool,
     rebuild_destinations: Option<super::OutputBindings>,
     retained_inputs: super::RetainedInputs,
+    output_sequence_floors: std::collections::BTreeMap<super::PortId, u64>,
 }
 
 /// Context for [`super::ComputationComponent::pause`].
@@ -132,6 +133,7 @@ impl StartContext {
             state_subscribers: false,
             rebuild_destinations: None,
             retained_inputs: super::RetainedInputs::default(),
+            output_sequence_floors: std::collections::BTreeMap::new(),
         }
     }
 
@@ -178,6 +180,22 @@ impl StartContext {
     /// checks them before it resumes.
     pub fn retained_inputs(&self) -> &super::RetainedInputs {
         &self.retained_inputs
+    }
+
+    /// Context carrying the last sequence each output port has carried.
+    pub fn with_output_sequence_floors(
+        mut self,
+        floors: std::collections::BTreeMap<super::PortId, u64>,
+    ) -> Self {
+        self.output_sequence_floors = floors;
+        self
+    }
+
+    /// The last sequence each output port has carried in this process. Outputs
+    /// on a port must stay above its floor, so a component that starts a new
+    /// epoch, or a replacement on the same stream, continues the numbering.
+    pub fn output_sequence_floors(&self) -> &std::collections::BTreeMap<super::PortId, u64> {
+        &self.output_sequence_floors
     }
 }
 

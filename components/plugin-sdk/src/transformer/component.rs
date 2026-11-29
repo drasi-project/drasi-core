@@ -277,6 +277,9 @@ impl<L: TransformerLogic> PluginComponent for StatefulTransformer<L> {
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         self.engine.unconnected_inputs = ctx.unconnected_inputs();
         self.engine.state_subscribers = ctx.state_subscribers();
+        if let Some(floor) = ctx.output_sequence_floors().get(&output_port()) {
+            self.output.raise_sequence_floor(*floor);
+        }
         Ok(self.start_activation().await?)
     }
 

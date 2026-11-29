@@ -1990,6 +1990,7 @@ impl ComputationComponent for PluginComponentProxy {
         let mut request = self.lifecycle_request(context.scope());
         request.unconnected_inputs = unconnected;
         request.state_subscribers = context.state_subscribers();
+        request = request.with_output_sequence_floors(context.output_sequence_floors().clone());
         if let Some(relay) = &self.bootstrap_relay {
             relay.begin_activation();
             self.live_hold_decided = false;
