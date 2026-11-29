@@ -30,6 +30,7 @@ use tokio::sync::{mpsc, watch};
 mod addition;
 mod configuration;
 mod controller;
+mod edge_delivery;
 mod execution;
 mod identity;
 pub(crate) use addition::RejectedResources;
@@ -1673,6 +1674,7 @@ impl ComputationGraphBuilder {
             allow_external_component_ids: true,
             retirement: None,
             tasks: Arc::default(),
+            edge_switches: Default::default(),
         };
         graph.validate_recovery(true)?;
         for id in transitive_sources {
@@ -1957,6 +1959,7 @@ pub struct ComputationGraph {
     allow_external_component_ids: bool,
     retirement: Option<Arc<retirement::RetirementState>>,
     tasks: Arc<controller::ExecutionTasks>,
+    edge_switches: std::sync::Mutex<edge_delivery::Switches>,
 }
 
 impl ComputationGraph {
@@ -2645,6 +2648,7 @@ struct Incoming {
     pending: Option<PendingInput>,
     exhausted: bool,
     progress: Arc<FlowProgress>,
+    delivery: Option<Arc<edge_delivery::EdgeDelivery>>,
 }
 
 struct Outgoing {
@@ -2656,6 +2660,8 @@ struct Outgoing {
     admission_channel: Option<Arc<super::QosChannel>>,
     destination: Option<Arc<super::OutputDestination>>,
     queue_id: Arc<str>,
+    /// Switch and repeat filter of a volatile edge; durable pipes have none.
+    delivery: Option<Arc<edge_delivery::EdgeDelivery>>,
 }
 
 fn output_destination(
@@ -2916,6 +2922,13 @@ async fn receive(input: &mut Incoming) -> (&mut Incoming, std::result::Result<()
         match received {
             Ok(delivery) => {
                 input.exhausted = delivery.is_none();
+                let delivery = match (delivery, &input.delivery) {
+                    (Some(delivery), Some(edge)) => match edge.receive(delivery) {
+                        Ok(delivery) => Some(delivery),
+                        Err(error) => return (input, Err(PipeError::Backend(error))),
+                    },
+                    (delivery, _) => delivery,
+                };
                 if let Some(delivery) = delivery {
                     match DeliveryWork::new(input.progress.clone()) {
                         Ok(mut delivery_work) => {
@@ -3112,6 +3125,8 @@ struct SourceRouting<'a> {
     graph_id: &'a str,
     downstream: &'a [ComponentId],
     transitive_recovery: bool,
+    /// The producer's ordering rule for its own output positions.
+    positions: Option<&'a Arc<super::InputPositionPolicy>>,
 }
 
 // Bound synchronous work per poll without adding periodic yields to nodes that
@@ -3584,6 +3599,7 @@ async fn run_node(
                         outputs,
                         budget,
                         Some(&context),
+                        routing.positions,
                     )) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
@@ -3592,7 +3608,7 @@ async fn run_node(
             } else {
                 tokio::select! {
                     biased;
-                    result = forward_emissions(node, sequences, &emissions, outputs, budget, None) => result?,
+                    result = forward_emissions(node, sequences, &emissions, outputs, budget, None, routing.positions) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
             }
@@ -3732,6 +3748,7 @@ async fn forward_emissions(
     outputs: &[Outgoing],
     budget: &NodeWorkBudget,
     publication_context: Option<&ExecutionContext>,
+    positions: Option<&Arc<super::InputPositionPolicy>>,
 ) -> GraphResult<()> {
     let owner = crate::observability::ComponentObservations::current_or_disabled();
     validate_emissions(node, sequences, emissions).inspect_err(|_| {
@@ -3761,6 +3778,23 @@ async fn forward_emissions(
             {
                 continue;
             }
+            // A switched-off edge and a repeated position are skipped like a
+            // gapped window: they are neither accepted nor a failure.
+            let (envelope, start) = match &output.delivery {
+                None => (None, false),
+                Some(delivery) => match delivery.admit(positions, &emission.envelope) {
+                    edge_delivery::Admission::Skip => continue,
+                    edge_delivery::Admission::Send { marker, start } => (
+                        marker
+                            .map(|marker| edge_delivery::mark(&emission.envelope, marker))
+                            .transpose()
+                            .map_err(|error| {
+                                emission_error(node, format!("start marker: {error:#}"))
+                            })?,
+                        start,
+                    ),
+                },
+            };
             let observation = observe(
                 node,
                 crate::observability::ObservedOperation::Send,
@@ -3771,12 +3805,21 @@ async fn forward_emissions(
                     ..Default::default()
                 },
             )?;
-            let result = observation
-                .run_send(output.sender.send_message(EnvelopeMessage::new(
-                    emission.envelope.clone(),
-                    context.clone(),
-                )))
-                .await;
+            let send = observation.run_send(output.sender.send_message(EnvelopeMessage::new(
+                envelope.unwrap_or_else(|| emission.envelope.clone()),
+                context.clone(),
+            )));
+            let result = match &output.delivery {
+                Some(delivery) => tokio::select! {
+                    biased;
+                    result = send => result,
+                    () = delivery.off() => {
+                        delivery.interrupted(positions, &emission.envelope);
+                        continue;
+                    }
+                },
+                None => send.await,
+            };
             // A volatile new subscriber that lost its suffix has a failed
             // activation, not an acceptance receipt. It must not stop siblings.
             if matches!(&result, Err(failure) if matches!(&failure.error, PipeError::Backend(error)
@@ -3795,6 +3838,9 @@ async fn forward_emissions(
                     accepted_branches,
                     source: Box::new(source),
                 })?;
+            if let Some(delivery) = &output.delivery {
+                delivery.delivered(positions, &emission.envelope, start);
+            }
             accepted_branches += match &output.multicast {
                 Some(group) => outputs
                     .iter()
@@ -3852,6 +3898,17 @@ fn validate_emissions(
             return Err(emission_error(
                 node,
                 "output sequence must strictly increase",
+            ));
+        }
+        if emission
+            .envelope
+            .system()
+            .control()
+            .is_some_and(|control| control.kind() == edge_delivery::SUBSCRIPTION_START)
+        {
+            return Err(emission_error(
+                node,
+                "the subscription start control is reserved for the graph",
             ));
         }
         if !identities.insert(emission.envelope.id()) {

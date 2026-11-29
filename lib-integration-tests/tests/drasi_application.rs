@@ -231,12 +231,38 @@ async fn scenario() -> Result<()> {
                 [json!({"name":"Alicia"}), json!({"name":"Bob"})]
             );
 
+            // A stopped reaction's edge is switched off: the query does not
+            // wait for it, and the change made while it was stopped is not
+            // held for it. It receives the changes after it starts again.
             let reaction = control.component_handle_by_id(&reaction_id)?;
             reaction.stop().await?;
             input.send_delete("bob", vec!["Person"]).await?;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while current_rows().await? != [json!({"name":"Alicia"})] {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Ok::<_, anyhow::Error>(())
+            })
+            .await??;
             reaction.start().await?;
-            receive_name(&mut received, "Bob", true).await?;
-            assert_eq!(current_rows().await?, [json!({"name":"Alicia"})]);
+            input
+                .send_node_insert(
+                    "carol",
+                    vec!["Person"],
+                    PropertyMapBuilder::new()
+                        .with_string("name", "Carol")
+                        .build(),
+                )
+                .await?;
+            receive_name(&mut received, "Carol", false).await?;
+            assert!(
+                received.try_recv().is_err(),
+                "nothing was held for the stopped reaction"
+            );
+            assert_eq!(
+                current_rows().await?,
+                [json!({"name":"Alicia"}), json!({"name":"Carol"})]
+            );
             Ok::<(), anyhow::Error>(())
         }
         .await;

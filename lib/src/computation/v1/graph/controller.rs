@@ -3187,7 +3187,18 @@ fn construct_pipe(
                                     }
                                 })?;
                                 let progress = Arc::new(super::FlowProgress::default());
+                                // Volatile pipes hold nothing for a stopped
+                                // subscriber, so only they are switched.
+                                let delivery = matches!(
+                                    edge.pipe,
+                                    super::DesiredPipe::Bounded { .. }
+                                        | super::DesiredPipe::ByteBounded(_)
+                                        | super::DesiredPipe::Broadcast { .. }
+                                        | super::DesiredPipe::Ranked(_)
+                                )
+                                .then(|| Arc::new(super::edge_delivery::EdgeDelivery::new()));
                                 let outgoing = Outgoing {
+                                    delivery: delivery.clone(),
                                     queue_id: queue_id.clone(),
                                     edge: index,
                                     port: edge.definition.from.port.clone(),
@@ -3214,7 +3225,7 @@ fn construct_pipe(
                     edge: index, queue_id, producer, port: edge.definition.to.port.clone(), receiver,
                     acknowledgement_required: edge.capabilities.supported()
                         .contains(&crate::computation::v1::PipeCapability::ExplicitAcknowledgement),
-                    pending: None, exhausted: false, progress,
+                    pending: None, exhausted: false, progress, delivery,
                 };
                                 drop(provided);
                                 Ok(ProvidedBinding {
@@ -3297,6 +3308,14 @@ fn install_pipe(
         control = lane.bind(index, &from.bootstrap, &to.bootstrap, control)?;
     }
     controls.0.insert(index, control);
+    if let Some(delivery) = &outgoing.delivery {
+        let contract = to.slot.recovery_contract()?;
+        delivery.bind_subscriber(
+            contract
+                .committed_progress
+                .or(contract.volatile_input_progress),
+        );
+    }
     let bootstrap = graph.nodes[graph.ids[&edge.definition.from.component]]
         .descriptor
         .ports()
@@ -3327,6 +3346,10 @@ fn install_pipe(
             None,
         );
         return Ok(());
+    }
+    super::position_binding::bind_edge(graph, &edge.definition)?;
+    if let Some(delivery) = &outgoing.delivery {
+        graph.install_edge_delivery(index, &edge.definition.to.component, delivery.clone());
     }
     from.outputs.push(outgoing);
     to.inputs.push(incoming);
@@ -4895,6 +4918,15 @@ impl Operations {
         if operation == Operation::Start {
             graph.peers.reset_ready(&slot.id, slot.generation)?;
         }
+        if operation == Operation::Start {
+            let contract = slot.recovery_contract()?;
+            graph.start_subscriber(
+                &slot.id,
+                contract
+                    .committed_progress
+                    .or(contract.volatile_input_progress),
+            )?;
+        }
         let mut lease = slot.take()?;
         let outputs = lease
             .outputs
@@ -5651,6 +5683,7 @@ impl Operations {
                     recovery?;
                     super::bind_inputs(&mut lease.component, &node, &admission_snapshot).await?;
                     let delivery = lease.slot.delivery.clone();
+                    let positions = lease.slot.recovery_contract()?.consumer_positions;
                     let Instance {
                         component,
                         sequences,
@@ -5683,6 +5716,7 @@ impl Operations {
                                 graph_id: &graph_id,
                                 downstream: &downstream,
                                 transitive_recovery,
+                                positions: positions.as_ref(),
                             },
                             &budget,
                             sink_batch,
@@ -6478,6 +6512,7 @@ impl Operations {
                     log::warn!("Cannot revoke readiness for {}: {error}", control.id());
                 }
             }
+            graph.switch_subscriber(graph.nodes[index].descriptor.id(), false);
             self.propagated_stop.remove(&index);
             let id = graph.nodes[index].descriptor.id();
             self.supersede_queued_starts(id);
@@ -7057,6 +7092,7 @@ impl Operations {
                         log::warn!("Readiness notification failed for {id}: {error}");
                     }
                 }
+                graph.switch_subscriber(id, false);
                 let propagated = self.propagated_stop.remove(&completion.index);
                 update(graph, |state| {
                     let node = state.components.get_mut(id).expect("component");
@@ -7182,6 +7218,7 @@ impl Operations {
                 log::warn!("Readiness notification failed for {id}: {error}");
             }
         }
+        graph.switch_subscriber(id, false);
         update(graph, |state| {
             let node = state.components.get_mut(id).expect("component");
             node.lifecycle = ComponentLifecycle::Failed;

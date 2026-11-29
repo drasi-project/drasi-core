@@ -3692,6 +3692,7 @@ fn commit_desired(
     for index in old_edges {
         operations.invalidated_bindings.remove(&index);
         let edge = graph.edges.remove(&index).expect("edge");
+        graph.remove_edge_delivery(index);
         if let Some(control) = controls.0.remove(&index) {
             cancelled_controls.push(control);
         }
@@ -3730,6 +3731,7 @@ fn commit_desired(
     for id in &plan.remove {
         let index = graph.ids.remove(id).expect("removed component");
         graph.deferred_activation.remove(id);
+        graph.forget_subscriber(id);
         graph.reported_resources.remove(id);
         retired_handlers.push(index);
         let lease = leases.get_mut(&index).expect("prepared removal lease");

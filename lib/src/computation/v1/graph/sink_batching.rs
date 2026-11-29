@@ -623,6 +623,13 @@ pub(super) async fn run(
                 };
                 let count = deliveries.len();
                 for delivery in deliveries {
+                    let delivery = match &incoming.delivery {
+                        Some(edge) => edge.receive(delivery).map_err(|error| GraphError::Pipe {
+                            edge: incoming.edge,
+                            source: crate::computation::v1::PipeError::Backend(error),
+                        })?,
+                        None => delivery,
+                    };
                     incoming.pending = Some(PendingInput {
                         delivery,
                         work: DeliveryWork::new(incoming.progress.clone())?,

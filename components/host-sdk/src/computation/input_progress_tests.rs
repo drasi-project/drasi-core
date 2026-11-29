@@ -347,6 +347,7 @@ async fn standalone_transaction_capable_factories_keep_volatile_handling_separat
 
 mod graph_inputs {
     use super::*;
+    use anyhow::Context;
     use tokio::sync::mpsc;
 
     const TIMEOUT: Duration = Duration::from_secs(10);
@@ -581,6 +582,419 @@ mod graph_inputs {
             }
         }
         Ok(())
+    }
+
+    struct Capture {
+        descriptor: ComponentDescriptor,
+        sender: Option<mpsc::Sender<ChangeEnvelope>>,
+        stops: Arc<AtomicUsize>,
+    }
+    #[async_trait]
+    impl ComputationComponent for Capture {
+        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+            drasi_lib::computation::v1::ComponentDescription::undeclared()
+        }
+        fn descriptor(&self) -> &ComponentDescriptor {
+            &self.descriptor
+        }
+        async fn start(
+            &mut self,
+            _context: &drasi_lib::computation::v1::StartContext,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn stop(
+            &mut self,
+            _context: &drasi_lib::computation::v1::StopContext,
+        ) -> anyhow::Result<()> {
+            self.sender.take();
+            self.stops.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
+        drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
+        drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
+        async fn dispose(
+            &mut self,
+            context: &drasi_lib::computation::v1::DisposeContext,
+        ) -> anyhow::Result<()> {
+            anyhow::ensure!(
+                !context.erases_owned_state(),
+                "this component does not support permanent state removal"
+            );
+            Ok(())
+        }
+    }
+    #[async_trait]
+    impl EnvelopeSink for Capture {
+        fn completion(&self) -> SinkCompletion {
+            SinkCompletion::Handled
+        }
+        async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+            anyhow::ensure!(
+                input.envelope.system().control().is_none(),
+                "a graph control reached the subscriber"
+            );
+            self.sender
+                .as_ref()
+                .context("capture is stopped")?
+                .send(input.envelope)
+                .await?;
+            Ok(())
+        }
+    }
+
+    fn check_query_effect(
+        envelope: &ChangeEnvelope,
+        query: &str,
+        sequence: u64,
+        signatures: &mut std::collections::BTreeMap<String, u64>,
+    ) -> anyhow::Result<Value> {
+        use drasi_contracts::exchange::ResultDiff;
+        let result = QueryChangeCodec::to_query_result(envelope)?;
+        anyhow::ensure!(
+            result.query_id == named_id(query) && result.sequence == sequence,
+            "{result:?}"
+        );
+        let (before, after) = if query == "first" {
+            (json!({"value":10}), json!({"value":20}))
+        } else {
+            (json!({"scaled":100}), json!({"scaled":200}))
+        };
+        let signature = match (sequence, result.results.as_slice()) {
+            (
+                1,
+                [ResultDiff::Add {
+                    data,
+                    row_signature,
+                }],
+            ) if data == &before => *row_signature,
+            (
+                2,
+                [ResultDiff::Update {
+                    before: old,
+                    after: new,
+                    row_signature,
+                    ..
+                }],
+            ) if old == &before && new == &after => *row_signature,
+            (
+                3,
+                [ResultDiff::Delete {
+                    data,
+                    row_signature,
+                }],
+            ) if data == &after => *row_signature,
+            _ => anyhow::bail!("unexpected independent query effect: {result:?}"),
+        };
+        if let Some(previous) = signatures.insert(query.into(), signature) {
+            anyhow::ensure!(previous == signature, "query row identity changed");
+        }
+        Ok(serde_json::to_value(result.results)?)
+    }
+
+    /// A plugin transformer with input progress fans out to two plugin
+    /// queries and two plugin sinks, each subscribed through its own edge and
+    /// reporting its own progress. Every subscriber handles every input once.
+    async fn transformer_fanout(instance: &str) -> anyhow::Result<()> {
+        let library = plugin()?;
+        let core = drasi_lib::DrasiLib::builder()
+            .with_allow_external_component_ids(true)
+            .with_query_factory(super::super::bootstrap_node_tests::query_factory())
+            .with_id(instance)
+            .build()
+            .await?;
+        let graph_control = core.computation_control()?;
+        let graph_id = graph_control.desired_snapshot().id.to_string();
+        let initial_nodes = graph_control.desired_snapshot().nodes.len();
+        let source_stops = Arc::new(AtomicUsize::new(0));
+        let mut captures = Vec::new();
+        let mut plugin_sinks = Vec::new();
+        let mut sender = None;
+        let result = tokio::time::timeout(TIMEOUT, async {
+            let owners: Vec<_> = ["first", "second"]
+                .into_iter()
+                .map(|name| {
+                    QuerySourceProgress::new(graph_id.clone(), named_id(name)).map(Arc::new)
+                })
+                .collect::<std::result::Result<_, _>>()?;
+            let producer_owner = Arc::new(QuerySourceProgress::new(
+                graph_id.clone(),
+                named_id("producer"),
+            )?);
+            let sink_owners: Vec<_> = (0..2)
+                .map(|index| {
+                    QuerySourceProgress::new(
+                        graph_id.clone(),
+                        named_id(&format!("plugin-sink-{index}")),
+                    )
+                    .map(Arc::new)
+                })
+                .collect::<std::result::Result<_, _>>()?;
+            let proxy = factory(&library, ComponentRole::Transformer)
+                .create_component_with_input_progress(
+                    named_id("producer"),
+                    json!({"mode":"fanout"}),
+                    sdk::Scope {
+                        instance_id: instance.into(),
+                        graph_id: graph_id.clone(),
+                        generation: 1,
+                    },
+                    producer_owner.clone(),
+                )?;
+            let (send, receive) = mpsc::channel(1);
+            sender = Some(send);
+            let mut builder = ComputationGraph::builder(graph_id.as_str())
+                .source(
+                    ComponentName::try_new("input")?,
+                    Box::new(Input {
+                        descriptor: ComponentDescriptor::try_new(
+                            named_id("input"),
+                            vec![super::super::port(PortDirection::Output)],
+                        )?,
+                        receiver: receive,
+                        stops: source_stops.clone(),
+                    }),
+                )
+                .transformer(ComponentName::try_new("producer")?, Box::new(proxy))
+                .bind_stream(endpoint("input", "out"), StreamId::try_new("input/out")?)
+                .bind_stream(
+                    endpoint("producer", "out"),
+                    StreamId::try_new(format!("{}/out", named_id("producer")))?,
+                )
+                .connect(
+                    EdgeDefinition::new(endpoint("input", "out"), endpoint("producer", "in")),
+                    Box::new(BoundedPipeConfig { capacity: 1 }),
+                );
+            let mut results = Vec::new();
+            for ((name, owner), text) in ["first", "second"].into_iter().zip(owners.iter()).zip([
+                "MATCH (n:Item) RETURN n.value AS value",
+                "MATCH (n:Item) RETURN n.value * 10 AS scaled",
+            ]) {
+                let query = super::plugin_query(instance, owner.clone(), text, 4)?;
+                let reader = query
+                    .output_readers()
+                    .ports()
+                    .get(&PortId::try_new("out")?)
+                    .and_then(|readers| readers.snapshot())
+                    .cloned()
+                    .context("query result snapshot reader")?;
+                results.push((name.to_owned(), reader));
+                builder = builder
+                    .transformer(ComponentName::try_new(name)?, Box::new(query))
+                    .bind_stream(
+                        endpoint(name, "out"),
+                        StreamId::try_new(format!("{}/out", owner.component_id()))?,
+                    )
+                    .connect(
+                        EdgeDefinition::new(endpoint("producer", "out"), endpoint(name, "in")),
+                        Box::new(BoundedPipeConfig { capacity: 1 }),
+                    );
+            }
+            for (index, owner) in sink_owners.iter().enumerate() {
+                let name = format!("plugin-sink-{index}");
+                let sink = sink_factory(&library, SinkCompletion::Handled)
+                    .create_component_with_input_progress(
+                        owner.component_id().clone(),
+                        json!({"mode":"fanout"}),
+                        sdk::Scope {
+                            instance_id: instance.into(),
+                            graph_id: graph_id.clone(),
+                            generation: 1,
+                        },
+                        owner.clone(),
+                    )?;
+                plugin_sinks.push((name.clone(), sink.inner.clone()));
+                builder = builder
+                    .sink(ComponentName::try_new(name.as_str())?, Box::new(sink))
+                    .connect(
+                        EdgeDefinition::new(
+                            endpoint("producer", "out"),
+                            endpoint(name.as_str(), "in"),
+                        ),
+                        Box::new(BoundedPipeConfig { capacity: 1 }),
+                    );
+            }
+            for upstream in ["first", "second"] {
+                let schema = QueryChangeCodec::schema();
+                for subscriber in 0..2 {
+                    let name = format!("{upstream}-sink-{subscriber}");
+                    let (send, receive) = mpsc::channel(4);
+                    let stops = Arc::new(AtomicUsize::new(0));
+                    builder = builder
+                        .sink(
+                            ComponentName::try_new(name.as_str())?,
+                            Box::new(Capture {
+                                descriptor: ComponentDescriptor::try_new(
+                                    named_id(&name),
+                                    vec![PortDescriptor::new(
+                                        PortId::try_new("in")?,
+                                        PortDirection::Input,
+                                        schema.descriptor().clone(),
+                                        PipeRequirements::default(),
+                                    )],
+                                )?,
+                                sender: Some(send),
+                                stops: stops.clone(),
+                            }),
+                        )
+                        .connect(
+                            EdgeDefinition::new(endpoint(upstream, "out"), endpoint(&name, "in")),
+                            Box::new(BoundedPipeConfig { capacity: 1 }),
+                        );
+                    captures.push((upstream, name, receive, stops));
+                }
+            }
+            let report = core.add_components(builder.build_components()?).await?;
+            anyhow::ensure!(
+                core.desired_configuration()?.revision == report.revision,
+                "{report:?}"
+            );
+            tokio::time::timeout(TIMEOUT, async {
+                loop {
+                    let status = core.reconcile_desired_state().await?;
+                    if let Some(error) = status.error {
+                        anyhow::bail!("managed fanout reconciliation failed: {error}");
+                    }
+                    if graph_control.desired_snapshot().nodes.len() == initial_nodes + 10 {
+                        return Ok::<_, anyhow::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await??;
+            core.start().await?;
+            for name in ["input", "producer", "first", "second"]
+                .into_iter()
+                .chain(captures.iter().map(|(_, name, _, _)| name.as_str()))
+                .chain(plugin_sinks.iter().map(|(name, _)| name.as_str()))
+            {
+                let component = core.component_by_name(&ComponentName::try_new(name)?)?;
+                core.component_by_id(component.id())?.wait_started().await?;
+            }
+            let subscribers: Vec<_> = owners.iter().chain(sink_owners.iter()).cloned().collect();
+            anyhow::ensure!(subscribers
+                .iter()
+                .all(|owner| owner.snapshot().checkpoints.is_empty()));
+            let mut signatures = std::collections::BTreeMap::new();
+            for sequence in 1..=3 {
+                sender
+                    .as_ref()
+                    .context("input sender")?
+                    .send(input(sequence)?)
+                    .await?;
+                let mut branch_effects = std::collections::BTreeMap::new();
+                for (upstream, name, receiver, _) in &mut captures {
+                    let envelope = receiver
+                        .recv()
+                        .await
+                        .with_context(|| format!("sink {name} stopped early"))?;
+                    let effect =
+                        check_query_effect(&envelope, upstream, sequence, &mut signatures)?;
+                    if let Some(previous) = branch_effects.insert(*upstream, effect.clone()) {
+                        anyhow::ensure!(
+                            previous == effect,
+                            "query subscribers received different effects"
+                        );
+                    }
+                }
+                let handled = |state: &SourceProgressSnapshot| {
+                    state.checkpoints.len() == 1
+                        && !state.persistent
+                        && state
+                            .checkpoints
+                            .values()
+                            .all(|position| position.sequence == sequence)
+                };
+                tokio::time::timeout(TIMEOUT, async {
+                    while !subscribers
+                        .iter()
+                        .chain(std::iter::once(&producer_owner))
+                        .all(|owner| handled(&owner.snapshot()))
+                    {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .context("every subscriber's own progress")?;
+                for (_, sink) in &plugin_sinks {
+                    sink.unit(
+                        abi::operation::CONTROL,
+                        &command(
+                            "expect-handled",
+                            json!({
+                                "starts":1, "stops":0, "effects":effects(sequence),
+                            }),
+                        )?,
+                    )
+                    .await?;
+                }
+                for (name, results) in &results {
+                    let rows = results
+                        .snapshot()
+                        .await?
+                        .records()
+                        .values()
+                        .map(|row| {
+                            Ok(QueryChangeCodec::row_values_to_json(
+                                &QueryChangeCodec::decode_row(row)?.values,
+                            ))
+                        })
+                        .collect::<anyhow::Result<Vec<_>>>()?;
+                    let expected = match (name.as_str(), sequence) {
+                        ("first", 1) => vec![json!({"value":10})],
+                        ("first", 2) => vec![json!({"value":20})],
+                        ("second", 1) => vec![json!({"scaled":100})],
+                        ("second", 2) => vec![json!({"scaled":200})],
+                        (_, 3) => vec![],
+                        _ => unreachable!(),
+                    };
+                    anyhow::ensure!(rows == expected, "{name}: {rows:?} != {expected:?}");
+                }
+            }
+            for (_, name, _, _) in &captures {
+                let component = core.component_by_name(&ComponentName::try_new(name.as_str())?)?;
+                anyhow::ensure!(core
+                    .component_by_id(component.id())?
+                    .observed()?
+                    .failure
+                    .is_none());
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await;
+        let cleanup = tokio::time::timeout(TIMEOUT, core.shutdown()).await;
+        result.context("transformer fanout timed out")??;
+        cleanup.context("DrasiLib shutdown timed out")??;
+        anyhow::ensure!(source_stops.load(Ordering::SeqCst) == 1);
+        for (_, name, receiver, stops) in &mut captures {
+            anyhow::ensure!(
+                stops.load(Ordering::SeqCst) == 1,
+                "sink {name} did not stop exactly once"
+            );
+            anyhow::ensure!(
+                tokio::time::timeout(TIMEOUT, receiver.recv())
+                    .await?
+                    .is_none(),
+                "sink {name} received duplicate handling"
+            );
+        }
+        anyhow::ensure!(sender
+            .context("input sender")?
+            .send(input(1)?)
+            .await
+            .is_err());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn transformer_fanout_current_thread() -> anyhow::Result<()> {
+        transformer_fanout("input-progress-fanout-current").await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn transformer_fanout_multi_thread() -> anyhow::Result<()> {
+        transformer_fanout("input-progress-fanout-multi").await
     }
 
     fn effects(count: u64) -> Vec<Value> {

@@ -45,6 +45,7 @@ use tokio::sync::broadcast;
 use crate::channels::{ComponentEvent, ComponentStatus};
 pub(crate) mod creation;
 pub(crate) mod managers;
+pub(crate) mod replayable_source;
 mod runtime_behavior;
 
 /// A RocksDB computation index provider at `path` with a bounded memory budget.

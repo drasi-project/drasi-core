@@ -873,6 +873,8 @@ mod query_row_provenance {
     struct Expand {
         descriptor: ComponentDescriptor,
         sequence: u64,
+        /// Declare an ordering rule over its own output positions.
+        positions: Option<Arc<InputPositionPolicy>>,
     }
     struct Sink {
         descriptor: ComponentDescriptor,
@@ -894,8 +896,34 @@ mod query_row_provenance {
         };
     }
     lifecycle!(Source);
-    lifecycle!(Expand);
     lifecycle!(Sink);
+    #[async_trait]
+    impl ComputationComponent for Expand {
+        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+            drasi_lib::computation::v1::ComponentDescription::undeclared()
+        }
+        fn descriptor(&self) -> &ComponentDescriptor {
+            &self.descriptor
+        }
+        fn recovery_contract(&self) -> ComponentRecovery {
+            self.positions
+                .as_ref()
+                .map_or_else(ComponentRecovery::default, |policy| {
+                    ComponentRecovery::default().with_consumer_positions(policy.clone())
+                })
+        }
+        drasi_lib::passive_component_lifecycle!();
+    }
+
+    struct Ordinal;
+    impl InputPositionComparator for Ordinal {
+        fn is_after(&self, event: &[u8], handled: &[u8]) -> Result<bool> {
+            Ok(u64::from_be_bytes(event.try_into()?) > u64::from_be_bytes(handled.try_into()?))
+        }
+    }
+    fn ordinal(key: SourceProgressKey) -> Arc<InputPositionPolicy> {
+        Arc::new(InputPositionPolicy::new(key, Arc::new(Ordinal)).expect("ordering rule"))
+    }
     #[async_trait]
     impl EnvelopeSource for Source {
         async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
@@ -908,10 +936,16 @@ mod query_row_provenance {
             let mut outputs = Vec::new();
             for _ in 0..2 {
                 self.sequence += 1;
+                let mut system = SystemMetadata::new(stream("expand"), self.sequence);
+                if self.positions.is_some() {
+                    system = system.with_source_position(bytes::Bytes::copy_from_slice(
+                        &self.sequence.to_be_bytes(),
+                    ));
+                }
                 outputs.push(output(input.envelope.derive(
                     emission_id(&stream("expand"), self.sequence)?,
                     input.envelope.changes().clone(),
-                    SystemMetadata::new(stream("expand"), self.sequence),
+                    system,
                 )));
             }
             Ok(outputs)
@@ -1023,7 +1057,16 @@ mod query_row_provenance {
     #[tokio::test(flavor = "current_thread")]
     async fn inherited_query_positions_do_not_drop_a_transformers_distinct_outputs() -> Result<()> {
         let outputs = query_outputs().await?;
-        for (expand, batching) in [(false, false), (false, true), (true, false), (true, true)] {
+        // `ruled`: the transformer declares an ordering rule, which its
+        // subscriber receives when the edge is installed.
+        for (expand, ruled, batching) in [
+            (false, false, false),
+            (false, false, true),
+            (true, false, false),
+            (true, false, true),
+            (true, true, false),
+            (true, true, true),
+        ] {
             let received = Received::default();
             let owner = progress("sink");
             let mut builder = ComputationGraph::builder(GRAPH)
@@ -1059,6 +1102,8 @@ mod query_row_provenance {
                         inner: Expand {
                             descriptor: descriptor("expand", true, true),
                             sequence: 0,
+                            positions: ruled
+                                .then(|| ordinal(SourceProgressKey::Stream(stream("expand")))),
                         },
                         progress: None,
                     }))
@@ -1115,6 +1160,161 @@ mod query_row_provenance {
                     [&stream(if expand { "expand" } else { "query" })],
                 2
             );
+        }
+        Ok(())
+    }
+
+    /// A source with an ordering rule feeding a stateless relay.
+    struct PositionedSource {
+        descriptor: ComponentDescriptor,
+        outputs: std::collections::VecDeque<OutputEnvelope>,
+        positions: Arc<InputPositionPolicy>,
+    }
+    #[async_trait]
+    impl ComputationComponent for PositionedSource {
+        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+            drasi_lib::computation::v1::ComponentDescription::undeclared()
+        }
+        fn descriptor(&self) -> &ComponentDescriptor {
+            &self.descriptor
+        }
+        fn recovery_contract(&self) -> ComponentRecovery {
+            ComponentRecovery::default().with_consumer_positions(self.positions.clone())
+        }
+        drasi_lib::passive_component_lifecycle!();
+    }
+    #[async_trait]
+    impl EnvelopeSource for PositionedSource {
+        async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
+            Ok(self.outputs.pop_front())
+        }
+    }
+    struct Relay {
+        descriptor: ComponentDescriptor,
+        sequence: u64,
+    }
+    #[async_trait]
+    impl ComputationComponent for Relay {
+        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+            drasi_lib::computation::v1::ComponentDescription::undeclared()
+        }
+        fn descriptor(&self) -> &ComponentDescriptor {
+            &self.descriptor
+        }
+        fn recovery_contract(&self) -> ComponentRecovery {
+            ComponentRecovery::stateless()
+        }
+        drasi_lib::passive_component_lifecycle!();
+    }
+    #[async_trait]
+    impl Transformer for Relay {
+        async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
+            self.sequence += 1;
+            Ok(vec![output(input.envelope.derive(
+                emission_id(&stream("relay"), self.sequence)?,
+                input.envelope.changes().clone(),
+                SystemMetadata::new(stream("relay"), self.sequence),
+            ))])
+        }
+    }
+
+    fn graph_descriptor(name: &str, input: bool, output: bool) -> ComponentDescriptor {
+        ComponentDescriptor::try_new(
+            named_component(name),
+            [(input, "in", PortDirection::Input), (output, "out", PortDirection::Output)]
+                .into_iter()
+                .filter(|(include, _, _)| *include)
+                .map(|(_, name, direction)| {
+                    PortDescriptor::new(
+                        port(name),
+                        direction,
+                        GraphChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )
+                })
+                .collect(),
+        )
+        .expect("graph descriptor")
+    }
+
+    /// A sink behind a stateless relay keeps the source's original position
+    /// and logical sequence, not the relay's or the replay's transport, and
+    /// a re-emitted change reaches it once: the edge drops the repeat.
+    #[tokio::test(flavor = "current_thread")]
+    async fn validated_stateless_paths_keep_original_source_positions_not_replay_transport(
+    ) -> Result<()> {
+        use drasi_lib::channels::{SourceEvent, SourceEventWrapper};
+        let source = named_component("source");
+        let event = GraphChangeCodec::encode_source_event(
+            Arc::new(
+                SourceEventWrapper::new(
+                    source.clone(),
+                    SourceEvent::Change(SourceChange::Insert {
+                        element: Element::Node {
+                            metadata: ElementMetadata {
+                                reference: ElementReference::new("data", "item"),
+                                labels: Arc::from([Arc::from("Item")]),
+                                effective_from: 1000,
+                            },
+                            properties: ElementPropertyMap::from(serde_json::json!({"value":1})),
+                        },
+                    }),
+                    chrono::Utc::now(),
+                    1,
+                )
+                .with_source_position(bytes::Bytes::copy_from_slice(&7_u64.to_be_bytes())),
+            ),
+            &source,
+            stream("source"),
+            1,
+            None,
+        )?;
+        for batching in [false, true] {
+            let received = Received::default();
+            let owner = progress("sink");
+            let mut graph = ComputationGraph::builder(GRAPH)
+                .fixture_source(Box::new(PositionedSource {
+                    descriptor: graph_descriptor("source", false, true),
+                    outputs: vec![output(event.clone()), output(event.reemit(2)?)].into(),
+                    positions: ordinal(SourceProgressKey::Source(source.clone())),
+                }))
+                .fixture_transformer(Box::new(Relay {
+                    descriptor: graph_descriptor("relay", true, true),
+                    sequence: 0,
+                }))
+                .fixture_sink(Box::new(Tracked {
+                    inner: Sink {
+                        descriptor: graph_descriptor("sink", true, false),
+                        received: received.clone(),
+                        batching,
+                    },
+                    progress: Some(owner.clone()),
+                }))
+                .bind_stream(endpoint(&source, "out"), stream("source"))
+                .bind_stream(endpoint(&named_component("relay"), "out"), stream("relay"))
+                .connect(
+                    edge(&source, &named_component("relay")),
+                    Box::new(BoundedPipeConfig { capacity: 2 }),
+                )
+                .connect(
+                    edge(&named_component("relay"), &named_component("sink")),
+                    Box::new(BoundedPipeConfig { capacity: 2 }),
+                )
+                .build()?;
+            graph.start()?.await?;
+            assert_eq!(received.lock().expect("rows").len(), 1);
+            let state = owner.snapshot();
+            let checkpoint = &state.checkpoints[&SourceProgressKey::Source(source.clone())];
+            assert_eq!(checkpoint.sequence, 1);
+            assert_eq!(
+                checkpoint.source_position.as_deref(),
+                Some(&7_u64.to_be_bytes()[..])
+            );
+            assert!(!state
+                .checkpoints
+                .contains_key(&SourceProgressKey::Stream(stream("relay"))));
+            assert_eq!(state.transport_sequences[&stream("source")], 1);
+            assert_eq!(state.transport_sequences[&stream("relay")], 1);
         }
         Ok(())
     }

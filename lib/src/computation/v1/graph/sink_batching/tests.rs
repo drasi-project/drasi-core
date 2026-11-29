@@ -109,6 +109,7 @@ fn incoming(edge: usize, seconds: Option<i64>) -> Incoming {
     )
     .unwrap();
     Incoming {
+        delivery: None,
         edge,
         queue_id: format!("test-queue-{edge}").into(),
         producer: crate::computation::v1::ProducerBoundary::Origin,

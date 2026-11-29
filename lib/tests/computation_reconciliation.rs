@@ -2126,16 +2126,11 @@ async fn retired_component_faults_fence_only_the_affected_replacement() {
             )))
             .await
             .unwrap();
-        let mut actual = vec![
-            output_rx.recv().await.unwrap(),
-            output_rx.recv().await.unwrap(),
-            output_rx.recv().await.unwrap(),
-        ];
+        // The failed sink's edge was switched off, so the change sent while
+        // it was failed is not held for its replacement.
+        let mut actual = vec![output_rx.recv().await.unwrap(), output_rx.recv().await.unwrap()];
         actual.sort();
-        assert_eq!(
-            actual,
-            [("after".into(), 1), ("after".into(), 2), ("healthy".into(), 2)]
-        );
+        assert_eq!(actual, [("after".into(), 2), ("healthy".into(), 2)]);
         control.cancel();
     });
     cancelled(result);

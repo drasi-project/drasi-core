@@ -567,7 +567,8 @@ async fn query_reconfiguration() -> Result<()> {
             )?
             .wait_started()
             .await?;
-        output.row("name", json!("While paused")).await?;
+        // A stopped subscriber's edge is switched off, so the source never
+        // waited for it and the change made while it was stopped is not held.
         app.input
             .send_node_insert(
                 "three",
@@ -582,6 +583,12 @@ async fn query_reconfiguration() -> Result<()> {
             .await
             .context("query did not deliver after restart")?;
         observer.row("name", json!("Charlie")).await?;
+        assert!(!app
+            .core
+            .get_query_results_by_name(&component_name("names")?)
+            .await?
+            .iter()
+            .any(|row| row["name"] == json!("While paused")));
         app.core.stop_query_by_name(&component_name("names")?).await?;
         let observer_generation = app.core.component_by_id(&observer.id)?.generation();
         app.core.update_query_by_name(&component_name("names")?,

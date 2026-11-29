@@ -386,20 +386,44 @@ mod tests {
     fn batch_preflight_does_not_publish_and_duplicates_only_advance_transport() {
         let owner = owner();
         let stream = StreamId::try_new("source/out").expect("stream");
-        owner
+        let producer = crate::test_helpers::component_id(77);
+        let rule = Arc::new(
+            InputPositionPolicy::new(
+                SourceProgressKey::Stream(stream.clone()),
+                Arc::new(Positions),
+            )
+            .expect("position policy"),
+        );
+        // Each installed edge binds its producer's rule; the same producer
+        // and rule bind again on another path, a changed rule does not.
+        for path in [
+            vec![stream.clone()],
+            vec![stream.clone(), StreamId::try_new("relay/out").expect("relay")],
+            vec![stream.clone()],
+        ] {
+            owner
+                .bind_input_boundary(
+                    &producer,
+                    crate::computation::v1::ProducerBoundary::Origin,
+                    Some(rule.clone()),
+                    path,
+                )
+                .expect("validated boundary");
+        }
+        assert!(owner
             .bind_input_boundary(
-                &crate::test_helpers::component_id(77),
+                &producer,
                 crate::computation::v1::ProducerBoundary::Origin,
                 Some(Arc::new(
                     InputPositionPolicy::new(
-                        SourceProgressKey::Stream(stream.clone()),
+                        SourceProgressKey::Stream(StreamId::try_new("other").expect("other")),
                         Arc::new(Positions),
                     )
-                    .expect("position policy"),
+                    .expect("other policy"),
                 )),
-                vec![stream.clone()],
+                vec![StreamId::try_new("other").expect("other")],
             )
-            .expect("validated boundary");
+            .is_err());
         let mut tracker = tracker(&owner);
         tracker.start().expect("start");
         tracker.ready();
