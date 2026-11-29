@@ -613,7 +613,6 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
             capacity: NonZeroUsize::new(4).unwrap(),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("sink".into(), SubscriptionStart::Earliest)]),
         },
         provider
             .create_indexes("admission-observations", &id("ingress"))
@@ -670,7 +669,11 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
             .bind_stream(endpoint(&id("source"), "out"), stream("source"))
             .connect(
                 edge(&id("source"), &id("sink")),
-                Box::new(channel.definition().pipe(resource, "sink")),
+                Box::new(
+                    channel
+                        .definition()
+                        .pipe(resource, "sink", SubscriptionStart::Earliest),
+                ),
             )
             .build()
             .unwrap();
@@ -1098,10 +1101,6 @@ async fn retained_and_multicast_backlog_counts_physical_records_not_subscribers_
         capacity: std::num::NonZeroUsize::new(8).unwrap(),
         durable: false,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([
-            ("one".into(), SubscriptionStart::Earliest),
-            ("two".into(), SubscriptionStart::Earliest),
-        ]),
     })
     .unwrap();
     let received = Arc::new(Mutex::new(Vec::new()));
@@ -1145,11 +1144,19 @@ async fn retained_and_multicast_backlog_counts_physical_records_not_subscribers_
         .bind_stream(endpoint(&id("source"), "out"), stream("source"))
         .connect(
             edge(&id("source"), &id("one")),
-            Box::new(channel.definition().pipe(resource.clone(), "one")),
+            Box::new(channel.definition().pipe(
+                resource.clone(),
+                "one",
+                SubscriptionStart::Earliest,
+            )),
         )
         .connect(
             edge(&id("source"), &id("two")),
-            Box::new(channel.definition().pipe(resource, "two")),
+            Box::new(
+                channel
+                    .definition()
+                    .pipe(resource, "two", SubscriptionStart::Earliest),
+            ),
         )
         .build()
         .unwrap();
@@ -1322,10 +1329,6 @@ async fn queue_edge_info_names_both_ends_of_each_bound_edge() {
         capacity: std::num::NonZeroUsize::new(8).unwrap(),
         durable: false,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([
-            ("one".into(), SubscriptionStart::Earliest),
-            ("two".into(), SubscriptionStart::Earliest),
-        ]),
     })
     .unwrap();
     let resource = ResourceId::try_new("physical-channel").unwrap();
@@ -1355,11 +1358,19 @@ async fn queue_edge_info_names_both_ends_of_each_bound_edge() {
         .bind_stream(endpoint(&id("source"), "out"), stream("source"))
         .connect(
             edge(&id("source"), &id("one")),
-            Box::new(channel.definition().pipe(resource.clone(), "one")),
+            Box::new(channel.definition().pipe(
+                resource.clone(),
+                "one",
+                SubscriptionStart::Earliest,
+            )),
         )
         .connect(
             edge(&id("source"), &id("two")),
-            Box::new(channel.definition().pipe(resource, "two")),
+            Box::new(
+                channel
+                    .definition()
+                    .pipe(resource, "two", SubscriptionStart::Earliest),
+            ),
         )
         .build()
         .unwrap();

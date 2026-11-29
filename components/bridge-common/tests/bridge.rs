@@ -423,13 +423,12 @@ fn envelope_codec() -> Result<EnvelopeCodec> {
     Ok(codec)
 }
 
-fn definition(stream: &str, subscriber: &str, capacity: usize) -> Result<QosChannelDefinition> {
+fn definition(stream: &str, capacity: usize) -> Result<QosChannelDefinition> {
     Ok(QosChannelDefinition {
         stream: StreamId::try_new(stream)?,
         capacity: NonZeroUsize::new(capacity).expect("nonzero channel capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([(subscriber.into(), SubscriptionStart::Earliest)]),
     })
 }
 
@@ -445,8 +444,8 @@ async fn channel(
     let indexes = provider(path)
         .create_indexes("bridge-test-ingress", &component)
         .await?;
-    Ok(QosChannel::persistent_with_recovery(
-        definition(stream, subscriber, capacity)?,
+    let channel = QosChannel::persistent_with_recovery(
+        definition(stream, capacity)?,
         indexes,
         envelope_codec()?,
         "bridge-test-ingress",
@@ -459,7 +458,13 @@ async fn channel(
             receipts_per_producer: NonZeroUsize::MIN,
         }),
     )
-    .await?)
+    .await?;
+    // The subscriber's edge gives it a position when it binds; admitting
+    // before that needs one already.
+    channel
+        .subscribe(subscriber, SubscriptionStart::Earliest)
+        .await?;
+    Ok(channel)
 }
 
 fn endpoint(component: &str, port: &str) -> Endpoint {

@@ -45,19 +45,30 @@ fn definition(durable: bool, policy: RetentionPolicy) -> QosChannelDefinition {
         capacity: nonzero(8),
         durable,
         retention: policy,
-        subscribers: BTreeMap::from([
-            ("fast".into(), SubscriptionStart::Earliest),
-            ("slow".into(), SubscriptionStart::Earliest),
-        ]),
     }
 }
 
-fn subscribe(channel: &Arc<QosChannel>, subscriber: &str) -> Result<ProvidedPipe> {
+/// Gives the fixture's two subscribers their positions when the journal is
+/// created, as their edges do when they first bind.
+async fn subscribed(channel: Arc<QosChannel>) -> Result<Arc<QosChannel>> {
+    let retired = channel.progress().await?.retired;
+    for subscriber in ["fast", "slow"] {
+        if !retired.iter().any(|id| id == subscriber) {
+            channel
+                .subscribe(subscriber, SubscriptionStart::Earliest)
+                .await?;
+        }
+    }
+    Ok(channel)
+}
+
+async fn subscribe(channel: &Arc<QosChannel>, subscriber: &str) -> Result<ProvidedPipe> {
     let resource = ResourceId::try_new("channel")?;
     Ok(channel
         .definition()
-        .pipe(resource.clone(), subscriber)
-        .create_with_resources(&BTreeMap::from([(resource, channel.resource())]))?)
+        .pipe(resource.clone(), subscriber, SubscriptionStart::Earliest)
+        .bind(&BTreeMap::from([(resource, channel.resource())]))
+        .await?)
 }
 
 async fn handle(receiver: &mut dyn EnvelopeReceiver, sequence: u64) -> Result<()> {
@@ -163,8 +174,8 @@ async fn retained_pressure(store: &dyn RetainedEnvelopeStore) -> Result<()> {
 }
 
 async fn qos_pressure(channel: &Arc<QosChannel>) -> Result<()> {
-    let mut fast = subscribe(channel, "fast")?;
-    let mut slow = subscribe(channel, "slow")?;
+    let mut fast = subscribe(channel, "fast").await?;
+    let mut slow = subscribe(channel, "slow").await?;
     let mut fast_receiver = fast.pipe.take_receiver()?;
     let mut slow_receiver = slow.pipe.take_receiver()?;
     channel
@@ -223,7 +234,7 @@ async fn qos_pressure(channel: &Arc<QosChannel>) -> Result<()> {
         publishers.try_join_next().is_none(),
         "disconnect is not retirement"
     );
-    let mut resumed = subscribe(channel, "slow")?;
+    let mut resumed = subscribe(channel, "slow").await?;
     let mut resumed_receiver = resumed.pipe.take_receiver()?;
     handle(resumed_receiver.as_mut(), 3).await?;
     tokio::time::timeout(Duration::from_secs(5), publishers.join_next())
@@ -250,10 +261,11 @@ async fn memory_pressure() -> Result<()> {
     assert_eq!(retained.max_bytes(), Some(limit));
     retained_pressure(&retained).await?;
     retained.shutdown().await?;
-    let qos = QosChannel::volatile_with_byte_budget(
+    let qos = subscribed(QosChannel::volatile_with_byte_budget(
         definition(false, RetentionPolicy::Backpressure),
         limit,
-    )?;
+    )?)
+    .await?;
     assert_eq!(qos.max_bytes(), Some(limit));
     qos_pressure(&qos).await?;
     qos.shutdown().await?;
@@ -284,11 +296,12 @@ async fn lossy_byte_pruning_reports_exact_gaps_and_keeps_an_oversized_singleton(
     let store =
         MemoryEnvelopeStore::new_with_byte_budget(nonzero(8), RetentionPolicy::PruneOldest, limit);
     let generation = store.acquire_generation()?;
-    let channel = QosChannel::volatile_with_byte_budget(
+    let channel = subscribed(QosChannel::volatile_with_byte_budget(
         definition(false, RetentionPolicy::PruneOldest),
         limit,
-    )?;
-    let mut slow = subscribe(&channel, "slow")?;
+    )?)
+    .await?;
+    let mut slow = subscribe(&channel, "slow").await?;
     let mut receiver = slow.pipe.take_receiver()?;
     for event in [
         root(
@@ -335,11 +348,12 @@ async fn lossy_byte_pruning_reports_exact_gaps_and_keeps_an_oversized_singleton(
 
 #[tokio::test]
 async fn retirement_releases_bytes_but_cancelled_publication_does_not_consume_them() -> Result<()> {
-    let channel = QosChannel::volatile_with_byte_budget(
+    let channel = subscribed(QosChannel::volatile_with_byte_budget(
         definition(false, RetentionPolicy::Backpressure),
         nonzero(1),
-    )?;
-    let mut fast = subscribe(&channel, "fast")?;
+    )?)
+    .await?;
+    let mut fast = subscribe(&channel, "fast").await?;
     let mut receiver = fast.pipe.take_receiver()?;
     channel.publish(&large(1)).await?;
     handle(receiver.as_mut(), 1).await?;
@@ -618,18 +632,21 @@ mod durable {
         limit: NonZeroUsize,
         recovery: QosRecoveryOptions,
     ) -> Result<Arc<QosChannel>> {
-        Ok(QosChannel::persistent_with_options(
-            definition(true, RetentionPolicy::Backpressure),
-            indexes(path).await?,
-            codec()?,
-            "edge",
-            QosJournalOptions {
-                max_bytes: Some(limit),
-                recovery: Some(recovery),
-                page_limits: None,
-            },
+        subscribed(
+            QosChannel::persistent_with_options(
+                definition(true, RetentionPolicy::Backpressure),
+                indexes(path).await?,
+                codec()?,
+                "edge",
+                QosJournalOptions {
+                    max_bytes: Some(limit),
+                    recovery: Some(recovery),
+                    page_limits: None,
+                },
+            )
+            .await?,
         )
-        .await?)
+        .await
     }
 
     fn admission_options() -> QosRecoveryOptions {
@@ -644,24 +661,27 @@ mod durable {
     }
 
     async fn paged_qos(path: &Path, recovery: QosRecoveryOptions) -> Result<Arc<QosChannel>> {
-        Ok(QosChannel::persistent_with_options(
-            QosChannelDefinition {
-                capacity: nonzero(17),
-                ..definition(true, RetentionPolicy::Backpressure)
-            },
-            indexes(path).await?,
-            codec()?,
-            "edge",
-            QosJournalOptions {
-                recovery: Some(recovery),
-                max_bytes: Some(nonzero(32 * size(&large(1)))),
-                page_limits: Some(OutboxPageLimits {
-                    max_records: nonzero(2),
-                    max_bytes: nonzero(2048),
-                }),
-            },
+        subscribed(
+            QosChannel::persistent_with_options(
+                QosChannelDefinition {
+                    capacity: nonzero(17),
+                    ..definition(true, RetentionPolicy::Backpressure)
+                },
+                indexes(path).await?,
+                codec()?,
+                "edge",
+                QosJournalOptions {
+                    recovery: Some(recovery),
+                    max_bytes: Some(nonzero(32 * size(&large(1)))),
+                    page_limits: Some(OutboxPageLimits {
+                        max_records: nonzero(2),
+                        max_bytes: nonzero(2048),
+                    }),
+                },
+            )
+            .await?,
         )
-        .await?)
+        .await
     }
 
     fn positioned(sequence: u64) -> ChangeEnvelope {
@@ -688,7 +708,7 @@ mod durable {
                 .admit(&session, sequence, &positioned(sequence))
                 .await?;
         }
-        let mut pipe = subscribe(&channel, "fast")?;
+        let mut pipe = subscribe(&channel, "fast").await?;
         let mut receiver = pipe.pipe.take_receiver()?;
         let mut outputs = Vec::new();
         for sequence in 1..=17 {
@@ -713,24 +733,27 @@ mod durable {
         group: &SharedStorageGroup,
         capacity: NonZeroUsize,
     ) -> Result<Arc<QosChannel>> {
-        Ok(group
-            .channel_with_page_limits(
-                QosChannelDefinition {
-                    capacity,
-                    ..definition(true, RetentionPolicy::Backpressure)
-                },
-                "history",
-                codec()?,
-                ReplayOptions {
-                    failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
-                    receipt_capacity: nonzero(8),
-                },
-                OutboxPageLimits {
-                    max_records: nonzero(2),
-                    max_bytes: nonzero(2048),
-                },
-            )
-            .await?)
+        subscribed(
+            group
+                .channel_with_page_limits(
+                    QosChannelDefinition {
+                        capacity,
+                        ..definition(true, RetentionPolicy::Backpressure)
+                    },
+                    "history",
+                    codec()?,
+                    ReplayOptions {
+                        failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
+                        receipt_capacity: nonzero(8),
+                    },
+                    OutboxPageLimits {
+                        max_records: nonzero(2),
+                        max_bytes: nonzero(2048),
+                    },
+                )
+                .await?,
+        )
+        .await
     }
 
     #[tokio::test]
@@ -760,12 +783,13 @@ mod durable {
             let storage = ResourceId::try_new("storage")?;
             let mut pipe = channel
                 .definition()
-                .pipe(journal.clone(), subscriber)
+                .pipe(journal.clone(), subscriber, SubscriptionStart::Earliest)
                 .with_shared_storage(storage.clone())
-                .create_with_resources(&BTreeMap::from([
+                .bind(&BTreeMap::from([
                     (journal, channel.resource()),
                     (storage, group.resource()),
-                ]))?;
+                ]))
+                .await?;
             let mut receiver = pipe.pipe.take_receiver()?;
             let mut payloads = Vec::new();
             for sequence in 1..=17 {
@@ -840,7 +864,7 @@ mod durable {
 
     const SHARED_SUBSCRIBERS: [&str; 2] = ["fast", "slow"];
 
-    fn shared_subscriber(
+    async fn shared_subscriber(
         group: &Arc<SharedStorageGroup>,
         channel: &Arc<QosChannel>,
         subscriber: &str,
@@ -849,12 +873,13 @@ mod durable {
         let storage = ResourceId::try_new("storage")?;
         Ok(channel
             .definition()
-            .pipe(journal.clone(), subscriber)
+            .pipe(journal.clone(), subscriber, SubscriptionStart::Earliest)
             .with_shared_storage(storage.clone())
-            .create_with_resources(&BTreeMap::from([
+            .bind(&BTreeMap::from([
                 (journal, channel.resource()),
                 (storage, group.resource()),
-            ]))?)
+            ]))
+            .await?)
     }
 
     /// Asserts the journal window against a model of accepted and completed positions.
@@ -900,7 +925,7 @@ mod durable {
         let mut pipes = Vec::new();
         let mut receivers = Vec::new();
         for subscriber in SHARED_SUBSCRIBERS {
-            let mut pipe = shared_subscriber(&group, &channel, subscriber)?;
+            let mut pipe = shared_subscriber(&group, &channel, subscriber).await?;
             receivers.push(pipe.pipe.take_receiver()?);
             pipes.push(pipe);
         }
@@ -956,7 +981,7 @@ mod durable {
                 let mut pipes = Vec::new();
                 let mut receivers = Vec::new();
                 for subscriber in SHARED_SUBSCRIBERS {
-                    let mut pipe = shared_subscriber(&group, &channel, subscriber)?;
+                    let mut pipe = shared_subscriber(&group, &channel, subscriber).await?;
                     receivers.push(pipe.pipe.take_receiver()?);
                     pipes.push(pipe);
                 }
@@ -1003,7 +1028,7 @@ mod durable {
         for sequence in 1..=17 {
             channel.publish(&positioned(sequence)).await?;
         }
-        let mut fast = subscribe(&channel, "fast")?;
+        let mut fast = subscribe(&channel, "fast").await?;
         let mut receiver = fast.pipe.take_receiver()?;
         let mut payloads = Vec::new();
         for sequence in 1..=17 {
@@ -1054,7 +1079,7 @@ mod durable {
             Some(bytes::Bytes::copy_from_slice(&17u64.to_be_bytes()))
         );
         assert_eq!(channel.publish(&positioned(9)).await?.position(), Some(9));
-        let mut slow = subscribe(&channel, "slow")?;
+        let mut slow = subscribe(&channel, "slow").await?;
         let mut receiver = slow.pipe.take_receiver()?;
         for sequence in 1..=17 {
             handle(receiver.as_mut(), sequence).await?;
@@ -1089,7 +1114,7 @@ mod durable {
         assert!(channel.admit(&session, 1, &positioned(1)).await.is_err());
         assert!(channel.admit(&session, 17, &large(17)).await.is_err());
         for subscriber in ["fast", "slow"] {
-            let mut pipe = subscribe(&channel, subscriber)?;
+            let mut pipe = subscribe(&channel, subscriber).await?;
             let mut receiver = pipe.pipe.take_receiver()?;
             for sequence in 1..=17 {
                 handle(receiver.as_mut(), sequence).await?;
@@ -1115,7 +1140,7 @@ mod durable {
         assert_eq!(channel.publish(&outputs[16]).await?.position(), Some(17));
         assert!(channel.publish(&outputs[0]).await.is_err());
         for subscriber in ["fast", "slow"] {
-            let mut pipe = subscribe(&channel, subscriber)?;
+            let mut pipe = subscribe(&channel, subscriber).await?;
             let mut receiver = pipe.pipe.take_receiver()?;
             for sequence in 1..=17 {
                 handle(receiver.as_mut(), sequence).await?;
@@ -1163,7 +1188,7 @@ mod durable {
             let channel = result?;
             assert_eq!(channel.progress().await?.earliest_available, Some(16));
             assert_eq!(channel.progress().await?.processed["slow"], 0);
-            let mut strict = subscribe(&channel, "slow")?;
+            let mut strict = subscribe(&channel, "slow").await?;
             let mut receiver = strict.pipe.take_receiver()?;
             assert!(matches!(
                 receiver.receive().await,
@@ -1172,10 +1197,14 @@ mod durable {
             strict.control.cancel();
             drop(receiver);
             let resource = ResourceId::try_new("channel")?;
-            let mut config = channel.definition().pipe(resource.clone(), "slow");
+            let mut config =
+                channel
+                    .definition()
+                    .pipe(resource.clone(), "slow", SubscriptionStart::Earliest);
             config.gap_policy = ReplayGapPolicy::SkipWithNotification;
-            let mut skip =
-                config.create_with_resources(&BTreeMap::from([(resource, channel.resource())]))?;
+            let mut skip = config
+                .bind(&BTreeMap::from([(resource, channel.resource())]))
+                .await?;
             let mut receiver = skip.pipe.take_receiver()?;
             for sequence in 16..=17 {
                 handle(receiver.as_mut(), sequence).await?;
@@ -1427,7 +1456,7 @@ mod durable {
         let channel = qos(directory.path(), nonzero(1), options).await?;
         assert_eq!(channel.admit(&session, 1, &first).await?, receipt);
         for subscriber in ["fast", "slow"] {
-            let mut pipe = subscribe(&channel, subscriber)?;
+            let mut pipe = subscribe(&channel, subscriber).await?;
             handle(pipe.pipe.take_receiver()?.as_mut(), 1).await?;
         }
         assert_eq!(channel.admit(&session, 2, &large(2)).await?.position, 2);

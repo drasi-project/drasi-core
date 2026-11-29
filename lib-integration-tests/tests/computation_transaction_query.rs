@@ -107,22 +107,18 @@ async fn query(root: &Path) -> Result<Query> {
     .await
 }
 
-fn definition(key: &str, subscribers: &[&str]) -> QosChannelDefinition {
+fn definition(key: &str) -> QosChannelDefinition {
     QosChannelDefinition {
         stream: StreamId::try_new(format!("{key}/out")).expect("stream"),
         capacity: NonZeroUsize::new(8).expect("channel capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: subscribers
-            .iter()
-            .map(|name| (name.to_string(), SubscriptionStart::Earliest))
-            .collect(),
     }
 }
 
 async fn channel(root: &Path, key: &str, subscribers: &[&str]) -> Result<Arc<QosChannel>> {
-    Ok(QosChannel::persistent(
-        definition(key, subscribers),
+    let channel = QosChannel::persistent(
+        definition(key),
         provider(root)
             .create_indexes(
                 "transaction-query",
@@ -137,18 +133,25 @@ async fn channel(root: &Path, key: &str, subscribers: &[&str]) -> Result<Arc<Qos
             .envelope_codec(NonZeroUsize::new(1024 * 1024).expect("codec limit"))?,
         key,
     )
-    .await?)
+    .await?;
+    for subscriber in subscribers {
+        channel
+            .subscribe(subscriber, SubscriptionStart::Earliest)
+            .await?;
+    }
+    Ok(channel)
 }
 
-fn endpoint(
+async fn endpoint(
     channel: &Arc<QosChannel>,
     definition: &QosChannelDefinition,
     subscriber: &str,
 ) -> Result<ProvidedPipe> {
     let id = ResourceId::try_new("journal")?;
     Ok(definition
-        .pipe(id.clone(), subscriber)
-        .create_with_resources(&BTreeMap::from([(id, channel.resource())]))?)
+        .pipe(id.clone(), subscriber, SubscriptionStart::Earliest)
+        .bind(&BTreeMap::from([(id, channel.resource())]))
+        .await?)
 }
 
 fn input(sequence: u64) -> Result<ChangeEnvelope> {
@@ -266,7 +269,7 @@ async fn query_handoff_worker() -> Result<()> {
     let boundary = std::env::var("DRASI_QUERY_HANDOFF_BOUNDARY")?;
     let incoming = channel(&root, "input", &["query"]).await?;
     let outgoing = channel(&root, "query", &["fast", "slow"]).await?;
-    let mut input_endpoint = endpoint(&incoming, &definition("input", &["query"]), "query")?;
+    let mut input_endpoint = endpoint(&incoming, &definition("input"), "query").await?;
     let mut input_receiver = input_endpoint.pipe.take_receiver()?;
     let mut query = query(&root).await?;
     if phase == "seed" {
@@ -333,8 +336,7 @@ async fn query_handoff_worker() -> Result<()> {
         RocksIndexOptions::new(false, false, Default::default()),
     );
     for (name, id) in [("fast", component_id(0x504)), ("slow", component_id(0x505))] {
-        let mut output_endpoint =
-            endpoint(&outgoing, &definition("query", &["fast", "slow"]), name)?;
+        let mut output_endpoint = endpoint(&outgoing, &definition("query"), name).await?;
         let mut receiver = output_endpoint.pipe.take_receiver()?;
         let mut sink = sink(&root, name, &id, &store).await?;
         let count = outgoing.progress().await?.accepted;
@@ -634,7 +636,7 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
         "timer-pressure",
         ComponentId::try_new("d873f787-5a45-5cc3-831e-0656a13f3a75")?,
     )?);
-    let mut output_definition = definition("query", &["receiver"]);
+    let mut output_definition = definition("query");
     output_definition.capacity = NonZeroUsize::new(1).expect("one-slot output");
     let outgoing = QosChannel::persistent(
         output_definition.clone(),
@@ -650,7 +652,7 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
         "output",
     )
     .await?;
-    let mut connection = endpoint(&outgoing, &output_definition, "receiver")?;
+    let mut connection = endpoint(&outgoing, &output_definition, "receiver").await?;
     let mut receiver = connection.pipe.take_receiver()?;
     {
         let mut query = scheduled_query(directory.path(), progress.clone()).await?;

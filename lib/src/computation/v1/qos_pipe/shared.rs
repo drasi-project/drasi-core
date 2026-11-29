@@ -166,6 +166,11 @@ enum Action {
         subscriber: String,
         _ownership: SubscriberWrite,
     },
+    Subscribe {
+        subscriber: String,
+        start: SubscriptionStart,
+        _ownership: SubscriberWrite,
+    },
 }
 
 struct SubscriberWrite {
@@ -353,6 +358,14 @@ impl SharedMutation {
                     .retired = true;
                 None
             }
+            Action::Subscribe {
+                subscriber, start, ..
+            } => {
+                if let Some(subscribed) = state.subscribed(subscriber, *start)? {
+                    metadata = subscribed;
+                }
+                None
+            }
         };
         let bytes = Bytes::from(
             serde_json::to_vec(&metadata).map_err(|error| PipeError::Backend(error.into()))?,
@@ -398,9 +411,6 @@ impl QosChannel {
         owner: Option<&Binding>,
     ) -> Result<SubscriberWrite, PipeError> {
         self.check()?;
-        if !self.definition.subscribers.contains_key(subscriber) {
-            return Err(backend("unknown QoS subscriber"));
-        }
         let shared = self.shared.as_ref().ok_or(PipeError::Closed)?;
         let bindings = self
             .bindings
@@ -679,6 +689,30 @@ impl QosChannel {
             .map_err(|error| PipeError::AcknowledgementUnknown {
                 source: error.into(),
             })
+    }
+
+    pub(super) async fn subscribe_shared(
+        &self,
+        subscriber: &str,
+        start: SubscriptionStart,
+    ) -> Result<(), PipeError> {
+        let shared = self.shared.as_ref().ok_or(PipeError::Closed)?;
+        let ownership = self.reserve_subscriber_write(subscriber, None)?;
+        self.run_shared(
+            SharedMutation {
+                channel: shared.owner.clone(),
+                action: Action::Subscribe {
+                    subscriber: subscriber.into(),
+                    start,
+                    _ownership: ownership,
+                },
+                update: None,
+                receipt: None,
+                reply: None,
+            },
+            false,
+        )
+        .await
     }
 
     pub(super) async fn retire_shared(&self, subscriber: &str) -> Result<(), PipeError> {

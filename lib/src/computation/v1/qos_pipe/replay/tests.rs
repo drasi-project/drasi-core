@@ -29,10 +29,6 @@ fn definition(capacity: usize) -> QosChannelDefinition {
         capacity: NonZeroUsize::new(capacity).unwrap(),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([
-            ("first".into(), SubscriptionStart::Earliest),
-            ("second".into(), SubscriptionStart::Earliest),
-        ]),
     }
 }
 
@@ -58,9 +54,16 @@ async fn resources(path: &Path) -> ComputationIndexes {
 }
 
 async fn open(path: &Path, definition: QosChannelDefinition) -> Arc<QosChannel> {
-    QosChannel::persistent(definition, resources(path).await, codec(), JOURNAL)
+    let channel = QosChannel::persistent(definition, resources(path).await, codec(), JOURNAL)
         .await
-        .unwrap()
+        .unwrap();
+    for subscriber in ["first", "second"] {
+        channel
+            .subscribe(subscriber, SubscriptionStart::Earliest)
+            .await
+            .unwrap();
+    }
+    channel
 }
 
 fn persistent_identity() -> GraphProducerIdentity {
@@ -189,7 +192,7 @@ fn replay_receipt_and_identifier_limits_match_the_metadata_budget() {
         replay.receipts.first_key_value().unwrap().0,
         &(u64::MAX - 1023)
     );
-    let mut metadata = initial(&definition).unwrap();
+    let mut metadata = initial(&definition);
     assert!(serde_json::to_value(&metadata)
         .unwrap()
         .get("replay")
@@ -351,7 +354,7 @@ async fn graph_connected_replay_reuses_one_multicast_acceptance() {
                         PortId::try_new("in").unwrap(),
                     ),
                 ),
-                Box::new(definition.pipe(resource.clone(), id)),
+                Box::new(definition.pipe(resource.clone(), id, SubscriptionStart::Earliest)),
             );
     }
     let mut graph = builder.build().unwrap();

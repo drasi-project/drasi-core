@@ -191,23 +191,21 @@ async fn retained_redelivery_and_multicast_keep_context_without_implicit_acknowl
         capacity: NonZeroUsize::new(2).unwrap(),
         durable: false,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([
-            ("one".into(), SubscriptionStart::Earliest),
-            ("two".into(), SubscriptionStart::Earliest),
-        ]),
     };
     let channel = QosChannel::volatile(definition).unwrap();
     let resource = ResourceId::try_new("channel").unwrap();
     let resources = BTreeMap::from([(resource.clone(), channel.resource())]);
     let mut one = channel
         .definition()
-        .pipe(resource.clone(), "one")
-        .create_with_resources(&resources)
+        .pipe(resource.clone(), "one", SubscriptionStart::Earliest)
+        .bind(&resources)
+        .await
         .unwrap();
     let mut two = channel
         .definition()
-        .pipe(resource, "two")
-        .create_with_resources(&resources)
+        .pipe(resource, "two", SubscriptionStart::Earliest)
+        .bind(&resources)
+        .await
         .unwrap();
     let mut first = one.pipe.take_receiver().unwrap();
     let mut second = two.pipe.take_receiver().unwrap();

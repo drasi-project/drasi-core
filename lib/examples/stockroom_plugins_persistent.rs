@@ -85,7 +85,6 @@ fn channel_definition(stream: &str, subscriber: &str) -> anyhow::Result<QosChann
         capacity: size(32),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: [(subscriber.into(), SubscriptionStart::Earliest)].into(),
     })
 }
 
@@ -373,19 +372,19 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     batch = batch
         .connect(
             EdgeDefinition::new(endpoint("inventory", "out")?, endpoint("low-stock", "in")?),
-            Box::new(
-                incoming
-                    .definition()
-                    .pipe(ResourceId::try_new("input-journal")?, "low-stock"),
-            ),
+            Box::new(incoming.definition().pipe(
+                ResourceId::try_new("input-journal")?,
+                "low-stock",
+                SubscriptionStart::Earliest,
+            )),
         )
         .connect(
             EdgeDefinition::new(endpoint("low-stock", "out")?, endpoint("alerts", "in")?),
-            Box::new(
-                outgoing
-                    .definition()
-                    .pipe(ResourceId::try_new("output-journal")?, "alerts"),
-            ),
+            Box::new(outgoing.definition().pipe(
+                ResourceId::try_new("output-journal")?,
+                "alerts",
+                SubscriptionStart::Earliest,
+            )),
         );
     let core = DrasiLib::builder()
         .with_query_factory(query_factory)

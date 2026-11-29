@@ -148,13 +148,12 @@ async fn channel(
             .await?,
         gate,
     )?;
-    Ok(QosChannel::persistent_with_recovery(
+    let channel = QosChannel::persistent_with_recovery(
         QosChannelDefinition {
             stream: StreamId::try_new(format!("{COMPONENT}/out"))?,
             capacity: NonZeroUsize::new(4).expect("positive channel capacity"),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("target".into(), SubscriptionStart::Earliest)]),
         },
         indexes,
         codec()?,
@@ -164,7 +163,13 @@ async fn channel(
             receipt_capacity: NonZeroUsize::new(4).expect("positive receipt capacity"),
         }),
     )
-    .await?)
+    .await?;
+    // Subscribed before a gated commit is armed: the gate then holds the
+    // output append, not the edge's first subscription.
+    channel
+        .subscribe("target", SubscriptionStart::Earliest)
+        .await?;
+    Ok(channel)
 }
 
 impl Fixture {
@@ -293,7 +298,11 @@ impl Fixture {
                         Endpoint::new(component_id()?, PortId::try_new("out")?),
                         Endpoint::new(owner, PortId::try_new("in")?),
                     ),
-                    Box::new(channels[index].definition().pipe(resource, "target")),
+                    Box::new(channels[index].definition().pipe(
+                        resource,
+                        "target",
+                        SubscriptionStart::Earliest,
+                    )),
                 );
         }
         Ok(Self {

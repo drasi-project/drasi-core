@@ -362,7 +362,6 @@ mod durable {
             capacity: NonZeroUsize::new(64).expect("capacity"),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         })
     }
 
@@ -445,7 +444,7 @@ mod durable {
             .bind_stream(source.clone(), definition()?.stream)
             .connect(
                 EdgeDefinition::new(source, target),
-                Box::new(definition()?.pipe(resource, "consumer")),
+                Box::new(definition()?.pipe(resource, "consumer", SubscriptionStart::Earliest)),
             )
             .build()?)
     }

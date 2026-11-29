@@ -133,7 +133,6 @@ async fn branches(
                 capacity: 4.try_into()?,
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: BTreeMap::from([("target".into(), SubscriptionStart::Earliest)]),
             },
             indexes,
             codec()?,
@@ -178,7 +177,11 @@ async fn branches(
                 Endpoint::new(id, PortId::try_new("in")?),
             ),
             policy: Default::default(),
-            pipe: DesiredPipe::Qos(channel.definition().pipe(resource, "target")),
+            pipe: DesiredPipe::Qos(channel.definition().pipe(
+                resource,
+                "target",
+                SubscriptionStart::Earliest,
+            )),
         });
         branches.push(Branch {
             channel,

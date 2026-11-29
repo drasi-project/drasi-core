@@ -22,7 +22,7 @@ async fn crash_worker(name: &str, root: &Path, phase: usize) -> Result<std::proc
 async fn skip_notification_worker() -> Result<()> {
     let core = lib_integration_tests::query_builder().build().await?;
     let desired = definition(false, RetentionPolicy::PruneOldest, 1);
-    let channel = QosChannel::volatile(desired.clone())?;
+    let channel = subscribed(QosChannel::volatile(desired.clone())?).await?;
     let mut pipe = endpoint(&channel, &desired, "slow", true)?;
     let mut receiver = pipe.pipe.take_receiver()?;
     for last in [4, 8] {
@@ -39,8 +39,7 @@ async fn skip_notification_worker() -> Result<()> {
     channel.shutdown().await?;
 
     let root = std::path::PathBuf::from(std::env::var("DRASI_QOS_RELIABILITY_ROOT")?);
-    let mut desired = definition(true, RetentionPolicy::PruneOldest, 1);
-    desired.subscribers = BTreeMap::from([("cancelled".into(), SubscriptionStart::Earliest)]);
+    let desired = definition(true, RetentionPolicy::PruneOldest, 1);
     let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let gate = Arc::new(CommitGate {
         before_commit: true,
@@ -49,6 +48,9 @@ async fn skip_notification_worker() -> Result<()> {
     });
     let channel =
         uncertain_channel(&root, desired.clone(), fail.clone(), Some(gate.clone())).await?;
+    channel
+        .subscribe("cancelled", SubscriptionStart::Earliest)
+        .await?;
     channel.publish(&event(1)?).await?;
     channel.publish(&event(2)?).await?;
     let mut pipe = endpoint(&channel, &desired, "cancelled", true)?;
@@ -98,23 +100,17 @@ async fn skip_notifications_report_exact_committed_ranges_not_cancelled_attempts
     Ok(())
 }
 
-fn membership_definition() -> QosChannelDefinition {
-    let mut desired = definition(true, RetentionPolicy::Backpressure, 32);
-    desired.subscribers.remove("slow");
-    desired
-        .subscribers
-        .insert("new".into(), SubscriptionStart::Latest);
-    desired
-}
-
+/// A live channel whose membership changes while a subscriber reads it. The
+/// worker crashes after the retirement (phase 1), after the new subscription
+/// (phase 2), or with deliveries in flight (phase 3).
 #[tokio::test]
 #[ignore = "membership process-exit worker invoked by the parent"]
 async fn membership_crash_worker() -> Result<()> {
     let root = std::path::PathBuf::from(std::env::var("DRASI_QOS_RELIABILITY_ROOT")?);
     let phase: usize = std::env::var("DRASI_QOS_RELIABILITY_PHASE")?.parse()?;
-    let original = definition(true, RetentionPolicy::Backpressure, 32);
-    let channel = persistent(&root, original.clone()).await?;
-    let mut pipe = endpoint(&channel, &original, "fast", false)?;
+    let desired = definition(true, RetentionPolicy::Backpressure, 32);
+    let channel = persistent(&root, desired.clone()).await?;
+    let mut pipe = endpoint(&channel, &desired, "fast", false)?;
     let mut fast = pipe.pipe.take_receiver()?;
     for sequence in 1..=32 {
         channel.publish(&event(sequence)?).await?;
@@ -127,17 +123,17 @@ async fn membership_crash_worker() -> Result<()> {
     }
     let blocked = event(33)?;
     assert!(futures::poll!(Box::pin(channel.publish(&blocked))).is_pending());
-    channel.shutdown().await?;
-    drop((channel, pipe, fast));
-    let updated = membership_definition();
-    let channel = persistent(&root, updated.clone()).await?;
-    assert_eq!(channel.progress().await?.processed["new"], 32);
+    channel.retire("slow").await?;
+    assert_eq!(channel.progress().await?.processed["fast"], 16);
     if phase == 1 {
         std::process::exit(85);
     }
-    let mut fast_pipe = endpoint(&channel, &updated, "fast", false)?;
-    let mut new_pipe = endpoint(&channel, &updated, "new", false)?;
-    let mut fast = fast_pipe.pipe.take_receiver()?;
+    channel.subscribe("new", SubscriptionStart::Latest).await?;
+    assert_eq!(channel.progress().await?.processed["new"], 32);
+    if phase == 2 {
+        std::process::exit(86);
+    }
+    let mut new_pipe = endpoint(&channel, &desired, "new", false)?;
     let mut new = new_pipe.pipe.take_receiver()?;
     for sequence in 33..=48 {
         channel.publish(&event(sequence)?).await?;
@@ -155,13 +151,17 @@ async fn membership_crash_worker() -> Result<()> {
             .await?;
     }
     let _unhandled = received(new.as_mut(), 41).await?;
-    std::process::exit(86);
+    std::process::exit(87);
 }
 
 #[tokio::test]
 async fn membership_crashes_and_rejected_capacity_reductions_preserve_exact_obligations(
 ) -> Result<()> {
-    for (phase, exit, head, fast_cut, new_cut) in [(1, 85, 32, 16, 32), (2, 86, 48, 40, 40)] {
+    for (phase, exit, head, fast_cut, new_cut) in [
+        (1, 85, 32, 16, None),
+        (2, 86, 32, 16, Some(32)),
+        (3, 87, 48, 40, Some(40)),
+    ] {
         let directory = tempfile::tempdir()?;
         let output = crash_worker(
             "reliability::membership_crash_worker",
@@ -170,7 +170,7 @@ async fn membership_crashes_and_rejected_capacity_reductions_preserve_exact_obli
         )
         .await?;
         assert_eq!(output.status.code(), Some(exit), "{output:?}");
-        let desired = membership_definition();
+        let desired = definition(true, RetentionPolicy::Backpressure, 32);
         let mut rejected = desired.clone();
         rejected.capacity = NonZeroUsize::new(1).expect("nonzero capacity");
         assert!(persistent(directory.path(), rejected).await.is_err());
@@ -178,8 +178,12 @@ async fn membership_crashes_and_rejected_capacity_reductions_preserve_exact_obli
         let progress = channel.progress().await?;
         assert_eq!(progress.accepted, head);
         assert_eq!(progress.processed["fast"], fast_cut);
-        assert_eq!(progress.processed["new"], new_cut);
+        assert_eq!(progress.processed.get("new").copied(), new_cut);
         assert_eq!(progress.retired, ["slow"]);
+        // The edge subscribes again when it binds; an existing position is kept.
+        channel.subscribe("new", SubscriptionStart::Latest).await?;
+        let new_cut = new_cut.unwrap_or(head);
+        assert_eq!(channel.progress().await?.processed["new"], new_cut);
         for (name, cut) in [("fast", fast_cut), ("new", new_cut)] {
             let mut pipe = endpoint(&channel, &desired, name, false)?;
             let mut receiver = pipe.pipe.take_receiver()?;
@@ -212,6 +216,7 @@ async fn membership_crashes_and_rejected_capacity_reductions_preserve_exact_obli
         let reopened = persistent(directory.path(), desired).await?;
         assert_eq!(reopened.progress().await?.processed["fast"], head + 1);
         assert_eq!(reopened.progress().await?.processed["new"], head + 1);
+        assert_eq!(reopened.progress().await?.retired, ["slow"]);
         reopened.shutdown().await?;
     }
     Ok(())
@@ -221,11 +226,15 @@ async fn disconnected_fanout() -> Result<()> {
     const MEMBERS: usize = 16;
     const CAPACITY: u64 = 16;
     let directory = tempfile::tempdir()?;
-    let mut desired = definition(true, RetentionPolicy::Backpressure, CAPACITY as usize);
-    desired.subscribers = (0..MEMBERS)
-        .map(|index| (format!("member-{index}"), SubscriptionStart::Earliest))
-        .collect();
+    let desired = definition(true, RetentionPolicy::Backpressure, CAPACITY as usize);
     let channel = persistent(directory.path(), desired.clone()).await?;
+    channel.retire("fast").await?;
+    channel.retire("slow").await?;
+    for member in 0..MEMBERS {
+        channel
+            .subscribe(&format!("member-{member}"), SubscriptionStart::Earliest)
+            .await?;
+    }
     for batch in 0..8 {
         let first = batch * CAPACITY + 1;
         let last = first + CAPACITY - 1;
@@ -270,7 +279,11 @@ async fn disconnected_fanout() -> Result<()> {
     let restored = persistent(directory.path(), desired).await?;
     let progress = restored.progress().await?;
     assert_eq!(progress.accepted, 128);
-    assert!(progress.processed.values().all(|position| *position == 128));
+    assert!(progress
+        .processed
+        .iter()
+        .filter(|(id, _)| !progress.retired.contains(id))
+        .all(|(_, position)| *position == 128));
     restored.shutdown().await?;
     Ok(())
 }

@@ -129,11 +129,14 @@ impl Profile {
                     capacity,
                     durable: false,
                     retention: policy,
-                    subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
                 };
                 let channel = QosChannel::volatile(definition.clone()).expect("QoS channel");
                 (
-                    Box::new(definition.pipe(resource.clone(), "consumer")),
+                    Box::new(definition.pipe(
+                        resource.clone(),
+                        "consumer",
+                        SubscriptionStart::Earliest,
+                    )),
                     BTreeMap::from([(resource, channel.resource())]),
                 )
             }

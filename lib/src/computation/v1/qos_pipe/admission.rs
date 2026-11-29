@@ -644,7 +644,6 @@ mod tests {
             capacity: NonZeroUsize::new(1).unwrap(),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         };
         let identity = GraphProducerIdentity::new(
             "scope".into(),
@@ -687,7 +686,7 @@ mod tests {
             producers,
         };
         admission.validate(&definition, u64::MAX).unwrap();
-        let mut metadata = initial(&definition).unwrap();
+        let mut metadata = initial(&definition);
         assert!(!serde_json::to_value(&metadata)
             .unwrap()
             .as_object()

@@ -1004,7 +1004,6 @@ mod tests {
             capacity: NonZeroUsize::new(1).expect("capacity"),
             durable: false,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         })
         .expect("channel");
         Arc::new(SourceAdmission {
@@ -1174,7 +1173,6 @@ mod tests {
             capacity: NonZeroUsize::new(1).unwrap(),
             durable: false,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         })
         .unwrap();
         let service = || {

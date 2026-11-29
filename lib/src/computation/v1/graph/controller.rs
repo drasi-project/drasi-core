@@ -3122,6 +3122,12 @@ fn construct_pipe(
                     .run(async move {
                         Abortable::new(
                             async move {
+                                provider.subscribe(&resources).await.map_err(|source| {
+                                    GraphError::Pipe {
+                                        edge: index,
+                                        source,
+                                    }
+                                })?;
                                 let mut provided = provider
                                     .create_with_resources(&resources)
                                     .map_err(|source| GraphError::Pipe {

@@ -25,10 +25,6 @@ fn definition(durable: bool, retention: RetentionPolicy, capacity: usize) -> Qos
         capacity: NonZeroUsize::new(capacity).expect("capacity"),
         durable,
         retention,
-        subscribers: BTreeMap::from([
-            ("fast".into(), SubscriptionStart::Earliest),
-            ("slow".into(), SubscriptionStart::Earliest),
-        ]),
     }
 }
 
@@ -60,7 +56,7 @@ fn endpoint(
     skip: bool,
 ) -> Result<ProvidedPipe> {
     let resource = ResourceId::try_new("channel")?;
-    let mut config = definition.pipe(resource.clone(), subscriber);
+    let mut config = definition.pipe(resource.clone(), subscriber, SubscriptionStart::Earliest);
     if skip {
         config.gap_policy = ReplayGapPolicy::SkipWithNotification;
     }
@@ -99,6 +95,20 @@ async fn persistent(root: &Path, definition: QosChannelDefinition) -> Result<Arc
         channel.durability(),
         drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART
     );
+    subscribed(channel).await
+}
+
+/// The fixture's two subscribers, as their edges subscribe when they first
+/// bind. A reopen keeps their positions, and a retired one stays retired.
+async fn subscribed(channel: Arc<QosChannel>) -> Result<Arc<QosChannel>> {
+    let retired = channel.progress().await?.retired;
+    for subscriber in ["fast", "slow"] {
+        if !retired.iter().any(|id| id == subscriber) {
+            channel
+                .subscribe(subscriber, SubscriptionStart::Earliest)
+                .await?;
+        }
+    }
     Ok(channel)
 }
 
@@ -109,8 +119,7 @@ async fn persisted_qos_corruption_is_rejected_before_delivery_or_new_acceptance(
         "stream",
         "durability",
         "head",
-        "missing-cursor",
-        "unknown-cursor",
+        "invalid-cursor",
         "future-cursor",
         "capacity",
         "producer-sequence",
@@ -153,18 +162,12 @@ async fn persisted_qos_corruption_is_rejected_before_delivery_or_new_acceptance(
         let mut metadata: serde_json::Value =
             serde_json::from_slice(saved.source_position.as_ref().expect("metadata"))?;
         match fault {
-            "version" => metadata["version"] = serde_json::json!(2),
+            "version" => metadata["version"] = serde_json::json!(3),
             "stream" => metadata["definition"]["stream"] = serde_json::json!("other/out"),
             "durability" => metadata["definition"]["durable"] = serde_json::json!(false),
             "head" => metadata["head"] = serde_json::json!(3),
-            "missing-cursor" => {
-                metadata["cursors"]
-                    .as_object_mut()
-                    .expect("cursors")
-                    .remove("fast");
-            }
-            "unknown-cursor" => {
-                metadata["cursors"]["unknown"] =
+            "invalid-cursor" => {
+                metadata["cursors"]["two words"] =
                     serde_json::json!({"position": 0, "retired": false})
             }
             "future-cursor" => metadata["cursors"]["fast"]["position"] = serde_json::json!(3),
@@ -268,25 +271,25 @@ async fn rejected_qos_reconfiguration_preserves_every_existing_subscriber_obliga
     channel.publish(&event(2)?).await?;
     channel.shutdown().await?;
     drop(channel);
-    for unavailable_start in [None, Some(SubscriptionStart::After(3))] {
-        let mut changed = desired.clone();
-        if let Some(start) = unavailable_start {
-            changed.subscribers.insert("new".into(), start);
-        } else {
-            changed.capacity = NonZeroUsize::new(1).expect("capacity");
-        }
-        let error = persistent(directory.path(), changed)
-            .await
-            .err()
-            .expect("must not discard required or invent future history");
-        let expected = if unavailable_start.is_some() {
-            "unavailable history"
-        } else {
-            "discard required history"
-        };
-        assert!(error.to_string().contains(expected), "{error:#}");
-    }
+    let mut changed = desired.clone();
+    changed.capacity = NonZeroUsize::new(1).expect("capacity");
+    let error = persistent(directory.path(), changed)
+        .await
+        .err()
+        .expect("must not discard required history");
+    assert!(
+        error.to_string().contains("discard required history"),
+        "{error:#}"
+    );
     let restored = persistent(directory.path(), desired.clone()).await?;
+    let error = restored
+        .subscribe("new", SubscriptionStart::After(3))
+        .await
+        .expect_err("a new subscriber cannot start in future history");
+    assert!(
+        error.to_string().contains("unavailable history"),
+        "{error:#}"
+    );
     for subscriber in ["fast", "slow"] {
         let mut pipe = endpoint(&restored, &desired, subscriber, false)?;
         let mut receiver = pipe.pipe.take_receiver()?;
@@ -321,34 +324,34 @@ async fn persistent_qos_rejects_volatile_declarations_and_retired_identity_reuse
     let original = definition(true, RetentionPolicy::Backpressure, 2);
     let channel = persistent(directory.path(), original.clone()).await?;
     channel.publish(&event(1)?).await?;
+    channel.retire("fast").await?;
     channel.shutdown().await?;
     drop(channel);
-    let mut reduced = original.clone();
-    reduced.subscribers.remove("fast");
-    let channel = persistent(directory.path(), reduced.clone()).await?;
-    channel.shutdown().await?;
-    drop(channel);
-    let error = persistent(directory.path(), original)
+    let channel = persistent(directory.path(), original.clone()).await?;
+    assert_eq!(channel.progress().await?.retired, ["fast"]);
+    let error = channel
+        .subscribe("fast", SubscriptionStart::Earliest)
         .await
-        .err()
-        .expect("retired identity stays retired");
+        .expect_err("retired identity stays retired");
     assert!(
         error.to_string().contains("requires a new identity"),
         "{error:#}"
     );
-
-    reduced
-        .subscribers
-        .insert("new-fast".into(), SubscriptionStart::Earliest);
-    reduced
-        .subscribers
-        .insert("latest".into(), SubscriptionStart::Latest);
-    let channel = persistent(directory.path(), reduced.clone()).await?;
+    assert!(endpoint(&channel, &original, "fast", false).is_err());
+    channel
+        .subscribe("new-fast", SubscriptionStart::Earliest)
+        .await?;
+    channel
+        .subscribe("latest", SubscriptionStart::Latest)
+        .await?;
+    channel.shutdown().await?;
+    drop(channel);
+    let channel = persistent(directory.path(), original.clone()).await?;
     let progress = channel.progress().await?;
     assert_eq!(progress.processed["new-fast"], 0);
     assert_eq!(progress.processed["latest"], 1);
     assert_eq!(progress.processed["slow"], 0);
-    let mut pipe = endpoint(&channel, &reduced, "new-fast", false)?;
+    let mut pipe = endpoint(&channel, &original, "new-fast", false)?;
     received(pipe.pipe.take_receiver()?.as_mut(), 1)
         .await?
         .complete(HandlingOutcome::Handled)
@@ -416,7 +419,7 @@ async fn persistent_pruning_preserves_strict_gaps_until_the_subscriber_explicitl
 #[tokio::test]
 async fn blocking_multicast_retires_only_after_every_subscriber_handles() -> Result<()> {
     let definition = definition(false, RetentionPolicy::Backpressure, 1);
-    let channel = QosChannel::volatile(definition.clone())?;
+    let channel = subscribed(QosChannel::volatile(definition.clone())?).await?;
     let mut fast = endpoint(&channel, &definition, "fast", false)?;
     let mut slow = endpoint(&channel, &definition, "slow", false)?;
     let mut fast_rx = fast.pipe.take_receiver()?;
@@ -460,7 +463,7 @@ async fn blocking_multicast_retires_only_after_every_subscriber_handles() -> Res
 #[tokio::test]
 async fn lossy_multicast_reports_gaps_and_requires_explicit_skip() -> Result<()> {
     let definition = definition(false, RetentionPolicy::PruneOldest, 1);
-    let channel = QosChannel::volatile(definition.clone())?;
+    let channel = subscribed(QosChannel::volatile(definition.clone())?).await?;
     let mut strict = endpoint(&channel, &definition, "fast", false)?;
     let mut skipping = endpoint(&channel, &definition, "slow", true)?;
     let mut strict_rx = strict.pipe.take_receiver()?;
@@ -554,7 +557,7 @@ async fn persistent_multicast_reopens_independent_progress_and_accepted_source_p
 async fn cancelled_subscription_keeps_history_and_stale_ack_cannot_advance_a_replacement(
 ) -> Result<()> {
     let definition = definition(false, RetentionPolicy::Backpressure, 1);
-    let channel = QosChannel::volatile(definition.clone())?;
+    let channel = subscribed(QosChannel::volatile(definition.clone())?).await?;
     let mut old = endpoint(&channel, &definition, "slow", false)?;
     let mut old_rx = old.pipe.take_receiver()?;
     channel.publish(&event(1)?).await?;
@@ -577,42 +580,35 @@ async fn cancelled_subscription_keeps_history_and_stale_ack_cannot_advance_a_rep
     Ok(())
 }
 
+/// Subscribers change live: retiring one and subscribing another changes only
+/// their own positions. The definition and the other subscriber's position and
+/// delivery are untouched, and both changes survive a reopen.
 #[tokio::test]
-async fn membership_change_preserves_existing_progress_and_captures_new_subscription_cut(
-) -> Result<()> {
+async fn live_subscribe_and_retire_preserve_existing_progress_and_capture_the_new_cut() -> Result<()>
+{
     let directory = tempfile::tempdir()?;
-    let original = definition(true, RetentionPolicy::Backpressure, 3);
+    let definition = definition(true, RetentionPolicy::Backpressure, 3);
     {
-        let channel = persistent(directory.path(), original.clone()).await?;
-        let mut fast = endpoint(&channel, &original, "fast", false)?;
-        let mut receiver = fast.pipe.take_receiver()?;
+        let channel = persistent(directory.path(), definition.clone()).await?;
+        let mut fast = endpoint(&channel, &definition, "fast", false)?;
+        let mut fast_rx = fast.pipe.take_receiver()?;
         for sequence in 1..=3 {
             channel.publish(&event(sequence)?).await?;
         }
-        received(receiver.as_mut(), 1)
-            .await?
-            .complete(HandlingOutcome::Handled)
-            .await?;
-        received(receiver.as_mut(), 2)
-            .await?
-            .complete(HandlingOutcome::Handled)
-            .await?;
-        channel.shutdown().await?;
-    }
-    let mut updated = original;
-    updated.subscribers.remove("slow");
-    updated
-        .subscribers
-        .insert("new".into(), SubscriptionStart::Latest);
-    {
-        let channel = persistent(directory.path(), updated.clone()).await?;
+        for sequence in 1..=2 {
+            received(fast_rx.as_mut(), sequence)
+                .await?
+                .complete(HandlingOutcome::Handled)
+                .await?;
+        }
+        channel.retire("slow").await?;
+        channel.subscribe("new", SubscriptionStart::Latest).await?;
+        assert_eq!(channel.definition(), &definition);
         let progress = channel.progress().await?;
         assert_eq!(progress.processed["fast"], 2);
         assert_eq!(progress.processed["new"], 3);
         assert_eq!(progress.retired, ["slow"]);
-        let mut fast = endpoint(&channel, &updated, "fast", false)?;
-        let mut new = endpoint(&channel, &updated, "new", false)?;
-        let mut fast_rx = fast.pipe.take_receiver()?;
+        let mut new = endpoint(&channel, &definition, "new", false)?;
         let mut new_rx = new.pipe.take_receiver()?;
         received(fast_rx.as_mut(), 3)
             .await?
@@ -629,8 +625,11 @@ async fn membership_change_preserves_existing_progress_and_captures_new_subscrip
             .await?;
         channel.shutdown().await?;
     }
-    let channel = persistent(directory.path(), updated).await?;
-    assert_eq!(channel.progress().await?.processed["new"], 4);
+    let channel = persistent(directory.path(), definition).await?;
+    let progress = channel.progress().await?;
+    assert_eq!(progress.processed["fast"], 4);
+    assert_eq!(progress.processed["new"], 4);
+    assert_eq!(progress.retired, ["slow"]);
     channel.shutdown().await?;
     Ok(())
 }
@@ -765,7 +764,7 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
                     PortId::try_new("in")?,
                 ),
             ),
-            Box::new(definition.pipe(resource.clone(), "fast")),
+            Box::new(definition.pipe(resource.clone(), "fast", SubscriptionStart::Earliest)),
         )
         .connect(
             EdgeDefinition::new(
@@ -775,7 +774,7 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
                     PortId::try_new("in")?,
                 ),
             ),
-            Box::new(definition.pipe(resource, "slow")),
+            Box::new(definition.pipe(resource, "slow", SubscriptionStart::Earliest)),
         )
         .build()?;
     tokio::time::timeout(Duration::from_secs(5), graph.start()?).await??;
@@ -810,18 +809,16 @@ async fn seeded_qos_schedules_match_an_independent_acceptance_and_completion_led
         } else {
             RetentionPolicy::PruneOldest
         };
-        let mut definition = definition(false, retention, (seed % 4 + 1) as usize);
-        definition.subscribers = (0..4)
-            .map(|index| (format!("consumer-{index}"), SubscriptionStart::Earliest))
-            .collect();
+        let definition = definition(false, retention, (seed % 4 + 1) as usize);
         let channel = QosChannel::volatile(definition.clone())?;
         let mut consumers = Vec::new();
-        for (index, id) in definition.subscribers.keys().enumerate() {
+        for (index, id) in (0..4).map(|index| format!("consumer-{index}")).enumerate() {
+            channel.subscribe(&id, SubscriptionStart::Earliest).await?;
             let skip = retention == RetentionPolicy::PruneOldest && index % 2 == 0;
-            let mut connection = endpoint(&channel, &definition, id, skip)?;
+            let mut connection = endpoint(&channel, &definition, &id, skip)?;
             let receiver = connection.pipe.take_receiver()?;
             consumers.push(ModelConsumer {
-                id: id.clone(),
+                id,
                 connection,
                 receiver,
                 pending: None,
@@ -1184,6 +1181,16 @@ async fn endpoint_revocation_during_commit_reports_unknown_and_recovers_exact_du
 }
 
 async fn uncertain_channel(
+    root: &Path,
+    definition: QosChannelDefinition,
+    fail: Arc<std::sync::atomic::AtomicBool>,
+    gate: Option<Arc<CommitGate>>,
+) -> Result<Arc<QosChannel>> {
+    subscribed(bare_uncertain_channel(root, definition, fail, gate).await?).await
+}
+
+/// A journal without subscribers, for graphs whose edges subscribe their own.
+async fn bare_uncertain_channel(
     root: &Path,
     definition: QosChannelDefinition,
     fail: Arc<std::sync::atomic::AtomicBool>,
@@ -1559,7 +1566,7 @@ async fn synced_rocksdb_admission_accepts_power_loss_scope_and_replays_after_reo
         let mut options = admission_options()?;
         options.failure_scope = FailureMode::PowerLoss;
         channel.enable_admission(options).await?;
-        anyhow::Ok(channel)
+        subscribed(channel).await
     };
     {
         let channel = open().await?;
@@ -2223,12 +2230,11 @@ fn admission_graph(
         let pipe: Box<dyn PipeProvider> = if memory_output {
             Box::new(BoundedPipeConfig { capacity: 2 })
         } else {
-            Box::new(
-                admission
-                    .channel()
-                    .definition()
-                    .pipe(resource.clone(), subscriber),
-            )
+            Box::new(admission.channel().definition().pipe(
+                resource.clone(),
+                subscriber,
+                SubscriptionStart::Earliest,
+            ))
         };
         builder = builder.connect(
             EdgeDefinition::new(
@@ -2461,6 +2467,273 @@ async fn graph_admission_validates_before_one_shared_commit_and_rebinds_after_st
     assert_eq!(*slow.lock().expect("slow"), [1, 2, 3]);
     assert_eq!(channel.progress().await?.accepted, 3);
     graph.shutdown().await?;
+    channel.shutdown().await?;
+    Ok(())
+}
+
+/// A subscriber added to a running admission journal gets one new read
+/// position. The source keeps running without a restart, its receipts stay
+/// answerable, and the other subscribers' pipes, positions and deliveries are
+/// untouched. The new position survives a reopen.
+#[tokio::test]
+async fn a_subscriber_added_live_to_an_admission_journal_leaves_the_source_and_its_siblings_untouched(
+) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let desired = definition(true, RetentionPolicy::Backpressure, 8);
+    let channel = persistent(directory.path(), desired.clone()).await?;
+    let mut options = admission_options()?;
+    options.construction_scope = "qos".into();
+    channel.enable_admission(options).await?;
+    let session = channel
+        .register_producer(ComponentId::try_new(
+            "06d521b5-12a2-5d5b-ad49-34dea0a7d42c",
+        )?)
+        .await?;
+    let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
+    let fast = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let slow = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let late = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut graph = admission_graph(&admission, fast.clone(), slow.clone(), false)?;
+    let source = Endpoint::new(
+        ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?,
+        PortId::try_new("out")?,
+    );
+    let late_id = ComponentId::try_new("5b0b7f7e-61c2-5d39-9a4c-0d0c6f1f5e21")?;
+    let run = graph.run()?;
+    let control = run.control();
+    let client = async {
+        let deployment = control.deployment_report().await?;
+        assert_eq!(deployment.summary, OperationSummary::Completed);
+        let started = control
+            .start_components(GraphRevision(1), GraphSelection::All)
+            .await?;
+        assert_eq!(started.summary, OperationSummary::Completed, "{started:?}");
+        tokio::time::timeout(Duration::from_secs(5), admission.wait_active()).await??;
+        for sequence in 1..=2 {
+            graph_admit(&admission, &session, sequence, &event(sequence)?).await?;
+        }
+        while fast.lock().unwrap().len() < 2 || slow.lock().unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let untouched = |control: &GraphControl| {
+            let observed = control.observed();
+            let bindings: Vec<_> = observed
+                .relationships
+                .iter()
+                .filter(|(edge, _)| edge.to.component != late_id)
+                .map(|(edge, state)| (edge.clone(), state.generation))
+                .collect();
+            (
+                observed.components[&source.component].generation,
+                observed.components[&source.component].started,
+                bindings,
+            )
+        };
+        let before = untouched(&control);
+        let progress = channel.progress().await?;
+        let handle = control
+            .add_component(ComponentAddition::new(
+                ComponentName::try_new("late-sink")?,
+                ConstructedComponent::sink(Box::new(RecordingSink {
+                    descriptor: descriptor(late_id.clone(), "in", PortDirection::Input),
+                    seen: late.clone(),
+                })),
+            ))
+            .await?;
+        handle.wait_created().await?;
+        let report = loop {
+            match control
+                .connect(
+                    EdgeDefinition::new(
+                        source.clone(),
+                        Endpoint::new(late_id.clone(), PortId::try_new("in")?),
+                    ),
+                    Box::new(channel.definition().pipe(
+                        ResourceId::try_new("journal")?,
+                        "late",
+                        SubscriptionStart::Earliest,
+                    )),
+                    RelationshipPolicy::default(),
+                )
+                .await
+            {
+                Err(GraphError::StaleGeneration) => tokio::task::yield_now().await,
+                result => break result?,
+            }
+        };
+        report.ensure_committed()?;
+        handle.start().await?;
+        assert_eq!(untouched(&control), before, "subscribing touched others");
+        let subscribed = channel.progress().await?;
+        assert_eq!(subscribed.processed["fast"], progress.processed["fast"]);
+        assert_eq!(subscribed.processed["slow"], progress.processed["slow"]);
+        graph_admit(&admission, &session, 3, &event(3)?).await?;
+        while late.lock().unwrap().len() < 3 || fast.lock().unwrap().len() < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(*late.lock().unwrap(), [1, 2, 3]);
+        assert_eq!(*fast.lock().unwrap(), [1, 2, 3]);
+        // The receipt window holds the two latest inputs.
+        for sequence in 2..=3 {
+            assert_eq!(
+                channel
+                    .admission_receipt(&session, sequence)
+                    .await?
+                    .map(|receipt| receipt.position),
+                Some(sequence),
+                "receipts survive the new subscriber"
+            );
+        }
+        assert_eq!(untouched(&control), before);
+        anyhow::Ok(())
+    };
+    let (run, result) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(run, async {
+            let result = client.await;
+            control.cancel();
+            result
+        })
+    })
+    .await?;
+    result?;
+    assert!(matches!(run, Err(GraphError::Cancelled)), "{run:?}");
+    graph.shutdown().await?;
+    drop(admission);
+    channel.shutdown().await?;
+    drop(channel);
+    let reopened = persistent(directory.path(), desired).await?;
+    let progress = reopened.progress().await?;
+    assert_eq!(progress.accepted, 3);
+    assert!(progress.processed.contains_key("late"));
+    assert!(reopened.admission_receipt(&session, 3).await?.is_some());
+    reopened.shutdown().await?;
+    Ok(())
+}
+
+/// A journal with output replay receipts accepts a new subscriber while its
+/// producer keeps publishing. The receipts and the earlier subscriber's
+/// position are unchanged, retries are still recognized, and a reopen keeps
+/// the new position.
+#[tokio::test]
+async fn a_subscriber_added_to_a_replay_receipt_journal_keeps_its_receipts() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let desired = definition(true, RetentionPolicy::Backpressure, 8);
+    let channel = persistent(directory.path(), desired.clone()).await?;
+    channel
+        .enable_replay(ReplayOptions {
+            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
+            receipt_capacity: NonZeroUsize::new(8).expect("receipt capacity"),
+        })
+        .await?;
+    let identity = channel.output_journal_identity();
+    let outputs = replay::admitted_outputs(&directory.path().join("producer"), 3).await?;
+    for output in &outputs[..2] {
+        channel.publish(output).await?;
+    }
+    let mut fast = endpoint(&channel, &desired, "fast", false)?;
+    let mut fast_rx = fast.pipe.take_receiver()?;
+    fast_rx
+        .receive()
+        .await?
+        .expect("first output")
+        .into_parts()
+        .2
+        .expect("acknowledgement")
+        .complete(HandlingOutcome::Handled)
+        .await?;
+    channel.subscribe("late", SubscriptionStart::Latest).await?;
+    let progress = channel.progress().await?;
+    assert_eq!(progress.processed["fast"], 1);
+    assert_eq!(progress.processed["late"], 2);
+    assert_eq!(
+        channel.publish(&outputs[1]).await?.position(),
+        Some(2),
+        "a retry is still recognized by its receipt"
+    );
+    channel.publish(&outputs[2]).await?;
+    let mut late = endpoint(&channel, &desired, "late", false)?;
+    let delivery = late
+        .pipe
+        .take_receiver()?
+        .receive()
+        .await?
+        .expect("the output after the late subscriber's start");
+    assert_eq!(delivery.envelope().id(), outputs[2].id());
+    channel.shutdown().await?;
+    drop((fast, fast_rx, late, delivery, channel));
+    let reopened = persistent(directory.path(), desired).await?;
+    reopened
+        .enable_replay(ReplayOptions {
+            failure_scope: drasi_core::interface::FailureMode::ProcessRestart,
+            receipt_capacity: NonZeroUsize::new(8).expect("receipt capacity"),
+        })
+        .await?;
+    assert_eq!(reopened.output_journal_identity(), identity);
+    let progress = reopened.progress().await?;
+    assert_eq!(progress.accepted, 3);
+    assert_eq!(progress.processed["fast"], 1);
+    assert_eq!(progress.processed["late"], 2);
+    assert_eq!(reopened.publish(&outputs[2]).await?.position(), Some(3));
+    reopened.shutdown().await?;
+    Ok(())
+}
+
+/// Under backpressure, a subscriber that starts from the earliest retained
+/// change holds exactly that history: the producer waits until it reads the
+/// oldest change, and no retained change is lost to it.
+#[tokio::test]
+async fn an_earliest_subscriber_added_at_the_retention_floor_holds_the_producer() -> Result<()> {
+    let desired = definition(false, RetentionPolicy::Backpressure, 2);
+    let channel = QosChannel::volatile(desired.clone())?;
+    channel
+        .subscribe("fast", SubscriptionStart::Earliest)
+        .await?;
+    let mut fast = endpoint(&channel, &desired, "fast", false)?;
+    let mut fast_rx = fast.pipe.take_receiver()?;
+    for sequence in 1..=4 {
+        channel.publish(&event(sequence)?).await?;
+        received(fast_rx.as_mut(), sequence)
+            .await?
+            .complete(HandlingOutcome::Handled)
+            .await?;
+    }
+    let progress = channel.progress().await?;
+    assert_eq!(progress.earliest_available, Some(3));
+    channel
+        .subscribe("floor", SubscriptionStart::Earliest)
+        .await?;
+    assert_eq!(channel.progress().await?.processed["floor"], 2);
+    let error = channel
+        .subscribe("below", SubscriptionStart::After(1))
+        .await
+        .expect_err("history below the floor is gone");
+    assert!(
+        error.to_string().contains("unavailable history"),
+        "{error:#}"
+    );
+    let next = event(5)?;
+    let mut blocked = Box::pin(channel.publish(&next));
+    for _ in 0..64 {
+        assert!(futures::poll!(&mut blocked).is_pending());
+        tokio::task::yield_now().await;
+    }
+    let mut floor = endpoint(&channel, &desired, "floor", false)?;
+    let mut floor_rx = floor.pipe.take_receiver()?;
+    received(floor_rx.as_mut(), 3)
+        .await?
+        .complete(HandlingOutcome::Handled)
+        .await?;
+    tokio::time::timeout(Duration::from_secs(3), blocked).await??;
+    for sequence in 4..=5 {
+        received(floor_rx.as_mut(), sequence)
+            .await?
+            .complete(HandlingOutcome::Handled)
+            .await?;
+    }
+    received(fast_rx.as_mut(), 5)
+        .await?
+        .complete(HandlingOutcome::Handled)
+        .await?;
     channel.shutdown().await?;
     Ok(())
 }
@@ -2781,6 +3054,7 @@ async fn graph_admission_waits_for_missing_outputs_and_rejects_incompatible_bind
                             resource.clone()
                         },
                         subscriber,
+                        SubscriptionStart::Earliest,
                     ))
                 };
                 builder = builder.connect(

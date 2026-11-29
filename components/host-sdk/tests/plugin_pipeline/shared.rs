@@ -89,7 +89,6 @@ async fn group(
         capacity: NonZeroUsize::new(2).expect("capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([("target".into(), SubscriptionStart::Earliest)]),
     };
     let replay = ReplayOptions {
         failure_scope: FailureMode::ProcessRestart,
@@ -235,7 +234,10 @@ fn graph_with_sinks(
         .bind_stream(endpoint("transaction", "out"), stream("transaction/out"));
     for ((name, channel), sink) in ["left", "right"].into_iter().zip(channels).zip(sinks) {
         let resource = ResourceId::try_new(name)?;
-        let pipe = channel.definition().pipe(resource.clone(), "target");
+        let pipe =
+            channel
+                .definition()
+                .pipe(resource.clone(), "target", SubscriptionStart::Earliest);
         let pipe = if shared {
             pipe.with_shared_storage(indexes.clone())
         } else {
@@ -351,7 +353,6 @@ async fn delivery_channels(
                 capacity: NonZeroUsize::new(2).expect("journal capacity"),
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: BTreeMap::from([("target".into(), SubscriptionStart::Earliest)]),
             },
             indexes,
             codec()?,

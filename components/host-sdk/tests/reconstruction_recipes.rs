@@ -569,7 +569,6 @@ fn definition(
                 capacity: size(8),
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: BTreeMap::from([(to.into(), SubscriptionStart::Earliest)]),
             };
             add_resource(
                 &mut desired,
@@ -584,6 +583,7 @@ fn definition(
                 resource: resource(&format!("{to}-journal")),
                 subscriber: to.into(),
                 definition: channel,
+                start: SubscriptionStart::Earliest,
                 gap_policy: ReplayGapPolicy::Strict,
                 shared_storage: None,
             })

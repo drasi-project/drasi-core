@@ -85,34 +85,29 @@ impl SourceDurability {
         specification
             .dependencies
             .insert("admission".into(), vec![resource.clone()]);
-        let mut subscribers = BTreeMap::new();
-        let mut edges = Vec::new();
-        for (index, relationship) in topology.relationships.iter().enumerate() {
+        let definition = QosChannelDefinition {
+            stream,
+            capacity: self.capacity,
+            durable: true,
+            retention: self.retention,
+        };
+        definition.validate()?;
+        // Each consumer edge is one subscriber with its own read position; the
+        // journal definition does not list them, so adding or removing a
+        // consumer leaves the journal and every other edge unchanged. Without
+        // consumers, admission refuses input until one subscribes.
+        for relationship in &mut topology.relationships {
             if &relationship.definition.from.component != source
                 || relationship.definition.from.port != port
             {
                 continue;
             }
             let to = &relationship.definition.to;
-            let subscriber = format!("{}.{}", to.component, to.port);
-            subscribers.insert(subscriber.clone(), SubscriptionStart::Earliest);
-            edges.push((index, subscriber));
-        }
-        anyhow::ensure!(
-            !subscribers.is_empty(),
-            "durable source {source} needs at least one consumer"
-        );
-        let definition = QosChannelDefinition {
-            stream,
-            capacity: self.capacity,
-            durable: true,
-            retention: self.retention,
-            subscribers,
-        };
-        definition.validate()?;
-        for (index, subscriber) in edges {
-            topology.relationships[index].pipe =
-                DesiredPipe::Qos(definition.pipe(resource.clone(), subscriber));
+            relationship.pipe = DesiredPipe::Qos(definition.pipe(
+                resource.clone(),
+                format!("{}/{}", to.component, to.port),
+                SubscriptionStart::Earliest,
+            ));
         }
         topology
             .resources
@@ -271,8 +266,15 @@ mod tests {
             })
             .collect::<Result<_>>()?;
         assert_eq!(pipes.len(), 2);
-        assert_eq!(pipes[0].definition.subscribers.len(), 2);
+        assert_eq!(
+            pipes
+                .iter()
+                .map(|pipe| pipe.subscriber.clone())
+                .collect::<Vec<_>>(),
+            [format!("{}/in", id(2)), format!("{}/in", id(3))]
+        );
         assert!(pipes.iter().all(|pipe| pipe.resource == resource
+            && pipe.start == SubscriptionStart::Earliest
             && pipe.definition.durable
             && pipe.definition.capacity.get() == 32
             && pipe.gap_policy == ReplayGapPolicy::Strict));
@@ -312,6 +314,52 @@ mod tests {
             "the journal has admission enabled for the source"
         );
         channel.shutdown().await?;
+        Ok(())
+    }
+
+    /// A consumer subscribing to a durable source adds one QoS edge. The
+    /// journal recipe and every existing edge stay exactly as they were, so
+    /// reconciliation neither replaces the journal and its source nor rebinds
+    /// the other subscribers. Removing it restores the original wiring.
+    #[test]
+    fn subscribing_to_a_durable_source_changes_only_the_new_edge() -> Result<()> {
+        let mut before = topology()?;
+        durability(true).apply(&mut before, &id(1))?;
+        let mut after = topology()?;
+        after.components.push(component(
+            id(4),
+            ComponentRole::Sink,
+            port(PortDirection::Input, "in"),
+            BTreeMap::new(),
+        )?);
+        after.relationships.push(DesiredRelationship {
+            definition: EdgeDefinition::new(
+                Endpoint::new(id(1), PortId::try_new("out")?),
+                Endpoint::new(id(4), PortId::try_new("in")?),
+            ),
+            policy: RelationshipPolicy::default(),
+            pipe: DesiredPipe::Bounded { capacity: 16 },
+        });
+        durability(true).apply(&mut after, &id(1))?;
+        assert_eq!(after.resources, before.resources);
+        assert_eq!(
+            after.resource_configurations,
+            before.resource_configurations
+        );
+        assert_eq!(after.relationships[..2], before.relationships[..]);
+        let DesiredPipe::Qos(added) = &after.relationships[2].pipe else {
+            anyhow::bail!("the new consumer reads the journal");
+        };
+        assert_eq!(added.subscriber, format!("{}/in", id(4)));
+
+        let mut removed = topology()?;
+        removed.relationships.pop();
+        durability(true).apply(&mut removed, &id(1))?;
+        assert_eq!(
+            removed.resource_configurations,
+            before.resource_configurations
+        );
+        assert_eq!(removed.relationships[..], before.relationships[..1]);
         Ok(())
     }
 }

@@ -285,7 +285,6 @@ fn definition(stream: &str, subscriber: &str) -> Result<QosChannelDefinition> {
         capacity: NonZeroUsize::new(2).unwrap(),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([(subscriber.into(), SubscriptionStart::Earliest)]),
     })
 }
 
@@ -538,7 +537,11 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .relationships
         .last_mut()
         .unwrap()
-        .pipe = DesiredPipe::Qos(journal_definition.pipe(journal, "arithmetic"));
+        .pipe = DesiredPipe::Qos(journal_definition.pipe(
+        journal,
+        "arithmetic",
+        SubscriptionStart::Earliest,
+    ));
     connect(
         &mut config,
         &ComponentId::try_new("00000000-0000-0000-0000-0000000003c0")?,
@@ -690,7 +693,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
                 Box::new(
                     journal
                         .definition()
-                        .pipe(ResourceId::try_new("upstream")?, "bridge-out"),
+                        .pipe(ResourceId::try_new("upstream")?, "bridge-out", SubscriptionStart::Earliest),
                 ),
             )
             .bind_stream(

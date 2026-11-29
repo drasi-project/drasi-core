@@ -6,6 +6,12 @@
 //! committed position: the query keeps its committed rows and output
 //! generation, replays that input from its start and the other input after
 //! its position, under both recovery policies.
+//!
+//! The query can also subscribe late to an admission journal that already
+//! holds input for another subscriber: it reads that journal from its own new
+//! position, and input admitted while it is down is replayed when it returns,
+//! without bootstrapping again. This rebuilds the retired HTTP, gRPC and OTel
+//! `durable_ingress_recovery` cases, whose sources now share this journal.
 
 use anyhow::{Context, Result};
 use drasi_core::{
@@ -75,7 +81,6 @@ async fn journal(directory: &Path, input: &Input) -> Result<Arc<QosChannel>> {
             capacity: size(8),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("query".into(), SubscriptionStart::Earliest)]),
         },
         provider
             .create_indexes(GRAPH, &ComponentId::try_new(input.source)?)
@@ -175,7 +180,11 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
             .bind_stream(output.clone(), stream(input)?)
             .connect(
                 EdgeDefinition::new(output, query_input.clone()),
-                Box::new(channel.definition().pipe(resource, "query")),
+                Box::new(
+                    channel
+                        .definition()
+                        .pipe(resource, "query", SubscriptionStart::Earliest),
+                ),
             );
         journals.push(channel);
         admissions.push(admission);
@@ -348,6 +357,98 @@ async fn scenario(policy: &str) -> Result<()> {
     assert!(matches!(running, Err(GraphError::Cancelled)), "{running:?}");
     work?;
     shutdown(run, control).await
+}
+
+/// Admits `name` to the active journal before any query exists, while an
+/// earlier subscriber holds the journal's input.
+async fn admit_before_the_query(directory: &Path, sequence: u64, name: &str) -> Result<()> {
+    let channel = journal(directory, &ACTIVE).await?;
+    channel
+        .subscribe("audit", SubscriptionStart::Earliest)
+        .await?;
+    let session = channel
+        .register_producer(ComponentId::try_new(ACTIVE.producer)?)
+        .await?;
+    channel
+        .admit(&session, sequence, &event(&ACTIVE, sequence, name)?)
+        .await?;
+    channel.shutdown().await?;
+    Ok(())
+}
+
+async fn late_subscriber_scenario(policy: &str) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    admit_before_the_query(directory.path(), 1, "early").await?;
+    let mut run = open(directory.path(), policy).await?;
+    let running = run.graph.start()?;
+    let control = running.control();
+    let work = async {
+        control.startup_report().await?;
+        let before = rows(&run.catalog, &["early"]).await?;
+        control
+            .component_handle_by_id(&ComponentId::try_new(QUERY)?)?
+            .stop()
+            .await?;
+        admit(&run.admissions[0], &ACTIVE, 2, "missed").await?;
+        let progress = run.journals[0].progress().await?;
+        anyhow::ensure!(progress.processed["query"] == 1 && progress.accepted == 2);
+        assert_eq!(
+            progress.processed["audit"], 0,
+            "the query's position is its own"
+        );
+        anyhow::Ok(before)
+    };
+    let (running, before) = tokio::time::timeout(Duration::from_secs(30), async {
+        let work = async {
+            let result = work.await;
+            control.cancel();
+            result
+        };
+        tokio::join!(running, work)
+    })
+    .await?;
+    assert!(matches!(running, Err(GraphError::Cancelled)), "{running:?}");
+    let before = before?;
+    shutdown(run, control).await?;
+
+    let mut run = open(directory.path(), policy).await?;
+    let running = run.graph.start()?;
+    let control = running.control();
+    let work = async {
+        let result = async {
+            control.startup_report().await?;
+            let recovered = rows(&run.catalog, &["early", "missed"]).await?;
+            assert_eq!(
+                recovered.generation, before.generation,
+                "{policy}: the returning subscriber must not bootstrap again"
+            );
+            assert_eq!(recovered.as_of_sequence, before.as_of_sequence + 1);
+            let progress = run.journals[0].progress().await?;
+            assert_eq!(progress.processed["audit"], 0);
+            anyhow::Ok(())
+        }
+        .await;
+        control.cancel();
+        result
+    };
+    let (running, work) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(running, work)
+    })
+    .await?;
+    assert!(matches!(running, Err(GraphError::Cancelled)), "{running:?}");
+    work?;
+    shutdown(run, control).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_subscriber_replays_its_journal_without_bootstrapping_again_strict() -> Result<()> {
+    late_subscriber_scenario("strict").await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_subscriber_replays_its_journal_without_bootstrapping_again_auto_reset() -> Result<()>
+{
+    late_subscriber_scenario("auto_reset").await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -128,7 +128,6 @@ fn definition() -> QosChannelDefinition {
         capacity: NonZeroUsize::new(16).expect("capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: [("sink".to_owned(), SubscriptionStart::Earliest)].into(),
     }
 }
 
@@ -220,7 +219,7 @@ async fn build(path: &Path, controls: Arc<Controls>) -> Result<(DrasiLib, Weak<I
         .provide_resource(resource.clone(), channel.resource())?
         .connect(
             EdgeDefinition::new(output, Endpoint::new(id(SINK), PortId::try_new("in")?)),
-            Box::new(definition().pipe(resource, "sink")),
+            Box::new(definition().pipe(resource, "sink", SubscriptionStart::Earliest)),
         )
         .build()?;
     let core = DrasiLib::builder()

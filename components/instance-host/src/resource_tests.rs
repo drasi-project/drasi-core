@@ -23,7 +23,6 @@ impl ManagementResourceResolver for Journals {
             capacity: std::num::NonZeroUsize::new(4).expect("nonzero capacity"),
             durable: false,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("capture".into(), SubscriptionStart::Earliest)]),
         };
         Ok(QosChannel::volatile(definition)?.resource())
     }

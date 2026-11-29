@@ -298,7 +298,6 @@ fn channel_definition() -> QosChannelDefinition {
         capacity: NonZeroUsize::new(2).expect("capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([("reaction".into(), SubscriptionStart::Earliest)]),
     }
 }
 
@@ -511,7 +510,6 @@ fn source_descriptor() -> Result<ComponentDescriptor> {
 fn incoming_definition() -> QosChannelDefinition {
     QosChannelDefinition {
         stream: StreamId::try_new("source/out").expect("stream"),
-        subscribers: BTreeMap::from([("query".into(), SubscriptionStart::Earliest)]),
         ..channel_definition()
     }
 }
@@ -638,7 +636,11 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
             ),
             policy: RelationshipPolicy::default(),
             pipe: if durable_input {
-                DesiredPipe::Qos(incoming_definition().pipe(resource("incoming"), "query"))
+                DesiredPipe::Qos(incoming_definition().pipe(
+                    resource("incoming"),
+                    "query",
+                    SubscriptionStart::Earliest,
+                ))
             } else {
                 DesiredPipe::Bounded { capacity: 2 }
             },
@@ -649,7 +651,11 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
                 endpoint(&reaction_id, "in")?,
             ),
             policy: RelationshipPolicy::default(),
-            pipe: DesiredPipe::Qos(channel_definition().pipe(resource("output"), "reaction")),
+            pipe: DesiredPipe::Qos(channel_definition().pipe(
+                resource("output"),
+                "reaction",
+                SubscriptionStart::Earliest,
+            )),
         },
     ];
     Ok(topology.into())

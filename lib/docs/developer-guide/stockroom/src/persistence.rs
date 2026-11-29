@@ -418,7 +418,6 @@ impl PersistentStockroom {
                 capacity: size(128),
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: [("alerts".into(), SubscriptionStart::Earliest)].into(),
             },
             provider.create_indexes(GRAPH, &component_id(767)).await?,
             codec()?,
@@ -549,7 +548,7 @@ impl PersistentStockroom {
                     endpoint(component_id(757), "out")?,
                     endpoint(component_id(759), "in")?,
                 ),
-                Box::new(journal.definition().pipe(journal_id, "alerts")),
+                Box::new(journal.definition().pipe(journal_id, "alerts", SubscriptionStart::Earliest)),
             )
             .build()?;
         let core = DrasiLib::builder()

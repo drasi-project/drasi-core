@@ -28,7 +28,6 @@ fn crash_definition() -> QosChannelDefinition {
         capacity: NonZeroUsize::new(16).expect("capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: [("sink".to_owned(), SubscriptionStart::Earliest)].into(),
     }
 }
 
@@ -204,7 +203,11 @@ fn crash_graph(
         kind,
         configuration,
         channel,
-        crash_definition().pipe(ResourceId::try_new("journal")?, "sink"),
+        crash_definition().pipe(
+            ResourceId::try_new("journal")?,
+            "sink",
+            SubscriptionStart::Earliest,
+        ),
     )
 }
 
@@ -387,7 +390,11 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
             HTTP_SINK => json!({"outputs":outputs,"url":format!("http://{address}/reaction")}),
             _ => json!({"outputs":outputs}),
         };
-        let mut pipe = definition.pipe(ResourceId::try_new("journal")?, "sink");
+        let mut pipe = definition.pipe(
+            ResourceId::try_new("journal")?,
+            "sink",
+            SubscriptionStart::Earliest,
+        );
         pipe.gap_policy = ReplayGapPolicy::SkipWithNotification;
         let mut graph = sink_graph(kind, configuration, &channel, pipe)?;
         let run = graph.run()?;
@@ -460,7 +467,11 @@ async fn run_http_sink(
         HTTP_SINK,
         configuration,
         channel,
-        crash_definition().pipe(ResourceId::try_new("journal")?, "sink"),
+        crash_definition().pipe(
+            ResourceId::try_new("journal")?,
+            "sink",
+            SubscriptionStart::Earliest,
+        ),
     )?;
     let run = graph.run()?;
     let control = run.control();

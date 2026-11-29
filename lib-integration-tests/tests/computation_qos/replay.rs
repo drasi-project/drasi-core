@@ -21,6 +21,37 @@ fn codec() -> Result<EnvelopeCodec> {
     Ok(FactoryRegistry::standard().envelope_codec(NonZeroUsize::new(1 << 20).expect("limit"))?)
 }
 
+/// `count` outputs of one persistent admission source, in order.
+pub(super) async fn admitted_outputs(path: &Path, count: u64) -> Result<Vec<ChangeEnvelope>> {
+    let definition = definition(true, RetentionPolicy::Backpressure, 8);
+    let source = persistent(path, definition.clone()).await?;
+    source.enable_admission(admission_options()?).await?;
+    let session = source
+        .register_producer(ComponentId::try_new(
+            "b7554736-47db-576f-806e-990e1d21b1ea",
+        )?)
+        .await?;
+    let mut connection = endpoint(&source, &definition, "fast", false)?;
+    let mut receiver = connection.pipe.take_receiver()?;
+    let mut outputs = Vec::new();
+    for sequence in 1..=count {
+        source.admit(&session, sequence, &event(sequence)?).await?;
+        let (output, _, acknowledgement) = receiver
+            .receive()
+            .await?
+            .expect("admitted output")
+            .into_parts();
+        acknowledgement
+            .expect("acknowledgement")
+            .complete(HandlingOutcome::Handled)
+            .await?;
+        outputs.push(output);
+    }
+    connection.control.cancel();
+    source.shutdown().await?;
+    Ok(outputs)
+}
+
 pub(super) async fn admitted_output(path: &Path) -> Result<ChangeEnvelope> {
     let definition = definition(true, RetentionPolicy::Backpressure, 2);
     let source = persistent(path, definition.clone()).await?;
@@ -269,6 +300,14 @@ async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
 }
 
 async fn output_channel(path: &Path, definition: QosChannelDefinition) -> Result<Arc<QosChannel>> {
+    subscribed(bare_output_channel(path, definition).await?).await
+}
+
+/// An output journal without subscribers, for graphs whose edges subscribe.
+async fn bare_output_channel(
+    path: &Path,
+    definition: QosChannelDefinition,
+) -> Result<Arc<QosChannel>> {
     let provider = lib_integration_tests::rocksdb_indexes(path);
     let channel = QosChannel::persistent(
         definition,
@@ -766,7 +805,11 @@ async fn binding_graph(
             )
             .connect(
                 EdgeDefinition::new(ep(&producer_id, "out")?, ep(&id, "in")?),
-                Box::new(channel.definition().pipe(resource, "target")),
+                Box::new(channel.definition().pipe(
+                    resource,
+                    "target",
+                    SubscriptionStart::Earliest,
+                )),
             );
     }
     Ok(builder.build()?)
@@ -777,15 +820,14 @@ async fn graph_pending_output_follows_replacement_but_rejects_a_different_journa
     let directory = tempfile::tempdir()?;
     let mut definition = definition(true, RetentionPolicy::Backpressure, 2);
     definition.stream = StreamId::try_new("query/out")?;
-    definition.subscribers = BTreeMap::from([("target".into(), SubscriptionStart::Earliest)]);
-    let left = output_channel(&directory.path().join("left"), definition.clone()).await?;
+    let left = bare_output_channel(&directory.path().join("left"), definition.clone()).await?;
     let fail = Arc::new(AtomicBool::new(false));
     let gate = Arc::new(CommitGate {
         before_commit: true,
         entered: tokio::sync::Notify::new(),
         resume: tokio::sync::Notify::new(),
     });
-    let right = uncertain_channel(
+    let right = bare_uncertain_channel(
         &directory.path().join("right"),
         definition.clone(),
         fail.clone(),
@@ -793,11 +835,17 @@ async fn graph_pending_output_follows_replacement_but_rejects_a_different_journa
     )
     .await?;
     right.enable_replay(options()).await?;
-    let replacement = output_channel(
+    let replacement = bare_output_channel(
         &directory.path().join("different-right"),
         definition.clone(),
     )
     .await?;
+    // The edges subscribed before the commit failure is armed.
+    for channel in [&left, &right, &replacement] {
+        channel
+            .subscribe("target", SubscriptionStart::Earliest)
+            .await?;
+    }
     let seen = Arc::new(BindingObservations::default());
     let channels = [left.clone(), right.clone()];
     let mut graph = binding_graph(
@@ -862,8 +910,8 @@ async fn graph_pending_output_follows_replacement_but_rejects_a_different_journa
         [(LEFT_SINK_ID.into(), "old-url".into(), 1)]
     );
 
-    let left = output_channel(&directory.path().join("left"), definition.clone()).await?;
-    let right = output_channel(&directory.path().join("right"), definition).await?;
+    let left = bare_output_channel(&directory.path().join("left"), definition.clone()).await?;
+    let right = bare_output_channel(&directory.path().join("right"), definition).await?;
     let mut graph = binding_graph(
         &directory.path().join("producer"),
         &[left.clone(), right.clone()],

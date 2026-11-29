@@ -815,10 +815,6 @@ async fn graph(
         capacity: size(1),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: std::collections::BTreeMap::from([(
-            "target".into(),
-            SubscriptionStart::Earliest,
-        )]),
     };
     let pipe_id = crate::test_helpers::component_id(777);
     let pipe_indexes = crate::test_helpers::rocks_provider(path.join("indexes"))
@@ -856,7 +852,7 @@ async fn graph(
                     PortId::try_new("in")?,
                 ),
             ),
-            Box::new(definition.pipe(resource, "target")),
+            Box::new(definition.pipe(resource, "target", SubscriptionStart::Earliest)),
         )
         .build()?;
     Ok((graph, channel))

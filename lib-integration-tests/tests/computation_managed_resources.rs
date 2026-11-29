@@ -91,6 +91,11 @@ impl ManagementResourceResolver for Journals {
             specification.id.as_str(),
         )
         .await?;
+        // The journal's consumer holds its input from the first open, whether
+        // or not its edge is bound yet.
+        channel
+            .subscribe("consumer", SubscriptionStart::Earliest)
+            .await?;
         if self.crash.load(Ordering::Acquire) == 2 {
             std::process::exit(82);
         }
@@ -105,7 +110,6 @@ fn definition(capacity: usize) -> QosChannelDefinition {
         capacity: NonZeroUsize::new(capacity).expect("capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
     }
 }
 
@@ -195,8 +199,9 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
     new.publish(&event(3)?).await?;
     let id = ResourceId::try_new("journal")?;
     let mut pipe = definition(4)
-        .pipe(id.clone(), "consumer")
-        .create_with_resources(&BTreeMap::from([(id, new.resource())]))?;
+        .pipe(id.clone(), "consumer", SubscriptionStart::Earliest)
+        .bind(&BTreeMap::from([(id, new.resource())]))
+        .await?;
     let mut receiver = pipe.pipe.take_receiver()?;
     for sequence in 1..=3 {
         let delivery = receiver.receive().await?.unwrap();
@@ -302,8 +307,9 @@ async fn process_crashes_during_resource_handover_restore_target_and_pending_dat
         assert_eq!(channel.progress().await?.processed["consumer"], 0);
         let resource = ResourceId::try_new("journal")?;
         let mut connection = definition(4)
-            .pipe(resource.clone(), "consumer")
-            .create_with_resources(&BTreeMap::from([(resource, channel.resource())]))?;
+            .pipe(resource.clone(), "consumer", SubscriptionStart::Earliest)
+            .bind(&BTreeMap::from([(resource, channel.resource())]))
+            .await?;
         let mut receiver = connection.pipe.take_receiver()?;
         for sequence in 1..=2 {
             let (envelope, _, acknowledgement) = receiver.receive().await?.unwrap().into_parts();
@@ -1488,10 +1494,7 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
     let mut target = desired(capacity)?;
     let graph = &mut target;
     let journal = ResourceId::try_new("journal")?;
-    let mut channel = definition(capacity);
-    channel
-        .subscribers
-        .insert("mirror".into(), SubscriptionStart::Earliest);
+    let channel = definition(capacity);
     graph
         .topology
         .resource_configurations
@@ -1574,7 +1577,7 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
             ),
             policy: RelationshipPolicy::default(),
             pipe: if source == "producer" {
-                DesiredPipe::Qos(channel.pipe(journal.clone(), sink))
+                DesiredPipe::Qos(channel.pipe(journal.clone(), sink, SubscriptionStart::Earliest))
             } else {
                 DesiredPipe::Bounded { capacity: 1 }
             },

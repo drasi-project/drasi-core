@@ -157,7 +157,6 @@ impl SharedFixture {
                 .expect("positive channel capacity"),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("target".into(), SubscriptionStart::Earliest)]),
         };
         let replay = ReplayOptions {
             failure_scope: FailureMode::ProcessRestart,
@@ -294,7 +293,7 @@ impl SharedFixture {
                     Box::new(
                         channels[index]
                             .definition()
-                            .pipe(resource, "target")
+                            .pipe(resource, "target", SubscriptionStart::Earliest)
                             .with_shared_storage(storage.clone()),
                     ),
                 );

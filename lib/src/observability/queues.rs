@@ -305,27 +305,20 @@ mod tests {
             capacity: NonZeroUsize::new(3).unwrap(),
             durable: false,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([
-                ("one".into(), SubscriptionStart::Earliest),
-                ("two".into(), SubscriptionStart::Earliest),
-                ("three".into(), SubscriptionStart::Earliest),
-            ]),
         })
         .unwrap();
         let resource = ResourceId::try_new("channel").unwrap();
-        let mut pipes: Vec<_> = ["one", "two", "three"]
-            .into_iter()
-            .map(|subscriber| {
-                channel
-                    .definition()
-                    .pipe(resource.clone(), subscriber)
-                    .create_with_resources(&BTreeMap::from([(
-                        resource.clone(),
-                        channel.resource(),
-                    )]))
-                    .unwrap()
-            })
-            .collect();
+        let resources = BTreeMap::from([(resource.clone(), channel.resource())]);
+        let mut pipes = Vec::new();
+        for subscriber in ["one", "two", "three"] {
+            let config = channel.definition().pipe(
+                resource.clone(),
+                subscriber,
+                SubscriptionStart::Earliest,
+            );
+            config.subscribe(&resources).await.unwrap();
+            pipes.push(config.create_with_resources(&resources).unwrap());
+        }
         let owner = pipes[0].control.observations().unwrap();
         let (_lease, _, drops) = recording(&owner);
         channel.publish(&envelope(1)).await.unwrap();

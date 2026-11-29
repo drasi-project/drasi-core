@@ -133,6 +133,15 @@ pub trait PipeProvider: Send + Sync {
     ) -> std::result::Result<(), PipeError> {
         Ok(())
     }
+    /// Gives this edge's subscriber its own read position on a multicast
+    /// resource before [`Self::create_with_resources`] binds it. The graph
+    /// awaits it for every edge it binds; an existing position is kept.
+    fn subscribe<'a>(
+        &'a self,
+        _resources: &'a std::collections::BTreeMap<super::ResourceId, super::ResourceHandle>,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<(), PipeError>> {
+        Box::pin(async { Ok(()) })
+    }
     fn create_with_resources(
         &self,
         _resources: &std::collections::BTreeMap<super::ResourceId, super::ResourceHandle>,
@@ -164,6 +173,12 @@ impl PipeProvider for Arc<dyn PipeProvider> {
         resources: &std::collections::BTreeMap<super::ResourceId, super::ResourceHandle>,
     ) -> Result<(), PipeError> {
         self.as_ref().validate_resources(resources)
+    }
+    fn subscribe<'a>(
+        &'a self,
+        resources: &'a std::collections::BTreeMap<super::ResourceId, super::ResourceHandle>,
+    ) -> futures::future::BoxFuture<'a, Result<(), PipeError>> {
+        self.as_ref().subscribe(resources)
     }
     fn create_with_resources(
         &self,

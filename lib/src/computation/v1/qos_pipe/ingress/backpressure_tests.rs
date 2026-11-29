@@ -115,13 +115,12 @@ impl Fixture {
         .with_durability(original.durability());
         let mut codec = EnvelopeCodec::new(NonZeroUsize::new(65536).unwrap());
         codec.register_schema(GraphChangeCodec::schema()).unwrap();
-        QosChannel::persistent_with_recovery(
+        let channel = QosChannel::persistent_with_recovery(
             QosChannelDefinition {
                 stream: StreamId::try_new("source/out").unwrap(),
                 capacity: NonZeroUsize::new(1).unwrap(),
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
             },
             indexes,
             codec,
@@ -136,7 +135,12 @@ impl Fixture {
             }),
         )
         .await
-        .unwrap()
+        .unwrap();
+        channel
+            .subscribe("consumer", SubscriptionStart::Earliest)
+            .await
+            .unwrap();
+        channel
     }
 
     async fn acknowledge(&self) {

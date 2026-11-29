@@ -180,7 +180,6 @@ impl Fixture {
                 capacity: size(capacity),
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: BTreeMap::from([("sink".into(), SubscriptionStart::Earliest)]),
             },
             provider
                 .create_indexes(
@@ -241,7 +240,11 @@ impl Fixture {
                     from: Endpoint::new(id("source"), port("out")),
                     to: Endpoint::new(id("sink"), port("in")),
                 },
-                Box::new(channel.definition().pipe(resource, "sink")),
+                Box::new(
+                    channel
+                        .definition()
+                        .pipe(resource, "sink", SubscriptionStart::Earliest),
+                ),
             )
             .build()
             .expect("graph");

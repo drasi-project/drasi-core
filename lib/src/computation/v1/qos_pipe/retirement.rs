@@ -91,7 +91,6 @@ mod tests {
                     capacity: NonZeroUsize::new(2).unwrap(),
                     durable: true,
                     retention: RetentionPolicy::Backpressure,
-                    subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
                 },
                 indexes,
                 codec,
@@ -99,6 +98,10 @@ mod tests {
             )
             .await
             .unwrap();
+            channel
+                .subscribe("consumer", SubscriptionStart::Earliest)
+                .await
+                .unwrap();
             let frozen = channel.freeze_for_retirement(false).await.unwrap();
             let mut pipe = channel.bind("consumer", ReplayGapPolicy::Strict).unwrap();
             let mut receiver = pipe.pipe.take_receiver().unwrap();

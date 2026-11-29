@@ -990,6 +990,119 @@ async fn both_network_protocols_recover_after_process_exit_without_client_receip
     Ok(())
 }
 
+/// A consumer subscribing late to a running durable HTTP or gRPC source reads
+/// the journal from its own position, and input admitted while it is stopped
+/// is replayed when it starts again. The source is never restarted and the
+/// other consumer's pipe and deliveries are untouched.
+#[tokio::test(flavor = "current_thread")]
+async fn late_network_subscribers_read_the_journal_and_replay_what_they_missed() -> Result<()> {
+    for grpc in [false, true] {
+        let directory = tempfile::tempdir()?;
+        let port = free_port()?;
+        let mut harness = Harness::new(directory.path(), port, grpc).await?;
+        let channel = harness.channel.clone();
+        let seen = harness.seen.clone();
+        let late = Arc::new(Mutex::new(Vec::new()));
+        let late_id = ComponentId::try_new("0e5f2c7a-9b41-5d3e-8a6f-7c1d2e3b4a59")?;
+        harness
+            .drive(true, |control| {
+                let channel = channel.clone();
+                let seen = seen.clone();
+                let late = late.clone();
+                async move {
+                    let wait = |what: &'static str,
+                                values: Arc<Mutex<Vec<i64>>>,
+                                expected: Vec<i64>| async move {
+                        tokio::time::timeout(DEADLINE, async {
+                            while *values.lock().unwrap() != expected {
+                                tokio::time::sleep(Duration::from_millis(5)).await;
+                            }
+                        })
+                        .await
+                        .with_context(|| format!("{what} never saw {expected:?}"))
+                    };
+                    standard_submit_when_active(grpc, port, 1).await?;
+                    wait("the consumer", seen.clone(), vec![1]).await?;
+                    let untouched = |control: &GraphControl| {
+                        let observed = control.observed();
+                        let source =
+                            &observed.components[&ComponentId::try_new(SOURCE_ID).expect("source")];
+                        let bindings: Vec<_> = observed
+                            .relationships
+                            .iter()
+                            .filter(|(edge, _)| edge.to.component != late_id)
+                            .map(|(edge, state)| (edge.clone(), state.generation))
+                            .collect();
+                        (source.generation, source.started, bindings)
+                    };
+                    let before = untouched(&control);
+                    let handle = control
+                        .add_component(ComponentAddition::new(
+                            drasi_lib::computation::v1::ComponentName::try_new("late-sink")?,
+                            ConstructedComponent::sink(Box::new(Capture {
+                                descriptor: ComponentDescriptor::try_new(
+                                    late_id.clone(),
+                                    vec![PortDescriptor::new(
+                                        PortId::try_new("in")?,
+                                        PortDirection::Input,
+                                        GraphChangeCodec::schema().descriptor().clone(),
+                                        PipeRequirements::default(),
+                                    )],
+                                )?,
+                                seen: late.clone(),
+                                contexts: Arc::new(Mutex::new(Vec::new())),
+                            })),
+                        ))
+                        .await?;
+                    handle.wait_created().await?;
+                    let report = loop {
+                        match control
+                            .connect(
+                                EdgeDefinition::new(
+                                    Endpoint::new(
+                                        ComponentId::try_new(SOURCE_ID)?,
+                                        PortId::try_new("out")?,
+                                    ),
+                                    Endpoint::new(late_id.clone(), PortId::try_new("in")?),
+                                ),
+                                Box::new(channel.definition().pipe(
+                                    ResourceId::try_new("journal")?,
+                                    "late",
+                                    SubscriptionStart::Earliest,
+                                )),
+                                RelationshipPolicy::default(),
+                            )
+                            .await
+                        {
+                            Err(GraphError::StaleGeneration) => tokio::task::yield_now().await,
+                            result => break result?,
+                        }
+                    };
+                    report.ensure_committed()?;
+                    handle.start().await?;
+                    wait("the late subscriber", late.clone(), vec![1]).await?;
+                    handle.stop().await?;
+                    standard_submit_when_active(grpc, port, 2).await?;
+                    wait("the consumer", seen.clone(), vec![1, 2]).await?;
+                    assert_eq!(*late.lock().unwrap(), [1]);
+                    assert_eq!(channel.progress().await?.processed["late"], 1);
+                    handle.start().await?;
+                    wait("the returning subscriber", late.clone(), vec![1, 2]).await?;
+                    assert_eq!(
+                        untouched(&control),
+                        before,
+                        "the late subscriber touched others"
+                    );
+                    Ok(())
+                }
+            })
+            .await?;
+        drop(channel);
+        harness.shutdown().await?;
+    }
+    Ok(())
+}
+
 struct Capture {
     descriptor: ComponentDescriptor,
     seen: Arc<Mutex<Vec<i64>>>,
@@ -1069,7 +1182,6 @@ impl Harness {
             capacity: NonZeroUsize::new(2).expect("capacity"),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         };
         let original = indexes
             .create_indexes(
@@ -1163,7 +1275,7 @@ impl Harness {
             .bind_stream(source.clone(), definition.stream.clone())
             .connect(
                 EdgeDefinition::new(source, target),
-                Box::new(definition.pipe(resource, "consumer")),
+                Box::new(definition.pipe(resource, "consumer", SubscriptionStart::Earliest)),
             )
             .build()?;
         Ok(Self {

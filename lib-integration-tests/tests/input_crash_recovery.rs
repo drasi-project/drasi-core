@@ -379,12 +379,13 @@ impl QueryInput {
                 Some(
                     journal
                         .definition()
-                        .pipe(journal_id.clone(), "audit")
+                        .pipe(journal_id.clone(), "audit", SubscriptionStart::Earliest)
                         .with_shared_storage(storage_id.clone())
-                        .create_with_resources(&BTreeMap::from([
+                        .bind(&BTreeMap::from([
                             (journal_id, journal.resource()),
                             (storage_id, group.resource()),
-                        ]))?,
+                        ]))
+                        .await?,
                 )
             }
             Self::Qos(_, None) => return Ok(()),
@@ -472,18 +473,6 @@ async fn fixture(
             capacity: size(TOTAL as usize + 4),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([
-                (
-                    (if profile == Profile::Admission {
-                        "query"
-                    } else {
-                        "processor"
-                    })
-                    .into(),
-                    SubscriptionStart::Earliest,
-                ),
-                ("audit".into(), SubscriptionStart::Earliest),
-            ]),
         },
         input_provider
             .create_indexes(
@@ -508,6 +497,20 @@ async fn fixture(
         },
     )
     .await?;
+    // The graph's subscriber and the audit reader, which binds only to verify,
+    // hold their positions from the start.
+    for subscriber in [
+        if profile == Profile::Admission {
+            "query"
+        } else {
+            "processor"
+        },
+        "audit",
+    ] {
+        journal
+            .subscribe(subscriber, SubscriptionStart::Earliest)
+            .await?;
+    }
     let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
     let source = ApplicationSource::durable(input_id.clone(), admission.clone())?;
     let progress = Arc::new(QuerySourceProgress::new(GRAPH, query_id.clone())?);
@@ -621,7 +624,11 @@ async fn fixture(
     let (query_input, shared) = if profile == Profile::Admission {
         builder = builder.connect(
             EdgeDefinition::new(endpoint(&input_id, "out")?, endpoint(&query_id, "in")?),
-            Box::new(journal.definition().pipe(journal_resource, "query")),
+            Box::new(journal.definition().pipe(
+                journal_resource,
+                "query",
+                SubscriptionStart::Earliest,
+            )),
         );
         (QueryInput::Qos(journal.clone(), None), None)
     } else {
@@ -698,7 +705,11 @@ async fn fixture(
             )
             .connect(
                 EdgeDefinition::new(endpoint(&input_id, "out")?, endpoint(&processor_id, "in")?),
-                Box::new(journal.definition().pipe(journal_resource, "processor")),
+                Box::new(journal.definition().pipe(
+                    journal_resource,
+                    "processor",
+                    SubscriptionStart::Earliest,
+                )),
             );
         let input_resource = ResourceId::try_new("query-input")?;
         let (query_input, handle, pipe): (_, _, Box<dyn PipeProvider>) = if let Some(group) = &group
@@ -708,10 +719,6 @@ async fn fixture(
                 capacity: size(TOTAL as usize + 4),
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: BTreeMap::from([
-                    ("query".into(), SubscriptionStart::Earliest),
-                    ("audit".into(), SubscriptionStart::Earliest),
-                ]),
             };
             let replay = ReplayOptions {
                 failure_scope: FailureMode::ProcessRestart,
@@ -732,9 +739,14 @@ async fn fixture(
                     .channel(channel_definition, "processor-output", codec()?, replay)
                     .await?
             };
+            for subscriber in ["query", "audit"] {
+                channel
+                    .subscribe(subscriber, SubscriptionStart::Earliest)
+                    .await?;
+            }
             let pipe = channel
                 .definition()
-                .pipe(input_resource.clone(), "query")
+                .pipe(input_resource.clone(), "query", SubscriptionStart::Earliest)
                 .with_shared_storage(storage);
             (
                 QueryInput::Qos(channel.clone(), Some(group.clone())),
@@ -896,8 +908,9 @@ async fn audit(journal: &Arc<QosChannel>, session: &ProducerSession) -> Result<(
     let resource = ResourceId::try_new("audit-journal")?;
     let mut pipe = journal
         .definition()
-        .pipe(resource.clone(), "audit")
-        .create_with_resources(&BTreeMap::from([(resource, journal.resource())]))?;
+        .pipe(resource.clone(), "audit", SubscriptionStart::Earliest)
+        .bind(&BTreeMap::from([(resource, journal.resource())]))
+        .await?;
     let mut receiver = pipe.pipe.take_receiver()?;
     for sequence in 1..=TOTAL {
         let delivery = receiver

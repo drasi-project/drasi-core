@@ -417,10 +417,6 @@ async fn persistent_qos_receipt_deduplicates_unconfirmed_merger_output_after_reo
         capacity: size(8),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: std::collections::BTreeMap::from([(
-            "sink".into(),
-            SubscriptionStart::Earliest,
-        )]),
     };
     let mut codec = EnvelopeCodec::new(size(1 << 20));
     codec.register_schema(schema()).unwrap();

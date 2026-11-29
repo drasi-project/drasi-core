@@ -165,18 +165,21 @@ async fn paged_group(path: &Path, gate: Arc<PagedReadGate>) -> Result<Arc<Shared
 }
 
 async fn paged_channel(group: &SharedStorageGroup) -> Result<Arc<QosChannel>> {
-    Ok(group
-        .channel_with_page_limits(
-            definition(true, RetentionPolicy::Backpressure, 2),
-            "paged",
-            codec()?,
-            options(),
-            drasi_core::interface::OutboxPageLimits {
-                max_records: NonZeroUsize::new(1).expect("page count"),
-                max_bytes: NonZeroUsize::new(1).expect("page bytes"),
-            },
-        )
-        .await?)
+    subscribed(
+        group
+            .channel_with_page_limits(
+                definition(true, RetentionPolicy::Backpressure, 2),
+                "paged",
+                codec()?,
+                options(),
+                drasi_core::interface::OutboxPageLimits {
+                    max_records: NonZeroUsize::new(1).expect("page count"),
+                    max_bytes: NonZeroUsize::new(1).expect("page bytes"),
+                },
+            )
+            .await?,
+    )
+    .await
 }
 
 async fn paged_ack(
@@ -250,7 +253,7 @@ async fn paged_shared_refill_waits_without_holding_channel_state() -> Result<()>
     for input in &inputs {
         channel.publish(input).await?;
     }
-    let mut pipe = shared_endpoint(&group, &channel, "fast")?;
+    let mut pipe = shared_endpoint(&group, &channel, "fast").await?;
     let mut receiver = pipe.pipe.take_receiver()?;
     let processor = drasi_core::computation::ComputationTransaction::try_new(
         group
@@ -322,7 +325,7 @@ async fn paged_shared_refill_failure_and_cancellation_preserve_unhandled_history
         for input in &inputs {
             channel.publish(input).await?;
         }
-        let mut pipe = shared_endpoint(&group, &channel, "fast")?;
+        let mut pipe = shared_endpoint(&group, &channel, "fast").await?;
         let mut receiver = pipe.pipe.take_receiver()?;
         paged_ack(receiver.as_mut(), 1)
             .await?
@@ -372,7 +375,7 @@ async fn paged_shared_refill_failure_and_cancellation_preserve_unhandled_history
             if cancel { 1 } else { 2 }
         );
         if cancel {
-            let mut pipe = shared_endpoint(&group, &channel, "fast")?;
+            let mut pipe = shared_endpoint(&group, &channel, "fast").await?;
             let mut receiver = pipe.pipe.take_receiver()?;
             paged_ack(receiver.as_mut(), 2)
                 .await?
@@ -537,11 +540,10 @@ impl EnvelopeSink for SharedSink {
 fn shared_definition() -> Result<QosChannelDefinition> {
     let mut definition = definition(true, RetentionPolicy::Backpressure, 1);
     definition.stream = StreamId::try_new("query/out")?;
-    definition.subscribers = BTreeMap::from([("target".into(), SubscriptionStart::Earliest)]);
     Ok(definition)
 }
 
-fn shared_endpoint(
+async fn shared_endpoint(
     group: &Arc<SharedStorageGroup>,
     channel: &Arc<QosChannel>,
     subscriber: &str,
@@ -550,12 +552,13 @@ fn shared_endpoint(
     let storage = ResourceId::try_new("storage")?;
     Ok(channel
         .definition()
-        .pipe(journal.clone(), subscriber)
+        .pipe(journal.clone(), subscriber, SubscriptionStart::Earliest)
         .with_shared_storage(storage.clone())
-        .create_with_resources(&BTreeMap::from([
+        .bind(&BTreeMap::from([
             (journal, channel.resource()),
             (storage, group.resource()),
-        ]))?)
+        ]))
+        .await?)
 }
 
 async fn shared_group(
@@ -563,7 +566,7 @@ async fn shared_group(
     fail: Arc<AtomicBool>,
     gate: Option<Arc<CommitGate>>,
 ) -> Result<(Arc<SharedStorageGroup>, [Arc<QosChannel>; 2])> {
-    shared_journals(root, shared_definition()?, fail, gate).await
+    shared_journals_after(root, shared_definition()?, fail, gate, 0, &["target"]).await
 }
 
 async fn shared_journals(
@@ -572,7 +575,7 @@ async fn shared_journals(
     fail: Arc<AtomicBool>,
     gate: Option<Arc<CommitGate>>,
 ) -> Result<(Arc<SharedStorageGroup>, [Arc<QosChannel>; 2])> {
-    shared_journals_after(root, definition, fail, gate, 0).await
+    shared_journals_after(root, definition, fail, gate, 0, &["fast", "slow"]).await
 }
 
 async fn shared_journals_after(
@@ -581,6 +584,7 @@ async fn shared_journals_after(
     fail: Arc<AtomicBool>,
     gate: Option<Arc<CommitGate>>,
     skip: usize,
+    subscribers: &[&str],
 ) -> Result<(Arc<SharedStorageGroup>, [Arc<QosChannel>; 2])> {
     let group = SharedStorageGroup::new(
         "query-graph",
@@ -593,6 +597,18 @@ async fn shared_journals_after(
     let right = group
         .channel(definition, "right", codec()?, options())
         .await?;
+    // Each journal's subscribers have positions from the start, as their
+    // edges subscribe when they first bind.
+    for channel in [&left, &right] {
+        let retired = channel.progress().await?.retired;
+        for subscriber in subscribers {
+            if !retired.iter().any(|id| id == subscriber) {
+                channel
+                    .subscribe(subscriber, SubscriptionStart::Earliest)
+                    .await?;
+            }
+        }
+    }
     Ok((group, [left, right]))
 }
 
@@ -767,16 +783,12 @@ fn shared_graph_for(
         let resource =
             ResourceId::try_new(if multicast { "left" } else { name }).expect("fixture resource");
         let channel = &channels[usize::from(name == "right")];
-        let subscriber = if channel.definition().subscribers.contains_key(name) {
-            name
-        } else {
-            "target"
-        };
+        let subscriber = if multicast { name } else { "target" };
         (
             channel.clone(),
             channel
                 .definition()
-                .pipe(resource, subscriber)
+                .pipe(resource, subscriber, SubscriptionStart::Earliest)
                 .with_shared_storage(storage.clone()),
         )
     });
@@ -1080,7 +1092,7 @@ async fn shared_graph_mixed_output_stores_recover_partial_publication() -> Resul
                     entered: tokio::sync::Notify::new(),
                     resume: tokio::sync::Notify::new(),
                 });
-                let right = uncertain_channel(
+                let right = bare_uncertain_channel(
                     &directory.path().join("separate"),
                     shared_definition()?,
                     fail.clone(),
@@ -1097,14 +1109,20 @@ async fn shared_graph_mixed_output_stores_recover_partial_publication() -> Resul
                     (
                         left.clone(),
                         left.definition()
-                            .pipe(ResourceId::try_new("left")?, "target")
+                            .pipe(
+                                ResourceId::try_new("left")?,
+                                "target",
+                                SubscriptionStart::Earliest,
+                            )
                             .with_shared_storage(ResourceId::try_new("shared-storage")?),
                     ),
                     (
                         right.clone(),
-                        right
-                            .definition()
-                            .pipe(ResourceId::try_new("right")?, "target"),
+                        right.definition().pipe(
+                            ResourceId::try_new("right")?,
+                            "target",
+                            SubscriptionStart::Earliest,
+                        ),
                     ),
                 ];
                 let release = Arc::new(Hold::default());
@@ -1380,6 +1398,7 @@ async fn shared_graph_cancelled_commit_reconstructs_all_output_branches() -> Res
                 fail.clone(),
                 Some(gate.clone()),
                 commits_before_output(producer),
+                &["target"],
             )
             .await?;
             let release = Arc::new(Hold::default());
@@ -1481,9 +1500,9 @@ async fn shared_group_failure_wakes_capacity_publisher_and_empty_receiver_waiter
     )
     .await?;
     channels[0].publish(&inputs[0]).await?;
-    let left = shared_endpoint(&group, &channels[0], "fast")?;
-    let slow = shared_endpoint(&group, &channels[0], "slow")?;
-    let mut right = shared_endpoint(&group, &channels[1], "fast")?;
+    let left = shared_endpoint(&group, &channels[0], "fast").await?;
+    let slow = shared_endpoint(&group, &channels[0], "slow").await?;
+    let mut right = shared_endpoint(&group, &channels[1], "fast").await?;
     let mut receiver = right.pipe.take_receiver()?;
     let sender = left.pipe.sender();
     let another = slow.pipe.sender();
@@ -1526,7 +1545,7 @@ async fn shared_endpoint_revocation_rejects_waiting_appends_without_acceptance()
                 None,
             )
             .await?;
-            let connection = shared_endpoint(&group, &channels[0], "fast")?;
+            let connection = shared_endpoint(&group, &channels[0], "fast").await?;
             let sender = connection.pipe.sender();
             let blocker = drasi_core::computation::ComputationTransaction::try_new(
                 group
@@ -1632,13 +1651,14 @@ async fn shared_storage_binding_requires_the_actual_group_and_declared_owner() -
     )
     .is_err());
     let journal = ResourceId::try_new("channel")?;
-    let configuration = left_channels[0]
-        .definition()
-        .pipe(journal.clone(), "target");
+    let configuration =
+        left_channels[0]
+            .definition()
+            .pipe(journal.clone(), "target", SubscriptionStart::Earliest);
     assert!(configuration
         .create_with_resources(&BTreeMap::from([(journal, left_channels[0].resource())]))
         .is_err());
-    let valid = shared_endpoint(&left, &left_channels[0], "target")?;
+    let valid = shared_endpoint(&left, &left_channels[0], "target").await?;
     valid.control.cancel();
     for channel in left_channels.iter().chain(&right_channels) {
         assert_eq!(channel.progress().await?.accepted, 0);
@@ -1763,7 +1783,7 @@ async fn shared_acknowledgement_and_retirement_resolve_interrupted_commits() -> 
                     shared_journals(&path, definition.clone(), fail.clone(), Some(gate.clone()))
                         .await?;
                 channels[0].publish(&inputs[0]).await?;
-                let mut connection = shared_endpoint(&group, &channels[0], "fast")?;
+                let mut connection = shared_endpoint(&group, &channels[0], "fast").await?;
                 let mut receiver = connection.pipe.take_receiver()?;
                 let acknowledgement = receiver
                     .receive()
@@ -1795,7 +1815,12 @@ async fn shared_acknowledgement_and_retirement_resolve_interrupted_commits() -> 
                     }
                     let subscriber = if retire { "slow" } else { "fast" };
                     assert!(
-                        shared_endpoint(&group, &channels[0], subscriber).is_err(),
+                        tokio::time::timeout(
+                            Duration::from_secs(5),
+                            shared_endpoint(&group, &channels[0], subscriber)
+                        )
+                        .await?
+                        .is_err(),
                         "binding must wait for committed progress/retirement"
                     );
                     gate.resume.notify_one();
@@ -1844,11 +1869,7 @@ async fn shared_graph_multicast_reserves_and_appends_once_for_both_subscribers()
         ComponentId::try_new("d327b5f6-f8a9-5b60-bbc8-1fe7e076a197")?,
         uncertain_indexes(directory.path(), Arc::new(AtomicBool::new(false)), None).await?,
     )?;
-    let mut definition = shared_definition()?;
-    definition.subscribers = BTreeMap::from([
-        ("left".into(), SubscriptionStart::Earliest),
-        ("right".into(), SubscriptionStart::Earliest),
-    ]);
+    let definition = shared_definition()?;
     let channel = group
         .channel(definition, "multicast", codec()?, options())
         .await?;
@@ -2047,7 +2068,7 @@ async fn shared_group_failure_wakes_queued_writes_and_reconstruction_before_clea
     )
     .await?;
     channels[0].publish(&inputs[0]).await?;
-    let mut pipe = shared_endpoint(&group, &channels[0], "fast")?;
+    let mut pipe = shared_endpoint(&group, &channels[0], "fast").await?;
     let mut receiver = pipe.pipe.take_receiver()?;
     let (_, _, acknowledgement) = receiver
         .receive()
@@ -2326,6 +2347,7 @@ async fn shared_graph_crash_child() -> Result<()> {
         fail.clone(),
         Some(gate.clone()),
         commits_before_output(producer),
+        &["target"],
     )
     .await?;
     let release = Arc::new(Hold::default());
@@ -2449,7 +2471,7 @@ async fn shared_progress_crash_child() -> Result<()> {
             fail.store(true, Ordering::Release);
             channels[0].retire("fast").await?;
         } else {
-            let mut pipe = shared_endpoint(&group, &channels[0], "fast")?;
+            let mut pipe = shared_endpoint(&group, &channels[0], "fast").await?;
             let mut receiver = pipe.pipe.take_receiver()?;
             let (_, _, acknowledgement) = receiver
                 .receive()
@@ -2528,16 +2550,13 @@ async fn shared_progress_survives_process_exit_at_commit() -> Result<()> {
             );
             assert_eq!(channels[0].publish(&inputs[0]).await?.position(), Some(1));
             if retire && !before_commit {
-                let mut pipe = shared_endpoint(&group, &channels[0], "fast")?;
-                let mut receiver = pipe.pipe.take_receiver()?;
-                let error = tokio::time::timeout(Duration::from_secs(3), receiver.receive())
-                    .await?
+                let error = shared_endpoint(&group, &channels[0], "fast")
+                    .await
                     .err()
-                    .expect("retired subscriber cannot receive");
+                    .expect("retired subscriber cannot bind again");
                 assert!(error.to_string().contains("retired"), "{error}");
-                pipe.control.cancel();
             } else if before_commit {
-                let mut pipe = shared_endpoint(&group, &channels[0], "fast")?;
+                let mut pipe = shared_endpoint(&group, &channels[0], "fast").await?;
                 let mut receiver = pipe.pipe.take_receiver()?;
                 let (_, _, acknowledgement) =
                     tokio::time::timeout(Duration::from_secs(3), receiver.receive())

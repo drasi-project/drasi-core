@@ -282,6 +282,7 @@ async fn every_pipe_profile_honors_ownership_cancellation_and_graceful_drain() {
                     "{profile:?}"
                 );
             }
+            provider.subscribe(&resources).await.expect("subscribed");
             let mut supplied = provider.create_with_resources(&resources).expect("pipe");
             assert_eq!(supplied.pipe.capabilities(), &advertised);
             assert!(supplied.control.is_idle().await.expect("initially idle"));
@@ -358,6 +359,7 @@ async fn lossless_profiles_release_capacity_only_at_their_declared_boundary() {
                 stream("source"),
                 NonZeroUsize::new(1).expect("capacity"),
             );
+            provider.subscribe(&resources).await.expect("subscribed");
             let mut supplied = provider.create_with_resources(&resources).expect("pipe");
             let sender = supplied.pipe.sender();
             let mut receiver = supplied.pipe.take_receiver().expect("receiver");
@@ -437,6 +439,7 @@ async fn lossy_profiles_report_the_exact_gap_and_keep_the_documented_end_of_the_
             stream("source"),
             NonZeroUsize::new(2).expect("capacity"),
         );
+        provider.subscribe(&resources).await.expect("subscribed");
         let mut supplied = provider.create_with_resources(&resources).expect("pipe");
         let sender = supplied.pipe.sender();
         let mut receiver = supplied.pipe.take_receiver().expect("receiver");
@@ -511,6 +514,7 @@ async fn dropping_the_last_sender_wakes_every_profile_without_control_keeping_it
                 stream("source"),
                 NonZeroUsize::new(1).expect("capacity"),
             );
+            provider.subscribe(&resources).await.expect("subscribed");
             let mut supplied = provider.create_with_resources(&resources).expect("pipe");
             let mut receiver = supplied.pipe.take_receiver().expect("receiver");
             let sender = supplied.pipe.sender();

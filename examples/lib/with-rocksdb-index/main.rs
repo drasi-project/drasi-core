@@ -128,7 +128,6 @@ async fn main() -> Result<()> {
             capacity: size(1000),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("all-prices".into(), SubscriptionStart::Earliest)]),
         },
         indexes
             .create_indexes(GRAPH, &ComponentId::try_new(JOURNAL_ID)?)
@@ -317,7 +316,7 @@ fn components(
                 source_output,
                 Endpoint::new(query_id, PortId::try_new("in")?),
             ),
-            Box::new(journal.definition().pipe(journal_resource, "all-prices")),
+            Box::new(journal.definition().pipe(journal_resource, "all-prices", SubscriptionStart::Earliest)),
         )
         .connect(
             EdgeDefinition::new(

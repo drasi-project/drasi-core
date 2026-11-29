@@ -134,7 +134,11 @@ async fn receiver_core_gated(
             .provide_resource(resource.clone(), channel.resource())?
             .connect(
                 EdgeDefinition::new(endpoint("bridge-in", "out"), endpoint("capture", "in")),
-                Box::new(channel.definition().pipe(resource, "capture")),
+                Box::new(channel.definition().pipe(
+                    resource,
+                    "capture",
+                    SubscriptionStart::Earliest,
+                )),
             );
         Some(channel)
     } else {
@@ -426,11 +430,11 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
         .provide_resource(ResourceId::try_new("upstream")?, upstream.resource())?
         .connect(
             EdgeDefinition::new(endpoint("input", "out"), endpoint("bridge-out", "in")),
-            Box::new(
-                upstream
-                    .definition()
-                    .pipe(ResourceId::try_new("upstream")?, "bridge-out"),
-            ),
+            Box::new(upstream.definition().pipe(
+                ResourceId::try_new("upstream")?,
+                "bridge-out",
+                SubscriptionStart::Earliest,
+            )),
         )
         .bind_stream(endpoint("input", "out"), StreamId::try_new("sender/out")?)
         .build()?;
@@ -530,11 +534,11 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
         .provide_resource(ResourceId::try_new("upstream")?, upstream.resource())?
         .connect(
             EdgeDefinition::new(endpoint("input", "out"), endpoint("bridge-out", "in")),
-            Box::new(
-                upstream
-                    .definition()
-                    .pipe(ResourceId::try_new("upstream")?, "bridge-out"),
-            ),
+            Box::new(upstream.definition().pipe(
+                ResourceId::try_new("upstream")?,
+                "bridge-out",
+                SubscriptionStart::Earliest,
+            )),
         )
         .bind_stream(endpoint("input", "out"), StreamId::try_new("sender/out")?)
         .build()?;
@@ -708,8 +712,9 @@ async fn upstream_input(path: &Path, envelope: &ChangeEnvelope) -> Result<Change
     let id = ResourceId::try_new("upstream")?;
     let mut pipe = journal
         .definition()
-        .pipe(id.clone(), "caller")
-        .create_with_resources(&BTreeMap::from([(id, journal.resource())]))?;
+        .pipe(id.clone(), "caller", SubscriptionStart::Earliest)
+        .bind(&BTreeMap::from([(id, journal.resource())]))
+        .await?;
     let mut receive = pipe.pipe.take_receiver()?;
     let result = receive
         .receive()

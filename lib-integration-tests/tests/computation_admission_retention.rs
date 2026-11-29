@@ -82,7 +82,6 @@ async fn journal(provider: &dyn ComputationIndexProvider) -> Result<Arc<QosChann
             capacity: size(2),
             durable: true,
             retention: RetentionPolicy::PruneOldest,
-            subscribers: BTreeMap::from([("query".into(), SubscriptionStart::Earliest)]),
         },
         provider
             .create_indexes(
@@ -251,7 +250,11 @@ async fn scenario(policy: &str) -> Result<()> {
                 output,
                 Endpoint::new(query_id.clone(), PortId::try_new("in")?),
             ),
-            Box::new(journal.definition().pipe(journal_id, "query")),
+            Box::new(
+                journal
+                    .definition()
+                    .pipe(journal_id, "query", SubscriptionStart::Earliest),
+            ),
         )
         .connect(
             EdgeDefinition::new(query_output, reaction_input),

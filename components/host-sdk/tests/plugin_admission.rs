@@ -191,7 +191,6 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
         capacity: NonZeroUsize::new(2).unwrap(),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([("sink".into(), SubscriptionStart::Earliest)]),
     };
     let channel = QosChannel::persistent(
         definition.clone(),
@@ -264,7 +263,7 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
                 Endpoint::new(source, PortId::try_new("out")?),
                 Endpoint::new(sink, PortId::try_new("in")?),
             ),
-            Box::new(definition.pipe(resource, "sink")),
+            Box::new(definition.pipe(resource, "sink", SubscriptionStart::Earliest)),
         )
         .build()?;
     let run = graph.run()?;

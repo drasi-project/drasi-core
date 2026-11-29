@@ -53,15 +53,15 @@ fn qos_definition(durable: bool) -> QosChannelDefinition {
         capacity: NonZeroUsize::new(8).unwrap(),
         durable,
         retention: RetentionPolicy::Backpressure,
-        subscribers: BTreeMap::from([("sink".into(), SubscriptionStart::Earliest)]),
     }
 }
-fn subscribe(channel: &Arc<QosChannel>) -> Result<ProvidedPipe> {
+async fn subscribe(channel: &Arc<QosChannel>) -> Result<ProvidedPipe> {
     let resource = ResourceId::try_new("channel")?;
     Ok(channel
         .definition()
-        .pipe(resource.clone(), "sink")
-        .create_with_resources(&BTreeMap::from([(resource, channel.resource())]))?)
+        .pipe(resource.clone(), "sink", SubscriptionStart::Earliest)
+        .bind(&BTreeMap::from([(resource, channel.resource())]))
+        .await?)
 }
 
 #[tokio::test(start_paused = true)]
@@ -134,7 +134,7 @@ async fn retained_cancelled_collection_retains_identity_and_contiguous_prefix() 
 async fn qos_cancelled_collection_partial_ack_and_dropped_suffix_preserve_obligations() -> Result<()>
 {
     let channel = QosChannel::volatile(qos_definition(false))?;
-    let mut pipe = subscribe(&channel)?;
+    let mut pipe = subscribe(&channel).await?;
     let mut receiver = pipe.pipe.take_receiver()?;
     channel
         .publish(&root(
@@ -206,7 +206,10 @@ async fn lease_collection_flushes_on_bytes_deadline_and_control_barriers() -> Re
         } else {
             None
         };
-        let mut provided = channel.as_ref().map(subscribe).transpose()?;
+        let mut provided = match &channel {
+            Some(channel) => Some(subscribe(channel).await?),
+            None => None,
+        };
         let (sender, mut receiver) = if let Some(pipe) = &mut retained {
             (pipe.sender(), pipe.take_receiver()?)
         } else {
@@ -334,7 +337,7 @@ async fn cancelled_receiver_cannot_release_prefetched_events_after_its_binding_i
     }
 
     let channel = QosChannel::volatile(qos_definition(false))?;
-    let mut old = subscribe(&channel)?;
+    let mut old = subscribe(&channel).await?;
     channel
         .publish(&root(
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -362,7 +365,7 @@ async fn cancelled_receiver_cannot_release_prefetched_events_after_its_binding_i
     ));
     assert!(matches!(receiver.receive().await, Err(PipeError::Closed)));
     drop(receiver);
-    let mut replacement = subscribe(&channel)?;
+    let mut replacement = subscribe(&channel).await?;
     let mut receiver = replacement.pipe.take_receiver()?;
     let replay = receiver.receive_batch(limits(1), &port("in")).await?;
     assert_eq!(sequences(&replay), [1]);
@@ -803,7 +806,7 @@ mod persistent {
     ) -> Result<()> {
         let directory = tempfile::tempdir()?;
         let original = channel(directory.path()).await?;
-        let mut pipe = subscribe(&original)?;
+        let mut pipe = subscribe(&original).await?;
         let mut receiver = pipe.pipe.take_receiver()?;
         for sequence in 1..=5 {
             original
@@ -828,7 +831,7 @@ mod persistent {
         drop(original);
         let restored = channel(directory.path()).await?;
         assert_eq!(restored.progress().await?.processed["sink"], 2);
-        let mut pipe = subscribe(&restored)?;
+        let mut pipe = subscribe(&restored).await?;
         let mut receiver = pipe.pipe.take_receiver()?;
         let batch = receiver.receive_batch(limits(3), &port("in")).await?;
         assert_eq!(sequences(&batch), [3, 4, 5]);

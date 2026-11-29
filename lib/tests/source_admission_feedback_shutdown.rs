@@ -96,7 +96,6 @@ async fn open_channel(path: &Path, capacity: usize) -> Arc<QosChannel> {
             capacity: size(capacity),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("sink".into(), SubscriptionStart::Earliest)]),
         },
         provider
             .create_indexes(GRAPH, &id(SOURCE))
@@ -391,7 +390,11 @@ async fn scenario(
                 from: Endpoint::new(id(SOURCE), port("out")),
                 to: Endpoint::new(id(SINK), port("in")),
             },
-            Box::new(channel.definition().pipe(resource, "sink")),
+            Box::new(
+                channel
+                    .definition()
+                    .pipe(resource, "sink", SubscriptionStart::Earliest),
+            ),
         )
         .build()
         .expect("component batch");
@@ -529,9 +532,13 @@ async fn scenario(
             .expect("feedback receipt lookup")
             .is_none());
         let resource = ResourceId::try_new("reopened").expect("resource");
-        let pipe = reopened.definition().pipe(resource.clone(), "sink");
+        let pipe =
+            reopened
+                .definition()
+                .pipe(resource.clone(), "sink", SubscriptionStart::Earliest);
         let mut binding = pipe
-            .create_with_resources(&BTreeMap::from([(resource, reopened.resource())]))
+            .bind(&BTreeMap::from([(resource, reopened.resource())]))
+            .await
             .expect("replay binding");
         let mut receiver = binding.pipe.take_receiver().expect("replay receiver");
         let replay = receiver
@@ -784,7 +791,11 @@ async fn full_journal_with_independent_consumer(batched: bool) {
                     from: Endpoint::new(id(source), port("out")),
                     to: Endpoint::new(id(sink), port("in")),
                 },
-                Box::new(journal.definition().pipe(resource, "sink")),
+                Box::new(
+                    journal
+                        .definition()
+                        .pipe(resource, "sink", SubscriptionStart::Earliest),
+                ),
             );
     }
     let core = DrasiLib::builder()

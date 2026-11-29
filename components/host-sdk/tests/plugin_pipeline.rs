@@ -1930,7 +1930,6 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         capacity: NonZeroUsize::new(8).unwrap(),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: [("sink".into(), SubscriptionStart::Earliest)].into(),
     };
     let specification = ResourceSpecification {
         id: ResourceId::try_new("journal")?,
@@ -1969,8 +1968,13 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
     let channel = handle.get::<QosChannel>()?;
     assert_eq!(channel.progress().await?.accepted, 1);
     let mut pipe = definition
-        .pipe(specification.id.clone(), "sink")
-        .create_with_resources(&[(specification.id.clone(), handle.clone())].into())?;
+        .pipe(
+            specification.id.clone(),
+            "sink",
+            SubscriptionStart::Earliest,
+        )
+        .bind(&[(specification.id.clone(), handle.clone())].into())
+        .await?;
     let mut receiver = pipe.pipe.take_receiver()?;
     let delivery = receiver.receive().await?.context("retained record")?;
     assert_eq!(values(&[delivery.envelope().clone()])?, [7]);

@@ -37,10 +37,6 @@ async fn output_channel(path: &Path, fault: Arc<Fault>) -> Arc<QosChannel> {
             capacity: size(8),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: std::collections::BTreeMap::from([(
-                "sink".into(),
-                SubscriptionStart::Earliest,
-            )]),
         },
         provider
             .create_indexes(GRAPH, &component(461))
@@ -136,10 +132,6 @@ impl Fixture {
                 capacity: size(8),
                 durable: true,
                 retention: RetentionPolicy::Backpressure,
-                subscribers: std::collections::BTreeMap::from([(
-                    "merge".into(),
-                    SubscriptionStart::Earliest,
-                )]),
             },
             provider(&storage)
                 .create_indexes(GRAPH, &component(460))
@@ -216,6 +208,7 @@ impl Fixture {
                 Box::new(input.definition().pipe(
                     ResourceId::try_new("input").expect("input resource id"),
                     "merge",
+                    SubscriptionStart::Earliest,
                 )),
             )
             .connect(
@@ -223,6 +216,7 @@ impl Fixture {
                 Box::new(output.definition().pipe(
                     ResourceId::try_new("output").expect("output resource id"),
                     "sink",
+                    SubscriptionStart::Earliest,
                 )),
             )
             .build()

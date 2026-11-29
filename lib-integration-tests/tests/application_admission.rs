@@ -50,7 +50,6 @@ async fn channel(directory: &Path) -> Result<Arc<QosChannel>> {
             capacity: size(4),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("capture".into(), SubscriptionStart::Earliest)]),
         },
         provider
             .create_indexes(
@@ -156,7 +155,11 @@ fn graph(
                     PortId::try_new("in")?,
                 ),
             ),
-            Box::new(admission.channel().definition().pipe(journal, "capture")),
+            Box::new(admission.channel().definition().pipe(
+                journal,
+                "capture",
+                SubscriptionStart::Earliest,
+            )),
         )
         .build()?;
     let recovery = graph.recovery_report(&RecoveryRequirement {
@@ -639,7 +642,11 @@ async fn query_contract() -> Result<()> {
                     PortId::try_new("in")?,
                 ),
             ),
-            Box::new(journal.definition().pipe(resource, "capture")),
+            Box::new(
+                journal
+                    .definition()
+                    .pipe(resource, "capture", SubscriptionStart::Earliest),
+            ),
         )
         .connect(
             EdgeDefinition::new(query_output, reaction_input),
@@ -727,7 +734,6 @@ async fn instance_channel(directory: &Path, instance: &str) -> Result<Arc<QosCha
             capacity: size(4),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("capture".into(), SubscriptionStart::Earliest)]),
         },
         provider
             .create_indexes(
@@ -758,6 +764,10 @@ async fn erasing_removal_contract() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let instance = "application-erasure";
         let channel = instance_channel(directory.path(), instance).await?;
+        // A subscriber whose edge is not bound now still holds its input.
+        channel
+            .subscribe("capture", SubscriptionStart::Earliest)
+            .await?;
         let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
         let source = ApplicationSource::durable(
             ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
@@ -846,7 +856,6 @@ async fn results_channel(directory: &Path) -> Result<Arc<QosChannel>> {
             capacity: size(16),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("reaction".into(), SubscriptionStart::Earliest)]),
         },
         provider
             .create_indexes(
@@ -970,11 +979,19 @@ fn reaction_graph(
                 output,
                 Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("in")?),
             ),
-            Box::new(admission.channel().definition().pipe(journal, "capture")),
+            Box::new(admission.channel().definition().pipe(
+                journal,
+                "capture",
+                SubscriptionStart::Earliest,
+            )),
         )
         .connect(
             EdgeDefinition::new(query_output, reaction_input),
-            Box::new(results.definition().pipe(results_id, "reaction")),
+            Box::new(results.definition().pipe(
+                results_id,
+                "reaction",
+                SubscriptionStart::Earliest,
+            )),
         )
         .build()?)
 }

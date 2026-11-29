@@ -1028,7 +1028,6 @@ mod tests {
             capacity: NonZeroUsize::new(4).expect("capacity"),
             durable: false,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("sink".into(), SubscriptionStart::Earliest)]),
         };
         let query = component_id(46);
         for (recipe, role, protected) in [
@@ -1126,7 +1125,6 @@ mod tests {
             capacity: NonZeroUsize::new(4).expect("capacity"),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         };
         let recipe = json!({"kind":"sharedQos","definition":definition,
             "recovery":{"kind":"replay","failureScope":drasi_core::interface::FailureMode::ProcessRestart,"receiptCapacity":8}});
@@ -1153,7 +1151,7 @@ mod tests {
         let identity = channel.output_journal_identity();
         assert!(identity.is_some());
         let pipe = definition
-            .pipe(journal.id.clone(), "consumer")
+            .pipe(journal.id.clone(), "consumer", SubscriptionStart::Earliest)
             .with_shared_storage(group.id.clone());
         pipe.validate_resources(&BTreeMap::from([
             (group.id.clone(), first.clone()),
@@ -1241,7 +1239,6 @@ mod tests {
             capacity: NonZeroUsize::new(4).expect("capacity"),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         };
         assert!(QosRecoveryOptions::Admission(oversized)
             .validate(&definition)
@@ -1290,7 +1287,6 @@ mod tests {
             capacity: NonZeroUsize::new(4).expect("capacity"),
             durable: true,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         };
         let mut recipe = json!({
             "kind":"qos", "definition":definition, "provider":"disk",
@@ -1321,10 +1317,15 @@ mod tests {
                     "aa374518-1a30-514a-9685-e7af374100c4",
                 )?)
                 .await?;
+            let pipe = definition.pipe(
+                specification.id.clone(),
+                "consumer",
+                SubscriptionStart::Earliest,
+            );
+            let resources = BTreeMap::from([(specification.id.clone(), handle)]);
+            pipe.subscribe(&resources).await?;
             channel.admit(&session, 1, &event).await?;
-            let mut connection = definition
-                .pipe(specification.id.clone(), "consumer")
-                .create_with_resources(&BTreeMap::from([(specification.id.clone(), handle)]))?;
+            let mut connection = pipe.create_with_resources(&resources)?;
             let mut receiver = connection.pipe.take_receiver()?;
             let delivery = receiver.receive().await?.expect("admitted data");
             let progress = GraphProducerProgress::from_envelope(delivery.envelope())?

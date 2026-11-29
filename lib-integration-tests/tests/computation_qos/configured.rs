@@ -15,10 +15,11 @@ async fn open(
         .await?;
     let codec =
         FactoryRegistry::standard().envelope_codec(NonZeroUsize::new(1 << 20).expect("limit"))?;
-    Ok(
+    subscribed(
         QosChannel::persistent_with_recovery(definition, indexes, codec, "journal", recovery)
             .await?,
     )
+    .await
 }
 
 async fn metadata(path: &Path) -> Result<Option<Bytes>> {
@@ -83,13 +84,11 @@ async fn configured_recovery_preserves_receipts_and_rejects_changed_or_disabled_
             QosRecoveryOptions::Disabled => unreachable!(),
         }
         for rejected in [QosRecoveryOptions::Disabled, changed] {
-            let mut weakened = definition.clone();
-            weakened.subscribers.remove("slow");
-            assert!(open(&path, weakened, rejected).await.is_err());
+            assert!(open(&path, definition.clone(), rejected).await.is_err());
             assert_eq!(
                 metadata(&path).await?,
                 before,
-                "rejected policy cannot retire subscribers or rewrite receipts"
+                "rejected policy cannot rewrite receipts or subscriber positions"
             );
         }
         let restored = open(&path, definition.clone(), options).await?;

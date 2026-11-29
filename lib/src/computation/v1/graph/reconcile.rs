@@ -3689,9 +3689,22 @@ fn commit_desired(
     let mut retired_outputs = Vec::new();
     let mut retired_inputs = Vec::new();
     let mut retired_handlers = Vec::new();
+    // Durable subscribers removed with their data erased give up their read
+    // positions. A rebind or a preserving removal keeps them.
+    let mut unsubscribed = Vec::new();
     for index in old_edges {
         operations.invalidated_bindings.remove(&index);
         let edge = graph.edges.remove(&index).expect("edge");
+        if let DesiredPipe::Qos(config) = &edge.pipe {
+            if plan.unbind.contains(&edge.definition)
+                && plan
+                    .delete_owned_resources
+                    .contains(&edge.definition.to.component)
+                && !plan.remove_resources.contains(&config.resource)
+            {
+                unsubscribed.push((config.resource.clone(), config.subscriber.clone()));
+            }
+        }
         graph.remove_edge_delivery(index);
         if let Some(control) = controls.0.remove(&index) {
             cancelled_controls.push(control);
@@ -3816,6 +3829,17 @@ fn commit_desired(
         &mut graph.resource_handles,
         std::mem::take(&mut prepared.resources),
     );
+    let unsubscribed: Vec<_> = unsubscribed
+        .into_iter()
+        .filter_map(|(resource, subscriber)| {
+            let channel = graph
+                .resource_handles
+                .get(&resource)?
+                .get::<crate::computation::v1::QosChannel>()
+                .ok()?;
+            Some((channel, subscriber))
+        })
+        .collect();
     let (retired_constructors, retained_constructors): (BTreeMap<_, _>, BTreeMap<_, _>) =
         std::mem::take(&mut graph.resource_constructors)
             .into_iter()
@@ -4111,6 +4135,18 @@ fn commit_desired(
                                 }
                             }
                         };
+                    }
+                    for (channel, subscriber) in unsubscribed {
+                        if let Err(error) = channel.unsubscribe(&subscriber).await {
+                            if !matches!(error, crate::computation::v1::PipeError::Closed) {
+                                errors.push(GraphError::Cleanup {
+                                    primary: None,
+                                    errors: vec![topology(format!(
+                                        "QoS subscriber {subscriber} was not retired: {error}"
+                                    ))],
+                                });
+                            }
+                        }
                     }
                     retire!(retired_providers);
                     retire!(retired_resources);

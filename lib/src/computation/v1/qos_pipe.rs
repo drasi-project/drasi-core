@@ -38,7 +38,9 @@ pub use replay::{ReplayOptions, ReplayRejection};
 pub(crate) use retirement::QosRetirement;
 pub(crate) use shared::QosReservation;
 
-/// A new subscription's cut. Reopening an existing subscriber keeps its cursor.
+/// Where a subscriber's read position starts when its edge first binds.
+/// A subscriber that already has a position keeps it, so rebinding, restarting
+/// or reopening never moves it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubscriptionStart {
     Earliest,
@@ -46,8 +48,10 @@ pub enum SubscriptionStart {
     After(u64),
 }
 
-/// One producer stream and its required subscribers. Disconnection does not
-/// remove a subscriber's retention obligation; retirement is explicit.
+/// One producer stream and its retention settings. Subscribers are not part
+/// of the definition: each edge's pipe names its subscriber and start, and
+/// binding the edge gives that subscriber its own read position. Disconnection
+/// does not remove a subscriber's retention obligation; retirement is explicit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QosChannelDefinition {
@@ -55,28 +59,29 @@ pub struct QosChannelDefinition {
     pub capacity: NonZeroUsize,
     pub durable: bool,
     pub retention: RetentionPolicy,
-    pub subscribers: BTreeMap<String, SubscriptionStart>,
 }
 
 impl QosChannelDefinition {
     pub fn validate(&self) -> Result<(), PipeError> {
-        if self.subscribers.is_empty() {
-            return Err(backend("QoS channel requires at least one subscriber"));
-        }
-        for subscriber in self.subscribers.keys() {
-            data::validate_identifier("QoS subscriber", subscriber)?;
-        }
         if self.capacity.get() > tokio::sync::Semaphore::MAX_PERMITS {
             return Err(PipeError::InvalidCapacity);
         }
         Ok(())
     }
 
-    pub fn pipe(&self, resource: ResourceId, subscriber: impl Into<String>) -> QosPipeConfig {
+    /// The pipe of one edge: `subscriber` reads this channel from its own
+    /// position, created from `start` when the edge first binds.
+    pub fn pipe(
+        &self,
+        resource: ResourceId,
+        subscriber: impl Into<String>,
+        start: SubscriptionStart,
+    ) -> QosPipeConfig {
         QosPipeConfig {
             resource,
             subscriber: subscriber.into(),
             definition: self.clone(),
+            start,
             gap_policy: ReplayGapPolicy::Strict,
             shared_storage: None,
         }
@@ -107,6 +112,8 @@ pub struct QosPipeConfig {
     pub resource: ResourceId,
     pub subscriber: String,
     pub definition: QosChannelDefinition,
+    /// Where this subscriber's read position starts when it has none yet.
+    pub start: SubscriptionStart,
     pub gap_policy: ReplayGapPolicy,
     /// Keep the graph-owned provider live independently of the producer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,6 +124,16 @@ impl QosPipeConfig {
     pub fn with_shared_storage(mut self, resource: ResourceId) -> Self {
         self.shared_storage = Some(resource);
         self
+    }
+
+    /// Subscribes and binds this edge's pipe outside a graph, as the graph
+    /// does when it binds the edge.
+    pub async fn bind(
+        &self,
+        resources: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> Result<ProvidedPipe, PipeError> {
+        self.subscribe(resources).await?;
+        self.create_with_resources(resources)
     }
 }
 
@@ -141,9 +158,7 @@ impl PipeProvider for QosPipeConfig {
                 "shared storage and QoS journal need distinct resource IDs",
             ));
         }
-        if !self.definition.subscribers.contains_key(&self.subscriber) {
-            return Err(backend("QoS pipe names an undeclared subscriber"));
-        }
+        data::validate_identifier("QoS subscriber", &self.subscriber)?;
         if self.gap_policy == ReplayGapPolicy::SkipWithNotification
             && self.definition.retention != RetentionPolicy::PruneOldest
         {
@@ -188,6 +203,21 @@ impl PipeProvider for QosPipeConfig {
     }
     fn create(&self) -> Result<ProvidedPipe, PipeError> {
         Err(backend("QoS pipe requires its declared channel resource"))
+    }
+    fn subscribe<'a>(
+        &'a self,
+        resources: &'a BTreeMap<ResourceId, ResourceHandle>,
+    ) -> futures::future::BoxFuture<'a, Result<(), PipeError>> {
+        Box::pin(async move {
+            self.validate_resources(resources)?;
+            resources
+                .get(&self.resource)
+                .ok_or_else(|| backend("QoS channel resource is unavailable"))?
+                .get::<QosChannel>()
+                .map_err(|error| backend(error.to_string()))?
+                .subscribe(&self.subscriber, self.start)
+                .await
+        })
     }
     fn create_with_resources(
         &self,
@@ -249,6 +279,42 @@ impl State {
         progress.map_or(0, |progress| {
             crate::observability::pending_depth(self.metadata.head, self.oldest, progress)
         })
+    }
+
+    /// The metadata with a new read position for `subscriber`, or `None` when
+    /// it already has one. A retired identity is never reused.
+    fn subscribed(
+        &self,
+        subscriber: &str,
+        start: SubscriptionStart,
+    ) -> Result<Option<Metadata>, PipeError> {
+        match self.metadata.cursors.get(subscriber) {
+            Some(cursor) if cursor.retired => {
+                Err(backend("a retired QoS subscriber requires a new identity"))
+            }
+            Some(_) => Ok(None),
+            None => {
+                let head = self.metadata.head;
+                let floor = self.oldest.map_or(head, |oldest| oldest - 1);
+                let position = match start {
+                    SubscriptionStart::Earliest => floor,
+                    SubscriptionStart::Latest => head,
+                    SubscriptionStart::After(position) => position,
+                };
+                if position > head || position < floor {
+                    return Err(backend("new QoS subscriber requested unavailable history"));
+                }
+                let mut metadata = self.metadata.clone();
+                metadata.cursors.insert(
+                    subscriber.to_owned(),
+                    Cursor {
+                        position,
+                        retired: false,
+                    },
+                );
+                Ok(Some(metadata))
+            }
+        }
     }
 
     fn publish_metadata(&mut self, metadata: Metadata) {
@@ -403,6 +469,9 @@ impl State {
 struct Bindings {
     generation: u64,
     consumers: BTreeMap<String, Arc<Binding>>,
+    /// Subscribers with a committed, unretired read position: the only ones
+    /// that can bind.
+    positions: std::collections::BTreeSet<String>,
 }
 
 struct Binding {
@@ -492,29 +561,19 @@ fn backend(message: impl Into<String>) -> PipeError {
     PipeError::Backend(anyhow::anyhow!(message.into()))
 }
 
-fn initial(definition: &QosChannelDefinition) -> Result<Metadata, PipeError> {
-    let mut cursors = BTreeMap::new();
-    for (id, start) in &definition.subscribers {
-        if matches!(start, SubscriptionStart::After(position) if *position != 0) {
-            return Err(backend("new QoS journal cannot start beyond its head"));
-        }
-        cursors.insert(
-            id.clone(),
-            Cursor {
-                position: 0,
-                retired: false,
-            },
-        );
-    }
-    Ok(Metadata {
-        version: 1,
+/// The stored journal format. Version 2 keeps subscribers only as cursors.
+const METADATA_VERSION: u32 = 2;
+
+fn initial(definition: &QosChannelDefinition) -> Metadata {
+    Metadata {
+        version: METADATA_VERSION,
         definition: definition.clone(),
         head: 0,
         producer_sequence: None,
-        cursors,
+        cursors: BTreeMap::new(),
         admission: None,
         replay: None,
-    })
+    }
 }
 
 impl QosChannel {
@@ -537,7 +596,7 @@ impl QosChannel {
         if definition.durable {
             return Err(backend("durable QoS requires persistent storage"));
         }
-        let metadata = initial(&definition)?;
+        let metadata = initial(&definition);
         let observations = Arc::new(crate::observability::QueueObservations::default());
         Ok(Arc::new(Self {
             observations: observations.clone(),
@@ -756,8 +815,7 @@ impl QosChannel {
                     if !records.is_empty() {
                         return Err(drasi_core::interface::IndexError::CorruptedData);
                     }
-                    let mut metadata =
-                        initial(&definition).map_err(drasi_core::interface::IndexError::other)?;
+                    let mut metadata = initial(&definition);
                     metadata.replay = Some(replay::ReplayState::new(options.clone()));
                     let bytes = Bytes::from(
                         serde_json::to_vec(&metadata)
@@ -781,22 +839,14 @@ impl QosChannel {
                     .ok_or_else(|| backend("QoS metadata is missing"))?;
                 let metadata: Metadata =
                     serde_json::from_slice(&bytes).map_err(|error| backend(error.to_string()))?;
-                if metadata.version != 1
+                if metadata.version != METADATA_VERSION
                     || metadata.definition.stream != definition.stream
                     || !metadata.definition.durable
                     || metadata.head != saved.sequence
-                    || metadata
-                        .definition
-                        .subscribers
-                        .keys()
-                        .any(|id| !metadata.cursors.contains_key(id))
                     || metadata.cursors.iter().any(|(id, cursor)| {
-                        !cursor.retired && !metadata.definition.subscribers.contains_key(id)
+                        cursor.position > metadata.head
+                            || data::validate_identifier("QoS subscriber", id).is_err()
                     })
-                    || metadata
-                        .cursors
-                        .values()
-                        .any(|cursor| cursor.position > metadata.head)
                 {
                     return Err(backend(
                         "QoS journal configuration or progress is inconsistent",
@@ -808,7 +858,7 @@ impl QosChannel {
                 if !records.is_empty() {
                     return Err(backend("QoS records have no committed metadata"));
                 }
-                let mut metadata = initial(&definition)?;
+                let mut metadata = initial(&definition);
                 if let Some(recovery) = &recovery {
                     recovery.prepare(&mut metadata)?;
                 }
@@ -944,39 +994,9 @@ impl QosChannel {
                     "receipt-tracked channel settings cannot change without an explicit migration",
                 ));
             }
+            // Only the settings can differ: subscribers are cursors, created
+            // when their edges bind, never part of the definition.
             let first = oldest.unwrap_or(1);
-            for (id, start) in &definition.subscribers {
-                if metadata
-                    .cursors
-                    .get(id)
-                    .is_some_and(|cursor| cursor.retired)
-                    && !metadata.definition.subscribers.contains_key(id)
-                {
-                    return Err(backend("a retired QoS subscriber requires a new identity"));
-                }
-                if !metadata.cursors.contains_key(id) {
-                    let position = match start {
-                        SubscriptionStart::Earliest => first.saturating_sub(1),
-                        SubscriptionStart::Latest => metadata.head,
-                        SubscriptionStart::After(position) => *position,
-                    };
-                    if position > metadata.head || position < first.saturating_sub(1) {
-                        return Err(backend("new QoS subscriber requested unavailable history"));
-                    }
-                    metadata.cursors.insert(
-                        id.clone(),
-                        Cursor {
-                            position,
-                            retired: false,
-                        },
-                    );
-                }
-            }
-            for (id, cursor) in &mut metadata.cursors {
-                if !definition.subscribers.contains_key(id) {
-                    cursor.retired = true;
-                }
-            }
             let floor = first.max(
                 metadata
                     .head
@@ -1035,6 +1055,12 @@ impl QosChannel {
             .and_then(|replay| replay.identity())
             .map_or_else(OnceLock::new, OnceLock::from);
         let durability = resources.durability();
+        let positions = metadata
+            .cursors
+            .iter()
+            .filter(|(_, cursor)| !cursor.retired)
+            .map(|(id, _)| id.clone())
+            .collect();
         let observations = Arc::new(crate::observability::QueueObservations::default());
         let channel = Arc::new_cyclic(|owner| Self {
             observations: observations.clone(),
@@ -1053,7 +1079,10 @@ impl QosChannel {
                 page_limits,
                 budget,
             }),
-            bindings: StdMutex::new(Bindings::default()),
+            bindings: StdMutex::new(Bindings {
+                positions,
+                ..Bindings::default()
+            }),
             persistent: StdMutex::new(Some(store)),
             closed: AtomicBool::new(false),
             admission_bound: AtomicBool::new(false),
@@ -1097,7 +1126,6 @@ impl QosChannel {
 
     pub(super) fn matches_definition(&self, pipe: &QosPipeConfig) -> bool {
         self.definition == pipe.definition
-            && self.definition.subscribers.contains_key(&pipe.subscriber)
     }
 
     fn storage(&self) -> Result<Option<Arc<Persistent>>, PipeError> {
@@ -1506,36 +1534,91 @@ impl QosChannel {
         }
     }
 
+    /// Gives `subscriber` a read position from `start` when it has none, and
+    /// persists it before returning. An existing position is kept, so a rebind,
+    /// restart or reopen never moves it. A retired identity is refused.
+    pub async fn subscribe(
+        &self,
+        subscriber: &str,
+        start: SubscriptionStart,
+    ) -> Result<(), PipeError> {
+        data::validate_identifier("QoS subscriber", subscriber)?;
+        let mut state = self.state.lock().await;
+        self.check()?;
+        let metadata = state.subscribed(subscriber, start)?;
+        if let Some(metadata) = metadata {
+            if self.shared.is_some() {
+                drop(state);
+                self.subscribe_shared(subscriber, start).await?;
+            } else {
+                let _wake = WakeOnDrop(&self.changed);
+                self.persist(&metadata, None).await?;
+                state.publish_metadata(metadata);
+            }
+        }
+        self.bindings
+            .lock()
+            .map_err(|_| backend("QoS bindings poisoned"))?
+            .positions
+            .insert(subscriber.to_owned());
+        Ok(())
+    }
+
+    /// Retires `subscriber` if it has an unretired read position. The graph
+    /// calls it after cancelling the edge of a subscriber removed with its
+    /// data erased, which releases the history held for it.
+    pub(crate) async fn unsubscribe(&self, subscriber: &str) -> Result<(), PipeError> {
+        {
+            let state = self.state.lock().await;
+            self.check()?;
+            if state
+                .metadata
+                .cursors
+                .get(subscriber)
+                .is_none_or(|cursor| cursor.retired)
+            {
+                return Ok(());
+            }
+        }
+        self.retire(subscriber).await
+    }
+
     /// Abandon a disconnected subscriber's remaining obligation explicitly.
     /// A retired identity cannot be reused as a new subscription.
     pub async fn retire(&self, subscriber: &str) -> Result<(), PipeError> {
         if self.shared.is_some() {
-            return self.retire_shared(subscriber).await;
-        }
-        let mut state = self.state.lock().await;
-        self.check()?;
-        {
-            let bindings = self
-                .bindings
-                .lock()
-                .map_err(|_| backend("QoS bindings poisoned"))?;
-            if bindings
-                .consumers
-                .get(subscriber)
-                .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
+            self.retire_shared(subscriber).await?;
+        } else {
+            let mut state = self.state.lock().await;
+            self.check()?;
             {
-                return Err(backend("disconnect a QoS subscriber before retiring it"));
+                let bindings = self
+                    .bindings
+                    .lock()
+                    .map_err(|_| backend("QoS bindings poisoned"))?;
+                if bindings
+                    .consumers
+                    .get(subscriber)
+                    .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
+                {
+                    return Err(backend("disconnect a QoS subscriber before retiring it"));
+                }
             }
+            let mut metadata = state.metadata.clone();
+            let cursor = metadata
+                .cursors
+                .get_mut(subscriber)
+                .ok_or_else(|| backend("unknown QoS subscriber"))?;
+            cursor.retired = true;
+            let _wake = WakeOnDrop(&self.changed);
+            self.persist(&metadata, None).await?;
+            state.publish_metadata(metadata);
         }
-        let mut metadata = state.metadata.clone();
-        let cursor = metadata
-            .cursors
-            .get_mut(subscriber)
-            .ok_or_else(|| backend("unknown QoS subscriber"))?;
-        cursor.retired = true;
-        let _wake = WakeOnDrop(&self.changed);
-        self.persist(&metadata, None).await?;
-        state.publish_metadata(metadata);
+        self.bindings
+            .lock()
+            .map_err(|_| backend("QoS bindings poisoned"))?
+            .positions
+            .remove(subscriber);
         Ok(())
     }
 
@@ -1545,13 +1628,15 @@ impl QosChannel {
         gap_policy: ReplayGapPolicy,
     ) -> Result<ProvidedPipe, PipeError> {
         self.check()?;
-        if !self.definition.subscribers.contains_key(subscriber) {
-            return Err(backend("unknown QoS subscriber"));
-        }
         let mut bindings = self
             .bindings
             .lock()
             .map_err(|_| backend("QoS bindings poisoned"))?;
+        if !bindings.positions.contains(subscriber) {
+            return Err(backend(
+                "QoS subscriber has no read position; subscribe its edge before binding",
+            ));
+        }
         if self.configuring_replay.load(Ordering::Acquire) {
             return Err(backend("output replay configuration is still committing"));
         }
@@ -1750,7 +1835,7 @@ impl Endpoint {
         let cursor = metadata
             .cursors
             .get_mut(&self.subscriber)
-            .expect("declared subscriber");
+            .expect("subscribed endpoint");
         if cursor.retired
             || position > metadata.head
             || position < cursor.position
@@ -2215,20 +2300,11 @@ mod foundation_tests {
             capacity: NonZeroUsize::new(2).expect("capacity"),
             durable: false,
             retention: RetentionPolicy::Backpressure,
-            subscribers: BTreeMap::from([("consumer".into(), SubscriptionStart::Earliest)]),
         }
     }
 
     #[test]
     fn invalid_qos_definitions_never_construct_a_channel_or_claim_a_supported_profile() {
-        let mut invalid = definition();
-        invalid.subscribers.clear();
-        assert!(QosChannel::volatile(invalid).is_err());
-        for id in ["", "a b", "a\nb"] {
-            let mut invalid = definition();
-            invalid.subscribers = BTreeMap::from([(id.into(), SubscriptionStart::Earliest)]);
-            assert!(QosChannel::volatile(invalid).is_err());
-        }
         let mut invalid = definition();
         invalid.capacity = NonZeroUsize::new(usize::MAX).expect("capacity");
         assert!(matches!(
@@ -2238,33 +2314,99 @@ mod foundation_tests {
         let mut invalid = definition();
         invalid.durable = true;
         assert!(QosChannel::volatile(invalid).is_err());
-        let mut invalid = definition();
-        invalid
-            .subscribers
-            .insert("consumer".into(), SubscriptionStart::After(1));
-        assert!(QosChannel::volatile(invalid).is_err());
-        let mut config = definition().pipe(ResourceId::try_new("queue").expect("id"), "unknown");
-        assert!(config.capabilities().is_err());
-        config.subscriber = "consumer".into();
+        for id in ["", "a b", "a\nb"] {
+            let config = definition().pipe(
+                ResourceId::try_new("queue").expect("id"),
+                id,
+                SubscriptionStart::Earliest,
+            );
+            assert!(config.capabilities().is_err());
+        }
+        let mut config = definition().pipe(
+            ResourceId::try_new("queue").expect("id"),
+            "consumer",
+            SubscriptionStart::Earliest,
+        );
         config.gap_policy = ReplayGapPolicy::SkipWithNotification;
         assert!(config.capabilities().is_err());
-        for start in [
-            SubscriptionStart::Earliest,
-            SubscriptionStart::Latest,
-            SubscriptionStart::After(0),
+        assert_eq!(
+            QosChannel::volatile(definition())
+                .expect("a channel needs no subscribers")
+                .durability(),
+            drasi_core::interface::StorageDurability::VOLATILE
+        );
+    }
+
+    /// A subscriber's position comes from its edge's start the first time it
+    /// subscribes, never from the definition, and is kept afterwards.
+    #[tokio::test]
+    async fn subscribing_creates_one_position_from_the_start_and_keeps_it() {
+        let channel = QosChannel::volatile(definition()).expect("channel");
+        assert!(
+            channel.bind("consumer", ReplayGapPolicy::Strict).is_err(),
+            "binding needs a read position"
+        );
+        for (subscriber, start) in [
+            ("earliest", SubscriptionStart::Earliest),
+            ("latest", SubscriptionStart::Latest),
+            ("after", SubscriptionStart::After(0)),
         ] {
-            let mut valid = definition();
-            valid.subscribers.insert("consumer".into(), start);
-            assert_eq!(
-                QosChannel::volatile(valid).expect("valid").durability(),
-                drasi_core::interface::StorageDurability::VOLATILE
-            );
+            channel
+                .subscribe(subscriber, start)
+                .await
+                .expect("subscribed");
         }
+        for (start, error) in [
+            (SubscriptionStart::After(1), "unavailable history"),
+            (SubscriptionStart::Earliest, ""),
+        ] {
+            let result = channel.subscribe("beyond", start).await;
+            if error.is_empty() {
+                result.expect("a valid start subscribes");
+            } else {
+                assert!(result.unwrap_err().to_string().contains(error));
+            }
+        }
+        assert!(channel
+            .subscribe("a b", SubscriptionStart::Earliest)
+            .await
+            .is_err());
+        let event = super::super::pipe::test_envelope(1);
+        channel.publish(&event).await.expect("append");
+        channel
+            .subscribe("late", SubscriptionStart::Latest)
+            .await
+            .expect("late subscriber");
+        channel
+            .subscribe("earliest", SubscriptionStart::Latest)
+            .await
+            .expect("an existing position is kept");
+        let progress = channel.progress().await.expect("progress");
+        assert_eq!(progress.processed["earliest"], 0);
+        assert_eq!(progress.processed["late"], 1);
+        channel.retire("late").await.expect("retired");
+        assert!(channel
+            .subscribe("late", SubscriptionStart::Earliest)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("new identity"));
+        assert!(channel.bind("late", ReplayGapPolicy::Strict).is_err());
+        channel.unsubscribe("late").await.expect("already retired");
+        channel
+            .unsubscribe("never")
+            .await
+            .expect("nothing to retire");
+        channel.shutdown().await.expect("shutdown");
     }
 
     #[tokio::test]
     async fn qos_rejects_reused_producer_identity_invalid_progress_and_counter_exhaustion() {
         let channel = QosChannel::volatile(definition()).expect("channel");
+        channel
+            .subscribe("consumer", SubscriptionStart::Earliest)
+            .await
+            .expect("subscribed");
         let mut pipe = channel
             .bind("consumer", ReplayGapPolicy::Strict)
             .expect("binding");
@@ -2339,6 +2481,10 @@ mod foundation_tests {
     async fn poisoned_qos_ownership_is_an_error_not_an_empty_journal() {
         for storage in [false, true] {
             let channel = QosChannel::volatile(definition()).expect("channel");
+            channel
+                .subscribe("consumer", SubscriptionStart::Earliest)
+                .await
+                .expect("subscribed");
             let mut pipe = channel
                 .bind("consumer", ReplayGapPolicy::Strict)
                 .expect("binding");

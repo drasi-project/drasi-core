@@ -443,10 +443,6 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
                     capacity,
                     durable: true,
                     retention: RetentionPolicy::Backpressure,
-                    subscribers: std::collections::BTreeMap::from([(
-                        "consumer".into(),
-                        SubscriptionStart::Earliest,
-                    )]),
                 };
                 let channel =
                     QosChannel::persistent(definition.clone(), indexes, codec, "journal").await?;
@@ -455,7 +451,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
                     accepted_source = channel.progress().await?.producer_sequence.unwrap_or(0);
                 }
                 (
-                    Box::new(definition.pipe(id.clone(), "consumer")),
+                    Box::new(definition.pipe(id.clone(), "consumer", SubscriptionStart::Earliest)),
                     channel.resource(),
                 )
             }
