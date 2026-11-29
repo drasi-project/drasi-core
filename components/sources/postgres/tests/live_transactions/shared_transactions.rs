@@ -618,14 +618,10 @@ async fn interrupted_snapshots() -> Result<()> {
         }).await??;
         wait_until(
             "one persistent row before interrupted initialization",
-            || Ok(graph.results[0].snapshot()?.rows.len() == 1),
+            || Ok(gates[0].copied_ids()?.len() == 1),
         )
         .await?;
-        let copied_id = i32::try_from(
-            values(&graph.results[0])?[0]["id"]
-                .as_i64()
-                .context("copied row id")?,
-        )?;
+        let copied_id = i32::try_from(gates[0].copied_ids()?[0])?;
         if !cancel {
             let readers = database.client().query(
                 "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query=$1",
@@ -678,7 +674,7 @@ async fn interrupted_snapshots() -> Result<()> {
             .await
             .expect_err("strict incomplete bootstrap");
         assert!(
-            format!("{error:#}").contains("bootstrap did not complete"),
+            format!("{error:#}").contains("bootstrap requires explicit recovery/reset"),
             "{error:#}"
         );
         drop(refused);

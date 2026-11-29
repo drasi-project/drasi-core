@@ -218,12 +218,20 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
+    let owner = query
+        .processing_progress_owner()
+        .context("actual progress owner")?;
     assert!(query.start(&crate::hooks::start_ctx()).await.is_err());
     assert!(reader(&query)?.snapshot().await.is_err());
+    // The failed start stays visible, so a reader waiting for this query to
+    // become ready fails instead of waiting for an activation that ended.
+    assert!(owner.snapshot().failure.is_some());
+    assert!(owner.wait_ready().await.is_err());
     provider
         .0
         .store(false, std::sync::atomic::Ordering::Release);
     query.start(&crate::hooks::start_ctx()).await?;
+    assert!(owner.wait_ready().await?.failure.is_none());
     assert_eq!(total(&reader(&query)?.snapshot().await?)?, 7.0);
     query.stop(&crate::hooks::stop_ctx()).await?;
     Ok(())

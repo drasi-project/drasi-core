@@ -2013,6 +2013,9 @@ impl ComputationComponent for PluginComponentProxy {
         if let Some(binding) = &self.credentials {
             binding.activate()?;
         }
+        if let Some(processing) = &mut self.processing {
+            processing.clear_failed_start()?;
+        }
         let progress_call = self
             .processing
             .as_ref()
@@ -2108,7 +2111,12 @@ impl ComputationComponent for PluginComponentProxy {
                 ),
                 StopMode::Abort,
             );
-            return match self.stop(&cleanup).await {
+            let cleaned = self.stop(&cleanup).await.and_then(|()| {
+                self.processing
+                    .as_mut()
+                    .map_or(Ok(()), |processing| processing.fail_start())
+            });
+            return match cleaned {
                 Ok(()) => Err(error),
                 Err(cleanup) => Err(drasi_lib::error::OperationFailures::new(
                     "startup and owned initialization cleanup failed",
@@ -2125,7 +2133,8 @@ impl ComputationComponent for PluginComponentProxy {
                 binding.deactivate();
             }
             if let Some(processing) = &mut self.processing {
-                if let Err(cleanup) = processing.close().await {
+                let closed = processing.close().await;
+                if let Err(cleanup) = closed.and_then(|()| processing.fail_start()) {
                     return Err(drasi_lib::error::OperationFailures::new(
                         "startup and indexed processing cleanup failed",
                         vec![result.expect_err("startup failed"), cleanup],

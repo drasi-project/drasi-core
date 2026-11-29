@@ -169,6 +169,9 @@ pub(super) struct ProcessingBinding {
     volatile_processing: bool,
     non_atomic_publication: bool,
     replacement: bool,
+    /// A start failed after its cleanup reset the progress view, which stays
+    /// fenced until the next start or stop.
+    failed_start: bool,
 }
 
 impl ProcessingBinding {
@@ -208,6 +211,7 @@ impl ProcessingBinding {
             volatile_processing: false,
             non_atomic_publication: false,
             replacement: false,
+            failed_start: false,
         }
     }
 
@@ -544,6 +548,41 @@ impl ProcessingBinding {
         self.suspend_progress()
     }
 
+    /// Fence the progress view after a failed start has been cleaned up. The
+    /// cleanup reset the view, so a reader waiting for this component to become
+    /// ready, such as a source waiting for its subscribers, would otherwise wait
+    /// for an activation that has already ended.
+    pub(super) fn fail_start(&mut self) -> anyhow::Result<()> {
+        if let Some(progress) = &self.state.progress {
+            progress.fail()?;
+            self.failed_start = true;
+        }
+        Ok(())
+    }
+
+    /// Clear a failed start's fence before the next activation, as its cleanup
+    /// would have done.
+    pub(super) fn clear_failed_start(&mut self) -> anyhow::Result<()> {
+        if !std::mem::take(&mut self.failed_start) {
+            return Ok(());
+        }
+        let Some(progress) = &self.state.progress else {
+            return Ok(());
+        };
+        let quiesced = {
+            let live = self
+                .state
+                .live
+                .lock()
+                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+            live.owner.clone().filter(|_| live.quiesced)
+        };
+        match quiesced {
+            Some(owner) => progress.reset_after_quiesce(&owner),
+            None => progress.reset(),
+        }
+    }
+
     pub(super) fn table(&self) -> ProcessingV1 {
         ProcessingV1 {
             header: abi::Header::new::<ProcessingV1>(),
@@ -675,6 +714,8 @@ impl ProcessingBinding {
     }
 
     pub(super) async fn close(&mut self) -> anyhow::Result<()> {
+        // Closing resets the progress view, which also clears a failed start.
+        self.failed_start = false;
         let cleanup_call = self.cleanup_call()?;
         self.suspend_progress()?;
         let owner = {

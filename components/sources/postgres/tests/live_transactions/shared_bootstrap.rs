@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_core::models::{Element, ElementValue, SourceChange};
 use futures::StreamExt;
 use tokio::sync::Notify;
 
@@ -9,6 +10,7 @@ pub(super) struct SnapshotGate {
     pub(super) begin: Arc<Semaphore>,
     pub(super) copy: Arc<Semaphore>,
     pub(super) opened: Notify,
+    copied: Events,
 }
 
 impl SnapshotGate {
@@ -17,7 +19,31 @@ impl SnapshotGate {
             begin: Arc::new(Semaphore::new(begin)),
             copy: Arc::new(Semaphore::new(copy)),
             opened: Notify::new(),
+            copied: Events::default(),
         })
+    }
+
+    /// The `id` of each snapshot row the gate has passed to its query. A query
+    /// plugin publishes no results before its initialization completes, so the
+    /// gate, not the query's rows, shows how far the snapshot has been read.
+    pub(super) fn copied_ids(&self) -> Result<Vec<i64>> {
+        let copied = self.copied.lock().expect("copied snapshot rows").clone();
+        let mut ids = Vec::new();
+        for envelope in &copied {
+            for change in GraphChangeCodec::decode_changes(envelope)? {
+                let SourceChange::Insert {
+                    element: Element::Node { properties, .. },
+                } = change
+                else {
+                    anyhow::bail!("unexpected snapshot change");
+                };
+                let Some(ElementValue::Integer(id)) = properties.get("id") else {
+                    anyhow::bail!("snapshot row has no integer id");
+                };
+                ids.push(*id);
+            }
+        }
+        Ok(ids)
     }
 }
 
@@ -44,15 +70,22 @@ impl GatedBootstrap {
             None => self.inner.snapshot().await?,
         };
         self.gate.opened.notify_one();
-        let gate = self.gate.copy.clone();
+        let gate = self.gate.clone();
         snapshot.changes = Box::pin(futures::stream::try_unfold(
             snapshot.changes,
             move |mut stream| {
                 let gate = gate.clone();
                 async move {
-                    gate.acquire_owned().await?.forget();
+                    gate.copy.clone().acquire_owned().await?.forget();
                     match stream.next().await {
-                        Some(item) => Ok(Some((item?, stream))),
+                        Some(item) => {
+                            let item = item?;
+                            gate.copied
+                                .lock()
+                                .expect("copied snapshot rows")
+                                .push(item.clone());
+                            Ok(Some((item, stream)))
+                        }
                         None => Ok(None),
                     }
                 }
@@ -737,7 +770,7 @@ async fn failed_snapshot_reader_never_completes_or_acknowledges_its_partial_rows
         let interrupt = async {
             let result = async {
                 tokio::time::timeout(Duration::from_secs(10), gates[0].opened.notified()).await?;
-                wait_until("one row before snapshot failure", || Ok(graph.results[0].snapshot()?.rows.len() == 1)).await?;
+                wait_until("one row before snapshot failure", || Ok(gates[0].copied_ids()?.len() == 1)).await?;
                 let readers = database.client().query(
                     "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND query=$1",
                     &[&"FETCH FORWARD 1 FROM drasi_snapshot"],
