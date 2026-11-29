@@ -107,7 +107,7 @@ Bind the returned channel as its own `StateStore` resource. Each edge names both
 
 ```rust,ignore
 let pipe = channel.definition()
-    .pipe(journal_resource_id, "subscriber")
+    .pipe(journal_resource_id, "subscriber", SubscriptionStart::Earliest)
     .with_shared_storage(group_resource_id);
 ```
 
@@ -168,7 +168,7 @@ fences its remaining journal handles.
 There is one processor per group and at most 256 active journals. Current
 built-in operations emit at most one batch per journal; a no-output query may
 conservatively wait for capacity before discovering it has nothing to emit.
-Replay settings and subscriber definitions cannot silently change on reopen.
+Replay settings cannot silently change on reopen.
 There is no automatic standalone-store migration, cross-group transaction,
 unbounded receipt history, or general `ExactlyOnce`/`Transactions` capability.
 Fast configurations do not allocate these reservations, journals or workers.
@@ -295,18 +295,15 @@ let definition = QosChannelDefinition {
     capacity: NonZeroUsize::new(128).unwrap(),
     durable: false,
     retention: RetentionPolicy::Backpressure,
-    subscribers: BTreeMap::from([
-        ("first".into(), SubscriptionStart::Earliest),
-        ("second".into(), SubscriptionStart::Earliest),
-    ]),
 };
 let channel = QosChannel::volatile(definition.clone())?;
 let resource = ResourceId::try_new("output-channel")?;
 
 // Declare/provide channel.resource() with ResourceRole::StateStore.
-// Each edge has a distinct subscriber, but shares the producer and resource.
-let first = definition.pipe(resource.clone(), "first");
-let second = definition.pipe(resource, "second");
+// Each edge has a distinct subscriber and its own start, but shares the
+// producer and resource.
+let first = definition.pipe(resource.clone(), "first", SubscriptionStart::Earliest);
+let second = definition.pipe(resource, "second", SubscriptionStart::Latest);
 ```
 
 Connect both configurations from the same producer output. The graph validates
@@ -315,10 +312,27 @@ emission rather than publishing one copy per edge. The event and source-position
 metadata are retained together. Each consumer receives its own one-shot delivery
 acknowledgement.
 
-The resource definition includes subscribers even while their components are
-stopped or not yet constructed. Disconnection, cancellation and failed handling
-do not release their retention obligations. Old binding handles cannot complete
-deliveries for a replacement subscriber.
+Subscribers are not part of the channel definition. Each edge's pipe names its
+subscriber and a `SubscriptionStart`. When the graph binds an edge whose
+subscriber has no read position yet, it first creates one (`QosChannel::subscribe`)
+from that start, under the channel's state lock and persisted before the bind:
+`Earliest` is the oldest retained change, `Latest` the current head, and
+`After(n)` an explicit retained position. A start outside the retained history
+is refused. An existing position is kept, so a rebind, restart, replacement or
+reopen never moves it. Outside a graph, `QosPipeConfig::bind` does the same.
+
+Adding a subscriber therefore adds one read position. It does not change the
+definition, the resource recipe or any other edge's pipe, so the producer is
+not restarted and the other subscribers keep their pipes, positions and
+deliveries. This holds for channels with admission or output replay receipts
+too. Admission refuses input while the channel has no unretired subscriber.
+
+A subscriber keeps its position while its component is stopped, removed with
+its state preserved, or not yet constructed. Disconnection, cancellation and
+failed handling do not release its retention obligation. Removing the
+subscriber's component with its data erased retires the position after its
+binding is cancelled. Old binding handles cannot complete deliveries for a
+replacement subscriber.
 
 The slowest required consumer determines when old entries can be evicted under
 `Backpressure`. Bounds count envelopes by default; non-shared journals can also
@@ -749,16 +763,18 @@ For retained pipes, a generation revoked before commit rolls back staged data
 and permits rebinding after confirmed rollback. Cancellation, rollback failure
 or an ambiguous commit still fences the owner until cleanup/reconstruction.
 
-On persistent reopen, compatible channel-definition changes preserve existing
-consumer progress. New consumers start at the retained beginning, current head,
-or an explicitly available position using `Earliest`, `Latest`, or `After`.
-Removed members are retired atomically with the new definition. A retired
-identity cannot be reintroduced as a different consumer.
+On persistent reopen, compatible channel-definition changes (stream, capacity,
+durability and retention) preserve every subscriber's position. Channels with
+admission or output replay receipts refuse any setting change. Subscribers are
+never part of that comparison.
 
 `retire(subscriber)` explicitly abandons a disconnected subscriber's outstanding
-obligation. Merely removing a graph edge while retaining the subscriber in the
-channel definition does not do so. Capacity reductions that would discard
-required history fail under `Backpressure`.
+obligation; the graph calls it when it removes the subscriber's component with
+its data erased. Merely removing a graph edge does not retire its subscriber.
+A retired identity can never subscribe again, so an edge's subscriber name is
+`{consumer component ID}/{input port}`, and a recreated consumer has a new
+component ID. Capacity reductions that would discard required history fail
+under `Backpressure`.
 
 `PruneOldest` permits loss. A lagging endpoint defaults to
 `ReplayGapPolicy::Strict`; `SkipWithNotification` must be explicitly selected
@@ -776,8 +792,9 @@ moves the input to the journal's head, which becomes that snapshot's cut.
 
 ## Declarative hosts
 
-`DesiredPipe::Qos` stores the resource, subscriber, channel definition and gap
-policy. The resource and pipe definitions must agree.
+`DesiredPipe::Qos` stores the resource, subscriber, channel definition, start
+and gap policy. The resource and pipe definitions must agree. The start is part
+of the edge's description, so changing one edge's start rebinds only that edge.
 
 `HostManagementResources` accepts:
 
@@ -788,8 +805,7 @@ policy. The resource and pipe definitions must agree.
     "stream": "producer/out",
     "capacity": 128,
     "durable": true,
-    "retention": "Backpressure",
-    "subscribers": {"first": "Earliest", "second": "Earliest"}
+    "retention": "Backpressure"
   },
   "provider": "processing-storage"
 }
@@ -803,8 +819,9 @@ admission: `{"enabled": true, "capacity": 10000, "provider": "processing-storage
 (optionally `failureScope`, `retention`, `maxProducers`, `receiptsPerProducer`)
 applied to a desired topology adds a graph-owned `qos` journal recipe with
 admission for that source, owned by the source, binds the source's `admission`
-dependency to it and turns every outgoing edge into a strict QoS pipe with one
-subscriber per consumer. Host-created channels require graph
+dependency to it and turns every outgoing edge into a strict QoS pipe whose
+subscriber is `{consumer}/{port}`, starting from the earliest retained input.
+Adding or removing a consumer changes only its own edge. Host-created channels require graph
 cleanup ownership. Drasi Server supports the same `qos` resource kind with a
 `path` for a RocksDB-backed channel instead of a registered provider name;
 volatile channels omit `path`.

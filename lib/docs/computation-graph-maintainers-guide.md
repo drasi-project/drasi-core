@@ -2155,10 +2155,23 @@ append with independent subscriber cursors: the slowest required subscriber can
 keep old data retained.
 
 Temporary disconnection is not subscriber retirement; otherwise a slow consumer
-that reconnects would silently lose its backlog. Only an explicit member
-definition change or `retire` releases a member's obligation. Lossy retention and
-gap skipping are explicit policies, and skip diagnostics must follow confirmed
-cursor advancement, not a cancelled attempt to advance it.
+that reconnects would silently lose its backlog. Only `retire` releases a
+subscriber's obligation; the graph calls it when the subscriber's component is
+removed with its data erased. Lossy retention and gap skipping are explicit
+policies, and skip diagnostics must follow confirmed cursor advancement, not a
+cancelled attempt to advance it.
+
+Subscribers come from edges, not from the channel definition. Each
+`QosPipeConfig` carries its subscriber and `SubscriptionStart`; before
+`construct_pipe` binds an edge it awaits `PipeProvider::subscribe`, which
+creates a missing cursor from that start under the channel's state lock and
+persists it, so the cut is exact against concurrent appends. An existing
+cursor is never moved, and a retired identity is refused. Because the
+definition and the resource recipe no longer list subscribers, adding one
+rebinds only its own new edge: no sibling rebinds, no admission or replay
+resource is replaced, and the producer is paused at most, never restarted.
+`qos_subscription_tests.rs` in `graph/` proves this, and the erasing removal,
+on a running producer.
 
 For example, alerts has handled output 42 but audit is still at 39. A lossless
 shared journal may have to keep 40 to 42 for audit and eventually block new

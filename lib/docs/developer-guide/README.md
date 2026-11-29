@@ -4649,7 +4649,6 @@ let journal = QosChannel::persistent_with_recovery(
         capacity: size(128),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: [("alerts".into(), SubscriptionStart::Earliest)].into(),
     },
     provider.create_indexes(GRAPH, &component_id(767)).await?,
     codec()?,
@@ -4683,7 +4682,7 @@ batch = batch
             endpoint(component_id(757), "out")?,
             endpoint(component_id(759), "in")?,
         ),
-        Box::new(journal.definition().pipe(output_journal, "alerts")),
+        Box::new(journal.definition().pipe(output_journal, "alerts", SubscriptionStart::Earliest)),
     );
 ```
 
@@ -4765,7 +4764,6 @@ fn channel_definition(
         capacity: NonZeroUsize::new(32).expect("positive capacity"),
         durable: true,
         retention: RetentionPolicy::Backpressure,
-        subscribers: [(subscriber.into(), SubscriptionStart::Earliest)].into(),
     })
 }
 ```
@@ -5550,7 +5548,7 @@ Each participating edge names both the channel and shared owner:
 <!-- illustration: shared-pipe -->
 ```rust
 let pipe = channel.definition()
-    .pipe(journal_resource_id, "alerts")
+    .pipe(journal_resource_id, "alerts", SubscriptionStart::Earliest)
     .with_shared_storage(group_resource_id);
 ```
 

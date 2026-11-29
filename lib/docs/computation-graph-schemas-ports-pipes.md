@@ -489,8 +489,11 @@ See [shared commit setup and limits](computation-graph-qos.md#shared-producerout
 This is not a transaction across arbitrary components or external effects.
 
 A `QosChannelDefinition` specifies one producer stream, capacity, volatile or
-persistent storage, retention policy, and named subscribers. Each graph edge
-uses a `QosPipeConfig` identifying its subscriber and gap policy.
+persistent storage and retention policy. It does not list subscribers. Each
+graph edge uses a `QosPipeConfig` identifying its subscriber, the
+`SubscriptionStart` of a new subscriber and its gap policy; binding the edge
+gives a new subscriber its read position. Adding a subscriber therefore changes
+only its own edge, never the channel, its resource or the other edges.
 
 The graph validates that the grouped edges share one producer output and have
 distinct subscribers. It publishes each event **once** to their shared journal.
@@ -498,17 +501,19 @@ Each subscriber has its own progress and at most one outstanding delivery.
 
 With `Backpressure`, the slowest required subscriber determines when space can
 be reclaimed. A disconnected/stopped subscriber still has an obligation.
-Removing an edge does not silently waive it: explicit retirement or an appropriate
-channel-definition change is required. A retired identity cannot be reused as
-though it were a new subscriber.
+Removing an edge does not silently waive it: explicit retirement is required,
+which the graph performs when the subscriber's component is removed with its
+data erased. A retired identity cannot be reused as though it were a new
+subscriber.
 
 With `PruneOldest`, a lagging subscriber either fails on a gap or explicitly
 skips it. A persistent journal can therefore be deliberately lossy: durability
 does not mean infinite retention.
 
-On persistent reopen, existing subscriber progress is preserved. New subscribers
-can start at the retained beginning (`Earliest`), current head (`Latest`), or after
-a supported journal position (`After`). This is not a request to recover already
+Existing subscriber progress is preserved across rebinds, restarts and
+persistent reopen. A new subscriber starts at the retained beginning
+(`Earliest`), current head (`Latest`), or after a retained journal position
+(`After`), when its edge first binds. This is not a request to recover already
 evicted history.
 
 Persistent publishing commits the event and acceptance metadata together.
