@@ -1274,16 +1274,12 @@ impl Worker {
             "MySQL query progress was fenced or reset"
         );
         // The source's port view confirms the oldest position its active
-        // subscribers saved; a lower view keeps the confirmation.
+        // subscribers saved; a lower view keeps the confirmation. A higher one
+        // may lie beyond what this run admitted: when the view resumed the
+        // source before folding in its subscribers' last saves, they return
+        // with positions they saved before the restart.
         if let Some(position) = checkpoint(&snapshot, &self.source, self.binding)? {
-            let sequence = position.sequence()?;
-            if sequence > self.confirmed {
-                anyhow::ensure!(
-                    sequence <= self.decoder.admitted,
-                    "MySQL committed progress moved beyond the admitted range"
-                );
-                self.confirmed = sequence;
-            }
+            self.confirmed = self.confirmed.max(position.sequence()?);
         }
         Ok(())
     }
