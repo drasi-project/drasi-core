@@ -2096,7 +2096,12 @@ producer itself is refused. The graph keeps the view
   ready once each member has recovered or stopped, then for the life of the
   process. `reset_generation` stays 0: a member's reset does not change it.
 - **Recovery assertions** count each subscriber on the producer's paths that
-  saves its progress atomically, on exactly one path, as covered.
+  saves its progress atomically as covered. A subscriber reached on several
+  paths is covered only when the producer has an ordering rule and each path
+  keeps its own entry: at most one direct path, and every other path through
+  stateless relays with its own streams. A producer without a rule keeps no
+  per-path entries, so a subscriber it reaches on several paths is reported
+  as `AmbiguousReplayPath`.
 - **Cleanup** keeps every member's progress owner until the producer's
   cleanup completes.
 

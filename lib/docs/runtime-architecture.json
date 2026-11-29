@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:8470a9df955e4d81",
+  "source_fingerprint": "fnv1a64:108e3a7181f769ff",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -30680,21 +30680,21 @@
       "name": "drasi_lib::computation::v1::graph::recovery::Coverage",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/recovery.rs",
-      "line": 15,
+      "line": 16,
       "condition": "",
       "fields": [
         {
           "name": "until",
           "declaration": "BTreeSet < ComponentId >",
           "variant": "",
-          "line": 17,
+          "line": 18,
           "condition": ""
         },
         {
           "name": "handoff",
           "declaration": "bool",
           "variant": "",
-          "line": 18,
+          "line": 19,
           "condition": ""
         }
       ]
@@ -74860,7 +74860,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 17,
+      "line": 18,
       "condition": ""
     },
     {
@@ -94273,7 +94273,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::graph::recovery",
-      "code_lines": 485,
+      "code_lines": 570,
       "types": 1,
       "files": [
         "lib/src/computation/v1/graph/recovery.rs"

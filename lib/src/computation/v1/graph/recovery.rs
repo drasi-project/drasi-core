@@ -7,9 +7,10 @@ use drasi_core::interface::{FailureSurvival, StorageDurability};
 
 use super::*;
 use crate::computation::v1::{
-    recovery::ProcessingRecovery, ComponentRecovery, QosChannel, RecoveryGuarantee,
-    RecoveryIncompatibility, RecoveryIssue, RecoveryParticipant, RecoveryPathReport,
-    RecoveryRequirement, ReplayGapPolicy, RetainedStoreResource, RetentionPolicy,
+    recovery::ProcessingRecovery, ComponentRecovery, ProducerBoundary, QosChannel,
+    RecoveryGuarantee, RecoveryIncompatibility, RecoveryIssue, RecoveryParticipant,
+    RecoveryPathReport, RecoveryRequirement, ReplayGapPolicy, RetainedStoreResource,
+    RetentionPolicy, StreamId,
 };
 
 #[derive(Clone, Default)]
@@ -121,6 +122,92 @@ fn transport(
         }
         DesiredPipe::External { .. } => Err(RecoveryIncompatibility::UnknownTransport),
     }
+}
+
+/// A transformer that keeps no state and relays its inputs' progress, as the
+/// graph's position binding sees it (`position_binding::is_stateless_relay`).
+fn is_stateless_relay(node: &NodeSnapshot, contract: &ComponentRecovery) -> bool {
+    node.role == ComponentRole::Transformer
+        && ProducerBoundary::of(node) == ProducerBoundary::Relay
+        && matches!(
+            contract.processing,
+            ProcessingRecovery::Stateless | ProcessingRecovery::StatelessWithWakeup
+        )
+        && contract.committed_progress.is_none()
+        && contract.volatile_input_progress.is_none()
+}
+
+/// The input entries a ruled `producer` gives each component it reaches
+/// directly or through stateless relays: the streams from the producer's
+/// output to that component, with the number of paths that carry them. A
+/// subscriber keeps the producer's rule key for every direct path (one
+/// stream) and a separate path entry for each longer one.
+fn relayed_entries(
+    snapshot: &GraphSnapshot,
+    nodes: &BTreeMap<ComponentId, &NodeSnapshot>,
+    contracts: &BTreeMap<ComponentId, ComponentRecovery>,
+    producer: &ComponentId,
+    order: &[ComponentId],
+) -> BTreeMap<ComponentId, BTreeMap<Vec<StreamId>, usize>> {
+    let mut reached: BTreeMap<ComponentId, BTreeMap<Vec<StreamId>, usize>> = BTreeMap::new();
+    for upstream in order {
+        let Some(node) = nodes.get(upstream) else {
+            continue;
+        };
+        let carried: Vec<(Vec<StreamId>, usize)> = if upstream == producer {
+            vec![(Vec::new(), 1)]
+        } else if contracts
+            .get(upstream)
+            .is_some_and(|contract| is_stateless_relay(node, contract))
+        {
+            reached
+                .get(upstream)
+                .map(|entries| {
+                    entries
+                        .iter()
+                        .map(|(path, count)| (path.clone(), *count))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            continue;
+        };
+        for edge in snapshot.edges.iter().filter(|edge| {
+            &edge.definition.from.component == upstream
+                && !snapshot.is_bootstrap_relationship(&edge.definition)
+        }) {
+            let Some(stream) = node.output_streams.get(&edge.definition.from.port) else {
+                continue;
+            };
+            let next = reached
+                .entry(edge.definition.to.component.clone())
+                .or_default();
+            for (path, count) in &carried {
+                let mut path = path.clone();
+                path.push(stream.clone());
+                let entry = next.entry(path).or_default();
+                *entry = entry.saturating_add(*count);
+            }
+        }
+    }
+    reached
+}
+
+/// Whether each of a subscriber's `count` paths from a ruled producer keeps
+/// an entry of its own: at most one direct path, which keeps the rule's key,
+/// and every other path through stateless relays with distinct streams.
+fn separate_entries(entries: &BTreeMap<Vec<StreamId>, usize>, count: usize) -> bool {
+    let direct: usize = entries
+        .iter()
+        .filter(|(path, _)| path.len() == 1)
+        .map(|(_, paths)| *paths)
+        .sum();
+    let relayed: Vec<usize> = entries
+        .iter()
+        .filter(|(path, _)| path.len() > 1)
+        .map(|(_, paths)| *paths)
+        .collect();
+    direct <= 1 && relayed.iter().all(|paths| *paths == 1) && direct + relayed.len() == count
 }
 
 pub(super) fn assess(
@@ -240,17 +327,28 @@ pub(super) fn assess(
                     if view.is_some() {
                         // The producer's port view holds its history for every
                         // subscriber on its paths that saves its input
-                        // progress atomically.
+                        // progress atomically, and keeps one entry for each
+                        // of those paths.
                         let mut paths = BTreeMap::from([(id.clone(), 1usize)]);
                         for upstream in &order {
                             let count = paths.get(upstream).copied().unwrap_or(0);
                             for (from, to) in snapshot.data_connections() {
                                 if from == upstream {
                                     let next = paths.entry(to.clone()).or_default();
-                                    *next = (*next + count).min(2);
+                                    *next = next.saturating_add(count);
                                 }
                             }
                         }
+                        let entries = contract
+                            .consumer_positions
+                            .is_some()
+                            .then(|| relayed_entries(snapshot, &nodes, contracts, id, &order));
+                        let separate = |candidate: &ComponentId, count: usize| {
+                            entries
+                                .as_ref()
+                                .and_then(|entries| entries.get(candidate))
+                                .is_some_and(|entries| separate_entries(entries, count))
+                        };
                         for candidate in order.iter().filter(|candidate| *candidate != id) {
                             let Some(member) = contracts.get(candidate) else {
                                 continue;
@@ -260,19 +358,20 @@ pub(super) fn assess(
                                     progress.component_id() == candidate
                                         && progress.graph_id() == snapshot.id.as_ref()
                                 });
-                            match paths.get(candidate) {
-                                Some(1) if saves => {
-                                    coverage.until.insert(candidate.clone());
-                                }
-                                Some(count) if *count > 1 && candidate == &requirement.consumer => {
-                                    issue(
-                                        &mut report,
-                                        participant.clone(),
-                                        *guarantee,
-                                        RecoveryIncompatibility::AmbiguousReplayPath,
-                                    );
-                                }
-                                _ => {}
+                            let count = paths.get(candidate).copied().unwrap_or(0);
+                            let unambiguous = count == 1 || count > 1 && separate(candidate, count);
+                            if unambiguous && saves {
+                                coverage.until.insert(candidate.clone());
+                            } else if !unambiguous
+                                && count > 1
+                                && candidate == &requirement.consumer
+                            {
+                                issue(
+                                    &mut report,
+                                    participant.clone(),
+                                    *guarantee,
+                                    RecoveryIncompatibility::AmbiguousReplayPath,
+                                );
                             }
                         }
                     } else if contract.replay_until.is_some() {

@@ -168,6 +168,9 @@ struct Durable {
     policy: QueryRecoveryPolicy,
     ports: Option<BootstrapPorts>,
     control: Option<ComponentControl>,
+    /// Declares that it saves its rows and progress in one transaction, for
+    /// recovery assertions.
+    atomic: bool,
 }
 
 fn durable_descriptor(component: u128) -> ComponentDescriptor {
@@ -212,7 +215,13 @@ impl Durable {
             policy,
             ports: None,
             control: None,
+            atomic: false,
         }
+    }
+
+    fn atomic(mut self) -> Self {
+        self.atomic = true;
+        self
     }
 
     fn publish(&self, ready: bool) {
@@ -346,7 +355,13 @@ impl crate::computation::v1::ComputationComponent for Durable {
         &self.descriptor
     }
     fn recovery_contract(&self) -> ComponentRecovery {
-        ComponentRecovery::default().with_committed_progress(self.progress.clone())
+        let mut contract = ComponentRecovery::default();
+        if self.atomic {
+            contract.processing = crate::computation::v1::recovery::ProcessingRecovery::Atomic(
+                StorageDurability::LOCAL_PROCESS_RESTART,
+            );
+        }
+        contract.with_committed_progress(self.progress.clone())
     }
     fn bind_control(&mut self, control: ComponentControl) {
         self.control = Some(control);
@@ -579,6 +594,8 @@ struct SourceSetup {
     log: Arc<ReplayLog>,
     view: Arc<QuerySourceProgress>,
     requests: Arc<std::sync::Mutex<Vec<BootstrapRequest>>>,
+    /// The log keeps what the source admitted, for recovery assertions.
+    admitted: bool,
 }
 
 impl SourceSetup {
@@ -605,7 +622,13 @@ impl SourceSetup {
                 .expect("view"),
             ),
             requests: Arc::default(),
+            admitted: false,
         }
+    }
+
+    fn admitted(mut self) -> Self {
+        self.admitted = true;
+        self
     }
 
     fn stream(&self) -> StreamId {
@@ -622,6 +645,9 @@ impl SourceSetup {
             .with_relay(answer == Answer::History);
         if answer == Answer::Reread {
             source = source.rereading();
+        }
+        if self.admitted {
+            source = source.admitted(StorageDurability::LOCAL_PROCESS_RESTART);
         }
         builder
             .source(name(&format!("source-{:x}", self.source)), Box::new(source))
@@ -1295,14 +1321,27 @@ fn diamond(
     saved: &Arc<Saved>,
     gate: &Arc<tokio::sync::Semaphore>,
 ) -> ComputationGraph {
+    diamond_builder(
+        source,
+        answer,
+        Durable::new(DURABLE, saved, QueryRecoveryPolicy::Strict),
+        gate,
+    )
+    .build()
+    .expect("a subscriber may reach its producer on several paths")
+}
+
+fn diamond_builder(
+    source: &SourceSetup,
+    answer: Answer,
+    durable: Durable,
+    gate: &Arc<tokio::sync::Semaphore>,
+) -> crate::computation::v1::ComputationGraphBuilder {
     let builder = source
         .add(ComputationGraph::builder(GRAPH), answer)
         .transformer(name("relay"), Box::new(Relay::gated(gate)))
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-        .sink(
-            name("durable"),
-            Box::new(Durable::new(DURABLE, saved, QueryRecoveryPolicy::Strict)),
-        )
+        .sink(name("durable"), Box::new(durable))
         // Room for the relay's input, so a held relay does not hold back
         // the source (a slow memory pipe would).
         .connect(
@@ -1310,10 +1349,7 @@ fn diamond(
             Box::new(crate::computation::v1::BoundedPipeConfig { capacity: 64 }),
         )
         .connect(edge(RELAY, DURABLE), capacity_two());
-    source
-        .subscribe(builder, DURABLE, capacity_two())
-        .build()
-        .expect("a subscriber may reach its producer on several paths")
+    source.subscribe(builder, DURABLE, capacity_two())
 }
 
 /// Replaces the stage-4 ruled-diamond refusal: a subscriber reached directly
@@ -1418,6 +1454,68 @@ async fn a_subscriber_on_two_paths_recovers_each_path_after_a_crash() {
         control.cancel();
     });
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+}
+
+/// A recovery assertion on the subscriber holds: the producer's view keeps a
+/// separate entry for each path. The graph accepts the assertion when it is
+/// built and when each component starts, and after a crash each path
+/// recovers from its own saved position.
+async fn a_subscriber_on_two_paths_meets_its_recovery_assertion_across_a_restart() {
+    let requirement = crate::computation::v1::RecoveryRequirement {
+        consumer: id(DURABLE),
+        scope: crate::computation::v1::RecoveryScope::Failure(
+            drasi_core::interface::FailureMode::ProcessRestart,
+        ),
+        guarantees: [
+            crate::computation::v1::RecoveryGuarantee::Replay,
+            crate::computation::v1::RecoveryGuarantee::CommittedProcessing,
+        ]
+        .into(),
+    };
+    let store = Arc::new(Kept::default());
+    let log = Arc::new(ReplayLog::default());
+    let saved = Arc::new(Saved::default());
+    for restarted in [false, true] {
+        let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store)).admitted();
+        let gate = Arc::new(tokio::sync::Semaphore::new(if restarted { 64 } else { 2 }));
+        let durable = Durable::new(DURABLE, &saved, QueryRecoveryPolicy::Strict).atomic();
+        let mut graph = diamond_builder(&source, Answer::History, durable, &gate)
+            .require_recovery(requirement.clone())
+            .build()
+            .expect("each path keeps its own entry");
+        let report = graph.recovery_report(&requirement).expect("report");
+        assert!(report.satisfied(), "{:?}", report.issues);
+        let run = graph.start().expect("run");
+        let control = run.control();
+        let (result, ()) = tokio::join!(run, async {
+            running(&control).await;
+            if restarted {
+                let last = log.append(1);
+                eventually("both paths after the restart", || {
+                    saved.applied_on(&direct()) == range(1..=last)
+                        && saved.applied_on(&relay_path()) == range(1..=last)
+                })
+                .await;
+                let resumed = log.started_with().last().cloned().expect("resumed");
+                assert_eq!(view_position(&resumed), Some(2), "from the slower path");
+            } else {
+                log.append(4);
+                eventually("both paths at their own pace", || {
+                    saved.applied_on(&direct()) == range(1..=4)
+                        && saved.applied_on(&relay_path()) == range(1..=2)
+                })
+                .await;
+                eventually("the view at the slower path", || {
+                    view_at(&source.view) == Some(2)
+                })
+                .await;
+            }
+            assert!(failure_of(&control, DURABLE).is_none());
+            // The crash, then the end of the test.
+            control.cancel();
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+    }
 }
 
 /// When only the relay was stopped, a source that re-reads re-reads for the
@@ -1544,4 +1642,5 @@ both_flavors!(
     a_subscriber_on_two_paths_gets_every_change_once_on_each_at_its_own_pace,
     a_subscriber_on_two_paths_recovers_each_path_after_a_crash,
     a_subscriber_on_two_paths_catches_up_when_only_the_relay_was_stopped,
+    a_subscriber_on_two_paths_meets_its_recovery_assertion_across_a_restart,
 );

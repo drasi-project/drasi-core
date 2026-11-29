@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1622 named types**. Source fingerprint: `fnv1a64:8470a9df955e4d81`.
+Generated from **419 source files**; **1622 named types**. Source fingerprint: `fnv1a64:108e3a7181f769ff`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -1360,7 +1360,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::graph::port_progress::StoredCheckpoint` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L108).
 - `drasi_lib::computation::v1::graph::port_progress::StoredView` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L99).
 - `drasi_lib::computation::v1::graph::port_progress::Subscriber` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L391).
-- `drasi_lib::computation::v1::graph::recovery::Coverage` — struct; [source](../../lib/src/computation/v1/graph/recovery.rs#L15).
+- `drasi_lib::computation::v1::graph::recovery::Coverage` — struct; [source](../../lib/src/computation/v1/graph/recovery.rs#L16).
 - `drasi_lib::computation::v1::graph::registry::GraphRegistrySnapshot` — struct; [source](../../lib/src/computation/v1/graph/registry.rs#L40).
 - `drasi_lib::computation::v1::graph::registry::MetadataChanges` — struct; [source](../../lib/src/computation/v1/graph/registry.rs#L18).
 - `drasi_lib::computation::v1::graph::resource_tasks::Outcome` — type alias; [source](../../lib/src/computation/v1/graph/resource_tasks.rs#L38).
@@ -2264,7 +2264,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::graph::input_progress` | 262 | 4 |
 | `drasi_lib::computation::v1::graph::port_progress` | 1031 | 11 |
 | `drasi_lib::computation::v1::graph::position_binding` | 180 | 0 |
-| `drasi_lib::computation::v1::graph::recovery` | 485 | 1 |
+| `drasi_lib::computation::v1::graph::recovery` | 570 | 1 |
 | `drasi_lib::computation::v1::graph::registry` | 337 | 2 |
 | `drasi_lib::computation::v1::graph::resource_tasks` | 615 | 6 |
 | `drasi_lib::computation::v1::graph::resources` | 465 | 0 |

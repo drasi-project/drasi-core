@@ -212,6 +212,7 @@ pub(crate) struct ReplayableSource {
     /// The port view's re-read requests, as last seen.
     rereads_seen: u64,
     view: Option<tokio::sync::watch::Receiver<Arc<SourceProgressSnapshot>>>,
+    admission: Option<drasi_core::interface::StorageDurability>,
 }
 
 /// The coordination protocol of the fixture source and its paired provider.
@@ -246,7 +247,15 @@ impl ReplayableSource {
             description: ComponentDescription::undeclared(),
             rereads_seen: 0,
             view: None,
+            admission: None,
         }
+    }
+
+    /// Declare that the log keeps what the source admitted with
+    /// `durability`, for recovery assertions.
+    pub(crate) fn admitted(mut self, durability: drasi_core::interface::StorageDurability) -> Self {
+        self.admission = Some(durability);
+        self
     }
 
     /// Serve subscribers' bootstrap sessions from the paired provider on the
@@ -363,7 +372,9 @@ impl crate::computation::v1::ComputationComponent for ReplayableSource {
         &self.descriptor
     }
     fn recovery_contract(&self) -> ComponentRecovery {
-        ComponentRecovery::default().with_consumer_positions(self.policy.clone())
+        self.admission
+            .map_or_else(ComponentRecovery::default, ComponentRecovery::admitted)
+            .with_consumer_positions(self.policy.clone())
     }
     fn bind_bootstrap(&mut self, ports: crate::computation::v1::BootstrapPorts) {
         if let Some(relay) = &self.relay {

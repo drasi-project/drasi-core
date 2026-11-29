@@ -474,9 +474,11 @@ An assertion is a check, not an instruction to add storage or recovery machinery
 Unknown plugins and ordinary subscription transports cannot satisfy it. A source
 retaining input until a real atomic consumer commits may cross a stateless,
 identity-preserving intermediary using memory queues. It must use that consumer's
-actual progress resource; matching names, hidden timers or a second converging
-branch are insufficient. Other branches are checked separately, and committed
-internal processing still does not promise once-only external effects.
+actual progress resource; matching names or hidden timers are insufficient. A
+second converging branch is sufficient only from a producer with an ordering
+rule, through stateless relays, so that the consumer keeps a separate entry for
+each branch. Other branches are checked separately, and committed internal
+processing still does not promise once-only external effects.
 
 ### QoS: shared history with independent consumers
 
