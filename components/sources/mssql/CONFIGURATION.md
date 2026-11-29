@@ -46,7 +46,7 @@ credentials then replace `user` and `password` for each activation.
 | `serverTimeZone` | string | detected | A `sys.time_zone_info` name (`UTC`, `Pacific Standard Time`) for converting commit times to UTC. Detected with `CURRENT_TIMEZONE_ID()` on SQL Server 2022 and Azure SQL; **required on older servers**. | | Restart |
 | `tables` | array of strings | `[]` | `table` (in `dbo`) or `schema.table`; bracket-quote other names (`[Sales Ops].[Order Lines]`). At most 256, no duplicates, not `barrierTable`. Empty selects every CDC-enabled table except `barrierTable`; a capture instance on a new table then stops the source with `SchemaChanged`. | | unsupported |
 | `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a primary key, or to override one. Columns nonempty, unique and captured. | | unsupported |
-| `startPosition` | string | `current` | Where a group without any committed cursor starts: `current` (the CDC maximum LSN at its first start) or `beginning` (each capture instance's oldest retained change). No effect once cursors exist. | | Restart |
+| `startPosition` | string | `current` | Where a source whose progress owner has no committed cursor starts: `current` (the CDC maximum LSN at its first start) or `beginning` (each capture instance's oldest retained change). No effect once cursors exist. | | Restart |
 | `barrierTable` | string | none | Administrator-provisioned CDC table with a `token uniqueidentifier` column. When set, the source declares the `drasi.mssql/coordinated-changes` coordination protocol and its coordinator opens the paired `drasi.mssql/bootstrap` provider (which takes no configuration) with this table and the source's settings and credentials. Excluded from an all-tables selection; erasing removal deletes this source's leftover markers from it. | | unsupported |
 | `pollIntervalMs` | integer | `1000` | 1..=3600000. Delay before polling again after a page with no change. | | InPlace |
 | `maxRows` | integer | `10000` | 1..=1000000. Page size: change groups read and changes emitted per poll. | | InPlace |
@@ -108,12 +108,12 @@ tables and INSERT/DELETE on `barrierTable`.
 Each field's boundary is in the Update column. InPlace changes need a
 completed pause and take effect at the next poll; Restart changes are
 applied while stopped and take effect at the next start, which resumes at
-the members' committed minimum (a host rename keeps cursors, because the
-binding uses the database's `service_broker_guid`, not the endpoint).
+the progress owner's committed cursor (a host rename keeps cursors, because
+the binding uses the database's `service_broker_guid`, not the endpoint).
 Unsupported fields are what committed cursors and owned markers are bound
 to: remove the source with erase and add it again, which rebuilds downstream
-queries from a new snapshot. Consumer membership is a host dependency;
-changing it replaces the source.
+queries from a new snapshot. The progress owner is a host dependency
+(`source_progress`), not configuration.
 
 ## Removal and erase
 
@@ -151,8 +151,8 @@ and the host stops it.
 
 ## Operations
 
-- **Lag.** Compare `sys.fn_cdc_get_max_lsn()` with the consumers' committed
-  cursors; `sys.dm_cdc_log_scan_sessions` shows capture latency.
+- **Lag.** Compare `sys.fn_cdc_get_max_lsn()` with the progress owner's
+  committed cursor; `sys.dm_cdc_log_scan_sessions` shows capture latency.
 - **Pause** stops at a page boundary; an in-flight query finishes first
   (at most `commandTimeoutMs`). Queued changes are held.
 - **Stop** with `Drain` finishes the in-flight query and closes the session;
@@ -163,7 +163,7 @@ and the host stops it.
   fingerprint query, an LSN-bounds query, one key query, one range query per
   table with changes in the page, and a retention recheck. Raise `maxRows`
   for large backlogs.
-- **Consumers restarting** hold the source (logged) instead of failing it.
+- **A restarting progress owner** neither holds nor fails the source.
 - **Schema discovery** describes the selected tables with the labels and
   property types the source emits.
 

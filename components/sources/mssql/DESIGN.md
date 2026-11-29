@@ -23,21 +23,21 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 
 ## Scope
 
-One envelope per CDC row change (`GraphChangeCodec`), for a fixed set of
-consumers bound through `consumer_progress`, each with its own committed
-cursor and an input-position policy that skips covered replay. Initial data
-comes from the paired providers in
+One envelope per CDC row change (`GraphChangeCodec`), replayed from the
+committed cursor of the source's single progress owner, its immediate
+consumer, bound through `source_progress`. Initial data comes from the
+paired providers in
 [`drasi-bootstrap-mssql`](../../bootstrappers/mssql), which take
 the same settings.
 
 ## Architecture
 
 ```
-start ──► wait for consumers ─► connect ─► read catalog + check grants ─► check cursor ─► spawn worker
-                                                                                              │
-worker loop: [pause gate] ─► emit queued change ─► observe consumers ─► poll one page ─► queue │
-                     ▲                                   │ not ready: hold      │ transport error
-                     └───────────────── idle (pollIntervalMs) ◄─────────────────┘ ─► reconnect (backoff)
+start ──► wait for owner ─► connect ─► read catalog + check grants ─► check cursor ─► spawn worker
+                                                                                          │
+worker loop: [pause gate] ─► emit queued change ─► observe owner ─► poll one page ─► queue │
+                     ▲                                │ origin uncommitted: hold │ transport error
+                     └─────────────── idle (pollIntervalMs) ◄────────────────────┘ ─► reconnect (backoff)
 next() ◄── capacity-one channel ◄── worker
 ```
 
@@ -162,43 +162,42 @@ Identifiers may be bracket-quoted (`[Sales Ops].[Order Lines]`); every name
 is re-quoted before it reaches SQL and catalog lookups bind names as
 parameters.
 
-## Consumers and recovery
+## Progress owner and recovery
 
 ### Declared description
 
 Outputs carry only source replay progress (`untracked` identity). The
-source's progress is its consumers' committed cursors, bound as the
-`consumer_progress` dependency, so it declares exactly the durability that
-resource declares: durable consumer progress (queries with persistent
-indexes) gives durable progress that resumes after a process restart;
-volatile consumer progress gives volatile progress, and a restarted process
-begins again at `startPosition`. Either binding is accepted (requirement
-`any`); an undeclared binding leaves the source's progress undeclared,
-which satisfies no downstream requirement. The source does not check
-durability at start.
+source's progress is the committed cursor of its single progress owner, the
+query or durable middleware it feeds, bound as the `source_progress`
+dependency. It declares exactly the durability that resource declares: a
+durable owner (a query with persistent indexes) gives durable progress that
+resumes after a process restart; a volatile owner gives volatile progress,
+and a restarted process begins again at `startPosition`. Either binding is
+accepted (requirement `any`); an undeclared binding leaves the source's
+progress undeclared, which satisfies no downstream requirement. The source
+does not check durability at start. The graph requires the owner to be the
+source's immediate consumer, so the source has one subscriber for now.
 
 ### Replay
 
-Replay starts at the members' minimum committed cursor; a member without a
-cursor joins there. A group in which no member has a cursor starts at
-`startPosition`:
+Replay starts at the owner's committed cursor. An owner without a cursor
+starts at `startPosition`:
 
 - `current` resolves the maximum LSN and emits it as a **progress-only
   record** (an empty change set carrying the source position,
   `GraphChangeCodec::encode_source_progress`) before anything else. Polling
-  is held until every member has committed a cursor, so the origin is durable
+  is held until the owner has committed a cursor, so the origin is durable
   before any change is published: a restart, even with a new source object,
   resumes there and delivers changes made while the process was down. A
-  restart before every member committed the record re-resolves `current`,
+  restart before the owner committed the record re-resolves `current`,
   which loses nothing because nothing was published.
 - `beginning` is each capture instance's retained minimum; it needs no record.
 
-A crash between two members' first commits therefore restarts: the member
-that committed holds the origin (or a later change), and the other joins at
-the group minimum. Failed, reset, regressed or rebound members fence the
-source. A member that is momentarily **not ready** (a consumer restarting)
-holds polling and emission instead of failing the source (MS-11). Membership
-is fixed per binding; changing it is a host-level replacement.
+The worker follows the owner's committed progress through its subscription.
+A failed or reset owner, a lost or regressed cursor, and a cursor under
+another binding fail the source. An owner that is momentarily **not ready**
+(a query stopping or restarting) neither fails nor holds the source; its
+edge applies backpressure as usual.
 
 While the selected tables are idle, an empty page's boundary (the maximum LSN
 the poll proved empty) is emitted as a progress record when the database's
@@ -208,12 +207,13 @@ restart after the cleanup job removed the rows before that boundary resumes
 instead of reporting `PositionUnavailable`. This is the principle the MySQL
 transaction factories follow with empty committed transactions.
 
-Logical sequences stay above every member's checkpoint and transport
-sequence and above this object's earlier allocations.
+Logical sequences stay above the owner's checkpoint and transport sequence
+and above this object's earlier allocations.
 
 ### Replay retention (MS-21)
 
-The source declares `consumer_replay_retention = LOCAL_PROCESS_RESTART`.
+The source declares `replay_retention = LOCAL_PROCESS_RESTART` until its
+progress owner commits.
 CDC change tables do survive power loss, but that does not make a stronger
 claim true: the cleanup job purges change rows by age (three days by
 default), so recovery after an outage longer than retention (while the
@@ -249,7 +249,7 @@ after a process restart erases its markers without starting first.
 | Hook | Behaviour |
 |---|---|
 | `initialize` | Validates the configuration. No I/O. |
-| `start` | Takes activation credentials, waits for every consumer to be ready, connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
+| `start` | Takes activation credentials, waits for the progress owner to be ready, connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
 | `pause` | Asks the worker to stop at the next page boundary: an in-flight query finishes, queued changes are held, nothing more is read or emitted. Returns once the worker acknowledges; on timeout or cancellation the pause is withdrawn and the source keeps running. A reconnecting worker counts as paused. |
 | `resume` | Lifts the gate; held changes are emitted. |
 | `stop` | `Drain`: the in-flight query finishes, then the session closes gracefully. `Abort`: the worker task is cancelled, which drops the connection. Both honour the host deadline and keep the worker owned on timeout (retryable), so a later stop completes it. A polling failure already reported through `next` does not make stop fail. |
@@ -271,7 +271,7 @@ full-jitter backoff (250 ms doubling to 30 s) until `reconnectBudgetMs` is
 spent. A reconnect rereads the catalog and requires the same binding, then
 resumes at the worker's **read cursor**: everything before it was already
 queued in this worker, so nothing is lost or replayed within an activation.
-After a restart the source resumes at the members' committed minimum
+After a restart the source resumes at the progress owner's committed cursor
 instead. Typed failures (`SchemaChanged`, `PositionUnavailable`,
 `Unsupported`), authentication and permission errors never reconnect.
 
@@ -314,8 +314,8 @@ changed, the proposal is invalid, or the boundary was not established.
 ## Observability
 
 Logs go through the `log` facade: transport warnings at start, columns
-streamed without a schema type, a held source while consumers are not
-ready, each reconnect attempt and its success, erased marker counts, and a
+streamed without a schema type, the release of a held origin once the
+progress owner commits it, each reconnect attempt and its success, erased marker counts, and a
 worker failure. Errors keep their causes and typed `SourceFailure` variants.
 
 ## Known limitations
@@ -339,5 +339,5 @@ worker failure. Errors keep their causes and typed `SourceFailure` variants.
 | Decimals and money as floats | Exact decimal text above 15 digits |
 | Unsupported column types NULL with a warning | Converted to text where possible; schema type `None` |
 | Commit times not converted | UTC with the historical offset |
-| Dynamic subscribers | Fixed consumer set with per-consumer replay |
+| Dynamic subscribers | One progress owner with replay from its committed cursor |
 | SQL authentication only | SQL authentication and Entra ID access tokens via activation credentials |

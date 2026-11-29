@@ -111,14 +111,16 @@ dynamic libraries under both current-thread and multi-thread Tokio runtimes:
 * **Tiny limits / large data:** stream hundreds of standalone/coordinated snapshot
   rows with `max_rows=1`, defer the cut until final completion, then consume a
   larger interleaved two-table CDC backlog with one-row pages, update pairs,
-  rekey and delete. Row/page bounds must never become a total dataset cap.
+  rekey and delete, through the source's single subscriber. Row/page bounds
+  must never become a total dataset cap.
 * **Activation identity:** real provider credentials must override deliberately
   wrong literals and refresh on restart without changing declared configuration.
   Token-as-SQL-auth-pair behavior is tested separately from any unsupported
   Azure token claim. Database-free Host tests cover binding, provider errors,
   endpoint context and certificate rejection; those are not SQL runtime proof.
-* **Persistent partial replay:** use real RocksDB query providers and two actual
-  queries; stop one shared producer while a large transaction is partially
+* **Persistent partial replay:** use a real RocksDB query provider and the
+  source's single subscriber, which owns its progress; stop the source while a
+  large transaction is partially
   consumed under bounded output backpressure; record actual persistent row
   cursors, destroy/rebuild the runtime, and verify complete replay plus offline
   update/delete/rekey/rollback effects with no missing/duplicate IDs.

@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Pairs a SQL Server source that owns a barrier table with its coordinated
-//! bootstrap providers. The coordinator constructs the source and opens each
-//! consumer's provider from the same request, so both use one identity,
+//! bootstrap provider. The coordinator constructs the source and opens its
+//! progress owner's provider from the same request, so both use one identity,
 //! stream, table selection, keys and barrier table: the source owns and
 //! declares `barrierTable`, and erases the markers its providers write there.
 
@@ -23,10 +23,7 @@ use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
 };
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 /// The source's coordination offer: a source with a barrier table can hand
 /// over gap-free to its paired providers, and still accepts an unpaired
@@ -57,7 +54,9 @@ pub(crate) fn declare(
 pub(crate) struct Coordinator {
     request: CreateRequest,
     config: SourceConfig,
-    members: BTreeMap<ComponentId, SourceProgressView>,
+    /// The source's single progress owner, whose provider this coordinator
+    /// opens.
+    owner: SourceProgressView,
     /// The constructed source's credentials, once constructed.
     credentials: Mutex<Option<CredentialSource>>,
 }
@@ -76,17 +75,17 @@ impl Coordinator {
             offer(&config).is_some(),
             "SQL Server source coordinates bootstrap only with a barrierTable"
         );
-        let SourceBootstrapProgress::Shared { consumers, members } = progress else {
-            anyhow::bail!("SQL Server coordination requires the source's consumer set");
+        let SourceBootstrapProgress::Single(owner) = progress else {
+            anyhow::bail!("SQL Server coordination requires the source's single progress owner");
         };
         anyhow::ensure!(
-            consumers.graph_id() == scope.graph_id && consumers.producer_id() == &request.id,
-            "SQL Server coordinator consumer set belongs to another graph or source"
+            owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
+            "SQL Server coordinator progress belongs to another graph or the source"
         );
         Ok(Self {
             request: request.clone(),
             config,
-            members,
+            owner,
             credentials: Mutex::new(None),
         })
     }
@@ -130,15 +129,17 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         live: SourceBootstrapLiveProgress,
     ) -> Result<CreatedComponent> {
         self.validate_request(request)?;
-        let SourceBootstrapLiveProgress::Shared(reader) = live else {
+        let SourceBootstrapLiveProgress::Single(reader) = live else {
             anyhow::bail!("SQL Server source/bootstrap live progress mode changed");
         };
-        let members: Vec<_> = self.members.keys().cloned().collect();
+        anyhow::ensure!(
+            reader.component_id() == self.owner.component_id(),
+            "SQL Server live progress does not match the coordinator owner"
+        );
         let source = MsSqlSource::new(
             request.id.clone(),
             self.config.clone(),
             reader,
-            &members,
             request.activation_credentials_bound,
             tiberius_connectors(),
         )?;
@@ -156,12 +157,12 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         progress: SourceProgressView,
         labels: Option<&BootstrapLabels>,
     ) -> Result<Arc<dyn DurableBootstrapProvider>> {
-        let expected = self
-            .members
-            .get(query)
-            .context("query is not a SQL Server coordinator consumer")?;
         anyhow::ensure!(
-            expected.same_owner(&progress),
+            query == self.owner.component_id(),
+            "query is not the SQL Server source's progress owner"
+        );
+        anyhow::ensure!(
+            self.owner.same_owner(&progress),
             "SQL Server bootstrap requires its captured actual query reader"
         );
         // The constructed source's activation credentials, or its literal
@@ -194,7 +195,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         Ok(Arc::new(Provider { inner }))
     }
 
-    /// Providers own their snapshot runs and are stopped individually.
+    /// The provider owns its snapshot runs and is stopped individually.
     async fn stop(&self) -> Result<()> {
         Ok(())
     }
@@ -257,6 +258,63 @@ mod tests {
         let offered = offer(&SourceConfig::from_value(&barrier)?).context("offered")?;
         assert_eq!(offered.protocol, coordination::protocol());
         assert!(!offered.required);
+        Ok(())
+    }
+
+    struct Owner(ComponentId);
+    impl drasi_contracts::SourceProgressProvider for Owner {
+        fn graph_id(&self) -> &str {
+            "graph"
+        }
+        fn component_id(&self) -> &ComponentId {
+            &self.0
+        }
+        fn snapshot(&self) -> Result<Arc<drasi_contracts::SourceProgressSnapshot>> {
+            Ok(Default::default())
+        }
+        fn subscribe(&self) -> Result<Box<dyn drasi_contracts::SourceProgressUpdates>> {
+            anyhow::bail!("not subscribed in this test")
+        }
+    }
+
+    /// The coordinator pairs the source with its single progress owner only:
+    /// it refuses progress the source owns itself and opens no provider for
+    /// another query or reader.
+    #[test]
+    fn the_coordinator_serves_only_the_sources_progress_owner() -> Result<()> {
+        let source = ComponentId::generate();
+        let mut request = drasi_plugin_sdk::testing::create_request(
+            &crate::MsSqlSourceFactory,
+            &source,
+            serde_json::json!({
+                "stream": "items/out", "host": "h", "database": "d", "user": "u",
+                "password": "p", "tables": ["dbo.Items"], "barrierTable": "dbo.DrasiBarrier"
+            }),
+        );
+        request.scope = Some(drasi_plugin_sdk::Scope {
+            instance_id: "instance".into(),
+            graph_id: "graph".into(),
+            generation: 1,
+        });
+        let config = SourceConfig::from_value(&request.configuration)?;
+        let reader = |id: &ComponentId| SourceProgressView::new(Arc::new(Owner(id.clone())));
+        assert!(Coordinator::new(
+            &request,
+            config.clone(),
+            SourceBootstrapProgress::Single(reader(&source)),
+        )
+        .is_err());
+        let query = ComponentId::generate();
+        let owner = reader(&query);
+        let coordinator = Coordinator::new(
+            &request,
+            config,
+            SourceBootstrapProgress::Single(owner.clone()),
+        )?;
+        let other = ComponentId::generate();
+        assert!(coordinator.open(&other, reader(&other), None).is_err());
+        assert!(coordinator.open(&query, reader(&query), None).is_err());
+        coordinator.open(&query, owner, None)?;
         Ok(())
     }
 }

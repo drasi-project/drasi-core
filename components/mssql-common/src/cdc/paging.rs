@@ -181,7 +181,7 @@ impl Poller {
         Ok(())
     }
 
-    /// The cursor a group without any committed cursor starts from:
+    /// The cursor a source without a committed cursor starts from:
     /// `Some(maximum LSN)` for `current`, `None` (each capture instance's
     /// retained minimum) for `beginning`.
     pub async fn origin(

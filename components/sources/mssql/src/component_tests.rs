@@ -7,8 +7,8 @@
 
 use super::*;
 use drasi_contracts::{
-    lifecycle::LifecycleErrorKind, ConsumerProgressProvider, ConsumerProgressSnapshot,
-    ConsumerProgressUpdates, SourceProgressSnapshot,
+    lifecycle::LifecycleErrorKind, SourceProgressKey, SourceProgressProvider,
+    SourceProgressSnapshot, SourceProgressUpdates,
 };
 use drasi_core_types::interface::SourceCheckpoint;
 use drasi_mssql_common::cdc::{
@@ -17,11 +17,9 @@ use drasi_mssql_common::cdc::{
 };
 use drasi_plugin_sdk::lifecycle::{DisposeReason, OperationScope, StateIntent};
 use serde_json::json;
-use std::collections::BTreeMap;
 
 const SOURCE_ID: &str = "585da1dd-2d7d-5cec-bcf7-e84ac13a88f8";
-const CONSUMER_A: &str = "18f30619-401b-516d-805d-3b849c066b31";
-const CONSUMER_B: &str = "030b9047-5dd4-5f27-8bec-8f5d02ca14a9";
+const OWNER: &str = "18f30619-401b-516d-805d-3b849c066b31";
 const STEP: Duration = Duration::from_secs(10);
 
 async fn step<T>(future: impl Future<Output = T>) -> T {
@@ -30,55 +28,48 @@ async fn step<T>(future: impl Future<Output = T>) -> T {
         .expect("test step timed out")
 }
 
+/// The source's single progress owner, as its query would publish it.
 struct Progress {
     id: ComponentId,
-    state: watch::Sender<ConsumerProgressSnapshot>,
+    state: watch::Sender<Arc<SourceProgressSnapshot>>,
 }
 
-struct Updates(watch::Receiver<ConsumerProgressSnapshot>);
-
-#[async_trait]
-impl ConsumerProgressUpdates for Updates {
-    fn snapshot(&mut self) -> Result<ConsumerProgressSnapshot> {
-        Ok(self.0.borrow_and_update().clone())
-    }
-    async fn changed(&mut self) -> Result<()> {
-        Ok(self.0.changed().await?)
-    }
-}
-
-impl ConsumerProgressProvider for Progress {
+impl SourceProgressProvider for Progress {
     fn graph_id(&self) -> &str {
         "graph"
     }
-    fn producer_id(&self) -> &ComponentId {
+    fn component_id(&self) -> &ComponentId {
         &self.id
     }
-    fn snapshot(&self) -> Result<ConsumerProgressSnapshot> {
+    fn snapshot(&self) -> Result<Arc<SourceProgressSnapshot>> {
         Ok(self.state.borrow().clone())
     }
-    fn subscribe(&self) -> Result<Box<dyn ConsumerProgressUpdates>> {
-        Ok(Box::new(Updates(self.state.subscribe())))
+    fn subscribe(&self) -> Result<Box<dyn SourceProgressUpdates>> {
+        Ok(Box::new(self.state.subscribe()))
     }
 }
 
-/// Consumer states: `(ready, committed cursor)` for A and B.
-fn snapshot(members: [(bool, Option<Cursor>); 2]) -> ConsumerProgressSnapshot {
-    let mut consumers = BTreeMap::new();
-    for ((ready, cursor), id) in members.into_iter().zip([CONSUMER_A, CONSUMER_B]) {
-        let mut state = SourceProgressSnapshot {
-            ready,
-            ..Default::default()
-        };
-        if let Some(cursor) = cursor {
-            state.checkpoints.insert(
-                SourceProgressKey::Source(ComponentId::try_new(SOURCE_ID).unwrap()),
-                SourceCheckpoint::new(5, Some(cursor.encode().unwrap().into())),
-            );
-        }
-        consumers.insert(ComponentId::try_new(id).unwrap(), Arc::new(state));
+/// The owner's state: `ready` and its committed cursor.
+fn snapshot(ready: bool, cursor: Option<Cursor>) -> SourceProgressSnapshot {
+    let mut state = SourceProgressSnapshot {
+        ready,
+        recovered: true,
+        ..Default::default()
+    };
+    if let Some(cursor) = cursor {
+        state.checkpoints.insert(
+            SourceProgressKey::Source(ComponentId::try_new(SOURCE_ID).unwrap()),
+            SourceCheckpoint::new(5, Some(cursor.encode().unwrap().into())),
+        );
     }
-    ConsumerProgressSnapshot { consumers }
+    state
+}
+
+fn progress() -> Arc<Progress> {
+    Arc::new(Progress {
+        id: ComponentId::try_new(OWNER).unwrap(),
+        state: watch::channel(Arc::new(snapshot(true, None))).0,
+    })
 }
 
 struct Fixture {
@@ -106,19 +97,11 @@ fn connectors(db: &MemoryDatabase) -> ConnectorFactory {
 fn fixture_with(extra: serde_json::Value, identity_bound: bool) -> Fixture {
     let db = MemoryDatabase::new();
     db.add_table("Items", 7);
-    let id = ComponentId::try_new(SOURCE_ID).unwrap();
-    let progress = Arc::new(Progress {
-        id: id.clone(),
-        state: watch::channel(snapshot([(true, None), (true, None)])).0,
-    });
+    let progress = progress();
     let source = MsSqlSource::new(
-        id,
+        ComponentId::try_new(SOURCE_ID).unwrap(),
         config(extra),
-        ConsumerProgressView::new(progress.clone()),
-        &[
-            ComponentId::try_new(CONSUMER_A).unwrap(),
-            ComponentId::try_new(CONSUMER_B).unwrap(),
-        ],
+        SourceProgressView::new(progress.clone()),
         identity_bound,
         connectors(&db),
     )
@@ -183,20 +166,22 @@ fn progress_cursor(envelope: &OutputEnvelope) -> Cursor {
     .unwrap()
 }
 
-/// Commits `cursors` for A and B, as their queries would.
-fn commit(f: &Fixture, cursors: [Option<Cursor>; 2]) {
-    let [a, b] = cursors;
-    f.progress
-        .state
-        .send_replace(snapshot([(true, a), (true, b)]));
+/// Publishes the owner's state, as its query would.
+fn publish(f: &Fixture, state: SourceProgressSnapshot) {
+    f.progress.state.send_replace(Arc::new(state));
 }
 
-/// Starts a fresh group and commits its origin record for both members, as
-/// their queries would; changes flow only after that.
+/// Commits `cursor` for the owner, as its query would.
+fn commit(f: &Fixture, cursor: Option<Cursor>) {
+    publish(f, snapshot(true, cursor));
+}
+
+/// Starts a fresh source and commits its origin record for the owner, as
+/// its query would; changes flow only after that.
 async fn start_streaming(f: &mut Fixture) -> Cursor {
     step(f.source.start(&mut start_ctx())).await.unwrap();
     let origin = progress_cursor(&next(&mut f.source).await);
-    commit(f, [Some(origin.clone()), Some(origin.clone())]);
+    commit(f, Some(origin.clone()));
     origin
 }
 
@@ -233,12 +218,9 @@ async fn streams_every_change_once_across_pages_and_restarts_with_one_connection
         .await
         .unwrap();
     assert_eq!(f.db.with(|s| (s.open_sessions, s.closed_sessions)), (0, 1));
-    // Restart from the consumers' committed cursor at LSN 13: replay 14, 15.
+    // Restart from the owner's committed cursor at LSN 13: replay 14, 15.
     let committed = Cursor::boundary(binding(&f).await, lsn(13));
-    f.progress.state.send_replace(snapshot([
-        (true, Some(committed.clone())),
-        (true, Some(committed)),
-    ]));
+    commit(&f, Some(committed));
     step(f.source.start(&mut start_ctx())).await.unwrap();
     next(&mut f.source).await;
     next(&mut f.source).await;
@@ -355,10 +337,8 @@ async fn cancelled_and_expired_starts_leave_nothing_running() {
         .unwrap_err();
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
     assert_eq!(f.db.with(|s| s.connects), 0);
-    // Consumers that never become ready: the start deadline expires.
-    f.progress
-        .state
-        .send_replace(snapshot([(false, None), (true, None)]));
+    // An owner that never becomes ready: the start deadline expires.
+    publish(&f, snapshot(false, None));
     let error = step(f.source.start(&mut StartContext::new(
         scope(Some(Duration::from_millis(50))),
         None,
@@ -374,9 +354,7 @@ async fn cancelled_and_expired_starts_leave_nothing_running() {
     step(f.source.stop(&stop_ctx(StopMode::Abort, STEP)))
         .await
         .unwrap();
-    f.progress
-        .state
-        .send_replace(snapshot([(true, None), (true, None)]));
+    commit(&f, None);
     step(f.source.start(&mut start_ctx())).await.unwrap();
     step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
         .await
@@ -438,25 +416,50 @@ async fn a_zero_reconnect_budget_reports_the_transport_failure() {
         .unwrap();
 }
 
+/// A stopping or restarting owner says "not ready": the source neither
+/// fails nor waits for it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_restarting_consumer_holds_polling_instead_of_failing_the_source() {
+async fn a_not_ready_owner_neither_holds_nor_fails_the_source() {
     let mut f = fixture();
     let origin = start_streaming(&mut f).await;
-    f.progress.state.send_replace(snapshot([
-        (true, Some(origin.clone())),
-        (false, Some(origin.clone())),
-    ]));
+    publish(&f, snapshot(false, Some(origin.clone())));
     tokio::time::sleep(Duration::from_millis(30)).await;
     f.db.change(7, 20, 1, 2, 1, 0);
-    assert!(
-        quiet(&mut f.source).await,
-        "held while a member is not ready"
+    assert_eq!(lsn_of(&next(&mut f.source).await), lsn(20));
+    commit(&f, Some(origin));
+    f.db.change(7, 21, 1, 2, 2, 0);
+    assert_eq!(lsn_of(&next(&mut f.source).await), lsn(21));
+    step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
+        .await
+        .unwrap();
+}
+
+/// The worker follows the owner's committed progress: its sequences stay
+/// above the owner's, and an owner reset during the activation fails the
+/// source instead of replaying under the old cursor.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_worker_follows_the_owners_sequences_and_fails_on_its_reset() {
+    let mut f = fixture();
+    let origin = start_streaming(&mut f).await;
+    let mut raised = snapshot(true, Some(origin.clone()));
+    raised.transport_sequences.insert(
+        StreamId::try_new("items/out").unwrap(),
+        f.source.sequence() + 100,
     );
-    f.progress.state.send_replace(snapshot([
-        (true, Some(origin.clone())),
-        (true, Some(origin)),
-    ]));
-    next(&mut f.source).await;
+    let floor = f.source.sequence() + 100;
+    publish(&f, raised);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    f.db.change(7, 20, 1, 2, 1, 0);
+    let change = next(&mut f.source).await;
+    assert!(
+        change.envelope.system().sequence() > floor,
+        "sequences follow the owner's transport floor"
+    );
+    let mut reset = snapshot(true, Some(origin));
+    reset.reset_generation += 1;
+    publish(&f, reset);
+    let error = step(f.source.next()).await.unwrap_err();
+    assert!(format!("{error:#}").contains("reset"), "{error:#}");
     step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
         .await
         .unwrap();
@@ -466,7 +469,7 @@ async fn a_restarting_consumer_holds_polling_instead_of_failing_the_source() {
 async fn erase_removes_only_this_sources_orphan_markers_and_is_idempotent() {
     let mut f = fixture_with(json!({"barrierTable": "dbo.DrasiBarrier"}), false);
     let mine = markers::marker_prefix("graph", SOURCE_ID);
-    let other = markers::marker_prefix("graph", CONSUMER_A);
+    let other = markers::marker_prefix("graph", OWNER);
     f.db.with(|s| {
         s.markers = Some(vec![
             markers::new_marker(&mine).unwrap(),
@@ -522,19 +525,10 @@ async fn erase_authenticates_with_fresh_dispose_credentials_without_a_start() {
             Arc::new(db.clone()) as Arc<dyn CdcConnector>
         })
     };
-    let id = ComponentId::try_new(SOURCE_ID).unwrap();
-    let progress = Arc::new(Progress {
-        id: id.clone(),
-        state: watch::channel(snapshot([(true, None), (true, None)])).0,
-    });
     let mut source = MsSqlSource::new(
-        id,
+        ComponentId::try_new(SOURCE_ID).unwrap(),
         config(json!({"barrierTable": "dbo.DrasiBarrier", "user": "", "password": null})),
-        ConsumerProgressView::new(progress),
-        &[
-            ComponentId::try_new(CONSUMER_A).unwrap(),
-            ComponentId::try_new(CONSUMER_B).unwrap(),
-        ],
+        SourceProgressView::new(progress()),
         true,
         connectors,
     )
@@ -686,60 +680,48 @@ async fn activation_identities_replace_literals_and_tokens_are_access_tokens() {
 }
 
 #[test]
-fn membership_uses_the_slowest_consumer_and_fences_failures_resets_and_regressions() {
+fn the_owner_resumes_at_its_cursor_and_fences_failures_resets_and_regressions() {
     let id = ComponentId::try_new(SOURCE_ID).unwrap();
-    let members: BTreeSet<_> = [CONSUMER_A, CONSUMER_B]
-        .into_iter()
-        .map(|c| ComponentId::try_new(c).unwrap())
-        .collect();
+    let stream = StreamId::try_new("items/out").unwrap();
     let at = |n: u64| Some(Cursor::boundary([7; 32], lsn(n)));
-    let mut membership = Membership::new(
-        id.clone(),
-        StreamId::try_new("items/out").unwrap(),
-        members.clone(),
-    );
-    let observed = membership
-        .observe(&snapshot([(true, at(4)), (true, at(2))]))
-        .unwrap();
-    assert_eq!(observed.minimum.unwrap().lsn, lsn(2));
+    let mut owner = Owner::new(id.clone(), stream.clone());
+    let fresh = owner.observe(&snapshot(true, None)).unwrap();
+    assert_eq!((fresh.committed, fresh.sequence), (None, 0));
+    let mut committed = snapshot(true, at(4));
+    committed.transport_sequences.insert(stream.clone(), 9);
+    let observed = owner.observe(&committed).unwrap();
+    assert_eq!(observed.committed.unwrap().lsn, lsn(4));
+    assert_eq!(observed.sequence, 9, "the transport floor");
+    let not_ready = owner.observe(&snapshot(false, at(4))).unwrap();
+    assert_eq!(not_ready.sequence, 5, "the checkpoint's logical floor");
     assert!(
-        membership
-            .observe(&snapshot([(true, at(4)), (true, at(1))]))
-            .is_err(),
-        "regression"
+        owner.observe(&snapshot(true, None)).is_err(),
+        "a lost cursor"
     );
-    let mut fresh = Membership::new(
-        id.clone(),
-        StreamId::try_new("items/out").unwrap(),
-        members.clone(),
+    let mut owner = Owner::new(id.clone(), stream.clone());
+    owner.observe(&snapshot(true, at(4))).unwrap();
+    assert!(owner.observe(&snapshot(true, at(2))).is_err(), "regression");
+    let mut owner = Owner::new(id.clone(), stream.clone());
+    owner.observe(&snapshot(true, at(3))).unwrap();
+    let mut failed = snapshot(true, at(3));
+    failed.failure = Some("x".into());
+    assert!(owner.observe(&failed).is_err(), "failure");
+    let mut reset = snapshot(true, at(3));
+    reset.reset_generation += 1;
+    assert!(owner.observe(&reset).is_err(), "reset");
+    let mut owner = Owner::new(id.clone(), stream);
+    owner.observe(&snapshot(true, at(3))).unwrap();
+    let mut foreign = snapshot(true, None);
+    foreign.checkpoints.insert(
+        SourceProgressKey::Source(id),
+        SourceCheckpoint::new(
+            1,
+            Some(Cursor::boundary([8; 32], lsn(3)).encode().unwrap().into()),
+        ),
     );
-    let mixed = fresh
-        .observe(&snapshot([(true, at(3)), (true, None)]))
-        .unwrap();
-    assert_eq!((mixed.missing, mixed.minimum.unwrap().lsn), (1, lsn(3)));
-    let not_ready = fresh
-        .observe(&snapshot([(false, at(3)), (true, at(3))]))
-        .unwrap();
-    assert!(!not_ready.ready, "not ready is held, not fatal");
-    let mut failed = snapshot([(true, at(3)), (true, at(3))]);
-    Arc::make_mut(failed.consumers.values_mut().next().unwrap()).failure = Some("x".into());
-    assert!(fresh.observe(&failed).is_err());
-    let mut reset = snapshot([(true, at(3)), (true, at(3))]);
-    Arc::make_mut(reset.consumers.values_mut().next().unwrap()).reset_generation += 1;
-    assert!(fresh.observe(&reset).is_err());
-    let mut foreign = snapshot([(true, at(3)), (true, None)]);
-    foreign.consumers.values_mut().last().map(|state| {
-        Arc::make_mut(state).checkpoints.insert(
-            SourceProgressKey::Source(id.clone()),
-            SourceCheckpoint::new(
-                1,
-                Some(Cursor::boundary([8; 32], lsn(3)).encode().unwrap().into()),
-            ),
-        )
-    });
     assert!(
-        fresh.observe(&foreign).is_err(),
-        "cursors under another binding"
+        owner.observe(&foreign).is_err(),
+        "a cursor under another binding"
     );
 }
 
@@ -749,11 +731,7 @@ fn restarted(f: &Fixture, extra: serde_json::Value) -> MsSqlSource {
     MsSqlSource::new(
         ComponentId::try_new(SOURCE_ID).unwrap(),
         config(extra),
-        ConsumerProgressView::new(f.progress.clone()),
-        &[
-            ComponentId::try_new(CONSUMER_A).unwrap(),
-            ComponentId::try_new(CONSUMER_B).unwrap(),
-        ],
+        SourceProgressView::new(f.progress.clone()),
         false,
         connectors(&f.db),
     )
@@ -786,11 +764,11 @@ async fn a_fresh_origin_is_committed_first_and_survives_a_restart_with_a_new_sou
     f.db.change(7, 11, 1, 2, 1, 0);
     assert!(
         quiet(&mut f.source).await,
-        "no change is published before every member committed the origin"
+        "no change is published before the owner committed the origin"
     );
-    commit(&f, [Some(origin.clone()), Some(origin.clone())]);
+    commit(&f, Some(origin));
     assert_eq!(lsn_of(&next(&mut f.source).await), lsn(11));
-    // The process exits before any member commits a change.
+    // The process exits before the owner commits a change.
     step(f.source.stop(&stop_ctx(StopMode::Abort, STEP)))
         .await
         .unwrap();
@@ -809,26 +787,34 @@ async fn a_fresh_origin_is_committed_first_and_survives_a_restart_with_a_new_sou
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_crash_between_the_members_first_commits_restarts_from_the_committed_origin() {
+async fn a_crash_before_the_owner_commits_the_origin_resolves_a_new_one() {
     let mut f = fixture();
     f.db.with(|s| s.max_lsn = lsn(10));
     step(f.source.start(&mut start_ctx())).await.unwrap();
     let origin = progress_cursor(&next(&mut f.source).await);
-    // A commits the origin; the process dies before B does.
-    commit(&f, [Some(origin.clone()), None]);
+    assert_eq!(origin.lsn, lsn(10));
+    f.db.change(7, 11, 1, 2, 1, 0);
+    // The process dies before the owner commits the origin: nothing after it
+    // was published.
     step(f.source.stop(&stop_ctx(StopMode::Abort, STEP)))
         .await
         .unwrap();
     // The old object is gone, as after a process exit.
     let replacement = restarted(&f, json!({}));
     drop(std::mem::replace(&mut f.source, replacement));
-    f.db.change(7, 11, 1, 2, 1, 0);
     f.db.with(|s| s.max_lsn = lsn(15));
-    // B has no cursor: it joins at the group minimum, A's committed origin.
     let mut source = restarted(&f, json!({}));
     step(source.start(&mut start_ctx())).await.unwrap();
-    assert_eq!(lsn_of(&next(&mut source).await), lsn(11));
-    assert!(quiet(&mut source).await, "exactly the uncommitted range");
+    let origin = progress_cursor(&next(&mut source).await);
+    assert_eq!(origin.lsn, lsn(15), "current is resolved again");
+    f.db.change(7, 16, 1, 2, 2, 0);
+    assert!(
+        quiet(&mut source).await,
+        "held until the owner commits the new origin"
+    );
+    commit(&f, Some(origin));
+    assert_eq!(lsn_of(&next(&mut source).await), lsn(16));
+    assert!(quiet(&mut source).await, "exactly the changes after it");
     step(source.stop(&stop_ctx(StopMode::Drain, STEP)))
         .await
         .unwrap();
@@ -847,7 +833,7 @@ async fn idle_selected_tables_commit_progress_so_a_restart_survives_cdc_cleanup(
         quiet(&mut f.source).await,
         "no further record until the maximum LSN moves again"
     );
-    commit(&f, [Some(idle.clone()), Some(idle)]);
+    commit(&f, Some(idle));
     step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
         .await
         .unwrap();
@@ -863,7 +849,7 @@ async fn idle_selected_tables_commit_progress_so_a_restart_survives_cdc_cleanup(
         .await
         .unwrap();
     // Without the idle record the committed origin is behind cleanup.
-    commit(&f, [Some(origin.clone()), Some(origin)]);
+    commit(&f, Some(origin));
     let mut stranded = restarted(&f, json!({}));
     let error = step(stranded.start(&mut start_ctx())).await;
     let error = match error {

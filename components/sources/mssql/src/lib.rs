@@ -5,8 +5,8 @@
 //!
 //! One worker per activation polls the selected tables' CDC change tables
 //! over one reused connection, in bounded pages, and emits one envelope per
-//! row change to a fixed set of consumers with per-consumer replay. It
-//! pauses at page boundaries, reconnects after transport failures, fails
+//! row change, replaying from the committed cursor of its single progress
+//! owner (`source_progress`). It pauses at page boundaries, reconnects after transport failures, fails
 //! with typed errors on schema or retention problems, supports managed
 //! updates, and deletes its own orphaned snapshot markers on erasing
 //! removal.
@@ -29,7 +29,7 @@ use drasi_contracts::{
 use drasi_plugin_sdk::{
     lifecycle::Assessment, ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities,
     Component, ConfigDetails, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, HostConsumerProgress, HostServices, PluginDefinition, ServiceBindings,
+    FactoryMetadata, HostServices, HostSourceProgress, PluginDefinition, ServiceBindings,
     SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
@@ -53,21 +53,21 @@ pub fn plugin() -> Result<PluginDefinition> {
 }
 
 /// The declared description. Outputs carry only source replay progress,
-/// kept in the consumers' cursors (`consumer_progress`). The source replays
-/// from those cursors and holds a fresh origin until every member committed
-/// it, so its progress is exactly as durable as the bound consumer progress
-/// declares: durable consumers give a source that resumes after a process
-/// restart, volatile consumers one that starts again at `startPosition`.
-/// Either binding is accepted.
+/// kept in the committed cursor of the source's single progress owner
+/// (`source_progress`). The source replays from that cursor and holds a
+/// fresh origin until the owner committed it, so its progress is exactly as
+/// durable as the bound owner declares: a durable owner gives a source that
+/// resumes after a process restart, a volatile owner one that starts again
+/// at `startPosition`. Either binding is accepted.
 pub fn description(
-    consumer_progress: Option<drasi_contracts::ResourceDurability>,
+    source_progress: Option<drasi_contracts::ResourceDurability>,
     descriptor: &drasi_contracts::ComponentDescriptor,
 ) -> drasi_contracts::ComponentDescription {
     use drasi_contracts::{
         ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
         ProgressPersistence, ResourceDurability,
     };
-    let progress = match consumer_progress {
+    let progress = match source_progress {
         Some(ResourceDurability::Durable) => ProgressPersistence::Durable,
         Some(ResourceDurability::Volatile) => ProgressPersistence::Volatile,
         Some(ResourceDurability::Undeclared) | None => ProgressPersistence::Undeclared,
@@ -75,7 +75,7 @@ pub fn description(
     ComponentDescription::new(progress)
         .with_outputs(descriptor, OutputDescription::UNTRACKED)
         .with_dependency(
-            "consumer_progress",
+            "source_progress",
             DependencyRequirement {
                 durability: DurabilityRequirement::Any,
             },
@@ -88,7 +88,7 @@ impl MsSqlSourceFactory {
     pub fn create_source(
         &self,
         request: &CreateRequest,
-        progress: &HostConsumerProgress,
+        progress: &HostSourceProgress,
         connectors: ConnectorFactory,
     ) -> Result<MsSqlSource> {
         self.metadata()
@@ -101,14 +101,13 @@ impl MsSqlSourceFactory {
             .context("SQL Server source requires graph scope")?;
         let reader = progress.reader();
         anyhow::ensure!(
-            reader.graph_id() == scope.graph_id && reader.producer_id() == &request.id,
-            "SQL Server consumer progress belongs to another graph or producer"
+            reader.graph_id() == scope.graph_id && reader.component_id() != &request.id,
+            "SQL Server progress belongs to another graph or the source itself"
         );
         MsSqlSource::new(
             request.id.clone(),
             config,
             reader,
-            progress.consumer_ids(),
             request.activation_credentials_bound,
             connectors,
         )
@@ -123,7 +122,7 @@ impl Factory for MsSqlSourceFactory {
         coordinator::declare(
             request,
             description(
-                request.bound_durability("consumer_progress"),
+                request.bound_durability("source_progress"),
                 &request.descriptor,
             ),
         )
@@ -145,7 +144,7 @@ impl Factory for MsSqlSourceFactory {
                 // Outputs carry source replay progress, not a producer identity of their
                 // own (Host admission, when bound, publishes under its durable identity).
                 services: HostServices {
-                    consumer_progress: true,
+                    source_progress: true,
                     bootstrap_coordination: true,
                     activation_credentials: true,
                     ..HostServices::default()
@@ -165,8 +164,8 @@ impl Factory for MsSqlSourceFactory {
         services: ServiceBindings,
     ) -> Result<CreatedComponent> {
         let progress = services
-            .consumer_progress
-            .context("SQL Server source requires its actual consumer-progress binding")?;
+            .source_progress
+            .context("SQL Server source requires its actual progress owner")?;
         Ok(Component::Source(Box::new(self.create_source(
             request,
             &progress,
@@ -248,7 +247,7 @@ mod tests {
         assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
         assert!(metadata.configuration.fields["password"].secret);
         assert!(!metadata.configuration.fields.contains_key("settings"));
-        assert!(metadata.capabilities.services.consumer_progress);
+        assert!(metadata.capabilities.services.source_progress);
         assert!(metadata.capabilities.services.activation_credentials);
         assert!(MsSqlSourceFactory.activation_credentials().is_some());
         let details = MsSqlSourceFactory.configuration_details();
@@ -256,11 +255,11 @@ mod tests {
         Ok(())
     }
 
-    /// The source's progress is its consumers' cursors, so it declares
-    /// exactly the durability the bound consumer progress declares and
-    /// accepts either binding; outputs carry no producer identity.
+    /// The source's progress is its owner's cursor, so it declares exactly
+    /// the durability the bound owner declares and accepts either binding;
+    /// outputs carry no producer identity.
     #[test]
-    fn description_follows_the_bound_consumer_progress_durability() -> Result<()> {
+    fn description_follows_the_bound_source_progress_durability() -> Result<()> {
         use drasi_contracts::{
             check_dependency, ComponentDescriptor, OutputDescription, PortId, ProgressPersistence,
             ResourceCapabilities, ResourceDurability,
@@ -294,7 +293,7 @@ mod tests {
                     dependencies: bound
                         .map(|durability| {
                             (
-                                "consumer_progress".to_owned(),
+                                "source_progress".to_owned(),
                                 vec![ResourceCapabilities { durability }],
                             )
                         })
@@ -313,7 +312,7 @@ mod tests {
                 ResourceCapabilities::DURABLE,
                 ResourceCapabilities::VOLATILE,
             ] {
-                assert!(check_dependency(&declared, "consumer_progress", capabilities).is_ok());
+                assert!(check_dependency(&declared, "source_progress", capabilities).is_ok());
             }
         }
         Ok(())

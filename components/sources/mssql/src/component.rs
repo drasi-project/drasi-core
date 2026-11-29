@@ -7,7 +7,7 @@
 use crate::{
     config::SourceConfig,
     management,
-    progress::Membership,
+    progress::Owner,
     worker::{Output, Shared, Shutdown, Worker},
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -18,15 +18,13 @@ use drasi_contracts::{
         cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully, spawn_owned_worker,
         WorkerCleanupError, WorkerCompletion,
     },
-    ComponentDescriptor, ComponentId, ConsumerProgressView, GraphChangeCodec, InputPositionPolicy,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressKey,
-    SourceSchemaReader, StreamId,
+    ComponentDescriptor, ComponentId, GraphChangeCodec, OutputEnvelope, PipeRequirements,
+    PortDescriptor, PortDirection, PortId, SourceProgressView, SourceSchemaReader, StreamId,
 };
 use drasi_core_types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_mssql_common::{
     cdc::{
-        self, error::is_transient, markers, CdcConnector, CdcSettings, CursorComparator, Poller,
-        TiberiusConnector,
+        self, error::is_transient, markers, CdcConnector, CdcSettings, Poller, TiberiusConnector,
     },
     client::Authentication,
 };
@@ -40,7 +38,7 @@ use drasi_plugin_sdk::{
     UpdateRequest,
 };
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::VecDeque,
     future::Future,
     sync::{atomic::Ordering, Arc, Mutex, RwLock, Weak},
     time::Duration,
@@ -98,9 +96,9 @@ pub struct MsSqlSource {
     descriptor: ComponentDescriptor,
     stream: StreamId,
     graph: String,
-    progress: ConsumerProgressView,
-    members: BTreeSet<ComponentId>,
-    policy: Arc<InputPositionPolicy>,
+    /// The single owner of the source's committed progress: its immediate
+    /// consumer.
+    progress: SourceProgressView,
     state: Arc<ReaderState>,
     schema_reader: Arc<SchemaReader>,
     /// Least time between idle progress records.
@@ -130,20 +128,15 @@ impl MsSqlSource {
     pub fn new(
         id: ComponentId,
         config: SourceConfig,
-        progress: ConsumerProgressView,
-        members: &[ComponentId],
+        progress: SourceProgressView,
         identity_bound: bool,
         connectors: ConnectorFactory,
     ) -> Result<Self> {
         config.validate()?;
         config.settings.validate_credentials(identity_bound)?;
-        let unique: BTreeSet<_> = members.iter().cloned().collect();
         ensure!(
-            progress.producer_id() == &id
-                && !unique.is_empty()
-                && unique.len() == members.len()
-                && !unique.contains(&id),
-            "invalid SQL Server consumer membership"
+            progress.component_id() != &id,
+            "SQL Server progress must be owned by a consumer of the source"
         );
         let state = Arc::new(ReaderState {
             shared: Arc::new(Shared {
@@ -155,15 +148,10 @@ impl MsSqlSource {
             identity_bound,
         });
         Ok(Self {
-            policy: Arc::new(InputPositionPolicy::new(
-                SourceProgressKey::Source(id.clone()),
-                Arc::new(CursorComparator),
-            )?),
             descriptor: Self::describe(id)?,
             stream: StreamId::try_new(config.stream)?,
             graph: progress.graph_id().to_owned(),
             progress,
-            members: unique,
             schema_reader: Arc::new(SchemaReader(Arc::downgrade(&state))),
             state,
             idle_progress: crate::worker::IDLE_PROGRESS,
@@ -245,20 +233,17 @@ impl MsSqlSource {
         }
     }
 
-    /// Waits for the consumers, connects, reads the catalog, checks the
-    /// committed cursor and builds the worker. Bounded by the caller.
+    /// Waits for the progress owner, connects, reads the catalog, checks the
+    /// owner's committed cursor and builds the worker. Bounded by the caller.
     async fn open(
         &mut self,
         settings: CdcSettings,
         authentication: &Authentication,
     ) -> Result<Worker> {
         let snapshot = self.progress.wait_ready().await?;
-        let mut membership = Membership::new(
-            self.descriptor.id().clone(),
-            self.stream.clone(),
-            self.members.clone(),
-        );
-        let observation = membership.observe(&snapshot)?;
+        let progress = self.progress.subscribe()?;
+        let mut owner = Owner::new(self.descriptor.id().clone(), self.stream.clone());
+        let observation = owner.observe(&snapshot)?;
         self.state
             .shared
             .sequence
@@ -267,15 +252,14 @@ impl MsSqlSource {
         let mut session = connector.connect().await?;
         let poller =
             Poller::open(session.as_mut(), &settings, self.descriptor.id().as_str()).await?;
-        // Fresh members of a group with committed cursors join at its
-        // minimum. Only a group with no cursor at all resolves an origin;
-        // `current` is then committed by every member before any change is
-        // published, while `beginning` is the retained minimum and needs no
-        // record.
-        let (cursor, origin) = match observation.minimum.clone() {
-            Some(minimum) => {
-                poller.check_binding(&minimum)?;
-                (Some(minimum), None)
+        // The source resumes at the owner's committed cursor. An owner without
+        // one resolves an origin: `current` is committed by the owner before
+        // any change is published, while `beginning` is the retained minimum
+        // and needs no record.
+        let (cursor, origin) = match observation.committed {
+            Some(committed) => {
+                poller.check_binding(&committed)?;
+                (Some(committed), None)
             }
             None => {
                 let origin = poller.origin(session.as_mut(), &settings).await?;
@@ -293,8 +277,8 @@ impl MsSqlSource {
             session: Some(session),
             poller,
             shared: self.state.shared.clone(),
-            progress: self.progress.clone(),
-            membership,
+            progress,
+            owner,
             holding: !queue.is_empty(),
             emitted: cursor.clone(),
             cursor,
@@ -529,27 +513,14 @@ impl PluginComponent for MsSqlSource {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.source_config()?.to_value()
     }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        Some(self.progress.clone())
-    }
-    /// Decision MS-21: replay is claimed across a process restart only. CDC
-    /// change tables survive power loss, but the cleanup job purges them by
-    /// age, so the source cannot promise a stronger replay. A fresh group's
-    /// origin is committed by every member before any change is published.
-    fn consumer_replay_retention(&self) -> Option<StorageDurability> {
-        Some(StorageDurability::LOCAL_PROCESS_RESTART)
-    }
-    fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
-        Some(self.policy.clone())
-    }
     /// Validates the configuration. No connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         self.settings()?.validate()?;
         Ok(())
     }
-    /// Waits for the consumers, connects, reads and checks the catalog and
-    /// the committed cursor, then starts the worker, all within the host's
-    /// deadline and abandoned on cancellation.
+    /// Waits for the progress owner, connects, reads and checks the catalog
+    /// and the committed cursor, then starts the worker, all within the
+    /// host's deadline and abandoned on cancellation.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         self.start_activation(ctx).await
     }
@@ -649,6 +620,19 @@ impl PluginManagement for MsSqlSource {
 impl PluginSource for MsSqlSource {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(self.schema_reader.clone())
+    }
+    fn recovery_reader(&self) -> Option<SourceProgressView> {
+        Some(self.progress.clone())
+    }
+    /// Decision MS-21: replay is claimed across a process restart only. CDC
+    /// change tables survive power loss, but the cleanup job purges them by
+    /// age, so the source cannot promise a stronger replay. A fresh owner's
+    /// origin is committed before any change is published.
+    fn replay_retention(&self) -> Option<(StorageDurability, ComponentId)> {
+        Some((
+            StorageDurability::LOCAL_PROCESS_RESTART,
+            self.progress.component_id().clone(),
+        ))
     }
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let receiver = self

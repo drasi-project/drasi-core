@@ -63,10 +63,12 @@ impl EnvelopeSink for Drain {
     }
 }
 
+/// The `items` source and its single subscriber, query `a`, which owns the
+/// source's progress and drains into a gated sink.
 struct Harness {
     core: DrasiLib,
-    results: Vec<crate::QueryRows>,
-    owners: Vec<Arc<QuerySourceProgress>>,
+    result: crate::QueryRows,
+    owner: Arc<QuerySourceProgress>,
     gate: Arc<Gate>,
 }
 impl Harness {
@@ -74,18 +76,9 @@ impl Harness {
         dynamic: bool,
         settings: Value,
         indexes: Arc<dyn ComputationIndexProvider>,
-        companion: bool,
     ) -> Result<Self> {
         let plugin = plugins(dynamic)?;
-        let owners = ["a", "b"]
-            .into_iter()
-            .map(|name| {
-                Ok(Arc::new(QuerySourceProgress::new(
-                    ComponentBatch::GRAPH_ID,
-                    id(name),
-                )?))
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let owner = Arc::new(QuerySourceProgress::new(ComponentBatch::GRAPH_ID, id("a"))?);
         let bootstrap = plugin[1]
             .bootstrap_factories()
             .iter()
@@ -94,83 +87,75 @@ impl Harness {
             })
             .context("coordinated SQL Server bootstrap factory")?;
         let gate = Gate::new();
-        let mut results = Vec::new();
-        let mut builder = ComponentBatch::builder();
-        for (index, name) in ["a", "b"].into_iter().enumerate() {
-            let provider = crate::bootstrap_provider(
-                bootstrap,
-                id(name),
-                crate::provider_config(&settings, json!({})),
-                drasi_plugin_sdk::Scope {
-                    instance_id: "mssql-coverage".into(),
-                    graph_id: ComponentBatch::GRAPH_ID.into(),
-                    generation: 1,
-                },
-                Some(owners[index].clone()),
-            )?;
-            let label = if companion && name == "b" {
-                "Companion"
-            } else {
-                "Items"
-            };
-            let mut query = crate::indexed_query_factory()?
-                .create_component_with_processing_owner(
-                    id(name),
-                    json!({
-                        "query": format!("MATCH (n:{label}) RETURN n.id AS id,n.value AS value"),
-                        "stream": stream(name), "outboxCapacity": 1,
-                        "volatile": indexes.is_volatile(), "bootstrap": true,
-                    }),
-                    drasi_plugin_sdk::Scope {
-                        instance_id: "mssql-coverage".into(),
-                        graph_id: ComponentBatch::GRAPH_ID.into(),
-                        generation: 1,
-                    },
-                    indexes.clone(),
-                    Some(owners[index].clone()),
-                )?;
-            query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(
-                provider,
-            )))?;
-            results.push(crate::result_reader(&query)?);
-            let drain = format!("{name}-drain");
-            builder = builder
-                .transformer(
-                    drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
-                        .expect("fixture component name"),
-                    Box::new(query),
-                )
-                .sink(
-                    drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
-                        .expect("fixture component name"),
-                    Box::new(Drain {
-                        descriptor: ComponentDescriptor::try_new(
-                            id(&drain),
-                            vec![PortDescriptor::new(
-                                PortId::try_new("in")?,
-                                PortDirection::Input,
-                                QueryChangeCodec::schema().descriptor().clone(),
-                                PipeRequirements::default(),
-                            )],
-                        )?,
-                        gate: (name == "a").then(|| gate.clone()),
-                    }),
-                )
-                .bind_stream(endpoint(name, "out"), stream(name))
-                .connect(
-                    EdgeDefinition::new(endpoint("items", "out"), endpoint(name, "in")),
-                    Box::new(BoundedPipeConfig { capacity: 1 }),
-                )
-                .connect(
-                    EdgeDefinition::new(endpoint(name, "out"), endpoint(&drain, "in")),
-                    Box::new(BoundedPipeConfig { capacity: 1 }),
-                );
-        }
+        let provider = crate::bootstrap_provider(
+            bootstrap,
+            id("a"),
+            crate::provider_config(&settings, json!({})),
+            drasi_plugin_sdk::Scope {
+                instance_id: "mssql-coverage".into(),
+                graph_id: ComponentBatch::GRAPH_ID.into(),
+                generation: 1,
+            },
+            Some(owner.clone()),
+        )?;
+        let mut query = crate::indexed_query_factory()?.create_component_with_processing_owner(
+            id("a"),
+            json!({
+                "query": "MATCH (n:Items) RETURN n.id AS id,n.value AS value",
+                "stream": stream("a"), "outboxCapacity": 1,
+                "volatile": indexes.is_volatile(), "bootstrap": true,
+            }),
+            drasi_plugin_sdk::Scope {
+                instance_id: "mssql-coverage".into(),
+                graph_id: ComponentBatch::GRAPH_ID.into(),
+                generation: 1,
+            },
+            indexes.clone(),
+            Some(owner.clone()),
+        )?;
+        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(provider)))?;
+        let result = crate::result_reader(&query)?;
+        let mut builder = ComponentBatch::builder()
+            .transformer(
+                drasi_lib::computation::v1::ComponentName::try_new("a")
+                    .expect("fixture component name"),
+                Box::new(query),
+            )
+            .sink(
+                drasi_lib::computation::v1::ComponentName::try_new("a-drain")
+                    .expect("fixture component name"),
+                Box::new(Drain {
+                    descriptor: ComponentDescriptor::try_new(
+                        id("a-drain"),
+                        vec![PortDescriptor::new(
+                            PortId::try_new("in")?,
+                            PortDirection::Input,
+                            QueryChangeCodec::schema().descriptor().clone(),
+                            PipeRequirements::default(),
+                        )],
+                    )?,
+                    gate: Some(gate.clone()),
+                }),
+            )
+            .bind_stream(endpoint("a", "out"), stream("a"))
+            .connect(
+                EdgeDefinition::new(endpoint("items", "out"), endpoint("a", "in")),
+                Box::new(BoundedPipeConfig { capacity: 1 }),
+            )
+            .connect(
+                EdgeDefinition::new(endpoint("a", "out"), endpoint("a-drain", "in")),
+                Box::new(BoundedPipeConfig { capacity: 1 }),
+            );
         let factory = plugin[0].factories()[0].clone();
         let (mut specification, secrets) = crate::source_specification(&factory, &settings)?;
         specification
             .dependencies
-            .insert("consumer_progress".into(), vec![resource("consumers")]);
+            .insert("source_progress".into(), vec![resource("progress")]);
+        let durability = if indexes.is_volatile() {
+            ResourceCapabilities::VOLATILE
+        } else {
+            ResourceCapabilities::DURABLE
+        };
         for (name, role, handle) in [
             (
                 "settings",
@@ -183,16 +168,13 @@ impl Harness {
                 ),
             ),
             (
-                "consumers",
+                "progress",
                 ResourceRole::Checkpoint,
                 ResourceHandle::new(
                     ResourceRole::Checkpoint,
-                    Arc::new(ConsumerProgressSet::new(
-                        ComponentBatch::GRAPH_ID,
-                        id("items"),
-                        owners.clone(),
-                    )?),
-                ),
+                    Arc::new(QuerySourceProgressResource(owner.clone())),
+                )
+                .with_capabilities(durability),
             ),
         ] {
             builder = builder
@@ -207,10 +189,11 @@ impl Harness {
         let core = DrasiLib::builder()
             .with_query_factory(crate::query_factory())
             .with_id("mssql-coverage")
+            .with_allow_external_component_ids(true)
             .with_components(
                 builder
                     .component(
-                        drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+                        drasi_lib::computation::v1::ComponentName::try_new("items")
                             .expect("fixture component name"),
                         specification,
                         factory,
@@ -222,21 +205,20 @@ impl Harness {
             .await?;
         Ok(Self {
             core,
-            results,
-            owners,
+            result,
+            owner,
             gate,
         })
     }
     async fn start(&self) -> Result<()> {
         self.core.start().await?;
-        for name in ["a", "b"] {
-            let name = drasi_core_types::ComponentName::try_new(name)?;
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                self.core.component_by_name(&name)?.wait_started(),
-            )
-            .await??;
-        }
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            self.core
+                .component_by_name(&drasi_core_types::ComponentName::try_new("a")?)?
+                .wait_started(),
+        )
+        .await??;
         Ok(())
     }
     async fn shutdown(&self) -> Result<()> {

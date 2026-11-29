@@ -18,24 +18,29 @@
 //!   `reconnectBudgetMs` is spent, revalidating the binding, then resumes at
 //!   the read cursor. Everything before that cursor is already queued in
 //!   this worker, so nothing is lost or replayed; after a restart the source
-//!   resumes at the members' committed minimum instead. Typed permanent
-//!   failures never reconnect.
-//! - **Progress records:** a start that finds a member without a cursor
-//!   first emits a progress-only record at the group's origin and holds
-//!   every change until each member has committed a cursor, so the origin is
-//!   durable before anything is published. While the selected tables are
-//!   idle, an empty page's boundary is emitted as a progress record at most
-//!   once per `idle_progress` interval, so committed cursors follow CDC
-//!   retention instead of stranding at the last change.
+//!   resumes at the progress owner's committed cursor instead. Typed
+//!   permanent failures never reconnect.
+//! - **Progress owner:** the worker follows the owner's committed progress
+//!   through its subscription: sequences stay above the owner's, and a
+//!   failed, reset or regressed owner fails the source. A not-ready owner
+//!   (a query restarting) neither fails nor holds the source.
+//! - **Progress records:** a start whose owner has no cursor and that
+//!   resolves an origin (`startPosition: current`) first emits a
+//!   progress-only record there and holds every change until the owner has
+//!   committed a cursor, so the origin is durable before anything is
+//!   published. While the selected tables are idle, an empty page's boundary
+//!   is emitted as a progress record at most once per `idle_progress`
+//!   interval, so committed cursors follow CDC retention instead of
+//!   stranding at the last change.
 
-use crate::progress::Membership;
+use crate::progress::Owner;
 use anyhow::{Context, Result};
 use drasi_contracts::pause::{PauseGate, PauseState};
 use drasi_contracts::{
     exchange::{SourceEvent, SourceEventWrapper},
     reconnect::BackoffPolicy,
-    ChangeOperation, ChangeSet, ComponentId, ConsumerProgressView, GraphChangeCodec,
-    OutputEnvelope, PortId, StreamId,
+    ChangeOperation, ChangeSet, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
+    SourceProgressUpdates, StreamId,
 };
 use drasi_mssql_common::cdc::{
     error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
@@ -98,14 +103,15 @@ pub(crate) struct Worker {
     pub session: Option<Box<dyn CdcSession>>,
     pub poller: Poller,
     pub shared: Arc<Shared>,
-    pub progress: ConsumerProgressView,
-    pub membership: Membership,
+    /// The owner's committed progress, followed across the activation.
+    pub progress: Box<dyn SourceProgressUpdates>,
+    pub owner: Owner,
     /// The read cursor: everything at or before it is queued or emitted.
     /// `None` reads from each capture instance's retained minimum.
     pub cursor: Option<Cursor>,
     pub queue: VecDeque<Output>,
-    /// Holds polling until every member has committed a cursor (after an
-    /// origin record).
+    /// Holds polling until the owner has committed a cursor (after an origin
+    /// record).
     pub holding: bool,
     /// The last position emitted, change or progress record.
     pub emitted: Option<Cursor>,
@@ -123,7 +129,6 @@ impl Worker {
 
     /// Runs until Stop (`Ok`) or a permanent failure.
     pub async fn run(&mut self, sender: mpsc::Sender<OutputEnvelope>) -> Result<()> {
-        let mut waiting_for_members = false;
         loop {
             if self.stopping() {
                 return Ok(());
@@ -149,27 +154,19 @@ impl Worker {
                 }
                 continue;
             }
-            let observation = self.membership.observe(&self.progress.snapshot()?)?;
+            let snapshot = self.progress.snapshot()?;
+            let observation = self.owner.observe(&snapshot)?;
             self.shared
                 .sequence
                 .fetch_max(observation.sequence, Ordering::AcqRel);
             let settings = self.shared.settings()?;
-            if !observation.ready {
-                if !waiting_for_members {
-                    log::info!("SQL Server source holds polling until every consumer is ready");
-                    waiting_for_members = true;
-                }
-                self.idle(settings.poll_interval()).await;
-                continue;
-            }
-            waiting_for_members = false;
             if self.holding {
-                if observation.missing > 0 {
+                if observation.committed.is_none() {
                     self.idle(settings.poll_interval()).await;
                     continue;
                 }
                 self.holding = false;
-                log::info!("SQL Server consumers committed the origin; streaming changes");
+                log::info!("SQL Server progress owner committed the origin; streaming changes");
             }
             match self.poll(&settings).await {
                 Ok(page) => {

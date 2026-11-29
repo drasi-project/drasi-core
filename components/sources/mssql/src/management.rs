@@ -9,17 +9,17 @@
 //!   reconnect, applied after a completed pause.
 //! - **Restart (Stop):** connection, TLS, credentials, timeouts,
 //!   `serverTimeZone` and `startPosition`. The next start reconnects and
-//!   resumes at the members' committed minimum; the binding check refuses a
-//!   different database. `startPosition` only matters to a group without
-//!   committed cursors.
+//!   resumes at the progress owner's committed cursor; the binding check
+//!   refuses a different database. `startPosition` only matters to an owner
+//!   without a committed cursor.
 //! - **Unsupported:** `stream`, `database`, `tables`, `tableKeys`,
 //!   `barrierTable` — what the committed cursors and owned markers are bound
 //!   to. Remove the source with erase and add it again; a replacement would
 //!   need every downstream query rebuilt from a new snapshot, which this
 //!   source cannot coordinate, so it does not claim a Recreate plan.
 //!
-//! Consumer membership is a host dependency, not configuration: changing it
-//! is a host-level replacement of the source.
+//! The progress owner is a host dependency (`source_progress`), not
+//! configuration.
 
 use crate::config::SourceConfig;
 use anyhow::{Context, Result};

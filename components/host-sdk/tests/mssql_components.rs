@@ -144,11 +144,7 @@ fn bootstrap_provider(
         id("items"),
         source,
         scope.clone(),
-        computation::PluginSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
-            ComponentBatch::GRAPH_ID,
-            id("items"),
-            [owner.clone()],
-        )?)),
+        computation::PluginSourceBootstrapProgress::Single(owner.clone()),
     )?;
     bootstrap.create_paired_query_provider(query, json!({}), scope, owner, coordinator, None)
 }
@@ -175,8 +171,7 @@ fn source_specification(
         .remove("password")
         .unwrap_or(Value::Null);
     literal["stream"] = json!(stream("items"));
-    let mut specification =
-        factory.specification(id("00000000-0000-0000-0000-0000000001b3"), literal)?;
+    let mut specification = factory.specification(id("items"), literal)?;
     specification.configuration.insert(
         "password".into(),
         ConfigurationValue::Reference {
@@ -347,61 +342,45 @@ async fn wait_rows(result: &QueryRows, expected: Value) -> Result<()> {
 async fn exercise(dynamic: bool) -> Result<()> {
     let mut db = Database::new().await?;
     let plugins = plugins(dynamic)?;
-    let owners = ["all", "high"]
-        .into_iter()
-        .map(|q| {
-            Ok(Arc::new(QuerySourceProgress::new(
-                ComponentBatch::GRAPH_ID,
-                id(q),
-            )?))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    // The source's single progress owner is its only query.
+    let owner = Arc::new(QuerySourceProgress::new(
+        ComponentBatch::GRAPH_ID,
+        id("all"),
+    )?);
     let bootstrap_factory = &plugins[1].bootstrap_factories()[0];
-    let mut queries = Vec::new();
-    let mut results = Vec::new();
-    for (index, name) in ["all", "high"].into_iter().enumerate() {
-        let bootstrap = crate::bootstrap_provider(
-            bootstrap_factory,
-            id(name),
-            provider_config(&db.settings(), json!({"labels":["Items"]})),
-            drasi_plugin_sdk::Scope {
-                instance_id: "plugin-mssql".into(),
-                graph_id: ComponentBatch::GRAPH_ID.into(),
-                generation: 1,
-            },
-            Some(owners[index].clone()),
-        )?;
-        let mut query = indexed_query_factory()?.create_component_with_processing_owner(
-            id(name),
-            json!({
-                "query": format!(
-                    "MATCH (n:Items) {} RETURN n.id AS id,n.value AS value",
-                    if name == "high" {
-                        "WHERE n.value >= 20"
-                    } else {
-                        ""
-                    }
-                ),
-                "stream": stream(name), "outboxCapacity": 32,
-                "volatile": true, "bootstrap": true,
-            }),
-            drasi_plugin_sdk::Scope {
-                instance_id: "plugin-mssql".into(),
-                graph_id: ComponentBatch::GRAPH_ID.into(),
-                generation: 1,
-            },
-            Arc::new(InMemoryComputationProvider),
-            Some(owners[index].clone()),
-        )?;
-        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
-        results.push(result_reader(&query)?);
-        queries.push(query);
-    }
+    let bootstrap = crate::bootstrap_provider(
+        bootstrap_factory,
+        id("all"),
+        provider_config(&db.settings(), json!({"labels":["Items"]})),
+        drasi_plugin_sdk::Scope {
+            instance_id: "plugin-mssql".into(),
+            graph_id: ComponentBatch::GRAPH_ID.into(),
+            generation: 1,
+        },
+        Some(owner.clone()),
+    )?;
+    let mut query = indexed_query_factory()?.create_component_with_processing_owner(
+        id("all"),
+        json!({
+            "query": "MATCH (n:Items) RETURN n.id AS id,n.value AS value",
+            "stream": stream("all"), "outboxCapacity": 32,
+            "volatile": true, "bootstrap": true,
+        }),
+        drasi_plugin_sdk::Scope {
+            instance_id: "plugin-mssql".into(),
+            graph_id: ComponentBatch::GRAPH_ID.into(),
+            generation: 1,
+        },
+        Arc::new(InMemoryComputationProvider),
+        Some(owner.clone()),
+    )?;
+    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
+    let results = [result_reader(&query)?];
     let source_factory = plugins[0].factories()[0].clone();
     let (mut source, secrets) = source_specification(&source_factory, &db.settings())?;
     source
         .dependencies
-        .insert("consumer_progress".into(), vec![resource("consumers")]);
+        .insert("source_progress".into(), vec![resource("progress")]);
     let (sink, _sink_state) = create_sink(
         &plugins[2].factories()[0],
         id("effect"),
@@ -428,16 +407,13 @@ async fn exercise(dynamic: bool) -> Result<()> {
             ),
         ),
         (
-            "consumers",
+            "progress",
             ResourceRole::Checkpoint,
             ResourceHandle::new(
                 ResourceRole::Checkpoint,
-                Arc::new(ConsumerProgressSet::new(
-                    ComponentBatch::GRAPH_ID,
-                    id("items"),
-                    owners.clone(),
-                )?),
-            ),
+                Arc::new(QuerySourceProgressResource(owner.clone())),
+            )
+            .with_capabilities(ResourceCapabilities::VOLATILE),
         ),
     ] {
         builder = builder
@@ -451,31 +427,27 @@ async fn exercise(dynamic: bool) -> Result<()> {
     }
     builder = builder
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+            drasi_lib::computation::v1::ComponentName::try_new("items")
                 .expect("fixture component name"),
             source,
             source_factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-2")
+            drasi_lib::computation::v1::ComponentName::try_new("effect")
                 .expect("fixture component name"),
             Box::new(sink),
         )
-        .bind_stream(endpoint("items", "out"), stream("items"));
-    for query in queries {
-        let name = query.descriptor().id().to_string();
-        builder = builder
-            .transformer(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
-                    .expect("fixture component name"),
-                Box::new(query),
-            )
-            .bind_stream(endpoint(&name, "out"), stream(&name))
-            .connect(
-                EdgeDefinition::new(endpoint("items", "out"), endpoint(&name, "in")),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-            );
-    }
+        .bind_stream(endpoint("items", "out"), stream("items"))
+        .transformer(
+            drasi_lib::computation::v1::ComponentName::try_new("all")
+                .expect("fixture component name"),
+            Box::new(query),
+        )
+        .bind_stream(endpoint("all", "out"), stream("all"))
+        .connect(
+            EdgeDefinition::new(endpoint("items", "out"), endpoint("all", "in")),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        );
     builder = builder.connect(
         EdgeDefinition::new(endpoint("all", "out"), endpoint("effect", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -483,42 +455,33 @@ async fn exercise(dynamic: bool) -> Result<()> {
     let core = DrasiLib::builder()
         .with_query_factory(query_factory())
         .with_id("plugin-mssql")
+        .with_allow_external_component_ids(true)
         .with_components(builder.build()?)
         .build()
         .await?;
     let proof = async {
         core.start().await?;
-        for name in ["all","high"] {
-            let name = drasi_core_types::ComponentName::try_new(name)?;
-            tokio::time::timeout(
-                Duration::from_secs(25),
-                core.component_by_name(&name)?.wait_started(),
-            )
-            .await??;
-        }
+        tokio::time::timeout(
+            Duration::from_secs(25),
+            core.component_by_name(&drasi_core_types::ComponentName::try_new("all")?)?.wait_started(),
+        )
+        .await??;
         wait_rows(&results[0],json!([{"id":1,"value":10},{"id":2,"value":20}])).await?;
-        wait_rows(&results[1],json!([{"id":2,"value":20}])).await?;
         let schema = tokio::time::timeout(Duration::from_secs(5),core.get_source_schema_by_name(&drasi_core_types::ComponentName::try_new("items").expect("fixture component name"))).await??
             .context("Host did not retain SQL Server schema capability at factory creation")?;
         ensure!(schema.nodes.iter().any(|node| node.label == "Items" &&
             node.properties.iter().any(|property| property.name == "value")),"public inspection did not return SQL Server catalog");
         db.sql("INSERT INTO {{schema}}.Items VALUES(3,30,N'live'); UPDATE {{schema}}.Items SET value=25 WHERE id=1;")?;
         wait_rows(&results[0],json!([{"id":1,"value":25},{"id":2,"value":20},{"id":3,"value":30}])).await?;
-        wait_rows(&results[1],json!([{"id":1,"value":25},{"id":2,"value":20},{"id":3,"value":30}])).await?;
         db.sql("BEGIN TRANSACTION; UPDATE {{schema}}.Items SET value=999 WHERE id=1; ROLLBACK; UPDATE {{schema}}.Items SET id=4 WHERE id=1; DELETE FROM {{schema}}.Items WHERE id=2;")?;
         wait_rows(&results[0],json!([{"id":3,"value":30},{"id":4,"value":25}])).await?;
-        wait_rows(&results[1],json!([{"id":3,"value":30},{"id":4,"value":25}])).await?;
-        ensure!(owners.iter().all(|owner| owner.snapshot().checkpoints.contains_key(&SourceProgressKey::Source(drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b3").expect("fixture UUID")))),"actual query checkpoints missing");
+        ensure!(owner.snapshot().checkpoints.contains_key(&SourceProgressKey::Source(id("items"))),"actual query checkpoint missing");
         core.stop().await?;
         ensure!(!db.sql("SET NOCOUNT ON; SELECT COUNT(*) FROM {{schema}}.Effects WHERE operation=N'UPDATE' AND id=1 AND value=25")?.starts_with('0'),"procedure update was not executed");
         db.sql("UPDATE {{schema}}.Items SET value=45 WHERE id=4;")?;
         core.start().await?;
-        for name in ["all","high"] {
-            let name = drasi_core_types::ComponentName::try_new(name)?;
-            core.component_by_name(&name)?.wait_started().await?;
-        }
+        core.component_by_name(&drasi_core_types::ComponentName::try_new("all")?)?.wait_started().await?;
         wait_rows(&results[0],json!([{"id":3,"value":30},{"id":4,"value":45}])).await?;
-        wait_rows(&results[1],json!([{"id":3,"value":30},{"id":4,"value":45}])).await?;
         Ok::<_,anyhow::Error>(())
     }.await;
     let stopped = core.shutdown().await;
@@ -598,6 +561,137 @@ fn static_flat_configuration_with_one_secret() -> Result<()> {
 #[test]
 fn dynamic_flat_configuration_with_one_secret() -> Result<()> {
     flat_configuration(true)
+}
+/// Without a database: the source binds its single subscriber's progress as
+/// `source_progress`, paired with that subscriber's coordinated bootstrap.
+/// The graph accepts the wiring, and the source follows its owner: when the
+/// subscriber's bootstrap cannot reach the (unresolvable) server, the source
+/// fails with the owner's failure, not a topology refusal.
+async fn single_owner_graph(dynamic: bool) -> Result<()> {
+    let plugins = plugins(dynamic)?;
+    let settings = json!({
+        "host": "no-io.invalid", "database": "d", "user": "u", "password": "p",
+        "tables": ["dbo.Items"], "barrierTable": "dbo.DrasiBarrier",
+    });
+    let scope = drasi_plugin_sdk::Scope {
+        instance_id: "plugin-mssql-no-io".into(),
+        graph_id: ComponentBatch::GRAPH_ID.into(),
+        generation: 1,
+    };
+    let owner = Arc::new(QuerySourceProgress::new(
+        ComponentBatch::GRAPH_ID,
+        id("all"),
+    )?);
+    let bootstrap = bootstrap_provider(
+        &plugins[1].bootstrap_factories()[0],
+        id("all"),
+        provider_config(&settings, json!({"labels":["Items"]})),
+        scope.clone(),
+        Some(owner.clone()),
+    )?;
+    let mut query = indexed_query_factory()?.create_component_with_processing_owner(
+        id("all"),
+        json!({
+            "query": "MATCH (n:Items) RETURN n.id AS id,n.value AS value",
+            "stream": stream("all"), "outboxCapacity": 32,
+            "volatile": true, "bootstrap": true,
+        }),
+        scope,
+        Arc::new(InMemoryComputationProvider),
+        Some(owner.clone()),
+    )?;
+    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
+    let source_factory = plugins[0].factories()[0].clone();
+    let (mut source, secrets) = source_specification(&source_factory, &settings)?;
+    source
+        .dependencies
+        .insert("source_progress".into(), vec![resource("progress")]);
+    let mut builder = ComponentBatch::builder();
+    for (name, role, handle) in [
+        (
+            "settings",
+            ResourceRole::SecretStore,
+            ResourceHandle::new(
+                ResourceRole::SecretStore,
+                Arc::new(ConfigurationResolverResource(Arc::new(Settings(secrets)))),
+            ),
+        ),
+        (
+            "progress",
+            ResourceRole::Checkpoint,
+            ResourceHandle::new(
+                ResourceRole::Checkpoint,
+                Arc::new(QuerySourceProgressResource(owner)),
+            )
+            .with_capabilities(ResourceCapabilities::VOLATILE),
+        ),
+    ] {
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: resource(name),
+                role,
+                ownership: ResourceOwnership::Borrowed,
+                binding: name.into(),
+            })?
+            .provide_resource(resource(name), handle)?;
+    }
+    let builder = builder
+        .component(
+            drasi_lib::computation::v1::ComponentName::try_new("items")
+                .expect("fixture component name"),
+            source,
+            source_factory,
+        )
+        .bind_stream(endpoint("items", "out"), stream("items"))
+        .transformer(
+            drasi_lib::computation::v1::ComponentName::try_new("all")
+                .expect("fixture component name"),
+            Box::new(query),
+        )
+        .bind_stream(endpoint("all", "out"), stream("all"))
+        .connect(
+            EdgeDefinition::new(endpoint("items", "out"), endpoint("all", "in")),
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        );
+    let core = DrasiLib::builder()
+        .with_query_factory(query_factory())
+        .with_id("plugin-mssql-no-io")
+        .with_allow_external_component_ids(true)
+        .with_components(builder.build()?)
+        .build()
+        .await?;
+    let proof = async {
+        let started = tokio::time::timeout(Duration::from_secs(25), core.start()).await?;
+        ensure!(started.is_err(), "nothing starts without a database");
+        let failure = |name: &str| -> Result<String> {
+            let name = drasi_core_types::ComponentName::try_new(name)?;
+            Ok(format!(
+                "{:?}",
+                core.component_by_name(&name)?.observed()?.failure
+            ))
+        };
+        let query = failure("all")?;
+        ensure!(query.contains("connecting to SQL Server"), "{query}");
+        let source = failure("items")?;
+        ensure!(
+            source.contains("progress is fenced") && !source.contains("Topology"),
+            "the source did not follow its owner's progress: {source}"
+        );
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    let stopped = core.shutdown().await;
+    proof?;
+    stopped?;
+    Ok(())
+}
+#[tokio::test]
+async fn static_single_owner_source_follows_its_subscriber_without_a_database() -> Result<()> {
+    single_owner_graph(false).await
+}
+#[tokio::test]
+async fn dynamic_single_owner_source_follows_its_subscriber_without_a_database() -> Result<()> {
+    single_owner_graph(true).await
 }
 #[tokio::test]
 #[ignore = "requires an explicitly configured isolated SQL Server fixture"]

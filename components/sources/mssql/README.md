@@ -3,8 +3,8 @@
 `drasi-source-mssql` streams SQL Server change data capture into a
 ComputationGraph (plugin ABI 0.1). It exports one factory,
 `drasi.mssql/changes`, at implementation and configuration version `1`: one
-envelope per row change for a fixed set of consumers, each with its own
-committed cursor and replay.
+envelope per row change, replayed from the committed cursor of its single
+progress owner (`source_progress`).
 
 ```sh
 cargo build -p drasi-source-mssql --features dynamic-plugin
