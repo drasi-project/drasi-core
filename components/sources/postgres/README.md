@@ -1,15 +1,13 @@
 # PostgreSQL source
 
 `drasi-source-postgres` streams a PostgreSQL logical-replication
-publication into a ComputationGraph (plugin ABI 0.1.0). It provides four
+publication into a ComputationGraph (plugin ABI 0.1.0). It provides two
 factories, each at implementation and configuration version `1`:
 
 | Factory | Output |
 |---|---|
 | `drasi/postgres-transactions` | Whole committed transactions, for one atomic persistent query |
 | `drasi.postgres/changes` | One envelope per row change, for one query |
-| `drasi.postgres/shared-changes` | Row changes, for a fixed set of queries |
-| `drasi.postgres/shared-transactions` | Whole commits, for a fixed set of atomic persistent queries |
 
 ```sh
 cargo build -p drasi-source-postgres --features dynamic-plugin

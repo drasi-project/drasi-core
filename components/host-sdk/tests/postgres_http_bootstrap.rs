@@ -1,31 +1,22 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Run with `--ignored` after building the four matching native PG/HTTP libraries.
-//! Podman creates a fresh database; no installed/demo database or slot is used.
+//! Run with `--ignored` after building the matching PostgreSQL bootstrap
+//! library. Podman creates a fresh database; no installed/demo database or
+//! slot is used.
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use axum::{routing::get, Json, Router};
-use drasi_core::computation::InMemoryComputationProvider;
 use drasi_host_sdk::computation::{self, PluginLibrary};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     io::Write,
-    net::TcpListener as StdListener,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
+    sync::Arc,
     time::Duration,
-};
-use tokio::{
-    net::TcpListener,
-    sync::{oneshot, Notify, Semaphore},
 };
 
 const INSTANCE: &str = "postgres-http-composition";
@@ -34,9 +25,6 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Component IDs are UUIDs; each fixture name has a fixed one.
 fn id(value: &str) -> ComponentId {
     let number = match value {
-        "joined" => 1,
-        "output" => 2,
-        "price-feed" => 3,
         "stocks" => 4,
         "snapshot" => 5,
         other => panic!("missing fixture component ID for {other}"),
@@ -52,29 +40,6 @@ fn stream(value: &str) -> StreamId {
 fn endpoint(value: &str, port: &str) -> Endpoint {
     Endpoint::new(id(value), PortId::try_new(port).expect("test port"))
 }
-async fn rows(results: &Arc<dyn SnapshotProvider>) -> Result<Vec<Value>> {
-    results
-        .snapshot()
-        .await?
-        .records()
-        .values()
-        .map(|record| {
-            let row = QueryChangeCodec::decode_row(record)?;
-            Ok(QueryChangeCodec::row_values_to_json(&row.values))
-        })
-        .collect()
-}
-
-/// The statically linked continuous query plugin's indexed query factory.
-fn query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
-    PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
-        .factories()
-        .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
-        .cloned()
-        .context("indexed query factory")
-}
-
 struct Database {
     container: String,
     port: u16,
@@ -241,52 +206,6 @@ impl ConfigurationResolver for Settings {
     }
 }
 
-struct Output {
-    descriptor: ComponentDescriptor,
-}
-#[async_trait]
-impl ComputationComponent for Output {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-#[async_trait]
-impl EnvelopeSink for Output {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
-    }
-    async fn handle(&mut self, _input: InputEnvelope) -> Result<()> {
-        Ok(())
-    }
-}
-
-fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
-    if !dynamic {
-        return [
-            drasi_source_postgres::plugin()?,
-            drasi_bootstrap_postgres::plugin()?,
-            drasi_source_http::plugin()?,
-            drasi_bootstrap_http::plugin()?,
-        ]
-        .into_iter()
-        .map(PluginLibrary::from_definition)
-        .collect();
-    }
-    [
-        "source_postgres",
-        "bootstrap_postgres",
-        "source_http",
-        "bootstrap_http",
-    ]
-    .into_iter()
-    .map(load_plugin)
-    .collect()
-}
-
 fn load_plugin(name: &str) -> Result<Arc<PluginLibrary>> {
     let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
@@ -302,264 +221,6 @@ fn load_plugin(name: &str) -> Result<Arc<PluginLibrary>> {
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
     )))
-}
-
-async fn exercise(dynamic: bool) -> Result<()> {
-    let mut database = Database::new()?;
-    database.wait_ready().await?;
-    database.sql(
-        "CREATE TABLE stocks(id INTEGER PRIMARY KEY,symbol TEXT,name TEXT);
-        INSERT INTO stocks VALUES(1,'AAPL','before'); ALTER TABLE stocks REPLICA IDENTITY FULL;
-        CREATE PUBLICATION composition FOR TABLE stocks WITH (publish = 'insert, update, delete');
-        SELECT pg_create_logical_replication_slot('composition','pgoutput');",
-    )?;
-    let feedback = database.sql(
-        "SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name='composition'",
-    )?;
-    let libraries = plugins(dynamic)?;
-    let owner = Arc::new(QuerySourceProgress::new(
-        ComponentBatch::GRAPH_ID,
-        id("joined"),
-    )?);
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
-    let entered = Arc::new(Notify::new());
-    let gate = Arc::new(Semaphore::new(0));
-    let snapshots = Arc::new(AtomicUsize::new(0));
-    let (shutdown, stopped) = oneshot::channel();
-    let route = {
-        let entered = entered.clone();
-        let gate = gate.clone();
-        let snapshots = snapshots.clone();
-        get(move || {
-            let entered = entered.clone();
-            let gate = gate.clone();
-            let snapshots = snapshots.clone();
-            async move {
-                snapshots.fetch_add(1, Ordering::SeqCst);
-                entered.notify_one();
-                let _permit = gate.acquire().await.expect("test gate");
-                Json(json!({"items":[{"id":"price_AAPL","symbol":"AAPL","price":175.5}]}))
-            }
-        })
-    };
-    let http = tokio::spawn(async move {
-        axum::serve(listener, Router::new().route("/prices", route))
-            .with_graceful_shutdown(async {
-                let _ = stopped.await;
-            })
-            .await
-    });
-    let result = async {
-        let scope = drasi_plugin_sdk::Scope {
-            instance_id: INSTANCE.into(), graph_id: ComponentBatch::GRAPH_ID.into(), generation: 1,
-        };
-        let pg_factory = libraries[1].bootstrap_factories().iter()
-            .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.postgres/shared-row-bootstrap")
-            .context("configured PG bootstrap")?;
-        // The paired provider is opened by the shared source's coordinator,
-        // from the source's own configuration, as the graph pairs them.
-        let pg_source = libraries[0].factories().iter()
-            .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.postgres/shared-changes")
-            .context("configured PG source")?;
-        let coordinator = pg_source.create_source_bootstrap(
-            id("stocks"),
-            database.flat(json!({"stream":stream("stocks")})),
-            scope.clone(),
-            drasi_host_sdk::computation::PluginSourceBootstrapProgress::Shared(Arc::new(
-                ConsumerProgressSet::new(ComponentBatch::GRAPH_ID, id("stocks"), [owner.clone()])?,
-            )),
-        )?;
-        let pg = pg_factory.create_paired_query_provider(id("joined"), json!({}),
-            scope.clone(), owner.clone(), coordinator, None)?;
-        let query_scope = scope.clone();
-        let prices = libraries[3].bootstrap_factories().iter()
-            .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.network/http-bootstrap")
-            .context("HTTP bootstrap")?.create_provider(id("joined"), json!({
-                "outputCapacity":1,
-                "settings":{"endpoints":[{"url":format!("http://{address}/prices"),
-                    "response":{"itemsPath":"$.items","mappings":[{"elementType":"node","template":{
-                        "id":"{{item.id}}","labels":["stock_prices"],
-                        "properties":{"symbol":"{{item.symbol}}","price":"{{item.price}}"}}}]}}],
-                    "maxRetries":0,"timeoutSeconds":20}
-            }), Some(scope), None, drasi_plugin_sdk::BootstrapSession::new(
-                Some(drasi_plugin_sdk::ServedSource {
-                    source: id("price-feed"),
-                    stream: stream("price-feed"),
-                }),
-                None,
-            ))?;
-        let composite = Arc::new(CompositeBootstrapProvider::new(INSTANCE, ComponentBatch::GRAPH_ID, id("joined"),
-            vec![(resource("pg"),pg.clone()),(resource("http"),prices.clone())])?);
-        let mut query = query_factory()?.create_component_with_processing_owner(
-            id("joined"),
-            json!({
-                "query":"MATCH (s:stocks)-[:HAS_PRICE]->(p:stock_prices) RETURN s.name AS name,p.price AS price",
-                "stream":stream("joined"), "outboxCapacity":32, "volatile":true, "bootstrap":true,
-                "joins":[{"id":"HAS_PRICE","keys":[
-                    {"label":"stocks","property":"symbol"},{"label":"stock_prices","property":"symbol"}]}],
-            }),
-            query_scope, Arc::new(InMemoryComputationProvider), Some(owner.clone()),
-        )?;
-        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(composite.clone())))?;
-        let results = query
-            .output_readers()
-            .ports()
-            .get(&PortId::try_new("out")?)
-            .and_then(|readers| readers.snapshot())
-            .cloned()
-            .context("query result snapshot reader")?;
-        let pg_source = libraries[0].factories().iter()
-            .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.postgres/shared-changes")
-            .context("shared PG source")?.clone();
-        let mut literal = database.flat(json!({"stream":stream("stocks"),"persistent":false}));
-        literal.as_object_mut().expect("settings object").remove("password");
-        let mut specification = pg_source.specification(id("stocks"), literal)?;
-        specification.configuration.insert("password".into(), ConfigurationValue::Reference {
-            resource:resource("settings"), key:"postgres".into(), secret:true,
-        });
-        specification.dependencies.insert("consumer_progress".into(), vec![resource("consumers")]);
-        let price_port = StdListener::bind("127.0.0.1:0")?.local_addr()?.port();
-        let price_factory = libraries[2].factories().iter()
-            .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.network/http-source")
-            .context("price source")?.clone();
-        let mut builder = ComponentBatch::builder();
-        for (name, role, handle) in [
-            ("settings",ResourceRole::SecretStore,ResourceHandle::new(ResourceRole::SecretStore,
-                Arc::new(ConfigurationResolverResource(Arc::new(Settings(
-                    database.settings()["password"].clone())))))),
-            ("consumers",ResourceRole::Checkpoint,ResourceHandle::new(ResourceRole::Checkpoint,
-                Arc::new(ConsumerProgressSet::new(ComponentBatch::GRAPH_ID,id("stocks"),vec![owner.clone()])?))),
-        ] {
-            builder = builder.declare_resource(ResourceSpecification {
-                id:resource(name),role,ownership:ResourceOwnership::Borrowed,binding:name.into(),
-            })?.provide_resource(resource(name),handle)?;
-        }
-        let core = DrasiLib::builder().with_id(INSTANCE).with_allow_external_component_ids(true).with_components(builder
-            .component(drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1").expect("fixture component name"), specification,pg_source)
-            .component(drasi_lib::computation::v1::ComponentName::try_new("fixture-component-2").expect("fixture component name"), price_factory.specification(id("price-feed"),json!({
-                "stream":stream("price-feed"),"host":"127.0.0.1","port":price_port,
-            }))?,price_factory)
-            .transformer(drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1").expect("fixture component name"), Box::new(query))
-            .sink(drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1").expect("fixture component name"), Box::new(Output { descriptor: ComponentDescriptor::try_new(id("output"), vec![
-                PortDescriptor::new(PortId::try_new("in")?, PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(), PipeRequirements::default()),
-            ])? }))
-            .bind_stream(endpoint("stocks","out"),stream("stocks"))
-            .bind_stream(endpoint("price-feed","out"),stream("price-feed"))
-            .bind_stream(endpoint("joined","out"),stream("joined"))
-            .connect(EdgeDefinition::new(endpoint("stocks","out"),endpoint("joined","in")),Box::new(BoundedPipeConfig{capacity:8}))
-            .connect(EdgeDefinition::new(endpoint("price-feed","out"),endpoint("joined","in")),Box::new(BoundedPipeConfig{capacity:8}))
-            .connect(EdgeDefinition::new(endpoint("joined","out"),endpoint("output","in")),Box::new(BoundedPipeConfig{capacity:8}))
-            .build()?).build().await?;
-        let proof = async {
-            let initialize = async {
-                core.start().await?;
-                core.component_by_name(&drasi_core_types::ComponentName::try_new("fixture-transformer-1").expect("fixture component name"))?.wait_started().await?;
-                Result::<()>::Ok(())
-            };
-            let concurrent_write = async {
-                entered.notified().await;
-                database.sql("UPDATE stocks SET name='during-snapshot' WHERE id=1")?;
-                anyhow::ensure!(!owner.snapshot().bootstrap_complete, "partial composition completed early");
-                anyhow::ensure!(database.sql("SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name='composition'")? == feedback,
-                    "incomplete HTTP initialization advanced PG feedback");
-                gate.add_permits(1);
-                Result::<()>::Ok(())
-            };
-            tokio::time::timeout(TIMEOUT, async {tokio::try_join!(initialize,concurrent_write)})
-                .await.with_context(|| {
-                    let snapshot = core.inspect_computation_graph().expect("inspection").snapshot();
-                    let states: Vec<_> = snapshot.observed.components.iter().map(|(id, state)|
-                        format!("{id}: {:?}/{:?} {:?}", state.realization, state.lifecycle, state.waiting_reason())
-                    ).collect();
-                    format!("mixed snapshot startup deadline: HTTP requests={}, {states:?}", snapshots.load(Ordering::SeqCst))
-                })??;
-            let wait = |name:&'static str, price:f64| {
-                let results = results.clone();
-                async move {
-                    let mut actual = None;
-                    tokio::time::timeout(TIMEOUT,async {
-                        loop {
-                            let current = rows(&results).await;
-                            if let Ok(rows) = &current {
-                                if rows.len() == 1 && rows[0]["name"] == name && rows[0]["price"] == price {
-                                    return Result::<()>::Ok(());
-                                }
-                            }
-                            actual = Some(current);
-                            tokio::time::sleep(Duration::from_millis(10)).await;
-                        }
-                    }).await.with_context(|| format!("mixed query row deadline: expected {name}/{price}, actual {actual:?}"))?
-                }
-            };
-            wait("during-snapshot",175.5).await?;
-            anyhow::ensure!(owner.snapshot().bootstrap_complete && !owner.snapshot().persistent, "wrong query completion/durability");
-            reqwest::Client::new().post(format!("http://127.0.0.1:{price_port}/sources/{}/events", id("price-feed")))
-                .json(&json!({"operation":"update","element":{"type":"node","id":"price_AAPL",
-                    "labels":["stock_prices"],"properties":{"symbol":"AAPL","price":200.0}}}))
-                .send().await?.error_for_status()?;
-            wait("during-snapshot",200.0).await?;
-            database.sql("BEGIN; UPDATE stocks SET name='rolled-back' WHERE id=1; ROLLBACK;
-                UPDATE stocks SET name='live' WHERE id=1;")?;
-            wait("live",200.0).await?;
-            core.stop().await?;
-            let lease = composite.freeze_for_retirement()?;
-            anyhow::ensure!(pg.freeze_for_retirement().is_err() && prices.freeze_for_retirement().is_err(),
-                "composition did not hold its actual child lifecycles");
-            lease.resume();
-            database.sql("UPDATE stocks SET name='offline' WHERE id=1")?;
-            core.start().await?;
-            core.component_by_name(&drasi_core_types::ComponentName::try_new("fixture-transformer-1").expect("fixture component name"))?.wait_started().await?;
-            wait("offline",175.5).await?;
-            anyhow::ensure!(snapshots.load(Ordering::SeqCst) == 2, "price initialization was skipped or duplicated");
-            Result::<()>::Ok(())
-        }.await;
-        let cleanup = core.shutdown().await.map_err(anyhow::Error::from);
-        match (proof,cleanup) {
-            (Err(primary),Err(cleanup)) => Err(drasi_lib::error::OperationFailures::new(
-                "mixed bootstrap proof and cleanup failed",vec![primary,cleanup]).into()),
-            (Err(error),_) | (_,Err(error)) => Err(error),
-            _ => Ok(()),
-        }
-    }.await;
-    gate.close();
-    let _ = shutdown.send(());
-    let http_cleanup = tokio::time::timeout(TIMEOUT, http)
-        .await
-        .context("HTTP fixture cleanup")??;
-    let database_cleanup = database.remove();
-    let failures: Vec<_> = [result, http_cleanup.map_err(Into::into), database_cleanup]
-        .into_iter()
-        .filter_map(Result::err)
-        .collect();
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(drasi_lib::error::OperationFailures::new(
-            "mixed bootstrap qualification failed",
-            failures,
-        )
-        .into())
-    }
-}
-
-#[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt PostgreSQL/HTTP libraries"]
-async fn postgres_http_composition_current_thread_static_and_dynamic() -> Result<()> {
-    for dynamic in [false, true] {
-        exercise(dynamic).await?;
-    }
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt PostgreSQL/HTTP libraries"]
-async fn postgres_http_composition_multi_thread_static_and_dynamic() -> Result<()> {
-    for dynamic in [false, true] {
-        exercise(dynamic).await?;
-    }
-    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

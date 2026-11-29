@@ -7,8 +7,7 @@
 use crate::config::{Mode, SourceConfig};
 use crate::management;
 use crate::rows::RowEmission;
-use crate::shared::{self, SharedBinding, SharedMode, SharedUpdates, TransactionEmission};
-use crate::whole::{Cursors, WholeEmission};
+use crate::whole::WholeEmission;
 use crate::worker::{decoder_resume, Emission, Worker, WorkerProgress};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -18,10 +17,9 @@ use drasi_contracts::{
         cancel_owned_worker, join_owned_worker, spawn_owned_component_worker, WorkerCleanupError,
         WorkerCompletion,
     },
-    ComponentDescriptor, ComponentId, ConsumerProgressSnapshot, ConsumerProgressView,
-    GraphChangeCodec, InputPositionPolicy, OutputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, SourceProgressSnapshot, SourceProgressView, SourceSchemaReader,
-    SourceTransactionCodec, StreamId,
+    ComponentDescriptor, ComponentId, GraphChangeCodec, OutputEnvelope, PipeRequirements,
+    PortDescriptor, PortDirection, PortId, SourceProgressSnapshot, SourceProgressView,
+    SourceSchemaReader, SourceTransactionCodec, StreamId,
 };
 use drasi_core_types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_plugin_sdk::lifecycle::{
@@ -30,8 +28,8 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, HostConsumerProgress, PluginComponent,
-    PluginManagement, PluginSource, UpdateRequest,
+    ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource,
+    UpdateRequest,
 };
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_live_config, row_position};
 use drasi_postgres_common::{
@@ -64,8 +62,8 @@ enum Shutdown {
     Abort,
 }
 
-/// Owns replication for one of the four modes. Upstream feedback follows the
-/// host-bound consumers' actual handled progress.
+/// Owns replication for one of the two modes. Upstream feedback follows the
+/// bound progress owner's actual handled progress.
 pub struct PostgresTransactionSource {
     descriptor: ComponentDescriptor,
     mode: Mode,
@@ -78,7 +76,6 @@ pub struct PostgresTransactionSource {
     /// reader. Credentials never outlive the activation.
     activation: Arc<std::sync::RwLock<PostgresTransactionConfig>>,
     progress: Option<SourceProgressView>,
-    shared: Option<SharedBinding>,
     coordinated_snapshot: bool,
     persistent: bool,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
@@ -119,8 +116,8 @@ impl PostgresTransactionSource {
             config.validate()?;
         }
         let descriptor = match mode {
-            Mode::Transactions | Mode::SharedTransactions => Self::describe(id)?,
-            Mode::Rows | Mode::SharedRows => Self::describe_rows(id)?,
+            Mode::Transactions => Self::describe(id)?,
+            Mode::Rows => Self::describe_rows(id)?,
         };
         Ok(Self {
             descriptor,
@@ -128,7 +125,6 @@ impl PostgresTransactionSource {
             stream,
             activation: Arc::new(std::sync::RwLock::new(config.clone())),
             progress: None,
-            shared: None,
             coordinated_snapshot,
             persistent,
             receiver: None,
@@ -187,75 +183,6 @@ impl PostgresTransactionSource {
         Ok(source)
     }
 
-    /// Rows with a fixed consumer set (`drasi.postgres/shared-changes`).
-    pub fn shared_rows(
-        id: ComponentId,
-        stream: StreamId,
-        config: PostgresTransactionConfig,
-        progress: ConsumerProgressView,
-        consumers: &[ComponentId],
-        persistent: bool,
-    ) -> Result<Self> {
-        let graph = progress.graph_id().to_owned();
-        let mut source = Self::build(
-            id.clone(),
-            Mode::SharedRows,
-            stream,
-            config,
-            &graph,
-            false,
-            persistent,
-        )?;
-        source.shared = Some(SharedBinding::new(&id, progress, consumers)?);
-        Ok(source)
-    }
-
-    /// Whole commits with a fixed consumer set
-    /// (`drasi.postgres/shared-transactions`).
-    pub fn shared_transactions(
-        id: ComponentId,
-        stream: StreamId,
-        config: PostgresTransactionConfig,
-        progress: HostConsumerProgress,
-    ) -> Result<Self> {
-        let graph = progress.reader().graph_id().to_owned();
-        let mut source = Self::build(
-            id.clone(),
-            Mode::SharedTransactions,
-            stream,
-            config,
-            &graph,
-            false,
-            true,
-        )?;
-        source.shared = Some(SharedBinding::transactions(&id, progress)?);
-        Ok(source)
-    }
-
-    /// Whole commits with a fixed consumer set whose progress the bootstrap
-    /// coordinator retains (`drasi.postgres/shared-transactions` paired with
-    /// its shared provider).
-    pub(crate) fn shared_transactions_coordinated(
-        id: ComponentId,
-        stream: StreamId,
-        config: PostgresTransactionConfig,
-        progress: ConsumerProgressView,
-        consumers: &[ComponentId],
-    ) -> Result<Self> {
-        let graph = progress.graph_id().to_owned();
-        let mut source = Self::build(
-            id.clone(),
-            Mode::SharedTransactions,
-            stream,
-            config,
-            &graph,
-            false,
-            true,
-        )?;
-        source.shared = Some(SharedBinding::transactions_view(&id, progress, consumers)?);
-        Ok(source)
-    }
-
     /// The source's activation settings, shared with its paired bootstrap
     /// providers so they connect with the same activation credentials.
     pub(crate) fn activation_handle(&self) -> Arc<std::sync::RwLock<PostgresTransactionConfig>> {
@@ -292,7 +219,7 @@ impl PostgresTransactionSource {
     }
 
     fn is_rows(&self) -> bool {
-        matches!(self.mode, Mode::Rows | Mode::SharedRows)
+        self.mode == Mode::Rows
     }
 
     /// The configuration this activation connects with.
@@ -377,8 +304,6 @@ impl PostgresTransactionSource {
             next_feedback: Instant::now(),
             emission,
             queue: VecDeque::new(),
-            holding: false,
-            origin: None,
             last_emission: Instant::now(),
             idle_progress: self.idle_progress,
             pause: self.pause_gate(),
@@ -473,10 +398,9 @@ impl PostgresTransactionSource {
                 self.stream.clone(),
                 config.transactions(),
                 self.transport_sequence.clone(),
-                Cursors::Single,
             ))
         };
-        let progress = WorkerProgress::Single {
+        let progress = WorkerProgress {
             updates: progress,
             generation: snapshot.reset_generation,
         };
@@ -490,204 +414,18 @@ impl PostgresTransactionSource {
         ))
     }
 
-    async fn prepare_shared(&self, snapshot: ConsumerProgressSnapshot) -> Result<Worker> {
-        let shared = self
-            .shared
-            .as_ref()
-            .context("PostgreSQL consumer binding is missing")?;
-        let config = self.activation_config();
-        let start = shared::initialization(
-            &snapshot,
-            &shared.expected,
-            self.descriptor.id(),
-            &self.stream,
-            SharedMode::Rows,
-        )?;
-        let mut connection = connect(&config).await?;
-        ensure_slot(&mut connection, &config, start.fresh).await?;
-        validate_retention(&mut connection, &config).await?;
-        let (keys, binding) =
-            source_binding(&mut connection, &config, self.descriptor.id(), &self.stream).await?;
-        let observed = shared::observe(
-            &snapshot,
-            &shared.expected,
-            self.descriptor.id(),
-            &self.stream,
-            binding,
-        )?;
-        anyhow::ensure!(observed.ready, "PostgreSQL shared consumers are not ready");
-        let (retained, slot_confirmed) = slot_positions(&mut connection, &config).await?;
-        let (position, resume, confirmed, previous) = match observed.minimum {
-            None => {
-                anyhow::ensure!(start.fresh, "PostgreSQL fresh consumer state changed");
-                let initial = config.start_lsn()?.unwrap_or(slot_confirmed);
-                (None, initial, initial, initial)
-            }
-            Some(minimum) => {
-                anyhow::ensure!(!start.fresh, "PostgreSQL fresh consumer state changed");
-                let resume = minimum.position.commit_lsn;
-                let previous = minimum.position.feedback_lsn();
-                (
-                    Some(minimum.position),
-                    resume,
-                    minimum.feedback_lsn,
-                    previous,
-                )
-            }
-        };
-        ensure_retained(retained, slot_confirmed, resume, confirmed)?;
-        let progress = SharedUpdates::new(shared, &snapshot, self.descriptor.id(), binding)?;
-        start_streaming(&mut connection, &config, resume).await?;
-        let partial = position
-            .as_ref()
-            .is_some_and(|position| !position.complete());
-        let transactions = self.transactions(
-            &config,
-            keys,
-            binding,
-            None,
-            decoder_resume(resume, partial)?,
-        );
-        let mut rows = RowEmission::shared(
-            self.stream.clone(),
-            position.clone(),
-            previous,
-            self.transport_sequence.clone(),
-            config.transactions(),
-            shared.counters.clone(),
-            observed.max_counter,
-            observed.max_lsn.max(resume),
-            observed.boundaries,
-        );
-        let join = start
-            .missing
-            .then(|| rows.join(position.as_ref(), resume, &transactions))
-            .transpose()?;
-        let mut worker = self.worker(
-            connection,
-            config,
-            transactions,
-            WorkerProgress::Shared(progress),
-            confirmed,
-            Emission::Rows(rows),
-        );
-        worker.origin = start.fresh.then_some(resume);
-        worker.holding = join.is_some();
-        worker.queue.extend(join);
-        Ok(worker)
-    }
-
-    async fn prepare_shared_transactions(
-        &self,
-        snapshot: ConsumerProgressSnapshot,
-    ) -> Result<Worker> {
-        use drasi_postgres_common::replication::shared_transactions::transaction_binding;
-        let shared = self
-            .shared
-            .as_ref()
-            .context("PostgreSQL consumer binding is missing")?;
-        anyhow::ensure!(
-            shared.mode == SharedMode::Transactions && !self.is_rows(),
-            "shared PostgreSQL transaction output mode changed"
-        );
-        let config = self.activation_config();
-        let start = shared::initialization(
-            &snapshot,
-            &shared.expected,
-            self.descriptor.id(),
-            &self.stream,
-            SharedMode::Transactions,
-        )?;
-        let mut connection = connect(&config).await?;
-        ensure_slot(&mut connection, &config, start.fresh).await?;
-        validate_retention(&mut connection, &config).await?;
-        let (keys, base) =
-            source_binding(&mut connection, &config, self.descriptor.id(), &self.stream).await?;
-        let binding = transaction_binding(base);
-        let observed = shared::observe_transactions(
-            &snapshot,
-            &shared.expected,
-            self.descriptor.id(),
-            &self.stream,
-            binding,
-        )?;
-        anyhow::ensure!(
-            observed.ready,
-            "PostgreSQL transaction consumers are not ready"
-        );
-        let (retained, slot_confirmed) = slot_positions(&mut connection, &config).await?;
-        let resume = match observed.minimum {
-            None => {
-                anyhow::ensure!(
-                    start.fresh,
-                    "PostgreSQL fresh transaction consumers changed"
-                );
-                config.start_lsn()?.unwrap_or(slot_confirmed)
-            }
-            Some(minimum) => {
-                anyhow::ensure!(
-                    !start.fresh,
-                    "PostgreSQL fresh transaction consumers changed"
-                );
-                minimum.position.commit_lsn
-            }
-        };
-        ensure_retained(retained, slot_confirmed, resume, resume)?;
-        let progress = SharedUpdates::new(shared, &snapshot, self.descriptor.id(), binding)?;
-        let cursors = TransactionEmission::new(
-            shared.counters.clone(),
-            self.transport_sequence.clone(),
-            observed.max_counter,
-            observed.max_lsn.max(resume),
-        );
-        start_streaming(&mut connection, &config, resume).await?;
-        let transactions = self.transactions(&config, keys, binding, None, resume);
-        let mut whole = WholeEmission::new(
-            self.descriptor.id().clone(),
-            self.stream.clone(),
-            config.transactions(),
-            self.transport_sequence.clone(),
-            Cursors::Shared(cursors),
-        );
-        let join = start
-            .missing
-            .then(|| whole.progress(resume, chrono::Utc::now(), binding, None))
-            .transpose()?;
-        let mut worker = self.worker(
-            connection,
-            config,
-            transactions,
-            WorkerProgress::SharedTransactions(progress),
-            resume,
-            Emission::Whole(whole),
-        );
-        worker.origin = start.fresh.then_some(resume);
-        worker.holding = join.is_some();
-        worker.queue.extend(join);
-        Ok(worker)
-    }
-
     /// Waits for the progress owner, then opens replication. Only the
     /// connection phase is bounded by `ioTimeoutMs`: readiness can include a
     /// long coordinated snapshot, bounded only by the host's deadline.
     async fn open(&self) -> Result<Worker> {
         let io = self.config.timeout();
-        match (&self.progress, &self.shared) {
-            (Some(progress), None) => {
-                let snapshot = progress.wait_ready().await?;
-                within(io, self.prepare(snapshot)).await
-            }
-            (None, Some(shared)) => {
-                let progress = shared.reader.wait_ready().await?;
-                match shared.mode {
-                    SharedMode::Rows => within(io, self.prepare_shared(progress)).await,
-                    SharedMode::Transactions => {
-                        within(io, self.prepare_shared_transactions(progress)).await
-                    }
-                }
-            }
-            _ => anyhow::bail!("PostgreSQL source progress binding is invalid"),
-        }
+        let snapshot = self
+            .progress
+            .as_ref()
+            .context("PostgreSQL source progress binding is invalid")?
+            .wait_ready()
+            .await?;
+        within(io, self.prepare(snapshot)).await
     }
 
     async fn start_activation(&mut self, ctx: &mut StartContext) -> Result<()> {
@@ -719,7 +457,6 @@ impl PostgresTransactionSource {
         self.shutdown.send_replace(Shutdown::Running);
         self.pause.resume();
         let mut shutdown = self.shutdown.subscribe();
-        let shared = self.shared.is_some();
         spawn_owned_component_worker(&self.worker, async move {
             let stopped = tokio::select! {
                 biased;
@@ -741,13 +478,7 @@ impl PostgresTransactionSource {
             // settles: nothing is read or emitted after exit.
             drop(worker);
             if let Err(error) = &result {
-                if shared && consumer_progress_closed(error) {
-                    log::debug!(
-                        "PostgreSQL consumer progress fenced; reader requires cleanup: {error:#}"
-                    );
-                } else {
-                    log::error!("PostgreSQL replication stopped: {error:#}");
-                }
+                log::error!("PostgreSQL replication stopped: {error:#}");
             }
             result
         })
@@ -815,16 +546,15 @@ impl PostgresTransactionSource {
 
     /// Whether the host's progress shows no committed cursor for this source.
     fn uncommitted(&self) -> bool {
-        match (&self.progress, &self.shared) {
-            (Some(progress), None) => progress.snapshot().is_ok_and(|snapshot| {
+        self.progress.as_ref().is_some_and(|progress| {
+            progress.snapshot().is_ok_and(|snapshot| {
                 if self.is_rows() {
                     row_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
                 } else {
                     read_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
                 }
-            }),
-            _ => false,
-        }
+            })
+        })
     }
 
     fn live_assessment(&self, request: &UpdateRequest) -> Result<Assessment> {
@@ -857,20 +587,6 @@ impl PluginComponent for PostgresTransactionSource {
     }
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
-    }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        self.shared.as_ref().map(|binding| binding.reader.clone())
-    }
-    fn consumer_replay_retention(&self) -> Option<StorageDurability> {
-        (self
-            .shared
-            .as_ref()
-            .is_some_and(|shared| shared.mode == SharedMode::Transactions)
-            || (self.shared.is_some() && self.persistent))
-            .then_some(StorageDurability::LOCAL_PROCESS_RESTART)
-    }
-    fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
-        self.shared.as_ref().map(|binding| binding.policy.clone())
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         self.source_config().to_value()
@@ -968,13 +684,7 @@ impl PluginManagement for PostgresTransactionSource {
             .resolve(
                 self.progress
                     .as_ref()
-                    .map(|progress| progress.graph_id().to_owned())
-                    .or_else(|| {
-                        self.shared
-                            .as_ref()
-                            .map(|shared| shared.reader.graph_id().to_owned())
-                    })
-                    .as_deref()
+                    .map(SourceProgressView::graph_id)
                     .unwrap_or_default(),
                 self.descriptor.id(),
             )
@@ -1078,14 +788,6 @@ impl Drop for PostgresTransactionSource {
             log::warn!("PostgreSQL source dropped without awaited worker cleanup");
         }
     }
-}
-
-// The host revokes this capability before invoking native stop. Other failures
-// propagate, and CLOSED is only accepted by stop after the worker joins.
-fn consumer_progress_closed(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<drasi_plugin_sdk::transport::Failure>()
-        .is_some_and(|failure| failure.code == drasi_plugin_sdk::abi::status::CLOSED)
 }
 
 #[cfg(test)]

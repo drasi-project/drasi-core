@@ -107,13 +107,12 @@ fn limits(changes: usize) -> SourceTransactionLimits {
     }
 }
 
-fn whole(limits: SourceTransactionLimits, cursors: Cursors) -> WholeEmission {
+fn whole(limits: SourceTransactionLimits) -> WholeEmission {
     WholeEmission::new(
         ComponentId::try_new(SOURCE_ID).unwrap(),
         stream(),
         limits,
         Arc::new(AtomicU64::new(0)),
-        cursors,
     )
 }
 
@@ -259,7 +258,7 @@ async fn whole_transaction_mapping_is_stable_and_never_publishes_a_prefix() -> R
     let mut payloads = Vec::new();
     for _ in 0..2 {
         let mut transactions = transactions();
-        let mut emission = whole(limits, Cursors::Single);
+        let mut emission = whole(limits);
         let output = feed_whole(
             &mut transactions,
             &mut emission,
@@ -275,7 +274,7 @@ async fn whole_transaction_mapping_is_stable_and_never_publishes_a_prefix() -> R
     }
     assert_eq!(payloads[0], payloads[1]);
     let mut transactions = transactions();
-    let mut emission = whole(limits, Cursors::Single);
+    let mut emission = whole(limits);
     feed_whole(
         &mut transactions,
         &mut emission,
@@ -302,7 +301,7 @@ async fn empty_commits_are_progress_records_only_when_idle() -> Result<()> {
     let limits = limits(16);
     let empty = [begin(), relation(), commit()];
     let mut transactions = transactions();
-    let mut emission = whole(limits, Cursors::Single);
+    let mut emission = whole(limits);
     assert!(feed_whole(&mut transactions, &mut emission, &empty, false)?.is_none());
     assert_eq!(
         transactions.resume, 100,
@@ -421,7 +420,7 @@ async fn runtime_truncate_of_a_selected_table_is_a_typed_unsupported_failure() -
         bytes
     };
     let mut transactions = transactions();
-    let mut emission = whole(limits(16), Cursors::Single);
+    let mut emission = whole(limits(16));
     let error = feed_whole(
         &mut transactions,
         &mut emission,
@@ -443,7 +442,7 @@ async fn runtime_truncate_of_a_selected_table_is_a_typed_unsupported_failure() -
     other.splice(name..name + 6, *b"others");
     let mut transactions = self::transactions();
     transactions.filtered = true;
-    let mut emission = whole(limits(16), Cursors::Single);
+    let mut emission = whole(limits(16));
     let output = feed_whole(
         &mut transactions,
         &mut emission,
@@ -464,44 +463,6 @@ async fn runtime_truncate_of_a_selected_table_is_a_typed_unsupported_failure() -
             .len(),
         1
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn shared_transaction_positions_are_allocated_only_for_complete_commits() -> Result<()> {
-    let limits = limits(2);
-    let mut decoder = transactions();
-    let transport = Arc::new(AtomicU64::new(0));
-    let cursors = TransactionEmission::new(Arc::default(), transport.clone(), 20_000, 0);
-    let mut emission = WholeEmission::new(
-        ComponentId::try_new(SOURCE_ID)?,
-        stream(),
-        limits,
-        transport,
-        Cursors::Shared(cursors),
-    );
-    assert!(feed_whole(
-        &mut decoder,
-        &mut emission,
-        &[
-            begin(),
-            relation(),
-            insert(b"1", b"first"),
-            insert(b"2", b"second"),
-        ],
-        false,
-    )?
-    .is_none());
-    let output = feed_whole(&mut decoder, &mut emission, &[commit()], false)?
-        .context("complete transaction")?;
-    let transaction = SourceTransactionCodec::decode(&output.envelope, limits)?;
-    let position: drasi_postgres_common::replication::shared_transactions::SharedTransactionPosition =
-        serde_json::from_slice(transaction.position())?;
-    assert_eq!(position.sequence, 20_001);
-    assert_eq!(output.envelope.system().sequence(), 20_001);
-    assert_eq!(position.commit_lsn, 100);
-    assert_eq!(transaction.transaction_id(), 100u64.to_be_bytes());
-    assert_eq!(transaction.into_changes().len(), 2);
     Ok(())
 }
 
@@ -765,156 +726,6 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
     Ok(())
 }
 
-#[tokio::test]
-async fn shared_rows_keep_all_counter_floors_across_rewind_and_worker_replacement() -> Result<()> {
-    use crate::shared::SharedCounters;
-    use drasi_postgres_common::replication::rows::RowPosition;
-    let limits = limits(16);
-    let partial = RowPosition {
-        version: 1,
-        binding: [1; 32],
-        commit_lsn: 100,
-        previous_lsn: 0,
-        offset: Some(0),
-        count: 2,
-        sequence: 2,
-        managed_slot: None,
-    };
-    let emit = |rows: &mut RowEmission| -> Result<_> {
-        let mut transaction = transactions();
-        transaction.resume = 99;
-        feed_rows(&mut transaction, rows, &self::transaction(), false)
-    };
-    let counters = Arc::new(SharedCounters::default());
-    let transport = Arc::new(AtomicU64::new(10_000));
-    let mut rows = RowEmission::shared(
-        stream(),
-        Some(partial.clone()),
-        0,
-        transport.clone(),
-        limits,
-        counters.clone(),
-        8_000,
-        200,
-        Default::default(),
-    );
-    for expected in [10_001, 10_002] {
-        let output = emit(&mut rows)?;
-        assert_eq!(output.len(), 1);
-        assert_eq!(output[0].envelope.system().sequence(), expected);
-        let metadata =
-            GraphChangeCodec::source_metadata(&output[0].envelope)?.context("metadata")?;
-        assert_eq!(metadata.sequence, Some(expected));
-        let position: RowPosition =
-            serde_json::from_slice(&metadata.source_position.context("position")?)?;
-        assert_eq!(position.offset, Some(1));
-        assert_eq!(position.count, 2);
-        assert_eq!(
-            rows.admitted_lsn(),
-            200,
-            "rewind must retain ahead-member/queued admission bounds"
-        );
-        rows.validate_shared_observation(expected, 200)?;
-        assert!(rows.validate_shared_observation(expected + 1, 200).is_err());
-        assert!(rows.validate_shared_observation(expected, 201).is_err());
-        rows.rewind_shared(Some(partial.clone()), 0, 2, 100, Default::default())?;
-    }
-    let mut replacement = RowEmission::shared(
-        stream(),
-        Some(partial.clone()),
-        0,
-        transport.clone(),
-        limits,
-        counters,
-        2,
-        100,
-        Default::default(),
-    );
-    assert_eq!(
-        emit(&mut replacement)?[0].envelope.system().sequence(),
-        10_003
-    );
-    replacement.rewind_shared(Some(partial), 0, u64::MAX, 200, Default::default())?;
-    assert!(emit(&mut replacement)
-        .unwrap_err()
-        .to_string()
-        .contains("sequence exhausted"));
-    Ok(())
-}
-
-#[tokio::test]
-async fn partial_rows_preserve_a_later_subscribers_real_snapshot_boundary() -> Result<()> {
-    use crate::shared::SharedCounters;
-    let mut transaction = transactions();
-    let mut rows = RowEmission::shared(
-        stream(),
-        None,
-        50,
-        Arc::new(AtomicU64::new(0)),
-        limits(16),
-        Arc::new(SharedCounters::default()),
-        0,
-        110,
-        [95, 100, 110].into_iter().collect(),
-    );
-    let output = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
-    let partial = row_cursor(&output[0])?;
-    assert!(!partial.complete());
-    assert_eq!(
-        partial.feedback_lsn(),
-        95,
-        "moving beyond a snapshot must not regress its complete-coverage floor"
-    );
-    assert_eq!(partial.commit_lsn, 100);
-    assert!(
-        partial.feedback_lsn() < partial.commit_lsn,
-        "an equal/future snapshot cannot acknowledge an unhandled suffix"
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_group_join_record_commits_the_slowest_cursor_with_a_fresh_sequence() -> Result<()> {
-    use crate::shared::SharedCounters;
-    use drasi_postgres_common::replication::rows::RowPosition;
-    let partial = RowPosition {
-        version: 1,
-        binding: [1; 32],
-        commit_lsn: 100,
-        previous_lsn: 0,
-        offset: Some(0),
-        count: 2,
-        sequence: 7,
-        managed_slot: None,
-    };
-    let transaction = transactions();
-    let mut rows = RowEmission::shared(
-        stream(),
-        Some(partial.clone()),
-        0,
-        Arc::new(AtomicU64::new(0)),
-        limits(16),
-        Arc::new(SharedCounters::default()),
-        7,
-        100,
-        Default::default(),
-    );
-    // A fresh member joins at the slowest member's partial cursor: the rest
-    // of that transaction follows for both.
-    let join = row_cursor(&rows.join(Some(&partial), 100, &transaction)?)?;
-    assert_eq!(
-        (join.commit_lsn, join.offset, join.count),
-        (100, Some(0), 2)
-    );
-    assert!(join.sequence > partial.sequence);
-    // A complete minimum, or a fresh origin, is joined by a progress record.
-    let origin = row_cursor(&rows.join(None, 80, &transaction)?)?;
-    assert!(origin.complete() && origin.offset.is_none());
-    assert_eq!(origin.commit_lsn, 80);
-    assert!(origin.sequence > join.sequence);
-    Ok(())
-}
-
 /// A worker connected to a scripted replication server.
 async fn scripted_worker(
     limits: SourceTransactionLimits,
@@ -966,7 +777,7 @@ async fn scripted_worker(
         connection: Some(connection?),
         stream: stream(),
         transactions: transactions(),
-        progress: WorkerProgress::Single {
+        progress: WorkerProgress {
             updates: Box::new(progress),
             generation: 0,
         },
@@ -975,8 +786,6 @@ async fn scripted_worker(
         config,
         emission,
         queue: VecDeque::new(),
-        holding: false,
-        origin: None,
         last_emission: Instant::now(),
         idle_progress: Duration::ZERO,
         pause: unpaused(),
@@ -1026,12 +835,8 @@ async fn worker_enforces_idle_transaction_deadline_without_publishing() -> Resul
         ..limits(16)
     };
     let (_progress, watch) = ready_progress();
-    let (mut worker, mut server) = scripted_worker(
-        limits,
-        Emission::Whole(whole(limits, Cursors::Single)),
-        watch,
-    )
-    .await?;
+    let (mut worker, mut server) =
+        scripted_worker(limits, Emission::Whole(whole(limits)), watch).await?;
     server.write_all(&xlog(&begin())).await?;
     let (sender, mut receiver) = mpsc::channel(1);
     let error = tokio::time::timeout(Duration::from_secs(1), worker.run(sender))
@@ -1064,7 +869,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
                 limits,
             ))
         } else {
-            Emission::Whole(whole(limits, Cursors::Single))
+            Emission::Whole(whole(limits))
         };
         let (progress, watch) = ready_progress();
         let (mut worker, mut server) = scripted_worker(limits, emission, watch).await?;

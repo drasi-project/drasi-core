@@ -3,12 +3,11 @@
 
 //! PostgreSQL logical-replication source.
 //!
-//! Four factories stream a pgoutput publication: whole commits
-//! (`drasi/postgres-transactions`), one envelope per row change
-//! (`drasi.postgres/changes`), and shared variants of each for a fixed
-//! consumer set. Each owns or borrows one replication slot, pauses at
-//! transaction boundaries, reconnects after transport failures, supports
-//! managed updates, and drops its managed slots on erasing removal.
+//! Two factories stream a pgoutput publication: whole commits
+//! (`drasi/postgres-transactions`) and one envelope per row change
+//! (`drasi.postgres/changes`). Each owns or borrows one replication slot,
+//! pauses at transaction boundaries, reconnects after transport failures,
+//! supports managed updates, and drops its managed slots on erasing removal.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
 
@@ -17,7 +16,6 @@ mod component;
 pub mod config;
 mod management;
 mod rows;
-mod shared;
 mod whole;
 mod worker;
 
@@ -44,13 +42,9 @@ pub use drasi_postgres_common::{
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const POSTGRES_SOURCE: &str = "drasi/postgres-transactions";
 pub const POSTGRES_ROWS: &str = "drasi.postgres/changes";
-pub const POSTGRES_SHARED_ROWS: &str = "drasi.postgres/shared-changes";
-pub const POSTGRES_SHARED_TRANSACTIONS: &str = "drasi.postgres/shared-transactions";
 
 pub struct PostgresSourceFactory;
 pub struct PostgresRowsFactory;
-pub struct PostgresSharedRowsFactory;
-pub struct PostgresSharedTransactionsFactory;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
@@ -59,8 +53,6 @@ pub fn plugin() -> Result<PluginDefinition> {
         vec![
             Arc::new(PostgresSourceFactory),
             Arc::new(PostgresRowsFactory),
-            Arc::new(PostgresSharedRowsFactory),
-            Arc::new(PostgresSharedTransactionsFactory),
         ],
         vec![drasi_contracts::GraphChangeCodec::schema()],
     )
@@ -76,11 +68,6 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             PostgresTransactionSource::transaction_ports(),
         ),
         Mode::Rows => (POSTGRES_ROWS, PostgresTransactionSource::row_ports()),
-        Mode::SharedRows => (POSTGRES_SHARED_ROWS, PostgresTransactionSource::row_ports()),
-        Mode::SharedTransactions => (
-            POSTGRES_SHARED_TRANSACTIONS,
-            PostgresTransactionSource::transaction_ports(),
-        ),
     };
     FactoryMetadata {
         implementation: ImplementationIdentity::try_new(implementation, "1")
@@ -97,8 +84,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             // Outputs carry source replay progress, not a producer identity of their
             // own (Host admission, when bound, publishes under its durable identity).
             services: HostServices {
-                source_progress: matches!(mode, Mode::Transactions | Mode::Rows),
-                consumer_progress: matches!(mode, Mode::SharedRows | Mode::SharedTransactions),
+                source_progress: true,
                 bootstrap_coordination: true,
                 activation_credentials: true,
                 ..HostServices::default()
@@ -137,7 +123,7 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
 /// graph refuses wiring it to volatile progress before anything starts.
 fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescription> {
     let config = SourceConfig::from_value(mode, &request.request.configuration)?;
-    let description = description(mode, config.recoverable(), &request.descriptor);
+    let description = description(config.recoverable(), &request.descriptor);
     // The source owns its paired providers' settings: it declares the
     // protocol they must use instead of their configuration repeating its own.
     Ok(match bootstrap::offer(mode, config.coordinated_snapshot) {
@@ -146,27 +132,21 @@ fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescriptio
     })
 }
 
-/// The description of a `mode` source whose cursors are `recoverable` across
-/// a process restart; direct (test) bindings of the same source declare the same.
+/// The description of a source whose cursors are `recoverable` across a
+/// process restart; direct (test) bindings of the same source declare the same.
 pub fn description(
-    mode: Mode,
     recoverable: bool,
     descriptor: &drasi_contracts::ComponentDescriptor,
 ) -> ComponentDescription {
     drasi_plugin_sdk::wire::progress_source_description(
         descriptor,
-        progress_dependency(mode),
+        PROGRESS_DEPENDENCY,
         recoverable,
     )
 }
 
 /// The dependency the source's progress is bound to.
-pub fn progress_dependency(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Transactions | Mode::Rows => "source_progress",
-        Mode::SharedRows | Mode::SharedTransactions => "consumer_progress",
-    }
-}
+pub const PROGRESS_DEPENDENCY: &str = "source_progress";
 
 macro_rules! postgres_factory {
     ($factory:ty, $mode:expr) => {
@@ -228,11 +208,8 @@ macro_rules! postgres_factory {
 
 postgres_factory!(PostgresSourceFactory, Mode::Transactions);
 postgres_factory!(PostgresRowsFactory, Mode::Rows);
-postgres_factory!(PostgresSharedRowsFactory, Mode::SharedRows);
-postgres_factory!(PostgresSharedTransactionsFactory, Mode::SharedTransactions);
 
-/// Constructs a `mode` source from its bound progress: single-owner progress
-/// for the owning modes, the consumer group for the shared modes.
+/// Constructs a `mode` source from its bound single-owner progress.
 fn create(
     mode: Mode,
     request: &CreateRequest,
@@ -240,62 +217,30 @@ fn create(
 ) -> Result<CreatedComponent> {
     let (config, graph) = parse(mode, request)?;
     let stream = StreamId::try_new(config.stream)?;
+    let reader = services
+        .source_progress
+        .context("PostgreSQL source requires its actual persistent query progress owner")?
+        .reader();
+    anyhow::ensure!(
+        reader.graph_id() == graph,
+        "PostgreSQL progress belongs to another graph"
+    );
     let source = match mode {
-        Mode::Transactions | Mode::Rows => {
-            let reader = services
-                .source_progress
-                .context("PostgreSQL source requires its actual persistent query progress owner")?
-                .reader();
-            anyhow::ensure!(
-                reader.graph_id() == graph,
-                "PostgreSQL progress belongs to another graph"
-            );
-            if mode == Mode::Transactions {
-                PostgresTransactionSource::new(
-                    request.id.clone(),
-                    stream,
-                    config.settings,
-                    reader,
-                    config.coordinated_snapshot,
-                )?
-            } else {
-                PostgresTransactionSource::rows(
-                    request.id.clone(),
-                    stream,
-                    config.settings,
-                    reader,
-                    config.coordinated_snapshot,
-                    config.persistent,
-                )?
-            }
-        }
-        Mode::SharedRows | Mode::SharedTransactions => {
-            let progress = services
-                .consumer_progress
-                .context("shared PostgreSQL sources require their actual consumer progress set")?;
-            anyhow::ensure!(
-                progress.reader().graph_id() == graph
-                    && progress.reader().producer_id() == &request.id,
-                "PostgreSQL consumer progress belongs to another graph or producer"
-            );
-            if mode == Mode::SharedRows {
-                PostgresTransactionSource::shared_rows(
-                    request.id.clone(),
-                    stream,
-                    config.settings,
-                    progress.reader(),
-                    progress.consumer_ids(),
-                    config.persistent,
-                )?
-            } else {
-                PostgresTransactionSource::shared_transactions(
-                    request.id.clone(),
-                    stream,
-                    config.settings,
-                    progress,
-                )?
-            }
-        }
+        Mode::Transactions => PostgresTransactionSource::new(
+            request.id.clone(),
+            stream,
+            config.settings,
+            reader,
+            config.coordinated_snapshot,
+        )?,
+        Mode::Rows => PostgresTransactionSource::rows(
+            request.id.clone(),
+            stream,
+            config.settings,
+            reader,
+            config.coordinated_snapshot,
+            config.persistent,
+        )?,
     };
     Ok(Component::Source(Box::new(source)).into())
 }
@@ -321,16 +266,6 @@ mod tests {
                 PostgresRowsFactory.metadata(),
                 PostgresTransactionSource::row_ports()?,
             ),
-            (
-                POSTGRES_SHARED_ROWS,
-                PostgresSharedRowsFactory.metadata(),
-                PostgresTransactionSource::row_ports()?,
-            ),
-            (
-                POSTGRES_SHARED_TRANSACTIONS,
-                PostgresSharedTransactionsFactory.metadata(),
-                PostgresTransactionSource::transaction_ports()?,
-            ),
         ] {
             assert_eq!(
                 metadata.implementation,
@@ -351,6 +286,7 @@ mod tests {
             );
             assert!(metadata.configuration.fields["password"].secret);
             assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
+            assert!(metadata.capabilities.services.source_progress, "{name}");
         }
         let transaction_id = drasi_contracts::ComponentId::generate();
         let transaction = PostgresTransactionSource::describe(transaction_id.clone())?;
@@ -363,34 +299,6 @@ mod tests {
         let row = PostgresTransactionSource::describe_rows(row_id.clone())?;
         assert_eq!(row.id(), &row_id);
         assert_eq!(row.ports(), PostgresRowsFactory.metadata().ports.as_slice());
-        assert!(
-            PostgresSourceFactory
-                .metadata()
-                .capabilities
-                .services
-                .source_progress
-        );
-        assert!(
-            PostgresRowsFactory
-                .metadata()
-                .capabilities
-                .services
-                .source_progress
-        );
-        assert!(
-            PostgresSharedRowsFactory
-                .metadata()
-                .capabilities
-                .services
-                .consumer_progress
-        );
-        assert!(
-            PostgresSharedTransactionsFactory
-                .metadata()
-                .capabilities
-                .services
-                .consumer_progress
-        );
         Ok(())
     }
 }

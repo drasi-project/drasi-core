@@ -7,8 +7,8 @@
 //!   the source whose bootstrap input it is connected to (that source's
 //!   namespace and stream, from the graph relation) and declares a quiescent
 //!   completion.
-//! - The coordinated and shared providers pair with the PostgreSQL
-//!   source through its declared coordination protocol. The source's
+//! - The coordinated providers pair with the PostgreSQL source through its
+//!   declared coordination protocol. The source's
 //!   coordinator creates their providers from the source's own identity,
 //!   stream and settings (see `drasi_source_postgres::bootstrap`),
 //!   so they take no configuration and can only create slots under that
@@ -34,9 +34,6 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const POSTGRES_BOOTSTRAP: &str = "drasi.postgres/coordinated-bootstrap";
 pub const POSTGRES_SNAPSHOT: &str = "drasi.postgres/snapshot";
 pub const POSTGRES_ROW_BOOTSTRAP: &str = "drasi.postgres/coordinated-row-bootstrap";
-pub const POSTGRES_SHARED_ROW_BOOTSTRAP: &str = "drasi.postgres/shared-row-bootstrap";
-pub const POSTGRES_SHARED_TRANSACTION_BOOTSTRAP: &str =
-    "drasi.postgres/shared-transaction-bootstrap";
 
 pub struct StandalonePostgresBootstrapFactory;
 
@@ -59,19 +56,6 @@ pub fn coordinated_row_factory() -> PairedBootstrapFactory {
     paired(POSTGRES_ROW_BOOTSTRAP, coordination::COORDINATED_ROWS)
 }
 
-/// Paired with `drasi.postgres/shared-changes`.
-pub fn shared_row_factory() -> PairedBootstrapFactory {
-    paired(POSTGRES_SHARED_ROW_BOOTSTRAP, coordination::SHARED_ROWS)
-}
-
-/// Paired with `drasi.postgres/shared-transactions`.
-pub fn shared_transaction_factory() -> PairedBootstrapFactory {
-    paired(
-        POSTGRES_SHARED_TRANSACTION_BOOTSTRAP,
-        coordination::SHARED_TRANSACTIONS,
-    )
-}
-
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,
@@ -81,8 +65,6 @@ pub fn plugin() -> Result<PluginDefinition> {
             Arc::new(coordinated_factory()),
             Arc::new(StandalonePostgresBootstrapFactory),
             Arc::new(coordinated_row_factory()),
-            Arc::new(shared_row_factory()),
-            Arc::new(shared_transaction_factory()),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -162,11 +144,6 @@ mod tests {
                 coordination::COORDINATED_TRANSACTIONS,
             ),
             (coordinated_row_factory(), coordination::COORDINATED_ROWS),
-            (shared_row_factory(), coordination::SHARED_ROWS),
-            (
-                shared_transaction_factory(),
-                coordination::SHARED_TRANSACTIONS,
-            ),
         ] {
             let metadata = factory.metadata();
             assert!(metadata.source_progress);

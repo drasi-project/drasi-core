@@ -17,17 +17,10 @@
 //! to hold no unhandled change: a commit without selected changes, or the
 //! WAL end of a primary keepalive minus one. Every transaction committing at
 //! or after a keepalive's WAL end is still to be sent, and the decoder skips
-//! only commits at or below its cursor. Once consumers commit the record,
-//! feedback and the slot advance with it.
-//!
-//! **Consumer groups.** A start that finds a group member without a cursor
-//! first emits a record at the group's join point (the fresh origin, or the
-//! slowest member's cursor) and reads nothing further until every member
-//! has committed a cursor, so the join point is durable before anything is
-//! published.
+//! only commits at or below its cursor. Once the progress owner commits the
+//! record, feedback and the slot advance with it.
 
 use crate::rows::RowEmission;
-use crate::shared::SharedUpdates;
 use crate::whole::WholeEmission;
 use anyhow::{Context, Result};
 use drasi_contracts::pause::{PauseGate, PauseState};
@@ -72,23 +65,16 @@ const RECONNECT_MAX: Duration = Duration::from_secs(30);
 /// Server sources.
 pub(crate) const IDLE_PROGRESS: Duration = Duration::from_secs(30);
 
-pub(crate) enum WorkerProgress {
-    Single {
-        updates: Box<dyn SourceProgressUpdates>,
-        generation: u64,
-    },
-    Shared(SharedUpdates),
-    SharedTransactions(SharedUpdates),
+/// The single progress owner's updates and the reset generation the worker
+/// started under.
+pub(crate) struct WorkerProgress {
+    pub updates: Box<dyn SourceProgressUpdates>,
+    pub generation: u64,
 }
 
 impl WorkerProgress {
     async fn changed(&mut self) -> Result<()> {
-        match self {
-            Self::Single { updates, .. } => updates.changed().await,
-            Self::Shared(progress) | Self::SharedTransactions(progress) => {
-                progress.updates.changed().await
-            }
-        }
+        self.updates.changed().await
     }
 }
 
@@ -109,12 +95,6 @@ pub(crate) struct Worker {
     pub emission: Emission,
     /// Outputs waiting for the channel, in order.
     pub queue: VecDeque<OutputEnvelope>,
-    /// Reads nothing until every member of the consumer group has committed
-    /// a cursor (after the join record).
-    pub holding: bool,
-    /// A fresh group's origin, the resume point while no member has a
-    /// cursor.
-    pub origin: Option<u64>,
     pub last_emission: Instant,
     pub idle_progress: Duration,
     pub pause: PauseGate,
@@ -141,77 +121,33 @@ impl Worker {
         }
     }
 
-    /// Whether a progress record is due: nothing is queued or held and no
-    /// output has been emitted for `idle_progress`.
+    /// Whether a progress record is due: nothing is queued and no output has
+    /// been emitted for `idle_progress`.
     fn idle_due(&self) -> bool {
-        !self.holding && self.queue.is_empty() && self.last_emission.elapsed() >= self.idle_progress
+        self.queue.is_empty() && self.last_emission.elapsed() >= self.idle_progress
     }
 
     pub async fn feedback(&mut self) -> Result<()> {
-        let next = match &mut self.progress {
-            WorkerProgress::Single {
-                updates,
-                generation,
-            } => {
-                let snapshot = updates.snapshot()?;
-                anyhow::ensure!(
-                    snapshot.failure.is_none(),
-                    "PostgreSQL consumer progress is fenced"
-                );
-                anyhow::ensure!(
-                    snapshot.reset_generation == *generation,
-                    "PostgreSQL consumer was reset; explicit source reconstruction is required"
-                );
-                if snapshot.ready {
-                    match &self.emission {
-                        Emission::Rows(rows) => rows.confirmed(&snapshot, &self.transactions)?,
-                        Emission::Whole(_) => checkpoint(
-                            &snapshot,
-                            &self.transactions.source,
-                            self.transactions.binding,
-                        )?,
-                    }
-                } else {
-                    None
-                }
-            }
-            WorkerProgress::Shared(progress) => {
-                let observed = progress.snapshot(
+        let snapshot = self.progress.updates.snapshot()?;
+        anyhow::ensure!(
+            snapshot.failure.is_none(),
+            "PostgreSQL consumer progress is fenced"
+        );
+        anyhow::ensure!(
+            snapshot.reset_generation == self.progress.generation,
+            "PostgreSQL consumer was reset; explicit source reconstruction is required"
+        );
+        let next = if snapshot.ready {
+            match &self.emission {
+                Emission::Rows(rows) => rows.confirmed(&snapshot, &self.transactions)?,
+                Emission::Whole(_) => checkpoint(
+                    &snapshot,
                     &self.transactions.source,
-                    &self.stream,
                     self.transactions.binding,
-                )?;
-                let Emission::Rows(rows) = &self.emission else {
-                    anyhow::bail!("shared source has no row emissions");
-                };
-                rows.validate_shared_observation(observed.max_counter, observed.max_lsn)?;
-                self.release(observed.ready, observed.missing);
-                if observed.ready {
-                    observed.minimum.map(|minimum| minimum.feedback_lsn)
-                } else {
-                    None
-                }
+                )?,
             }
-            WorkerProgress::SharedTransactions(progress) => {
-                let observed = progress.transaction_snapshot(
-                    &self.transactions.source,
-                    &self.stream,
-                    self.transactions.binding,
-                )?;
-                let Emission::Whole(whole) = &self.emission else {
-                    anyhow::bail!("shared source has no whole-transaction emissions");
-                };
-                whole
-                    .shared()
-                    .context("shared source has no shared transaction cursors")?
-                    .validate_observation(observed.max_counter, observed.max_lsn)?;
-                self.release(observed.ready, observed.missing);
-                if observed.ready {
-                    observed.minimum.map(|minimum| minimum.position.commit_lsn)
-                } else {
-                    None
-                }
-            }
+        } else {
+            None
         };
         if let Some(next) = next {
             anyhow::ensure!(
@@ -244,18 +180,11 @@ impl Worker {
         Ok(())
     }
 
-    /// Ends the hold once every group member has committed a cursor.
-    fn release(&mut self, ready: bool, missing: bool) {
-        if self.holding && ready && !missing {
-            self.holding = false;
-            log::info!("PostgreSQL consumers committed their join point; streaming changes");
-        }
-    }
-
     fn admitted_lsn(&self) -> u64 {
         match &self.emission {
             Emission::Rows(rows) => rows.admitted_lsn(),
-            Emission::Whole(whole) => whole.admitted_lsn(self.transactions.resume),
+            // The decoder's handled position.
+            Emission::Whole(_) => self.transactions.resume,
         }
     }
 
@@ -320,132 +249,37 @@ impl Worker {
     /// Reopens replication at the committed cursor, after a transport
     /// failure. Output after the cursor is replayed; consumers deduplicate by
     /// their committed positions, as after a restart. Queued output is
-    /// dropped; a group still holding gets its join record again.
+    /// dropped.
     async fn reopen(&mut self) -> Result<()> {
         use drasi_postgres_common::replication::rows::RowPosition;
-        enum Rewind {
-            Single {
-                position: Option<RowPosition>,
-                previous: u64,
-            },
-            Shared {
-                position: Option<RowPosition>,
-                previous: u64,
-                floor: (u64, u64, std::collections::BTreeSet<u64>),
-            },
-            Whole {
-                floor: (u64, u64),
-            },
-            Transactions,
-        }
-        let (resume, confirmed, rewind) = match &mut self.progress {
-            WorkerProgress::Single {
-                updates,
-                generation,
-            } => {
-                let progress = updates.snapshot()?;
-                anyhow::ensure!(
-                    progress.ready
-                        && progress.failure.is_none()
-                        && progress.reset_generation == *generation,
-                    "PostgreSQL progress owner is not ready for safe reconnection"
-                );
-                if matches!(self.emission, Emission::Rows(_)) {
-                    let position = row_checkpoint(
-                        &progress,
-                        &self.transactions.source,
-                        self.transactions.binding,
-                    )?;
-                    let confirmed = position
-                        .as_ref()
-                        .map_or(self.confirmed, RowPosition::feedback_lsn);
-                    let resume = position
-                        .as_ref()
-                        .map_or(confirmed, |position| position.commit_lsn);
-                    (
-                        resume,
-                        confirmed,
-                        Rewind::Single {
-                            position,
-                            previous: confirmed,
-                        },
-                    )
-                } else {
-                    let committed = checkpoint(
-                        &progress,
-                        &self.transactions.source,
-                        self.transactions.binding,
-                    )?
-                    .unwrap_or(self.confirmed);
-                    (committed, committed, Rewind::Transactions)
-                }
-            }
-            WorkerProgress::Shared(progress) => {
-                let observed = progress.snapshot(
-                    &self.transactions.source,
-                    &self.stream,
-                    self.transactions.binding,
-                )?;
-                anyhow::ensure!(
-                    observed.ready,
-                    "PostgreSQL shared consumers are not ready for safe reconnection"
-                );
-                let Emission::Rows(rows) = &self.emission else {
-                    anyhow::bail!("shared source has no row emissions");
-                };
-                rows.validate_shared_observation(observed.max_counter, observed.max_lsn)?;
-                let (position, confirmed, previous) = match observed.minimum {
-                    Some(minimum) => {
-                        let previous = minimum.position.feedback_lsn();
-                        (Some(minimum.position), minimum.feedback_lsn, previous)
-                    }
-                    None => {
-                        let origin = retained_origin(self.origin, self.confirmed)?;
-                        (None, origin, origin)
-                    }
-                };
-                let resume = position
-                    .as_ref()
-                    .map_or(confirmed, |position| position.commit_lsn);
-                (
-                    resume,
-                    confirmed,
-                    Rewind::Shared {
-                        position,
-                        previous,
-                        floor: (observed.max_counter, observed.max_lsn, observed.boundaries),
-                    },
-                )
-            }
-            WorkerProgress::SharedTransactions(progress) => {
-                let observed = progress.transaction_snapshot(
-                    &self.transactions.source,
-                    &self.stream,
-                    self.transactions.binding,
-                )?;
-                anyhow::ensure!(
-                    observed.ready,
-                    "PostgreSQL transaction consumers are not ready for safe reconnection"
-                );
-                let Emission::Whole(whole) = &self.emission else {
-                    anyhow::bail!("shared source has no whole-transaction emissions");
-                };
-                whole
-                    .shared()
-                    .context("shared source has no shared transaction cursors")?
-                    .validate_observation(observed.max_counter, observed.max_lsn)?;
-                let resume = match observed.minimum {
-                    Some(minimum) => minimum.position.commit_lsn,
-                    None => retained_origin(self.origin, self.confirmed)?,
-                };
-                (
-                    resume,
-                    resume,
-                    Rewind::Whole {
-                        floor: (observed.max_counter, observed.max_lsn),
-                    },
-                )
-            }
+        let progress = self.progress.updates.snapshot()?;
+        anyhow::ensure!(
+            progress.ready
+                && progress.failure.is_none()
+                && progress.reset_generation == self.progress.generation,
+            "PostgreSQL progress owner is not ready for safe reconnection"
+        );
+        let (resume, confirmed, position) = if matches!(self.emission, Emission::Rows(_)) {
+            let position = row_checkpoint(
+                &progress,
+                &self.transactions.source,
+                self.transactions.binding,
+            )?;
+            let confirmed = position
+                .as_ref()
+                .map_or(self.confirmed, RowPosition::feedback_lsn);
+            let resume = position
+                .as_ref()
+                .map_or(confirmed, |position| position.commit_lsn);
+            (resume, confirmed, position)
+        } else {
+            let committed = checkpoint(
+                &progress,
+                &self.transactions.source,
+                self.transactions.binding,
+            )?
+            .unwrap_or(self.confirmed);
+            (committed, committed, None)
         };
         anyhow::ensure!(
             confirmed >= self.confirmed,
@@ -465,64 +299,20 @@ impl Worker {
         ensure_retained(retained, slot_confirmed, resume, confirmed)?;
         start_streaming(&mut connection, &self.config, resume).await?;
         let decoder = PgOutputDecoder::strict(self.config.max_protocol_bytes);
-        let partial = |position: &Option<RowPosition>| {
-            position
-                .as_ref()
-                .is_some_and(|position| !position.complete())
-        };
         self.queue.clear();
-        match (rewind, &mut self.emission) {
-            (Rewind::Single { position, previous }, Emission::Rows(rows)) => {
-                self.transactions.restart(
-                    decoder,
-                    keys,
-                    decoder_resume(resume, partial(&position))?,
-                );
-                rows.rewind(position, previous);
+        match &mut self.emission {
+            Emission::Rows(rows) => {
+                let partial = position
+                    .as_ref()
+                    .is_some_and(|position| !position.complete());
+                self.transactions
+                    .restart(decoder, keys, decoder_resume(resume, partial)?);
+                rows.rewind(position, confirmed);
             }
-            (
-                Rewind::Shared {
-                    position,
-                    previous,
-                    floor,
-                },
-                Emission::Rows(rows),
-            ) => {
-                self.transactions.restart(
-                    decoder,
-                    keys,
-                    decoder_resume(resume, partial(&position))?,
-                );
-                rows.rewind_shared(position.clone(), previous, floor.0, floor.1, floor.2)?;
-                if self.holding {
-                    self.queue.push_back(rows.join(
-                        position.as_ref(),
-                        resume,
-                        &self.transactions,
-                    )?);
-                }
-            }
-            (Rewind::Whole { floor }, Emission::Whole(whole)) => {
-                self.transactions.restart(decoder, keys, resume);
-                whole.rewind();
-                whole
-                    .shared()
-                    .context("shared source has no shared transaction cursors")?
-                    .raise(floor.0, floor.1);
-                if self.holding {
-                    self.queue.push_back(whole.progress(
-                        resume,
-                        chrono::Utc::now(),
-                        self.transactions.binding,
-                        None,
-                    )?);
-                }
-            }
-            (Rewind::Transactions, Emission::Whole(whole)) => {
+            Emission::Whole(whole) => {
                 self.transactions.restart(decoder, keys, resume);
                 whole.rewind();
             }
-            _ => anyhow::bail!("PostgreSQL progress and output modes disagree"),
         }
         self.connection = Some(connection);
         self.confirmed = confirmed;
@@ -625,10 +415,9 @@ impl Worker {
             } else {
                 self.paused()
             };
-            // Park at a boundary while paused, or while a group holds for
-            // its join point. Feedback continues so the server's
-            // wal_sender_timeout does not disconnect us.
-            if boundary && (paused || (self.holding && self.queue.is_empty())) {
+            // Park at a boundary while paused. Feedback continues so the
+            // server's wal_sender_timeout does not disconnect us.
+            if boundary && paused {
                 tokio::select! {
                     _ = tokio::time::sleep_until(self.next_feedback) => self.feedback().await?,
                     changed = self.progress.changed() => {
@@ -696,17 +485,6 @@ impl Worker {
             }
         }
     }
-}
-
-/// The resume point of a group in which no member has a cursor yet: its
-/// fresh origin, still the confirmed position.
-fn retained_origin(origin: Option<u64>, confirmed: u64) -> Result<u64> {
-    let origin = origin.context("PostgreSQL consumer group has no cursor and no origin")?;
-    anyhow::ensure!(
-        confirmed == origin,
-        "PostgreSQL shared streaming origin is no longer retained"
-    );
-    Ok(origin)
 }
 
 /// The decoder skips commits at or below its resume position; a partial

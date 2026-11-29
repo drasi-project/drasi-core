@@ -10,20 +10,18 @@ not register a dummy processing component or start a separate graph or service.
 | `drasi.postgres/snapshot` | Standalone read-only table snapshot, including for another live source or a memory query | No replication role, publication, slot, source-progress binding or CDC watermark |
 | `drasi.postgres/coordinated-bootstrap` | Initial state plus gap-free complete-transaction CDC | Actual persistent query owner and atomic handover state |
 | `drasi.postgres/coordinated-row-bootstrap` | Initial state plus gap-free ordinary per-row CDC | The same persistent ownership, with row-position watermarks |
-| `drasi.postgres/shared-row-bootstrap` | Per-query snapshots and one shared configured-slot row source, including memory queries and late enrollment | Actual query owner; no fabricated persistent state or ownership of the configured slot |
-| `drasi.postgres/shared-transaction-bootstrap` | Per-query snapshots and one shared configured-slot whole-transaction source | Actual atomic persistent transaction-query owner; distinct whole-commit boundary, no ownership of the configured slot |
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
 [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
-The coordinated and shared factories are **paired**: they take no
+The coordinated factories are **paired**: they take no
 configuration, and the PostgreSQL source's coordinator opens their
 providers from the source's own identity, stream, settings (including its
 publication, tables, keys and slot ownership) and current activation
 credentials. Each source mode declares its own coordination protocol
 (`drasi_postgres_common::replication::coordination`), and the graph refuses a
 paired provider on a source that does not declare the same protocol. The
-provider implementations (`PostgresSnapshot`, `PostgresSharedSnapshot`) live in
+provider implementation (`PostgresSnapshot`) lives in
 the source crate (`drasi_source_postgres::bootstrap`). Every
 provider reads only the published or configured tables whose label a query
 declares.
@@ -62,81 +60,6 @@ establish gap-free PostgreSQL CDC handover. Dropping a stream closes its owned
 read-only transaction. Await `stop()` before another snapshot; cancelled cleanup
 retains ownership. Missing tables, decoding errors, expired bounds and incomplete
 streams fail rather than returning an empty successful snapshot.
-
-## Configured-slot shared snapshots
-
-Use `drasi.postgres/shared-row-bootstrap` with
-`drasi.postgres/shared-changes`. It takes no configuration: connected to the
-shared source's `bootstrap` input, it is opened by that source's coordinator
-with the source's own settings (see the source's
-[CONFIGURATION.md](../../sources/postgres/CONFIGURATION.md)), so it always
-matches the live source's semantic binding. The shared sources offer their
-protocol without requiring it. Construction is configuration-only. The factory supports both persistent
-and ordinary memory query owners; it does not write a managed-slot ownership
-record or claim that volatile query progress is durable.
-
-For whole transactions, select `drasi.postgres/shared-transaction-bootstrap`
-with `drasi.postgres/shared-transactions`. It has the same configuration and
-actual-owner binding, but requires persistent query progress and
-transaction-enabled atomic queries. `PostgresSharedSnapshot::transactions`
-selects this mode; the existing `new` constructor remains row mode. Neither
-constructor reads progress before lifecycle initialization.
-
-The live source's slot is used. With external ownership it must already exist
-in the correct database; with managed ownership the provider creates the
-source's derived slot if it is absent, since the name belongs to the source. The provider requires
-an idle live slot before capture. Core must await the old source's stop and
-establish all required consumers before producer resume; sampling an inactive
-slot is not a substitute for that lifecycle contract.
-
-Each provider samples PostgreSQL's clock, validates the publication/tables/keys,
-and creates its own uniquely named **TEMPORARY** logical slot with an exported
-snapshot. A second owned connection imports the snapshot before any subsequent
-command or close on the exporter. Closing the exporter removes only its
-temporary slot; the imported read-only transaction remains valid. Bounded cursor
-reads reuse the coordinated implementation's key/value mapping and protocol/I/O
-limits. The configured live slot is never reset, dropped, recreated or given
-invented managed ownership.
-
-Only full stream exhaustion and a final configured-slot coverage check make the
-watermark available. The provider rejects feedback movement during required
-initialization and missing retained WAL. The row watermark uses an explicit
-version-2 **configured-slot after-commit boundary**: real binding and LSN,
-no managed slot, no row offset, and logical sequence zero. Normal live row
-cursors remain version 1. Version-1 managed snapshot validation is unchanged;
-removing a managed slot field from old state does not convert it into this mode.
-
-The shared-transaction watermark instead uses the new
-`SharedTransactionPosition` contract: `version=1`,
-`mode=configured_snapshot`, a domain-separated transaction binding, the real
-exported `commit_lsn`, and `sequence=0`. It has no managed-slot field. Live
-transactions use `mode=whole_commit` with a positive logical sequence. See the
-[source position contract](../../sources/postgres#shared-complete-transactions)
-for the exact fields. Old single-owner transaction and row positions cannot be
-reinterpreted as this format.
-
-Core publishes the boundary only after the complete snapshot. Independent
-queries may capture different boundaries while writes continue; the shared source
-replays the earliest and each query filters input covered by its own position.
-Snapshot rows still use normal query initialization, not fabricated source
-transactions; subsequent transaction inputs remain complete atomic groups.
-Feedback remains behind every required initialization/partial transaction.
-An incomplete, failed or cancelled stream publishes no boundary and closes its
-owned read-only transaction; await `stop()` before reuse.
-
-For memory-owner restart, preparation requests `RefreshVolatile`; Core performs
-its explicit volatile initialization reset and prepares again before taking the
-new snapshot. Healthy persistent completion reuses its actual cursor.
-Incomplete persistent initialization still requires the configured explicit
-recovery policy, not silent state erasure. Non-Ready preparation is retryable
-after that reset; duplicate Ready preparation/snapshot operations and cancelled
-state remain fenced by the lifecycle and cleanup guards.
-
-Late enrollment replaces the real `ConsumerProgressSet` through Core
-reconciliation, drains previously accepted inputs, and keeps the source stopped
-while the new required query captures and commits its snapshot. Re-enrollment
-also uses an ordered source stop/rewind/resubscribe boundary. Both paths retain
-one live source for the group, not one source/slot per query.
 
 ## Managed coordinated snapshots
 
@@ -228,8 +151,3 @@ cargo test -p drasi-source-postgres --test live_transactions
 ```
 
 The standalone factory supplies an independent read-only use case.
-`shared-row-bootstrap` supplies configured-slot multi-query and no-store memory
-initialization through the actual owner/group contract, not through standalone
-SELECT or the old managed-slot format. `shared-transaction-bootstrap` supplies
-the corresponding persistent whole-transaction path. Both preserve the live
-configured slot during interruption, explicit reset and late enrollment.

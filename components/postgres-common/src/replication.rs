@@ -35,7 +35,6 @@ pub mod error;
 pub mod rows;
 pub mod schema;
 pub mod settings;
-pub mod shared_transactions;
 pub mod transaction;
 pub use error::{is_permanent, is_transient, AddressUnresolved, PostgresCdcError};
 pub use settings::{

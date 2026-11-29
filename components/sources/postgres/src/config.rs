@@ -15,26 +15,18 @@ use drasi_postgres_common::replication::{
 };
 use serde_json::Value;
 
-/// Which of the four factories a configuration belongs to.
+/// Which of the two factories a configuration belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// `drasi/postgres-transactions`: whole commits, query-owned progress.
     Transactions,
     /// `drasi.postgres/changes`: one envelope per row change.
     Rows,
-    /// `drasi.postgres/shared-changes`: rows with a fixed consumer set.
-    SharedRows,
-    /// `drasi.postgres/shared-transactions`: whole commits with a fixed
-    /// consumer set.
-    SharedTransactions,
 }
 
 impl Mode {
-    fn has_coordinated_snapshot(self) -> bool {
-        matches!(self, Self::Transactions | Self::Rows)
-    }
     fn has_persistent(self) -> bool {
-        matches!(self, Self::Rows | Self::SharedRows)
+        self == Self::Rows
     }
 }
 
@@ -73,7 +65,7 @@ impl SourceConfig {
                 Some(_) => anyhow::bail!("{name} must be a boolean"),
             }
         };
-        let coordinated_snapshot = flag(COORDINATED, mode.has_coordinated_snapshot())?;
+        let coordinated_snapshot = flag(COORDINATED, true)?;
         let persistent = flag(PERSISTENT, mode.has_persistent())?;
         let settings: PostgresTransactionConfig =
             serde_json::from_value(Value::Object(object)).context("invalid PostgreSQL settings")?;
@@ -115,9 +107,7 @@ impl SourceConfig {
             anyhow::bail!("PostgreSQL settings did not serialize as an object");
         };
         object.insert(STREAM.into(), Value::String(self.stream.clone()));
-        if self.mode.has_coordinated_snapshot() {
-            object.insert(COORDINATED.into(), Value::Bool(self.coordinated_snapshot));
-        }
+        object.insert(COORDINATED.into(), Value::Bool(self.coordinated_snapshot));
         if self.mode.has_persistent() {
             object.insert(PERSISTENT.into(), Value::Bool(self.persistent));
         }
@@ -127,9 +117,8 @@ impl SourceConfig {
     /// Whether committed progress survives a process restart.
     pub fn recoverable(&self) -> bool {
         match self.mode {
-            Mode::Transactions | Mode::SharedTransactions => true,
+            Mode::Transactions => true,
             Mode::Rows => self.persistent || self.coordinated_snapshot,
-            Mode::SharedRows => self.persistent,
         }
     }
 }
@@ -148,12 +137,10 @@ pub fn definition(mode: Mode) -> ConfigDefinition {
         "Output stream identifier carried by every emitted change.",
     )];
     options.extend(definition::options());
-    if mode.has_coordinated_snapshot() {
-        options.push(
-            ConfigOption::new(COORDINATED, ConfigType::Boolean, false, "Start from a coordinated snapshot taken by the paired bootstrap provider, which creates and hands over a managed slot.")
-                .default(false),
-        );
-    }
+    options.push(
+        ConfigOption::new(COORDINATED, ConfigType::Boolean, false, "Start from a coordinated snapshot taken by the paired bootstrap provider, which creates and hands over a managed slot.")
+            .default(false),
+    );
     if mode.has_persistent() {
         options.push(
             ConfigOption::new(
@@ -184,12 +171,7 @@ mod tests {
 
     #[test]
     fn round_trips_with_defaults_and_rejects_foreign_fields() {
-        for mode in [
-            Mode::Transactions,
-            Mode::Rows,
-            Mode::SharedRows,
-            Mode::SharedTransactions,
-        ] {
+        for mode in [Mode::Transactions, Mode::Rows] {
             let config = SourceConfig::from_value(mode, &base()).unwrap();
             let value = config.to_value().unwrap();
             definition(mode).schema().validate(&value).unwrap();
@@ -198,9 +180,6 @@ mod tests {
             unknown["autoCreateSlot"] = json!(true);
             assert!(SourceConfig::from_value(mode, &unknown).is_err());
         }
-        let mut coordinated = base();
-        coordinated["coordinatedSnapshot"] = json!(true);
-        assert!(SourceConfig::from_value(Mode::SharedRows, &coordinated).is_err());
         let mut persistent = base();
         persistent["persistent"] = json!(true);
         assert!(SourceConfig::from_value(Mode::Transactions, &persistent).is_err());

@@ -425,11 +425,6 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
     for (implementation, persistent, refused) in [
         (drasi_source_postgres::POSTGRES_SOURCE, None, true),
         (drasi_source_postgres::POSTGRES_ROWS, Some(true), true),
-        (
-            drasi_source_postgres::POSTGRES_SHARED_TRANSACTIONS,
-            None,
-            true,
-        ),
         (drasi_source_postgres::POSTGRES_ROWS, Some(false), false),
     ] {
         let factory = plugins
@@ -439,32 +434,14 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
             .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
             .context("PostgreSQL factory")?
             .clone();
-        let shared = implementation == drasi_source_postgres::POSTGRES_SHARED_TRANSACTIONS;
         let owner = Arc::new(QuerySourceProgress::new(
             ComponentBatch::GRAPH_ID,
             component_id(46),
         )?);
-        let (dependency, progress) = if shared {
-            (
-                "consumer_progress",
-                ResourceHandle::new(
-                    ResourceRole::Checkpoint,
-                    Arc::new(ConsumerProgressSet::new(
-                        ComponentBatch::GRAPH_ID,
-                        component_id(77),
-                        [owner],
-                    )?),
-                ),
-            )
-        } else {
-            (
-                "source_progress",
-                ResourceHandle::new(
-                    ResourceRole::Checkpoint,
-                    Arc::new(QuerySourceProgressResource(owner)),
-                ),
-            )
-        };
+        let progress = ResourceHandle::new(
+            ResourceRole::Checkpoint,
+            Arc::new(QuerySourceProgressResource(owner)),
+        );
         let progress_id = ResourceId::try_new("progress")?;
         let settings = ResourceId::try_new("settings")?;
         let mut configuration: BTreeMap<Arc<str>, ConfigurationValue> = BTreeMap::from([(
@@ -515,7 +492,10 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
                     implementation: factory.descriptor().implementation.clone(),
                     configuration_version: 1,
                     configuration,
-                    dependencies: BTreeMap::from([(dependency.into(), vec![progress_id])]),
+                    dependencies: BTreeMap::from([(
+                        drasi_source_postgres::PROGRESS_DEPENDENCY.into(),
+                        vec![progress_id],
+                    )]),
                 },
                 factory,
             )

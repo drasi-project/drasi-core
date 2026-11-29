@@ -10,10 +10,8 @@
 //! declared coordination protocol.
 
 pub(crate) mod coordinator;
-pub(crate) mod shared;
 pub(crate) mod snapshot;
 
-pub use shared::PostgresSharedSnapshot;
 pub use snapshot::PostgresSnapshot;
 
 use crate::config::Mode;
@@ -25,24 +23,16 @@ pub fn protocol(mode: Mode) -> BootstrapProtocol {
     coordination::protocol(match mode {
         Mode::Transactions => coordination::COORDINATED_TRANSACTIONS,
         Mode::Rows => coordination::COORDINATED_ROWS,
-        Mode::SharedRows => coordination::SHARED_ROWS,
-        Mode::SharedTransactions => coordination::SHARED_TRANSACTIONS,
     })
 }
 
-/// The source's coordination offer, if any. A single-owner source offers it
-/// only with `coordinatedSnapshot: true`, and then requires it: it starts
-/// from the slot its paired provider hands over. A shared source always
-/// offers it and also accepts an unpaired snapshot.
+/// The source's coordination offer, if any. A source offers it only with
+/// `coordinatedSnapshot: true`, and then requires it: it starts from the
+/// slot its paired provider hands over.
 pub fn offer(mode: Mode, coordinated_snapshot: bool) -> Option<BootstrapCoordination> {
-    let required = match mode {
-        Mode::Transactions | Mode::Rows if coordinated_snapshot => true,
-        Mode::Transactions | Mode::Rows => return None,
-        Mode::SharedRows | Mode::SharedTransactions => false,
-    };
-    Some(BootstrapCoordination {
+    coordinated_snapshot.then(|| BootstrapCoordination {
         protocol: protocol(mode),
-        required,
+        required: true,
     })
 }
 
@@ -51,7 +41,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn single_owner_sources_offer_coordination_only_when_configured() {
+    fn sources_offer_coordination_only_when_configured() {
         for mode in [Mode::Transactions, Mode::Rows] {
             assert_eq!(offer(mode, false), None);
             let offered = offer(mode, true).expect("offered");
@@ -61,19 +51,10 @@ mod tests {
             );
             assert_eq!(offered.protocol, protocol(mode));
         }
-        for mode in [Mode::SharedRows, Mode::SharedTransactions] {
-            let offered = offer(mode, false).expect("offered");
-            assert!(!offered.required);
-        }
-        let protocols: std::collections::BTreeSet<_> = [
-            Mode::Transactions,
-            Mode::Rows,
-            Mode::SharedRows,
-            Mode::SharedTransactions,
-        ]
-        .into_iter()
-        .map(protocol)
-        .collect();
-        assert_eq!(protocols.len(), 4, "each mode pairs with its own provider");
+        assert_ne!(
+            protocol(Mode::Transactions),
+            protocol(Mode::Rows),
+            "each mode pairs with its own provider"
+        );
     }
 }

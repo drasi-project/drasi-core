@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::ConsumerProgressSnapshot;
 use std::cmp::Ordering;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,86 +46,6 @@ pub fn compare_row_positions(left: &RowPosition, right: &RowPosition) -> Result<
     }
 }
 
-/// An actual member's minimum cursor, unchanged, plus the conservative feedback
-/// floor across all members. The feedback floor can be lower than the selected
-/// cursor's own floor when another member has a partial later transaction.
-/// Its logical sequence is still that member's counter, not a shared producer
-/// sequence-allocation agreement.
-#[derive(Debug)]
-pub struct RowProgressMinimum {
-    pub consumer: ComponentId,
-    pub position: RowPosition,
-    pub feedback_lsn: u64,
-}
-
-/// `expected_consumers` must come from the already validated, fixed host binding.
-/// This helper establishes neither ownership nor durability, and does not
-/// compare reset generations belonging to different consumers.
-///
-/// A member without a cursor for this source joins the group at this
-/// minimum, so it does not fence it. `None` fences feedback: membership is
-/// empty/changed, a member is not ready for live processing, or no member has
-/// a cursor. Never turn it into acknowledgement of a received/read LSN.
-/// Failed owners and malformed, rebound or conflicting positions are errors,
-/// even if another member is pending. No aggregate SourceProgressSnapshot or
-/// replacement cursor is made.
-pub fn minimum_row_checkpoint(
-    snapshot: &ConsumerProgressSnapshot,
-    expected_consumers: &BTreeSet<ComponentId>,
-    source: &ComponentId,
-    binding: [u8; 32],
-) -> Result<Option<RowProgressMinimum>> {
-    let mut fenced =
-        expected_consumers.is_empty() || !snapshot.consumers.keys().eq(expected_consumers.iter());
-    let mut minimum: Option<RowProgressMinimum> = None;
-    let mut feedback = None;
-    let mut counts = BTreeMap::new();
-    for (consumer, state) in &snapshot.consumers {
-        if let Some(failure) = &state.failure {
-            anyhow::bail!(
-                "PostgreSQL consumer {consumer} cannot provide committed row progress: {failure}"
-            );
-        }
-        fenced |= !state.ready || !state.recovered || !state.admitting;
-        let Some(position) = row_checkpoint(state, source, binding)
-            .with_context(|| format!("invalid PostgreSQL row progress for consumer {consumer}"))?
-        else {
-            continue;
-        };
-        if position.offset.is_some() && position.count > 0 {
-            if let Some(previous) = counts.insert(position.commit_lsn, position.count) {
-                anyhow::ensure!(
-                    previous == position.count,
-                    "PostgreSQL consumers disagree about transaction {} change count",
-                    position.commit_lsn
-                );
-            }
-        }
-        let floor = position.feedback_lsn();
-        feedback = Some(feedback.map_or(floor, |current: u64| current.min(floor)));
-        let earlier = match &minimum {
-            None => true,
-            Some(previous) => {
-                compare_row_positions(&position, &previous.position)? == Ordering::Less
-            }
-        };
-        if earlier {
-            minimum = Some(RowProgressMinimum {
-                consumer: consumer.clone(),
-                position,
-                feedback_lsn: floor,
-            });
-        }
-    }
-    if fenced {
-        return Ok(None);
-    }
-    if let Some(minimum) = &mut minimum {
-        minimum.feedback_lsn = feedback.context("PostgreSQL minimum has no feedback floor")?;
-    }
-    Ok(minimum)
-}
-
 impl RowPosition {
     pub fn snapshot(binding: [u8; 32], slot: String, boundary: u64) -> Self {
         Self {
@@ -158,8 +77,8 @@ impl RowPosition {
 
     /// A progress-only record: the source proved that nothing selected
     /// changed up to and including `lsn` (a commit without selected rows, a
-    /// keepalive's WAL end, the end of a streamed transaction or a group's
-    /// join point). It carries a logical sequence but no row.
+    /// keepalive's WAL end or the end of a streamed transaction). It carries
+    /// a logical sequence but no row.
     pub fn progress(
         binding: [u8; 32],
         lsn: u64,

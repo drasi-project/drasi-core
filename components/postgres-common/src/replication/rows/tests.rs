@@ -46,17 +46,6 @@ fn state(position: &RowPosition) -> Arc<SourceProgressSnapshot> {
     })
 }
 
-fn group(positions: &[(&str, RowPosition)]) -> (ConsumerProgressSnapshot, BTreeSet<ComponentId>) {
-    let snapshot = ConsumerProgressSnapshot {
-        consumers: positions
-            .iter()
-            .map(|(consumer, position)| (id(consumer), state(position)))
-            .collect(),
-    };
-    let expected = snapshot.consumers.keys().cloned().collect();
-    (snapshot, expected)
-}
-
 #[test]
 fn configured_snapshot_has_an_explicit_format_without_managed_slot_ownership() -> Result<()> {
     let configured = RowPosition::configured_snapshot(BINDING, 100);
@@ -71,13 +60,6 @@ fn configured_snapshot_has_an_explicit_format_without_managed_slot_ownership() -
         compare_row_positions(&configured, &row(100, 80, 1, 3, 10))?,
         Ordering::Greater
     );
-    let (snapshot, members) = group(&[
-        ("snapshot", configured.clone()),
-        ("partial", row(200, 50, 0, 2, 30)),
-    ]);
-    let minimum = minimum_row_checkpoint(&snapshot, &members, &id("source"), BINDING)?.unwrap();
-    assert_eq!(minimum.position.commit_lsn, 100);
-    assert_eq!(minimum.feedback_lsn, 50);
     let mut invalid = configured.clone();
     invalid.version = 1;
     assert!(
@@ -183,131 +165,6 @@ fn full_width_positions_order_without_incrementing_the_lsn_or_overflowing_offset
 }
 
 #[test]
-fn minimum_selects_an_actual_member_cursor_without_aggregating_durability() -> Result<()> {
-    let expected_position = row(100, 80, 0, 3, 9000);
-    let (mut snapshot, expected) = group(&[
-        ("ahead", row(200, 180, 0, 1, 1)),
-        ("behind", expected_position.clone()),
-    ]);
-    {
-        let state = Arc::make_mut(snapshot.consumers.get_mut(&id("behind")).unwrap());
-        state.persistent = true;
-        state.reset_generation = 999;
-        state
-            .transport_sequences
-            .insert(StreamId::try_new("source/out")?, u64::MAX);
-    }
-    let before = snapshot.consumers.clone();
-    let minimum = minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING)?
-        .context("ready minimum")?;
-    assert_eq!(minimum.consumer, id("behind"));
-    assert_eq!(
-        serde_json::to_value(&minimum.position)?,
-        serde_json::to_value(&expected_position)?
-    );
-    assert_eq!(minimum.feedback_lsn, 80);
-    for (consumer, state) in &snapshot.consumers {
-        assert!(Arc::ptr_eq(state, &before[consumer]));
-    }
-    assert!(!snapshot.consumers[&id("ahead")].persistent);
-    assert!(snapshot.consumers[&id("behind")].persistent);
-    Ok(())
-}
-
-#[test]
-fn feedback_uses_every_partial_transaction_not_only_the_minimum_cursor() -> Result<()> {
-    let (snapshot, expected) = group(&[
-        ("initial", boundary(80)),
-        ("partial", row(100, 50, 0, 3, 1000)),
-    ]);
-    let minimum = minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING)?
-        .context("ready minimum")?;
-    assert_eq!(minimum.consumer, id("initial"));
-    assert_eq!(minimum.position.feedback_lsn(), 80);
-    assert_eq!(minimum.feedback_lsn, 50);
-
-    let (snapshot, expected) = group(&[
-        ("first", row(100, 70, 1, 3, 1000)),
-        ("second", row(100, 0, 1, 3, 2)),
-    ]);
-    let minimum = minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING)?
-        .context("equal WAL positions")?;
-    assert_eq!(minimum.consumer, id("first"));
-    assert_eq!(
-        minimum.feedback_lsn, 0,
-        "zero is a real conservative floor, not a missing value"
-    );
-
-    let (snapshot, expected) = group(&[
-        ("first", row(100, 50, 2, 3, 1000)),
-        ("second", boundary(100)),
-    ]);
-    assert_eq!(
-        minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING)?
-            .context("completed commit")?
-            .feedback_lsn,
-        100
-    );
-    Ok(())
-}
-
-#[test]
-fn missing_and_unready_members_fence_feedback_and_cursorless_ones_join() -> Result<()> {
-    for condition in ["missing", "extra", "ready", "recovered", "admitting"] {
-        let (mut snapshot, expected) = group(&[
-            ("first", row(100, 80, 0, 1, 5)),
-            ("second", row(200, 180, 0, 1, 1)),
-        ]);
-        match condition {
-            "missing" => {
-                snapshot.consumers.remove(&id("second"));
-            }
-            "extra" => {
-                snapshot
-                    .consumers
-                    .insert(id("undeclared"), state(&boundary(300)));
-            }
-            _ => {
-                let state = Arc::make_mut(snapshot.consumers.get_mut(&id("second")).unwrap());
-                match condition {
-                    "ready" => state.ready = false,
-                    "recovered" => state.recovered = false,
-                    "admitting" => state.admitting = false,
-                    _ => unreachable!(),
-                }
-            }
-        }
-        assert!(
-            minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING)?.is_none(),
-            "{condition}"
-        );
-    }
-    // A member without a cursor joins at the others' minimum.
-    let (mut snapshot, expected) = group(&[
-        ("first", row(100, 80, 0, 1, 5)),
-        ("second", row(200, 180, 0, 1, 1)),
-    ]);
-    Arc::make_mut(snapshot.consumers.get_mut(&id("first")).unwrap())
-        .checkpoints
-        .clear();
-    let minimum = minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING)?
-        .context("the cursorless member joins")?;
-    assert_eq!(minimum.consumer, id("second"));
-    Arc::make_mut(snapshot.consumers.get_mut(&id("second")).unwrap())
-        .checkpoints
-        .clear();
-    assert!(
-        minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING)?.is_none(),
-        "no member has a cursor"
-    );
-    let empty = ConsumerProgressSnapshot {
-        consumers: BTreeMap::new(),
-    };
-    assert!(minimum_row_checkpoint(&empty, &BTreeSet::new(), &id("source"), BINDING)?.is_none());
-    Ok(())
-}
-
-#[test]
 fn progress_records_and_streamed_rows_order_with_commits_and_rows() -> Result<()> {
     let progress = RowPosition::progress(BINDING, 100, 7, None);
     progress.validate()?;
@@ -346,56 +203,29 @@ fn progress_records_and_streamed_rows_order_with_commits_and_rows() -> Result<()
 }
 
 #[test]
-fn failed_rebound_and_corrupt_members_error_even_while_another_member_is_pending() -> Result<()> {
-    for condition in ["failed", "binding", "sequence", "position"] {
-        let (mut snapshot, expected) = group(&[
-            ("pending", boundary(80)),
-            ("invalid", row(100, 80, 0, 1, 1)),
-        ]);
-        Arc::make_mut(snapshot.consumers.get_mut(&id("pending")).unwrap()).ready = false;
-        let state = Arc::make_mut(snapshot.consumers.get_mut(&id("invalid")).unwrap());
+fn rebound_and_corrupt_row_checkpoints_are_errors() -> Result<()> {
+    let valid = row(100, 80, 0, 1, 1);
+    assert!(row_checkpoint(&state(&valid), &id("source"), BINDING)?.is_some());
+    for condition in ["binding", "sequence", "position"] {
+        let mut snapshot = state(&valid);
+        let checkpoint = Arc::make_mut(&mut snapshot)
+            .checkpoints
+            .get_mut(&SourceProgressKey::Source(id("source").clone()))
+            .unwrap();
         match condition {
-            "failed" => state.failure = Some("owner is fenced".into()),
             "binding" => {
-                let mut position = row(100, 80, 0, 1, 1);
+                let mut position = valid.clone();
                 position.binding = [4; 32];
-                state
-                    .checkpoints
-                    .get_mut(&SourceProgressKey::Source(id("source").clone()))
-                    .unwrap()
-                    .source_position = Some(serde_json::to_vec(&position)?.into());
+                checkpoint.source_position = Some(serde_json::to_vec(&position)?.into());
             }
-            "sequence" => {
-                state
-                    .checkpoints
-                    .get_mut(&SourceProgressKey::Source(id("source").clone()))
-                    .unwrap()
-                    .sequence = 2
-            }
-            "position" => {
-                state
-                    .checkpoints
-                    .get_mut(&SourceProgressKey::Source(id("source").clone()))
-                    .unwrap()
-                    .source_position = None
-            }
+            "sequence" => checkpoint.sequence = 2,
+            "position" => checkpoint.source_position = None,
             _ => unreachable!(),
         }
         assert!(
-            minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING).is_err(),
+            row_checkpoint(&snapshot, &id("source"), BINDING).is_err(),
             "{condition}"
         );
     }
-    Ok(())
-}
-
-#[test]
-fn count_conflicts_between_nonminimum_members_are_not_hidden() -> Result<()> {
-    let (snapshot, expected) = group(&[
-        ("minimum", boundary(10)),
-        ("later-first", row(100, 80, 0, 2, 1)),
-        ("later-second", row(100, 80, 1, 3, 500)),
-    ]);
-    assert!(minimum_row_checkpoint(&snapshot, &expected, &id("source"), BINDING).is_err());
     Ok(())
 }

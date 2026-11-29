@@ -9,7 +9,6 @@
 //! acknowledged; raising the limit replays it whole. Empty committed
 //! transactions are the progress records of these outputs.
 
-use crate::shared::TransactionEmission;
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -24,20 +23,11 @@ use std::sync::{
 };
 use tokio::time::Instant;
 
-/// How a whole transaction's cursor and logical sequence are chosen.
-pub(crate) enum Cursors {
-    /// Query-owned progress: the commit LSN is the logical sequence.
-    Single,
-    /// A fixed consumer set: a shared logical counter.
-    Shared(TransactionEmission),
-}
-
 pub(crate) struct WholeEmission {
     source: ComponentId,
     stream: StreamId,
     limits: SourceTransactionLimits,
     transport: Arc<AtomicU64>,
-    cursors: Cursors,
     /// The open transaction's assembly and its change count.
     open: Option<(SourceTransactionBuilder, usize)>,
 }
@@ -48,22 +38,13 @@ impl WholeEmission {
         stream: StreamId,
         limits: SourceTransactionLimits,
         transport: Arc<AtomicU64>,
-        cursors: Cursors,
     ) -> Self {
         Self {
             source,
             stream,
             limits,
             transport,
-            cursors,
             open: None,
-        }
-    }
-
-    pub fn shared(&self) -> Option<&TransactionEmission> {
-        match &self.cursors {
-            Cursors::Shared(emission) => Some(emission),
-            Cursors::Single => None,
         }
     }
 
@@ -112,7 +93,6 @@ impl WholeEmission {
     ) -> Result<Option<OutputEnvelope>> {
         let (builder, count) = self.open.take().context("Commit without assembly")?;
         if count == 0 && !idle {
-            self.admit(commit_lsn);
             return Ok(None);
         }
         self.emit(builder, commit_lsn, timestamp, binding, managed_slot)
@@ -144,18 +124,13 @@ impl WholeEmission {
         binding: [u8; 32],
         managed_slot: Option<&str>,
     ) -> Result<OutputEnvelope> {
-        let (position, logical) = match &self.cursors {
-            Cursors::Single => (
-                serde_json::to_vec(&Position {
-                    version: 1,
-                    binding,
-                    commit_lsn: lsn,
-                    managed_slot: managed_slot.map(str::to_owned),
-                })?,
-                lsn,
-            ),
-            Cursors::Shared(emission) => emission.position(lsn, binding, managed_slot)?,
-        };
+        // The commit LSN is the logical sequence.
+        let position = serde_json::to_vec(&Position {
+            version: 1,
+            binding,
+            commit_lsn: lsn,
+            managed_slot: managed_slot.map(str::to_owned),
+        })?;
         let transaction = builder.commit(
             Bytes::copy_from_slice(&lsn.to_be_bytes()),
             Bytes::from(position),
@@ -168,29 +143,12 @@ impl WholeEmission {
             .map_err(|_| anyhow::anyhow!("PostgreSQL transport sequence exhausted"))?
             + 1;
         let envelope =
-            transaction.into_replay_envelope(self.stream.clone(), logical, transport, timestamp)?;
-        self.admit(lsn);
+            transaction.into_replay_envelope(self.stream.clone(), lsn, transport, timestamp)?;
         Ok(OutputEnvelope {
             execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
             port: PortId::try_new("out")?,
             envelope,
         })
-    }
-
-    fn admit(&self, lsn: u64) {
-        if let Cursors::Shared(emission) = &self.cursors {
-            emission.admit(lsn);
-        }
-    }
-
-    /// The highest LSN a committed cursor may name: the decoder's handled
-    /// position for query-owned progress, the shared admission bound
-    /// otherwise.
-    pub fn admitted_lsn(&self, handled: u64) -> u64 {
-        match &self.cursors {
-            Cursors::Single => handled,
-            Cursors::Shared(emission) => emission.admitted_lsn(),
-        }
     }
 
     pub fn rewind(&mut self) {

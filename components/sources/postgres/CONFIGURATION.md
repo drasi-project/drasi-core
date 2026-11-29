@@ -1,7 +1,7 @@
 # PostgreSQL source: configuration
 
 Every factory takes one flat camelCase object: the mode fields, plus the
-shared settings below. The coordinated and shared bootstrap providers in
+shared settings below. The coordinated bootstrap providers in
 [`drasi-bootstrap-postgres`](../../bootstrappers/postgres) take the
 same settings beside their `source` and `stream`, so the source and its
 provider compute one binding and one managed slot identity.
@@ -30,18 +30,16 @@ credentials (username and password or token), which then replace `user` and
 |---|---|---|---|
 | `drasi/postgres-transactions` | `SourceTransactionCodec`: whole commits | `source_progress` (atomic persistent query) | `coordinatedSnapshot` |
 | `drasi.postgres/changes` | `GraphChangeCodec`: one envelope per row change | `source_progress` | `coordinatedSnapshot`, `persistent` |
-| `drasi.postgres/shared-changes` | `GraphChangeCodec` | `consumer_progress` (fixed consumer set) | `persistent` |
-| `drasi.postgres/shared-transactions` | `SourceTransactionCodec` | `consumer_progress` (atomic persistent queries) | none |
 
 | Field | Type | Default | Notes | Update |
 |---|---|---|---|---|
 | `stream` | string | required | Output stream identifier on every change. | unsupported |
-| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider, which creates and hands over a managed slot. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings. Requires managed slot ownership and no `startLsn`; row mode also requires `persistent`. The shared factories always offer their protocol without requiring it. | unsupported |
+| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider, which creates and hands over a managed slot. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings. Requires managed slot ownership and no `startLsn`; row mode also requires `persistent`. | unsupported |
 | `persistent` | boolean | `false` | Rows only. Committed rows survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | unsupported |
 
-Transactions factories, persistent or coordinated rows, and persistent shared
-rows declare a durable progress requirement on their progress binding
-(`source_progress` or `consumer_progress`). Bind a progress resource that
+The transactions factory and persistent or coordinated rows declare a
+durable progress requirement on their progress binding
+(`source_progress`). Bind a progress resource that
 declares durability (the progress of a query with persistent indexes);
 volatile or undeclared progress is refused at binding, before the source
 starts, as an `Incompatible` failure on the source node.

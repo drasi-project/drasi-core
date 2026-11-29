@@ -2,7 +2,7 @@
 
 `drasi-source-postgres` streams a PostgreSQL logical-replication
 publication (pgoutput, protocol 1) into a ComputationGraph. It is a
-plugin (ABI 0.1.0) with four factories, each at implementation and
+plugin (ABI 0.1.0) with two factories, each at implementation and
 configuration version `1`. Connection handling, SCRAM, TLS, pgoutput
 decoding, key mapping, bounded transaction assembly, slot management and the
 source binding live in `drasi-postgres-common`, shared with the PostgreSQL
@@ -16,8 +16,6 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 |---|---|---|---|
 | `drasi/postgres-transactions` | One `SourceTransactionCodec` envelope per committed transaction | One atomic persistent query (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
 | `drasi.postgres/changes` | One `GraphChangeCodec` envelope per row change | One query, memory or persistent (`source_progress`) | Intermediate changes visible; partial transactions resume at the unhandled suffix; transactions of any size |
-| `drasi.postgres/shared-changes` | Row changes | A fixed consumer set (`consumer_progress`) | One slot feeds many queries; each filters covered input independently |
-| `drasi.postgres/shared-transactions` | Whole commits | A fixed set of atomic persistent queries | As above, per commit |
 
 Factory identity selects the output and cursor format; `persistent` (row
 factories) and `coordinatedSnapshot` select whether cursors must survive a
@@ -26,11 +24,9 @@ process restart, and the description declares it.
 ### Declared description
 
 Outputs carry only source replay progress (`untracked` identity, no
-replay of their own). The progress resource is a declared dependency:
-`source_progress` for the single-owner factories, `consumer_progress` for the
-shared ones. Transactions modes, persistent or coordinated rows and
-persistent shared rows declare durable progress and require that resource
-to declare durability, so the graph refuses wiring them to volatile (or
+replay of their own). The progress resource is a declared dependency,
+`source_progress`. The transactions mode and persistent or coordinated rows
+declare durable progress and require that resource to declare durability, so the graph refuses wiring them to volatile (or
 undeclared) progress as an `Incompatible` binding before the source exists.
 Volatile row modes declare volatile progress and accept any resource. The
 source does not check durability itself at start or feedback. The in-process
@@ -52,17 +48,6 @@ acceptance or the read position. The worker sends standby status every
   one streams its rows as they decode, with an unknown count (`count` 0),
   and its commit emits a progress record that completes it. A crash in the
   middle resumes after the last committed row, whatever the limits are then.
-- **Shared rows:** replay starts at the members' minimum *WAL position*
-  (commit LSN, then offset), not their logical counters. Feedback is the
-  minimum complete-commit floor of every member. Snapshot boundaries between
-  visible commits carry into later row cursors. One input-position policy lets
-  each query skip covered replay. Emitted counters stay above every member's
-  counters and this source's prior allocations, across reconnects and reader
-  replacement.
-- **Shared transactions:** the position has `version`, `mode`
-  (`whole_commit` or `configured_snapshot`), a domain-separated `binding`,
-  `commit_lsn` and a logical `sequence` (zero only for a snapshot). Replay
-  and feedback use the minimum physical boundary of every member.
 
 ### Progress records
 
@@ -84,21 +69,10 @@ one at a position proven to hold no unhandled change:
   feedback, and the slot, follow.
 - **Streamed transactions.** The commit of a transaction that outgrew the
   buffering limits (rows outputs).
-- **Group join points.** A shared group in which a member has no cursor
-  first emits a record at its join point and reads nothing further until
-  every member has committed a cursor: a fresh group's origin (`startLsn` or
-  the slot's confirmed position), or the slowest member's cursor for a group
-  mixing fresh and resumed members. A crash before or between the members'
-  first commits therefore restarts at the committed join point; nothing is
-  retained in process memory. A member may join only while it has neither
-  completed a bootstrap nor consumed this stream; a member that handled
-  input never loses its cursor. Failed, reset, removed or rebound members
-  fence progress. Membership is immutable per binding: late enrollment uses
-  Core's ordered stop, drain, group replacement and restart.
 
-A single owner needs no join record: the slot's confirmed position (or
-`startLsn`) is server-side state, and feedback never passes the committed
-cursor.
+A fresh start needs no record of its origin: the slot's confirmed position
+(or `startLsn`) is server-side state, and feedback never passes the
+committed cursor.
 
 ### Binding
 
@@ -177,13 +151,10 @@ doubling to 30 s) until `reconnectBudgetMs` is spent. A reconnect revalidates
 retention and the binding, then resumes at the committed cursor:
 
 - transactions resume at the committed commit LSN;
-- rows rewind to the owner's handled row cursor;
-- shared modes resume at the members' minimum position and raise allocation
-  floors to the observed maximum.
+- rows rewind to the owner's handled row cursor.
 
 Output after the cursor is replayed, exactly as after a restart; consumers
-deduplicate by committed position (single owner) or input-position policy
-(shared). Permanent failures (`PostgresCdcError`, decoding errors, fenced or
+deduplicate by committed position. Permanent failures (`PostgresCdcError`, decoding errors, fenced or
 reset owners, exceeded limits) never reconnect. Host-name resolution
 failures (`AddressUnresolved`) are transient: a restarting server behind a
 headless Kubernetes Service returns NXDOMAIN for a while.
@@ -271,8 +242,8 @@ and need converting to a factory and its progress binding (Drasi Server and its
 tutorials move in phase 2):
 
 - Server `examples/configs/02-sources/postgres-cdc-complete.yaml` (one source
-  feeding three queries: use `drasi.postgres/shared-changes`).
+  feeding three queries).
 - Server Getting Started steps 3 to 6.
 - Server Trading `trading-sources-only.yaml`, including queries created after
-  the source starts (use Core's explicit group reconciliation).
+  the source starts.
 - Server `order-exception-handling.yaml` (mixed families).

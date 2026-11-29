@@ -67,12 +67,7 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
             .iter()
             .map(|factory| factory.metadata().implementation.name.as_ref())
             .collect::<Vec<_>>(),
-        [
-            "drasi/postgres-transactions",
-            "drasi.postgres/changes",
-            "drasi.postgres/shared-changes",
-            "drasi.postgres/shared-transactions"
-        ],
+        ["drasi/postgres-transactions", "drasi.postgres/changes"],
     );
     assert!(plugins.source.bootstrap_factories().is_empty());
     assert!(plugins.bootstrap.factories().is_empty());
@@ -86,9 +81,7 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
         [
             "drasi.postgres/coordinated-bootstrap",
             "drasi.postgres/snapshot",
-            "drasi.postgres/coordinated-row-bootstrap",
-            "drasi.postgres/shared-row-bootstrap",
-            "drasi.postgres/shared-transaction-bootstrap"
+            "drasi.postgres/coordinated-row-bootstrap"
         ],
     );
     assert_eq!(plugins.sink.factories().len(), 1);

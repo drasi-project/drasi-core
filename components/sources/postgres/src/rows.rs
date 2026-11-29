@@ -12,7 +12,6 @@
 //! Progress records (no row) also mark commits without selected rows and
 //! quiet WAL ranges, so committed cursors follow the WAL.
 
-use crate::shared::SharedCounters;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use drasi_contracts::{
@@ -29,7 +28,7 @@ use drasi_postgres_common::{
     types::TransactionInfo,
 };
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::VecDeque,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -65,8 +64,6 @@ pub(crate) struct RowEmission {
     transport: Arc<AtomicU64>,
     admitted_sequence: u64,
     admitted_lsn: u64,
-    shared: Option<Arc<SharedCounters>>,
-    boundaries: BTreeSet<u64>,
     limits: SourceTransactionLimits,
     open: Option<Open>,
 }
@@ -89,31 +86,9 @@ impl RowEmission {
             resume,
             previous_lsn,
             transport,
-            shared: None,
-            boundaries: BTreeSet::new(),
             limits,
             open: None,
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn shared(
-        stream: StreamId,
-        resume: Option<RowPosition>,
-        previous_lsn: u64,
-        transport: Arc<AtomicU64>,
-        limits: SourceTransactionLimits,
-        counters: Arc<SharedCounters>,
-        counter_floor: u64,
-        admitted_lsn: u64,
-        boundaries: BTreeSet<u64>,
-    ) -> Self {
-        let mut result = Self::new(stream, resume, previous_lsn, transport, limits);
-        result.sequence = counters.raise(&result.transport, counter_floor, admitted_lsn);
-        result.admitted_sequence = result.admitted_sequence.max(result.sequence);
-        result.shared = Some(counters);
-        result.boundaries = boundaries;
-        result
     }
 
     pub fn confirmed(
@@ -164,11 +139,6 @@ impl RowEmission {
             }
             _ => None,
         };
-        // A later subscriber snapshot can lie between visible commits. Carry
-        // that real coverage boundary into the next transaction's partial rows.
-        if let Some(boundary) = self.boundaries.range(..info.commit_lsn).next_back() {
-            self.previous_lsn = self.previous_lsn.max(*boundary);
-        }
         self.open = Some(Open {
             commit_lsn: info.commit_lsn,
             timestamp: info.commit_timestamp,
@@ -279,37 +249,6 @@ impl RowEmission {
         Ok(record)
     }
 
-    /// A record of `position` with a fresh sequence: a fresh member of a
-    /// group commits it to join at that position.
-    pub fn join(
-        &mut self,
-        position: Option<&RowPosition>,
-        origin: u64,
-        transaction: &Transactions,
-    ) -> Result<OutputEnvelope> {
-        let sequence = self.record_sequence()?;
-        let position = match position {
-            Some(position) if !position.complete() => RowPosition {
-                sequence,
-                ..position.clone()
-            },
-            Some(position) => RowPosition::progress(
-                transaction.binding,
-                position.commit_lsn,
-                sequence,
-                transaction.managed_slot.clone(),
-            ),
-            None => RowPosition::progress(
-                transaction.binding,
-                origin,
-                sequence,
-                transaction.managed_slot.clone(),
-            ),
-        };
-        self.admitted_sequence = self.admitted_sequence.max(sequence);
-        self.encode(position, None, Utc::now(), transaction)
-    }
-
     /// One sequence for a progress record, which has no separate transport
     /// sequence: the next logical sequence, raised to the next transport
     /// sequence so both stay increasing.
@@ -326,9 +265,6 @@ impl RowEmission {
             .context("PostgreSQL row transport sequence exhausted")?
             .max(logical);
         self.sequence = sequence;
-        if let Some(counters) = &self.shared {
-            counters.logical.fetch_max(sequence, Ordering::Relaxed);
-        }
         Ok(sequence)
     }
 
@@ -336,11 +272,7 @@ impl RowEmission {
         self.previous_lsn = self.previous_lsn.max(lsn);
         self.admitted_sequence = self.admitted_sequence.max(self.sequence);
         self.admitted_lsn = self.admitted_lsn.max(lsn);
-        if let Some(counters) = &self.shared {
-            counters.admitted_lsn.fetch_max(lsn, Ordering::Relaxed);
-        }
         self.resume = None;
-        self.boundaries.retain(|boundary| *boundary > lsn);
     }
 
     fn progress_record(
@@ -394,26 +326,15 @@ impl RowEmission {
         // (a streamed transaction), so it is admitted now.
         self.admitted_sequence = self.admitted_sequence.max(sequence);
         self.admitted_lsn = self.admitted_lsn.max(commit_lsn);
-        if let Some(counters) = &self.shared {
-            counters
-                .admitted_lsn
-                .fetch_max(commit_lsn, Ordering::Relaxed);
-        }
         output.push_back(self.encode(position, Some(change), timestamp, transaction)?);
         Ok(())
     }
 
     fn next_sequence(&mut self) -> Result<u64> {
-        self.sequence = match &self.shared {
-            Some(counters) => {
-                counters.raise(&self.transport, self.sequence, self.admitted_lsn);
-                counters.allocate(&self.transport)?
-            }
-            None => self
-                .sequence
-                .checked_add(1)
-                .context("PostgreSQL row sequence exhausted")?,
-        };
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .context("PostgreSQL row sequence exhausted")?;
         Ok(self.sequence)
     }
 
@@ -470,27 +391,7 @@ impl RowEmission {
     }
 
     pub fn admitted_lsn(&self) -> u64 {
-        self.shared.as_ref().map_or(self.admitted_lsn, |counters| {
-            counters.admitted_lsn.load(Ordering::Relaxed)
-        })
-    }
-
-    pub fn admitted_sequence(&self) -> u64 {
-        self.shared
-            .as_ref()
-            .map_or(self.admitted_sequence, |counters| {
-                counters.logical.load(Ordering::Relaxed)
-            })
-    }
-
-    pub fn validate_shared_observation(&self, counter: u64, lsn: u64) -> Result<()> {
-        anyhow::ensure!(
-            self.shared.is_some()
-                && counter <= self.admitted_sequence()
-                && lsn <= self.admitted_lsn(),
-            "PostgreSQL shared cursor moved beyond admitted rows"
-        );
-        Ok(())
+        self.admitted_lsn
     }
 
     pub fn rewind(&mut self, position: Option<RowPosition>, previous_lsn: u64) {
@@ -498,26 +399,5 @@ impl RowEmission {
         self.resume = position;
         self.previous_lsn = previous_lsn;
         self.open = None;
-    }
-
-    pub fn rewind_shared(
-        &mut self,
-        position: Option<RowPosition>,
-        previous_lsn: u64,
-        counter_floor: u64,
-        admitted_lsn: u64,
-        boundaries: BTreeSet<u64>,
-    ) -> Result<()> {
-        let counters = self
-            .shared
-            .as_ref()
-            .context("PostgreSQL shared row counters are not bound")?;
-        self.sequence = counters.raise(&self.transport, counter_floor, admitted_lsn);
-        self.admitted_sequence = self.admitted_sequence.max(self.sequence);
-        self.resume = position;
-        self.previous_lsn = previous_lsn;
-        self.boundaries = boundaries;
-        self.open = None;
-        Ok(())
     }
 }

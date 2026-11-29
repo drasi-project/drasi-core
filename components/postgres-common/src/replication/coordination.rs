@@ -14,11 +14,6 @@ pub const COORDINATED_TRANSACTIONS: &str = "drasi.postgres/coordinated-transacti
 /// `drasi.postgres/changes` with `coordinatedSnapshot: true` and
 /// `drasi.postgres/coordinated-row-bootstrap`.
 pub const COORDINATED_ROWS: &str = "drasi.postgres/coordinated-rows";
-/// `drasi.postgres/shared-changes` and `drasi.postgres/shared-row-bootstrap`.
-pub const SHARED_ROWS: &str = "drasi.postgres/shared-rows";
-/// `drasi.postgres/shared-transactions` and
-/// `drasi.postgres/shared-transaction-bootstrap`.
-pub const SHARED_TRANSACTIONS: &str = "drasi.postgres/shared-transactions";
 /// Version of every PostgreSQL coordination protocol.
 pub const VERSION: u32 = 1;
 

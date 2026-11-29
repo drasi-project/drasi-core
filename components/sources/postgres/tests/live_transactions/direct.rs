@@ -22,8 +22,7 @@ use drasi_plugin_sdk::{
     lifecycle as plugin_lifecycle, DurableBootstrapProvider, PluginComponent, PluginSource,
 };
 use drasi_source_postgres::{
-    config::Mode, PostgresTransactionConfig,
-    PostgresTransactionSource as PluginPostgresTransactionSource,
+    PostgresTransactionConfig, PostgresTransactionSource as PluginPostgresTransactionSource,
 };
 use std::sync::Arc;
 
@@ -97,7 +96,7 @@ impl ComputationComponent for PostgresTransactionSource {
     /// The loaded plugin's declaration for the same mode: whole commits
     /// whose cursors require durable query progress.
     fn description(&self) -> ComponentDescription {
-        drasi_source_postgres::description(Mode::Transactions, true, self.inner.descriptor())
+        drasi_source_postgres::description(true, self.inner.descriptor())
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()
