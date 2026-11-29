@@ -18,10 +18,8 @@ struct Fixture {
 fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| Fixture {
-        exported: sdk::ExportedPlugin::new(
-            source_definition(false, Arc::new(State::default())).unwrap(),
-        )
-        .unwrap(),
+        exported: sdk::ExportedPlugin::new(source_definition(Arc::new(State::default())).unwrap())
+            .unwrap(),
         counts: Mutex::new(None),
     })
 }
@@ -163,7 +161,6 @@ async fn bootstrap_coordination_releases_transferred_owner_exactly_once_on_rejec
             entry,
             crate::computation::EntryPoints {
                 recovery: Some(recovery),
-                consumer_progress: None,
                 coordination: Some(extension),
                 ..Default::default()
             },

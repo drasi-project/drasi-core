@@ -38,11 +38,8 @@ use drasi_lib::{channels::ResultDiff, computation::v1::*};
 struct Source {
     descriptor: ComponentDescriptor,
     events: VecDeque<OutputEnvelope>,
-    progress: Option<Arc<ConsumerProgressSet>>,
-    positions: Option<Arc<InputPositionPolicy>>,
     keep_alive: bool,
     lifecycle: Arc<SourceLifecycle>,
-    stop_gate: Option<Arc<StopGate>>,
 }
 
 #[derive(Default)]
@@ -51,11 +48,6 @@ struct SourceLifecycle {
     stops: std::sync::atomic::AtomicUsize,
 }
 
-#[derive(Default)]
-struct StopGate {
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-}
 #[async_trait]
 impl ComputationComponent for Source {
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
@@ -63,17 +55,6 @@ impl ComputationComponent for Source {
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
-    }
-    fn recovery_contract(&self) -> ComponentRecovery {
-        self.progress
-            .as_ref()
-            .map_or_else(ComponentRecovery::default, |progress| {
-                match &self.positions {
-                    Some(policy) => ComponentRecovery::default()
-                        .with_consumer_positions(progress.clone(), policy.clone()),
-                    None => ComponentRecovery::default().with_consumer_progress(progress.clone()),
-                }
-            })
     }
     async fn start(
         &mut self,
@@ -88,11 +69,6 @@ impl ComputationComponent for Source {
         &mut self,
         _context: &drasi_lib::computation::v1::StopContext,
     ) -> anyhow::Result<()> {
-        if let Some(gate) = &self.stop_gate {
-            gate.entered.notify_one();
-            gate.release.notified().await;
-            self.stop_gate = None;
-        }
         self.lifecycle
             .stops
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -154,17 +130,12 @@ fn id(value: &str) -> ComponentId {
         "source" => 4,
         "left" => 5,
         "right" => 6,
-        "another-source" => 7,
         "relay" => 8,
         "sink" => 9,
-        "ahead" => 10,
         "left-one" => 11,
         "left-two" => 12,
         "right-one" => 13,
         "right-two" => 14,
-        "ahead-sink" => 15,
-        "joining" => 16,
-        "joining-sink" => 17,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
@@ -364,11 +335,8 @@ fn source(changes: Vec<SourceChange>) -> Source {
 /// milliseconds (none for zero).
 fn timed_source(changes: Vec<(SourceChange, u64)>) -> Source {
     Source {
-        progress: None,
-        positions: None,
         keep_alive: false,
         lifecycle: Arc::new(SourceLifecycle::default()),
-        stop_gate: None,
         descriptor: ComponentDescriptor::try_new(
             id("source"),
             vec![PortDescriptor::new(
@@ -607,7 +575,7 @@ async fn an_exhausted_plugin_query_is_updated_in_place() {
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
-async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &str)>) {
+async fn source_fanout_to_real_queries_and_multiple_sinks() {
     let removed = SourceChange::Delete {
         metadata: ElementMetadata {
             reference: ElementReference::new("people", "one"),
@@ -659,67 +627,7 @@ async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &
         }
         observations.push((name, alias, subscribers));
     }
-    let mut graph_id = "query-graph";
-    let mut producer = id("source");
-    match fault.map(|(kind, _)| kind) {
-        Some("impostor") => {
-            owners[0] = Arc::new(QuerySourceProgress::new("query-graph", id("left")).unwrap());
-        }
-        Some("omitted") => {
-            owners.pop();
-        }
-        Some("foreign") => {
-            graph_id = "foreign";
-            owners = ["left", "right"]
-                .into_iter()
-                .map(|name| Arc::new(QuerySourceProgress::new("foreign", id(name)).unwrap()))
-                .collect();
-        }
-        Some("producer") => producer = id("another-source"),
-        None => {}
-        Some(kind) => panic!("unknown binding fault {kind}"),
-    }
-    let progress = Arc::new(ConsumerProgressSet::new(graph_id, producer, owners).unwrap());
-    input.progress = Some(progress.clone());
     let graph = builder.fixture_source(Box::new(input)).build();
-    if let Some((kind, expected)) = fault {
-        // A plugin query binds its committed-input owner when it is created,
-        // so a binding fault is rejected by the graph build or, once the
-        // queries exist, by the producer's activation.
-        let error = match graph {
-            Ok(mut graph) => {
-                let run = graph.start().unwrap();
-                let control = run.control();
-                let (result, failure) = tokio::join!(run, async {
-                    let failure = tokio::time::timeout(Duration::from_secs(15), async {
-                        loop {
-                            if let Some(failure) = control
-                                .observed()
-                                .components
-                                .get(&id("source"))
-                                .and_then(|source| source.failure.clone())
-                            {
-                                assert!(!control.observed().components[&id("source")].started);
-                                return failure.cause.to_string();
-                            }
-                            tokio::time::sleep(Duration::from_millis(5)).await;
-                        }
-                    })
-                    .await;
-                    control.cancel();
-                    failure
-                });
-                match (result, failure) {
-                    (Err(GraphError::Cancelled), Ok(failure)) => failure,
-                    (Err(error), _) if !matches!(error, GraphError::Cancelled) => error.to_string(),
-                    other => panic!("accepted invalid consumer progress: {kind}: {other:?}"),
-                }
-            }
-            Err(error) => error.to_string(),
-        };
-        assert!(error.contains(expected), "{kind}: {error}");
-        return;
-    }
     let mut graph = graph.unwrap();
     let run = graph.start().unwrap();
     let control = run.control();
@@ -727,7 +635,6 @@ async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &
         .iter()
         .flat_map(|(_, _, subscribers)| subscribers.clone())
         .collect::<Vec<_>>();
-    let checkpoints = progress.clone();
     let (result, snapshots) = tokio::join!(run, async {
         eventually("every sink to receive the query changes", || {
             observed
@@ -744,22 +651,21 @@ async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &
                     .unwrap(),
             );
         }
-        eventually("committed consumer checkpoints", || {
-            let observed = checkpoints.snapshot().unwrap();
-            observed.consumers.len() == 2
-                && observed.consumers.values().all(|consumer| {
-                    consumer
-                        .checkpoints
-                        .values()
-                        .next()
-                        .is_some_and(|checkpoint| checkpoint.sequence == 3)
-                })
+        eventually("committed subscriber checkpoints", || {
+            owners.iter().all(|owner| {
+                owner
+                    .snapshot()
+                    .checkpoints
+                    .values()
+                    .next()
+                    .is_some_and(|checkpoint| checkpoint.sequence == 3)
+            })
         })
         .await;
-        let observed = checkpoints.snapshot().unwrap();
-        for consumer in observed.consumers.values() {
-            assert!(!consumer.persistent);
-            assert_eq!(consumer.checkpoints.len(), 1);
+        for owner in &owners {
+            let state = owner.snapshot();
+            assert!(!state.persistent);
+            assert_eq!(state.checkpoints.len(), 1);
         }
         control.cancel();
         snapshots
@@ -796,664 +702,12 @@ async fn source_fanout_to_real_queries_and_multiple_sinks(fault: Option<(&str, &
 
 #[tokio::test(flavor = "current_thread")]
 async fn real_query_fanout_current_thread() {
-    source_fanout_to_real_queries_and_multiple_sinks(None).await;
+    source_fanout_to_real_queries_and_multiple_sinks().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_query_fanout_multi_thread() {
-    source_fanout_to_real_queries_and_multiple_sinks(None).await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn consumer_progress_requires_every_actual_owner_in_the_producer_graph() {
-    let missing = format!("does not cover required branch {}", id("right"));
-    for fault in [
-        ("omitted", missing.as_str()),
-        ("foreign", "another graph"),
-        ("producer", "another producer"),
-    ] {
-        source_fanout_to_real_queries_and_multiple_sinks(Some(fault)).await;
-    }
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn consumer_progress_rejects_an_impostor_committed_input_owner() {
-    source_fanout_to_real_queries_and_multiple_sinks(Some((
-        "impostor",
-        "actual committed-input owner",
-    )))
-    .await;
-}
-
-async fn consumer_changes_await_the_feedback_producer_stop() {
-    use std::sync::atomic::Ordering;
-
-    let mut input = source(Vec::new());
-    input.keep_alive = true;
-    let lifecycle = input.lifecycle.clone();
-    let gate = Arc::new(StopGate::default());
-    input.stop_gate = Some(gate.clone());
-    let mut builder = ComputationGraph::builder("query-graph")
-        .bind_stream(endpoint("source", "out"), stream("source/out"));
-    let mut owners = Vec::new();
-    for name in ["left", "right"] {
-        let owner = Arc::new(QuerySourceProgress::new("query-graph", id(name)).unwrap());
-        let mut definition = definition("MATCH (n:Person) RETURN n.name AS name");
-        definition.id = id(name);
-        definition.output_stream = stream(&format!("{name}/out"));
-        owners.push(owner.clone());
-        builder = plugin_query::add(
-            builder,
-            ComponentName::try_new(name).unwrap(),
-            &definition,
-            plugin_query::Bindings::default().progress(owner),
-        )
-        .unwrap()
-        .connect(
-            EdgeDefinition::new(endpoint("source", "out"), endpoint(name, "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        );
-        for suffix in ["one", "two"] {
-            let sink_id = format!("{name}-{suffix}");
-            builder = builder
-                .fixture_sink(Box::new(sink(&sink_id, Arc::new(Mutex::new(Vec::new())))))
-                .connect(
-                    EdgeDefinition::new(endpoint(name, "out"), endpoint(&sink_id, "in")),
-                    Box::new(BoundedPipeConfig { capacity: 1 }),
-                );
-        }
-    }
-    input.progress = Some(Arc::new(
-        ConsumerProgressSet::new("query-graph", id("source"), owners).unwrap(),
-    ));
-    let mut graph = builder.fixture_source(Box::new(input)).build().unwrap();
-    let run = graph.start().unwrap();
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        assert_eq!(
-            control.startup_report().await.unwrap().summary,
-            OperationSummary::Completed
-        );
-        let revision = control.desired_snapshot().revision;
-        let observer = control
-            .preview(
-                revision,
-                vec![DesiredMutation::Unbind {
-                    edge: EdgeDefinition::new(endpoint("left", "out"), endpoint("left-two", "in")),
-                    policy: RemovalPolicy::Orphan,
-                }],
-            )
-            .await
-            .unwrap();
-        assert!(
-            !observer.restarted().contains(&id("source")),
-            "changing sinks after an input owner must not restart its upstream source"
-        );
-        let error = control
-            .set_subscriptions(vec![(id("source"), id("left"))])
-            .await
-            .expect_err("uncoordinated membership change");
-        assert!(error.to_string().contains("reconciled lifecycle"));
-        assert_eq!(control.desired_snapshot().revision, revision);
-        let preview = control
-            .preview(
-                revision,
-                vec![DesiredMutation::Restart(GraphSelection::Exact(vec![id("left")]))],
-            )
-            .await
-            .unwrap();
-        assert!(preview.restarted().contains(&id("source")));
-        assert!(preview.restarted().contains(&id("left")));
-        assert!(!preview.restarted().contains(&id("right")));
-        let change = control.reconcile(preview, TopologyBindings::default());
-        tokio::pin!(change);
-        tokio::select! {
-            result = &mut change => panic!("reconciliation bypassed source stop: {result:?}"),
-            _ = gate.entered.notified() => {}
-        }
-        assert_eq!(control.desired_snapshot().revision, revision);
-        assert_eq!(lifecycle.starts.load(Ordering::SeqCst), 1);
-        assert_eq!(lifecycle.stops.load(Ordering::SeqCst), 0);
-        gate.release.notify_one();
-        let report = change.await.unwrap();
-        assert!(report.committed);
-        assert_eq!(report.summary, OperationSummary::Completed);
-        assert_eq!(lifecycle.starts.load(Ordering::SeqCst), 2);
-        assert_eq!(lifecycle.stops.load(Ordering::SeqCst), 1);
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)));
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn consumer_progress_lifecycle_current_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(15),
-        consumer_changes_await_the_feedback_producer_stop(),
-    )
-    .await
-    .unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn consumer_progress_lifecycle_multi_thread() {
-    tokio::time::timeout(
-        Duration::from_secs(15),
-        consumer_changes_await_the_feedback_producer_stop(),
-    )
-    .await
-    .unwrap();
-}
-
-/// A consumer-progress producer whose Start, like the MySQL source, waits
-/// until every actual input owner has published readiness.
-struct ReadyWaitingSource {
-    descriptor: ComponentDescriptor,
-    consumers: Arc<ConsumerProgressSet>,
-}
-#[async_trait]
-impl ComputationComponent for ReadyWaitingSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    fn recovery_contract(&self) -> ComponentRecovery {
-        ComponentRecovery::default().with_consumer_progress(self.consumers.clone())
-    }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
-        self.consumers.read_only().wait_ready().await?;
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
-    drasi_lib::passive_component_lifecycle!(@hook dispose, DisposeContext);
-}
-#[async_trait]
-impl EnvelopeSource for ReadyWaitingSource {
-    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
-        std::future::pending().await
-    }
-}
-
-/// A sink whose creation finishes only after the source-to-query edges have
-/// bound, so the query-to-sink edges bind in a later deferred pass.
-struct LateSink {
-    descriptor: ComponentDescriptor,
-    inputs_bound: tokio::sync::watch::Receiver<bool>,
-}
-#[async_trait]
-impl ComputationComponent for LateSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn initialize(
-        &mut self,
-        _context: &drasi_lib::computation::v1::InitializeContext,
-    ) -> anyhow::Result<()> {
-        self.inputs_bound.wait_for(|bound| *bound).await?;
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook start, StartContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
-    drasi_lib::passive_component_lifecycle!(@hook dispose, DisposeContext);
-}
-#[async_trait]
-impl EnvelopeSink for LateSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
-    }
-    async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
-
-/// The source's Start waits for both queries, which can start only after the
-/// later query-to-sink edges bind. Neither that binding nor the queries'
-/// activation may wait for the source's unfinished start group: the queries
-/// have already settled in it and wait for their own later activation.
-async fn staggered_bindings_start_a_consumer_progress_graph() {
-    let core = query_support::builder()
-        .with_allow_external_component_ids(true)
-        .build()
-        .await
-        .unwrap();
-    let graph_id = core
-        .computation_control()
-        .unwrap()
-        .desired_snapshot()
-        .id
-        .to_string();
-    let (bound, inputs_bound) = tokio::sync::watch::channel(false);
-    let name = |value: &str| ComponentName::try_new(value).unwrap();
-    let mut builder = ComputationGraph::builder(graph_id.as_str())
-        .bind_stream(endpoint("source", "out"), stream("source/out"));
-    let mut owners = Vec::new();
-    for query in ["left", "right"] {
-        let owner = Arc::new(QuerySourceProgress::new(graph_id.as_str(), id(query)).unwrap());
-        let mut definition = definition("MATCH (n:Person) RETURN n.name AS name");
-        definition.graph_id = graph_id.clone();
-        definition.id = id(query);
-        definition.output_stream = stream(&format!("{query}/out"));
-        owners.push(owner.clone());
-        let sink = format!("{query}-one");
-        builder = plugin_query::add(
-            builder,
-            name(query),
-            &definition,
-            plugin_query::Bindings::default().progress(owner),
-        )
-        .unwrap()
-        .sink(
-            name(&sink),
-            Box::new(LateSink {
-                descriptor: ComponentDescriptor::try_new(
-                    id(&sink),
-                    vec![PortDescriptor::new(
-                        port("in"),
-                        PortDirection::Input,
-                        QueryChangeCodec::schema().descriptor().clone(),
-                        PipeRequirements::default(),
-                    )],
-                )
-                .unwrap(),
-                inputs_bound: inputs_bound.clone(),
-            }),
-        )
-        .connect(
-            EdgeDefinition::new(endpoint("source", "out"), endpoint(query, "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        )
-        .connect(
-            EdgeDefinition::new(endpoint(query, "out"), endpoint(&sink, "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        );
-    }
-    let source = ReadyWaitingSource {
-        descriptor: ComponentDescriptor::try_new(
-            id("source"),
-            vec![PortDescriptor::new(
-                port("out"),
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-        )
-        .unwrap(),
-        consumers: Arc::new(
-            ConsumerProgressSet::new(graph_id.as_str(), id("source"), owners).unwrap(),
-        ),
-    };
-    let batch = builder
-        .source(name("source"), Box::new(source))
-        .build_components()
-        .unwrap();
-    // The source-to-query binding still awaits its start report for up to the
-    // cleanup timeout, but a reservation that outlived it would never start.
-    tokio::time::timeout(Duration::from_secs(15), async {
-        let control = core.computation_control().unwrap();
-        let inputs = ["left", "right"]
-            .map(|query| EdgeDefinition::new(endpoint("source", "out"), endpoint(query, "in")));
-        // Observation has no change stream here, so release the sinks by polling.
-        let gate = tokio::spawn(async move {
-            while !inputs.iter().all(|edge| {
-                control
-                    .observed()
-                    .relationships
-                    .get(edge)
-                    .is_some_and(|state| state.binding == BindingState::Bound)
-            }) {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            bound.send_replace(true);
-        });
-        core.add_components(batch).await.unwrap();
-        core.start().await.unwrap();
-        for component in ["source", "left", "right", "left-one", "right-one"] {
-            core.component_by_name(&name(component))
-                .unwrap()
-                .wait_started()
-                .await
-                .unwrap();
-        }
-        gate.await.unwrap();
-    })
-    .await
-    .unwrap_or_else(|_| {
-        let observed = core.computation_control().unwrap().observed();
-        panic!(
-            "staggered bindings must not wait for the blocked source start: {:#?}",
-            observed.components
-        )
-    });
-    core.shutdown().await.unwrap();
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn staggered_consumer_progress_bindings_current_thread() {
-    staggered_bindings_start_a_consumer_progress_graph().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staggered_consumer_progress_bindings_multi_thread() {
-    staggered_bindings_start_a_consumer_progress_graph().await;
-}
-
-struct OrdinalPosition;
-
-impl InputPositionComparator for OrdinalPosition {
-    fn is_after(&self, event: &[u8], handled: &[u8]) -> anyhow::Result<bool> {
-        Ok(u64::from_be_bytes(event.try_into()?) > u64::from_be_bytes(handled.try_into()?))
-    }
-}
-
-struct SeedAtPosition {
-    name: &'static str,
-    logical: u64,
-    position: u64,
-    cursor: bool,
-}
-
-#[async_trait]
-impl ComputationBootstrapProvider for SeedAtPosition {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-        Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures::stream::iter([Ok(
-                GraphChangeCodec::encode_change(
-                    person(self.name, false, self.position * 100),
-                    stream("source/out"),
-                    1,
-                    None,
-                )?,
-            )])),
-            watermarks: vec![BootstrapWatermark {
-                producer: None,
-                stream: stream("source/out"),
-                source_id: Some(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                        .expect("fixture UUID"),
-                ),
-                sequence: self.logical,
-                position: self
-                    .cursor
-                    .then(|| bytes::Bytes::copy_from_slice(&self.position.to_be_bytes())),
-            }],
-        })
-    }
-}
-
-struct GraphRelay {
-    descriptor: ComponentDescriptor,
-    sequence: u64,
-}
-
-#[async_trait]
-impl ComputationComponent for GraphRelay {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    fn recovery_contract(&self) -> ComponentRecovery {
-        ComponentRecovery::stateless()
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl Transformer for GraphRelay {
-    async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
-        self.sequence += 1;
-        let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
-        Ok(vec![OutputEnvelope {
-            execution_context: Default::default(),
-            port: port("out"),
-            envelope: GraphChangeCodec::derive_changes(
-                &input.envelope,
-                &changes,
-                stream("relay/out"),
-                self.sequence,
-            )?,
-        }])
-    }
-}
-
-async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: bool) {
-    use drasi_contracts::exchange::{SourceEvent, SourceEventWrapper};
-
-    let stale_delete = SourceChange::Delete {
-        metadata: ElementMetadata {
-            reference: ElementReference::new("people", "one"),
-            labels: Arc::from([Arc::from("Person")]),
-            effective_from: 5000,
-        },
-    };
-    let mut input = source(Vec::new());
-    input.events = [
-        (10, stale_delete),
-        (20, person("Alicia", true, 2000)),
-        (30, person("Bob", true, 3000)),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(index, (position, change))| {
-        let sequence = if positions {
-            u64::try_from(index).unwrap() + 101
-        } else {
-            position
-        };
-        let event = SourceEventWrapper::new(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            SourceEvent::Change(change),
-            chrono::Utc::now(),
-            sequence,
-        )
-        .with_source_position(bytes::Bytes::copy_from_slice(&u64::to_be_bytes(position)));
-        OutputEnvelope {
-            execution_context: Default::default(),
-            port: port("out"),
-            envelope: GraphChangeCodec::encode_source_event(
-                Arc::new(event),
-                &id("source"),
-                stream("source/out"),
-                u64::try_from(index).unwrap() + 501,
-                None,
-            )
-            .unwrap(),
-        }
-    })
-    .collect();
-    let mut builder = ComputationGraph::builder("query-graph")
-        .bind_stream(endpoint("source", "out"), stream("source/out"));
-    if relay {
-        builder = builder
-            .fixture_transformer(Box::new(GraphRelay {
-                descriptor: ComponentDescriptor::try_new(
-                    id("relay"),
-                    vec![
-                        PortDescriptor::new(
-                            port("in"),
-                            PortDirection::Input,
-                            GraphChangeCodec::schema().descriptor().clone(),
-                            PipeRequirements::default(),
-                        ),
-                        PortDescriptor::new(
-                            port("out"),
-                            PortDirection::Output,
-                            GraphChangeCodec::schema().descriptor().clone(),
-                            PipeRequirements::default(),
-                        ),
-                    ],
-                )
-                .unwrap(),
-                sequence: 0,
-            }))
-            .bind_stream(endpoint("relay", "out"), stream("relay/out"))
-            .connect(
-                EdgeDefinition::new(endpoint("source", "out"), endpoint("relay", "in")),
-                Box::new(BoundedPipeConfig { capacity: 1 }),
-            );
-    }
-    let upstream = if relay { "relay" } else { "source" };
-    let catalog = QueryResultsCatalog::new("query-graph").unwrap();
-    let mut owners = Vec::new();
-    let mut observations = Vec::new();
-    for (name, initial, position, logical) in [
-        ("ahead", "Alicia", 20, if positions { 100 } else { 20 }),
-        ("joining", "Alice", 10, if positions { 0 } else { 10 }),
-    ] {
-        let owner = Arc::new(QuerySourceProgress::new("query-graph", id(name)).unwrap());
-        let mut definition = definition("MATCH (n:Person) RETURN n.name AS name");
-        definition.id = id(name);
-        definition.output_stream = stream(&format!("{name}/out"));
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let sink_id = format!("{name}-sink");
-        builder = plugin_query::add(
-            builder,
-            ComponentName::try_new(name).unwrap(),
-            &definition,
-            plugin_query::Bindings::default()
-                .progress(owner.clone())
-                .catalog(catalog.clone())
-                .bootstrap(Arc::new(SeedAtPosition {
-                    name: initial,
-                    logical,
-                    position,
-                    cursor: positions,
-                })),
-        )
-        .unwrap()
-        .fixture_sink(Box::new(sink(&sink_id, events.clone())))
-        .connect(
-            EdgeDefinition::new(endpoint(upstream, "out"), endpoint(name, "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        )
-        .connect(
-            EdgeDefinition::new(endpoint(name, "out"), endpoint(&sink_id, "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        );
-        owners.push(owner);
-        observations.push((name, events));
-    }
-    let progress = Arc::new(ConsumerProgressSet::new("query-graph", id("source"), owners).unwrap());
-    input.progress = Some(progress.clone());
-    input.positions = positions.then(|| {
-        Arc::new(
-            InputPositionPolicy::new(
-                SourceProgressKey::Source(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                        .expect("fixture UUID"),
-                ),
-                Arc::new(OrdinalPosition),
-            )
-            .unwrap(),
-        )
-    });
-    input.keep_alive = true;
-    let checkpoints = progress.clone();
-    let sinks = observations
-        .iter()
-        .map(|(name, events)| (if *name == "ahead" { 1 } else { 2 }, events.clone()))
-        .collect::<Vec<_>>();
-    let rows = observe(builder.fixture_source(Box::new(input)), move |_| {
-        Box::pin(async move {
-            eventually("both queries' checkpoints at the last input", || {
-                let observed = checkpoints.snapshot().unwrap();
-                sinks
-                    .iter()
-                    .all(|(expected, events)| events.lock().unwrap().len() >= *expected)
-                    && observed.consumers.len() == 2
-                    && observed.consumers.values().all(|state| {
-                        state
-                            .transport_sequences
-                            .get(&stream("source/out"))
-                            .is_some_and(|sequence| *sequence == 503)
-                    })
-            })
-            .await;
-            for state in checkpoints.snapshot().unwrap().consumers.values() {
-                let checkpoint = &state.checkpoints[&SourceProgressKey::Source(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                        .expect("fixture UUID"),
-                )];
-                assert_eq!(checkpoint.sequence, if positions { 103 } else { 30 });
-                assert_eq!(
-                    checkpoint.source_position.as_deref(),
-                    Some(&30_u64.to_be_bytes()[..])
-                );
-                assert_eq!(state.transport_sequences[&stream("source/out")], 503);
-                if relay {
-                    assert_eq!(state.transport_sequences[&stream("relay/out")], 3);
-                }
-                assert!(!state.persistent);
-            }
-            let mut rows = Vec::new();
-            for name in ["ahead", "joining"] {
-                rows.push(plugin_query::rows(&catalog, &id(name)).await.unwrap());
-            }
-            rows
-        })
-    })
-    .await;
-    for rows in rows {
-        assert_eq!(rows, [serde_json::json!({"name":"Bob"})]);
-    }
-    for (name, events) in observations {
-        let changes: Vec<_> = events
-            .lock()
-            .unwrap()
-            .iter()
-            .flat_map(|event| QueryChangeCodec::to_query_result(event).unwrap().results)
-            .collect();
-        let expected = if name == "ahead" { 1 } else { 2 };
-        assert_eq!(changes.len(), expected, "{name}: {changes:?}");
-        assert!(changes
-            .iter()
-            .all(|change| matches!(change, ResultDiff::Update { .. })));
-    }
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn independent_bootstrap_position_fanout_current_thread() {
-    independent_bootstrap_positions_filter_replay(false, true).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn independent_bootstrap_position_fanout_multi_thread() {
-    independent_bootstrap_positions_filter_replay(false, true).await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn stateless_path_position_fanout_current_thread() {
-    independent_bootstrap_positions_filter_replay(true, true).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn stateless_path_position_fanout_multi_thread() {
-    independent_bootstrap_positions_filter_replay(true, true).await;
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn stable_sequence_fanout_through_stateless_path_current_thread() {
-    independent_bootstrap_positions_filter_replay(true, false).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn stable_sequence_fanout_through_stateless_path_multi_thread() {
-    independent_bootstrap_positions_filter_replay(true, false).await;
+    source_fanout_to_real_queries_and_multiple_sinks().await;
 }
 
 async fn scheduled_result_times_and_provenance() {

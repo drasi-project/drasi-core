@@ -143,8 +143,8 @@ crate-type = ["cdylib"]
 test = false
 
 [[example]]
-name = "consumer_progress_metadata_fixture"
-path = "tests/fixtures/consumer_progress_metadata_fixture.rs"
+name = "position_policy_metadata_fixture"
+path = "tests/fixtures/position_policy_metadata_fixture.rs"
 crate-type = ["cdylib"]
 test = false
 

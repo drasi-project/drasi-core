@@ -479,7 +479,7 @@ pub struct Capabilities {
 /// one construction and the factory's `create` receives them all together
 /// (`ServiceBindings`). Optional services (`source_progress`,
 /// `source_admission`, `output_snapshot_reads`) may be left unbound by the
-/// graph; `consumer_progress`, `consumer` and indexed processing
+/// graph; `consumer` and indexed processing
 /// (`Capabilities::indexed_processing`) are required whenever declared.
 /// Factory-level implementations (`activation_credentials`,
 /// `bootstrap_coordination`, and update planning through `update_modes`) must
@@ -490,9 +490,6 @@ pub struct HostServices {
     /// A source resumes from the committed progress of one downstream owner.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub source_progress: bool,
-    /// A producer reads every downstream consumer's committed progress.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub consumer_progress: bool,
     /// A single-output source admits events through a Host-owned channel.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub source_admission: bool,
@@ -530,15 +527,9 @@ impl HostServices {
     /// else may be declared and bound together.
     fn validate(&self, metadata: &FactoryMetadata, outputs: usize) -> anyhow::Result<()> {
         let role = metadata.role;
-        let c = &metadata.capabilities;
         anyhow::ensure!(
             !self.source_progress || role == ComponentRole::Source,
             "source progress requires a source"
-        );
-        anyhow::ensure!(
-            !self.consumer_progress
-                || matches!(role, ComponentRole::Source | ComponentRole::Transformer),
-            "consumer progress requires a source or transformer"
         );
         anyhow::ensure!(
             !self.source_admission || (role == ComponentRole::Source && outputs == 1),
@@ -562,12 +553,7 @@ impl HostServices {
         );
         // Contradictions: each pair names two owners of the same fact.
         anyhow::ensure!(
-            !(self.source_progress && self.consumer_progress),
-            "a source cannot declare both single-owner and consumer-group progress: \
-             each is the owner of its replay position"
-        );
-        anyhow::ensure!(
-            !(self.source_admission && (self.source_progress || self.consumer_progress)),
+            !(self.source_admission && self.source_progress),
             "source admission owns the source's replay; it cannot also declare a progress owner"
         );
         anyhow::ensure!(
@@ -575,15 +561,8 @@ impl HostServices {
             "a consumer's deliveries are Host-owned; it cannot also declare Host-owned batching"
         );
         anyhow::ensure!(
-            !(c.durable_output && self.consumer_progress),
-            "durable output owns retained output through indexed processing; it cannot also \
-             declare consumer progress"
-        );
-        anyhow::ensure!(
-            !self.bootstrap_coordination
-                || (role == ComponentRole::Source
-                    && (self.source_progress ^ self.consumer_progress)),
-            "bootstrap coordination requires a source declaring one progress mode"
+            !self.bootstrap_coordination || (role == ComponentRole::Source && self.source_progress),
+            "bootstrap coordination requires a source declaring source progress"
         );
         Ok(())
     }

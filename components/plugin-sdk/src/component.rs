@@ -6,10 +6,9 @@
 
 use async_trait::async_trait;
 use drasi_contracts::{
-    BootstrapCompletion, BootstrapStatus, ComponentDescriptor, ComponentId, ConsumerProgressView,
-    InputBinding, InputEnvelope, InputPositionPolicy, OutputEnvelope, OutputReaders, PortId,
-    SinkBatching, SinkCompletion, SnapshotConsumer, SourceProgressView, SourceSchemaReader,
-    WakeupSource,
+    BootstrapCompletion, BootstrapStatus, ComponentDescriptor, ComponentId, InputBinding,
+    InputEnvelope, InputPositionPolicy, OutputEnvelope, OutputReaders, PortId, SinkBatching,
+    SinkCompletion, SnapshotConsumer, SourceProgressView, SourceSchemaReader, WakeupSource,
 };
 use drasi_core_types::interface::StorageDurability;
 use std::sync::Arc;
@@ -53,13 +52,6 @@ pub trait PluginComponent: Send + Sync {
     /// Reads are served only while the component is started and not paused.
     fn output_readers(&self) -> OutputReaders {
         OutputReaders::default()
-    }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        None
-    }
-    /// Actual upstream retention, not a guarantee inferred from consumer states.
-    fn consumer_replay_retention(&self) -> Option<StorageDurability> {
-        None
     }
     /// Stable source-defined cursor semantics, independent of mutable processing.
     fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {

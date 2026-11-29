@@ -94,17 +94,13 @@ impl Coordinator {
     }
 
     fn member(&self, query: &ComponentId) -> Result<SourceProgressView, Failure> {
-        match &self.progress {
-            SourceBootstrapProgress::Single(reader) if reader.component_id() == query => {
-                Ok(reader.clone())
-            }
-            SourceBootstrapProgress::Shared { members, .. } => members
-                .get(query)
-                .cloned()
-                .ok_or_else(|| Failure::protocol("query is not a bootstrap coordinator member")),
-            _ => Err(Failure::protocol(
+        let SourceBootstrapProgress::Single(reader) = &self.progress;
+        if reader.component_id() == query {
+            Ok(reader.clone())
+        } else {
+            Err(Failure::protocol(
                 "query is not the bootstrap coordinator owner",
-            )),
+            ))
         }
     }
 }
@@ -145,59 +141,16 @@ impl SourceLease {
         live: SourceBootstrapLiveProgress,
     ) -> anyhow::Result<CreatedComponent> {
         let _state = self.owner.active()?;
+        let SourceBootstrapProgress::Single(expected) = &self.owner.progress;
+        let SourceBootstrapLiveProgress::Single(actual) = &live;
         anyhow::ensure!(
-            matches!(
-                (&self.owner.progress, &live),
-                (
-                    SourceBootstrapProgress::Single(_),
-                    SourceBootstrapLiveProgress::Single(_)
-                ) | (
-                    SourceBootstrapProgress::Shared { .. },
-                    SourceBootstrapLiveProgress::Shared(_)
-                )
-            ),
-            "bootstrap coordinator and live source progress modes differ"
+            expected.graph_id() == actual.graph_id()
+                && expected.component_id() == actual.component_id(),
+            "live source progress does not match its bootstrap owner"
         );
-        match (&self.owner.progress, &live) {
-            (
-                SourceBootstrapProgress::Single(expected),
-                SourceBootstrapLiveProgress::Single(actual),
-            ) => {
-                anyhow::ensure!(
-                    expected.graph_id() == actual.graph_id()
-                        && expected.component_id() == actual.component_id(),
-                    "live source progress does not match its bootstrap owner"
-                );
-            }
-            (
-                SourceBootstrapProgress::Shared {
-                    consumers: expected,
-                    ..
-                },
-                SourceBootstrapLiveProgress::Shared(actual),
-            ) => {
-                anyhow::ensure!(
-                    expected.graph_id() == actual.graph_id()
-                        && expected.producer_id() == actual.producer_id(),
-                    "live source group does not match its bootstrap group"
-                );
-            }
-            _ => unreachable!("validated progress mode"),
-        }
         self.owner
             .invoke(|| self.owner.engine.create_source(request, control, live))
             .map_err(Into::into)
-    }
-
-    pub(super) fn validate_consumers(&self, consumers: &[ComponentId]) -> anyhow::Result<()> {
-        let SourceBootstrapProgress::Shared { members, .. } = &self.owner.progress else {
-            anyhow::bail!("live group cannot bind a single-owner bootstrap coordinator");
-        };
-        anyhow::ensure!(
-            consumers.iter().collect::<BTreeSet<_>>() == members.keys().collect::<BTreeSet<_>>(),
-            "live source and bootstrap coordinator member sets differ"
-        );
-        Ok(())
     }
 }
 
@@ -357,61 +310,15 @@ unsafe fn progress(
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("bootstrap coordinator requires graph scope"))?;
     anyhow::ensure!(
-        raw.reserved == 0,
-        "invalid coordinator progress reserved field"
+        !raw.single.is_null(),
+        "bootstrap coordinator requires its single progress owner"
     );
-    if !raw.single.is_null() {
-        anyhow::ensure!(
-            raw.consumers.is_null() && raw.members.is_null() && raw.member_count == 0,
-            "single bootstrap owner cannot also have group members"
-        );
-        let reader = unsafe { crate::HostSourceProgress::from_borrowed(raw.single)? }.reader();
-        anyhow::ensure!(
-            reader.graph_id() == scope.graph_id && reader.component_id() != &request.id,
-            "bootstrap owner belongs to another graph or the source itself"
-        );
-        return Ok(SourceBootstrapProgress::Single(reader));
-    }
+    let reader = unsafe { crate::HostSourceProgress::from_borrowed(raw.single)? }.reader();
     anyhow::ensure!(
-        !raw.consumers.is_null()
-            && !raw.members.is_null()
-            && (1..=MAX_MEMBERS).contains(&(raw.member_count as usize))
-            && (raw.members as usize)
-                .is_multiple_of(std::mem::align_of::<BootstrapProgressMemberV1>()),
-        "invalid bootstrap group member array"
+        reader.graph_id() == scope.graph_id && reader.component_id() != &request.id,
+        "bootstrap owner belongs to another graph or the source itself"
     );
-    let consumers = unsafe { crate::HostConsumerProgress::from_borrowed(raw.consumers)? };
-    let view = consumers.reader();
-    anyhow::ensure!(
-        view.graph_id() == scope.graph_id && view.producer_id() == &request.id,
-        "bootstrap group belongs to another graph or source"
-    );
-    let expected: BTreeSet<_> = consumers.consumer_ids().iter().cloned().collect();
-    let raw_members = unsafe { std::slice::from_raw_parts(raw.members, raw.member_count as usize) };
-    let mut members = BTreeMap::new();
-    for member in raw_members {
-        let id = unsafe { crate::bootstrap_coordination::decode_query(member.id)? };
-        let reader =
-            unsafe { crate::HostSourceProgress::from_borrowed(&member.progress)? }.reader();
-        anyhow::ensure!(
-            expected.contains(&id)
-                && reader.graph_id() == scope.graph_id
-                && reader.component_id() == &id,
-            "bootstrap member reader does not match its declared group"
-        );
-        anyhow::ensure!(
-            members.insert(id, reader).is_none(),
-            "duplicate bootstrap group member"
-        );
-    }
-    anyhow::ensure!(
-        members.keys().cloned().collect::<BTreeSet<_>>() == expected,
-        "bootstrap group must include every actual member reader"
-    );
-    Ok(SourceBootstrapProgress::Shared {
-        consumers: view,
-        members,
-    })
+    Ok(SourceBootstrapProgress::Single(reader))
 }
 
 unsafe extern "C" fn create(
@@ -445,9 +352,7 @@ unsafe extern "C" fn create(
             validate_create_request(factory, &request)?;
             let readers = unsafe { progress(readers, &request)? };
             anyhow::ensure!(
-                matches!(&readers, SourceBootstrapProgress::Single(_)) == services.source_progress
-                    && matches!(&readers, SourceBootstrapProgress::Shared { .. })
-                        == services.consumer_progress,
+                services.source_progress,
                 "source/bootstrap coordinator progress mode mismatch"
             );
             let engine = coordination.create_bootstrap_coordinator(&request, readers.clone())?;

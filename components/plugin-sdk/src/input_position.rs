@@ -7,20 +7,41 @@ use std::{
     sync::Arc,
 };
 
-use drasi_contracts::{InputPositionPolicy, SourceProgressKey, MAX_SOURCE_POSITION_BYTES};
+use drasi_contracts::{
+    decode_bounded_messagepack, encode_bounded_messagepack, InputPositionPolicy, SourceProgressKey,
+    MAX_SOURCE_POSITION_BYTES,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     abi::{
         self,
-        consumer_progress::{InputPositionPolicyV1, MAX_POSITION_BYTES, VERSION},
+        position_policy::{
+            InputPositionPolicyV1, MAX_DECLARATION_BYTES, MAX_POSITION_BYTES, VERSION,
+        },
     },
-    consumer_progress::{decode, encode},
     progress::Key,
     transport::{self, Failure},
 };
 
 const _: () = assert!(MAX_POSITION_BYTES == MAX_SOURCE_POSITION_BYTES);
+
+/// Whether a constructed instance has a position policy, as answered by
+/// `PluginPositionPolicyV1::inspect`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PositionPolicyDeclaration {
+    pub version: u32,
+    pub position_policy: bool,
+}
+
+pub fn encode<T: Serialize>(value: &T) -> anyhow::Result<Vec<u8>> {
+    Ok(encode_bounded_messagepack(value, MAX_DECLARATION_BYTES)?)
+}
+
+pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> anyhow::Result<T> {
+    Ok(decode_bounded_messagepack(bytes, MAX_DECLARATION_BYTES)?)
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +56,7 @@ pub fn encode_key(key: &SourceProgressKey) -> anyhow::Result<Vec<u8>> {
         SourceProgressKey::Stream(stream) => stream.as_str(),
     };
     anyhow::ensure!(
-        name.len() <= abi::consumer_progress::MAX_PROGRESS_BYTES,
+        name.len() <= MAX_DECLARATION_BYTES,
         "input position key exceeds the progress byte limit"
     );
     Key::from(key).into_key()?;
@@ -167,8 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn consumer_progress_input_policy_preserves_partition_semantics_bounds_and_ownership(
-    ) -> anyhow::Result<()> {
+    fn position_policy_preserves_partition_semantics_bounds_and_ownership() -> anyhow::Result<()> {
         let policy = Arc::new(InputPositionPolicy::new(
             SourceProgressKey::Source(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -219,8 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn consumer_progress_input_policy_preserves_errors_and_quarantines_panics() -> anyhow::Result<()>
-    {
+    fn position_policy_preserves_errors_and_quarantines_panics() -> anyhow::Result<()> {
         let damaged = Arc::new(transport::PanicState::default());
         let exported = ExportedInputPositionPolicy::new(
             Arc::new(InputPositionPolicy::new(
@@ -247,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn consumer_progress_input_policy_rejects_invalid_key_descriptions() -> anyhow::Result<()> {
+    fn position_policy_rejects_invalid_key_descriptions() -> anyhow::Result<()> {
         assert!(decode_key(&encode(&Identity {
             version: VERSION + 1,
             key: Key::Source(

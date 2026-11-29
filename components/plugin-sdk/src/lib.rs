@@ -30,7 +30,6 @@ mod component;
 pub mod component_state;
 pub mod configuration;
 pub mod consumer;
-pub mod consumer_progress;
 mod control;
 pub mod diagnostics;
 mod export;
@@ -85,7 +84,6 @@ pub use component::{
 pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};
 pub use configuration::{ConfigDefinition, ConfigDetails, ConfigOption};
 pub use consumer::{ConsumerMode, PluginConsumer, PluginTransactionalConsumer};
-pub use consumer_progress::HostConsumerProgress;
 pub use control::{
     ControlDirection, ControlMessage, ControlNotification, ControlSender, ControlTarget,
     PluginControlHandler, SendControl,
@@ -226,11 +224,11 @@ macro_rules! export_computation_plugin {
             .unwrap_or(std::ptr::null())
         }
         #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_consumer_progress_v1(
-        ) -> *const $crate::abi::consumer_progress::PluginConsumerProgressV1 {
+        pub extern "C" fn drasi_computation_plugin_position_policy_v1(
+        ) -> *const $crate::abi::position_policy::PluginPositionPolicyV1 {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 match __drasi_computation_export() {
-                    Ok(export) => export.consumer_progress(),
+                    Ok(export) => export.position_policy(),
                     Err(_) => std::ptr::null(),
                 }
             }))

@@ -3,7 +3,7 @@
 
 use super::{
     loader::PluginOwner,
-    proxy::{BoundConsumerProgress, BoundProgress, PluginComponentProxy, SourceBindings},
+    proxy::{BoundPositionPolicy, BoundProgress, PluginComponentProxy, SourceBindings},
 };
 use async_trait::async_trait;
 use drasi_lib::computation::v1::*;
@@ -95,11 +95,12 @@ unsafe impl Sync for PluginComponentFactory {}
 
 /// The validated extension tables a factory's declared services use. Each is
 /// present exactly when the factory declares the service (the loader requires
-/// the table at load).
+/// the table at load); the position policy is present whenever the library
+/// exports it.
 #[derive(Clone, Copy, Default)]
 pub(super) struct FactoryExtensions {
     pub(super) recovery: Option<abi::recovery::PluginRecoveryV1>,
-    pub(super) consumer_progress: Option<abi::consumer_progress::PluginConsumerProgressV1>,
+    pub(super) position_policy: Option<abi::position_policy::PluginPositionPolicyV1>,
     pub(super) consumer: Option<abi::consumer::PluginConsumerV1>,
     pub(super) batching: Option<abi::batching::PluginBatchingV1>,
     pub(super) coordination: Option<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
@@ -120,13 +121,12 @@ pub(super) struct ProcessingCreation {
 
 /// Every Host service bound to one construction, delivered to the plugin
 /// together through its single create entry. Bind any subset the factory
-/// declares (`Capabilities::services`); required services (consumer progress,
-/// indexed processing, consumer delivery) must be present.
+/// declares (`Capabilities::services`); required services (indexed
+/// processing, consumer delivery) must be present.
 #[derive(Default)]
 pub struct PluginServices {
     pub admission: Option<Arc<SourceAdmission>>,
     pub source_progress: Option<Arc<QuerySourceProgress>>,
-    pub consumer_progress: Option<Arc<ConsumerProgressSet>>,
     pub output_snapshots: Option<super::OutputSnapshotsService>,
     /// Graph-owned volatile handled-input tracking; never passed to the plugin.
     pub input_progress: Option<Arc<QuerySourceProgress>>,
@@ -143,7 +143,6 @@ pub struct PluginServices {
 struct Bindings {
     admission: Option<Arc<SourceAdmission>>,
     source_progress: Option<Arc<QuerySourceProgress>>,
-    consumer_progress: Option<Arc<ConsumerProgressSet>>,
     output_snapshots: Option<super::OutputSnapshotsService>,
     input_progress: Option<Arc<QuerySourceProgress>>,
     identity: Option<Arc<super::IdentityResource>>,
@@ -177,7 +176,6 @@ impl PluginComponentFactory {
         let services = &metadata.capabilities.services;
         anyhow::ensure!(
             extensions.recovery.is_some() == services.source_progress
-                && extensions.consumer_progress.is_some() == services.consumer_progress
                 && extensions.consumer.is_some() == services.consumer.is_some()
                 && extensions.batching.is_some() == services.sink_batching
                 && extensions.coordination.is_some() == services.bootstrap_coordination
@@ -233,12 +231,6 @@ impl PluginComponentFactory {
                 ResourceRequirement::exactly_one::<super::PluginConsumerResource>(
                     ResourceRole::IndexBackend,
                 ),
-            );
-        }
-        if services.consumer_progress {
-            descriptor.dependencies.insert(
-                "consumer_progress".into(),
-                ResourceRequirement::exactly_one::<ConsumerProgressSet>(ResourceRole::Checkpoint),
             );
         }
         if services.output_snapshot_reads {
@@ -449,9 +441,6 @@ impl PluginComponentFactory {
     pub fn supports_source_bootstrap(&self) -> bool {
         self.extensions.coordination.is_some()
     }
-    pub fn source_bootstrap_uses_consumer_progress(&self) -> bool {
-        self.metadata.capabilities.services.consumer_progress
-    }
     pub fn create_source_bootstrap(
         &self,
         id: ComponentId,
@@ -478,8 +467,7 @@ impl PluginComponentFactory {
             .coordination
             .ok_or_else(|| anyhow::anyhow!("factory has no source bootstrap coordinator"))?;
         anyhow::ensure!(
-            matches!(&progress, super::PluginSourceBootstrapProgress::Shared(_))
-                == self.metadata.capabilities.services.consumer_progress,
+            self.metadata.capabilities.services.source_progress,
             "source bootstrap progress mode does not match its source factory"
         );
         self.validate_configuration(&configuration)?;
@@ -770,7 +758,6 @@ impl PluginComponentFactory {
             Bindings {
                 admission: services.admission,
                 source_progress: services.source_progress,
-                consumer_progress: services.consumer_progress,
                 output_snapshots: services.output_snapshots,
                 input_progress: services.input_progress,
                 identity: services.identity,
@@ -961,24 +948,6 @@ impl PluginComponentFactory {
         )
     }
 
-    pub fn create_component_with_consumer_progress(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        progress: Arc<ConsumerProgressSet>,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.create_component_with_services(
-            id,
-            configuration,
-            scope,
-            PluginServices {
-                consumer_progress: Some(progress),
-                ..Default::default()
-            },
-        )
-    }
-
     pub fn create_component_with_source_bootstrap(
         &self,
         id: ComponentId,
@@ -987,17 +956,13 @@ impl PluginComponentFactory {
         coordinator: Arc<super::PluginSourceBootstrapResource>,
         progress: super::PluginSourceBootstrapProgress,
     ) -> anyhow::Result<PluginComponentProxy> {
-        let (source_progress, consumer_progress) = match progress {
-            super::PluginSourceBootstrapProgress::Single(owner) => (Some(owner), None),
-            super::PluginSourceBootstrapProgress::Shared(owners) => (None, Some(owners)),
-        };
+        let super::PluginSourceBootstrapProgress::Single(owner) = progress;
         self.create_component_with_services(
             id,
             configuration,
             scope,
             PluginServices {
-                source_progress,
-                consumer_progress,
+                source_progress: Some(owner),
                 source_bootstrap: Some(coordinator),
                 ..Default::default()
             },
@@ -1005,14 +970,13 @@ impl PluginComponentFactory {
     }
 
     /// Opt into graph-owned volatile handled-input tracking. The input owner is
-    /// never passed to the plugin; downstream consumer reads remain independent.
+    /// never passed to the plugin.
     pub fn create_component_with_input_progress(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
         input_progress: Arc<QuerySourceProgress>,
-        consumer_progress: Option<Arc<ConsumerProgressSet>>,
     ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_services(
             id,
@@ -1020,7 +984,6 @@ impl PluginComponentFactory {
             scope,
             PluginServices {
                 input_progress: Some(input_progress),
-                consumer_progress,
                 ..Default::default()
             },
         )
@@ -1070,7 +1033,6 @@ impl PluginComponentFactory {
         let Bindings {
             admission,
             source_progress,
-            consumer_progress,
             output_snapshots,
             input_progress,
             identity,
@@ -1155,11 +1117,6 @@ impl PluginComponentFactory {
         for (name, bound, required) in [
             ("consumer delivery", consumer, services.consumer.is_some()),
             (
-                "consumer progress",
-                consumer_progress.is_some(),
-                services.consumer_progress,
-            ),
-            (
                 "indexed processing",
                 processing.is_some(),
                 self.metadata.capabilities.indexed_processing,
@@ -1180,25 +1137,6 @@ impl PluginComponentFactory {
                 "input progress belongs to a different graph or component"
             );
         }
-        let consumer_progress = consumer_progress
-            .map(|owner| -> anyhow::Result<_> {
-                anyhow::ensure!(
-                    owner.producer_id() == &request.id
-                        && request
-                            .scope
-                            .as_ref()
-                            .is_some_and(|scope| scope.graph_id == owner.graph_id()),
-                    "consumer progress belongs to a different graph or producer"
-                );
-                Ok(BoundConsumerProgress {
-                    binding: super::consumer_progress::ConsumerProgressBinding::new(&owner)?,
-                    owner,
-                    extension: self.extensions.consumer_progress.expect("declared"),
-                    retention: None,
-                    position_policy: None,
-                })
-            })
-            .transpose()?;
         self.validate_configuration(&request.configuration)?;
         let credentials = identity
             .clone()
@@ -1263,9 +1201,6 @@ impl PluginComponentFactory {
         // Borrowed for the create call; the plugin retains what it keeps.
         let admission_table = admission_binding.as_ref().map(|binding| binding.table());
         let progress_table = progress.as_ref().map(|progress| progress.binding.table());
-        let consumer_progress_table = consumer_progress
-            .as_ref()
-            .map(|progress| progress.binding.table());
         let snapshots_table = output_snapshots.as_ref().map(|binding| binding.table());
         let credentials_table = credentials.as_ref().map(|binding| binding.table());
         let state_table = state.as_ref().map(|binding| binding.table());
@@ -1280,7 +1215,6 @@ impl PluginComponentFactory {
                 let services = abi::services::ServiceBindingsV1 {
                     admission: pointer(&admission_table),
                     source_progress: pointer(&progress_table),
-                    consumer_progress: pointer(&consumer_progress_table),
                     output_snapshots: pointer(&snapshots_table),
                     processing,
                     coordinator,
@@ -1325,7 +1259,6 @@ impl PluginComponentFactory {
                     coordinator.with_source(
                         &request,
                         progress.as_ref().map(|progress| &progress.owner),
-                        consumer_progress.as_ref().map(|progress| &progress.owner),
                         |coordinator| create_with_processing(coordinator, &mut component),
                     )?;
                 }
@@ -1344,8 +1277,13 @@ impl PluginComponentFactory {
                 SourceBindings {
                     admission: admission.zip(admission_binding),
                     progress,
-                    consumer_progress,
                     input_progress,
+                    position_policy: self.extensions.position_policy.map(|extension| {
+                        BoundPositionPolicy {
+                            extension,
+                            policy: None,
+                        }
+                    }),
                 },
                 self.telemetry,
                 context_enabled && self.telemetry.is_some(),
@@ -1498,7 +1436,6 @@ impl ComponentFactory for PluginComponentFactory {
                         "admission" => services.source_admission,
                         "source_progress" => services.source_progress,
                         "input_progress" => self.supports_input_progress(),
-                        "consumer_progress" => services.consumer_progress,
                         "consumer" => services.consumer.is_some(),
                         "output_snapshots" => services.output_snapshot_reads,
                         "identity" => services.activation_credentials || services.credentials,
@@ -1512,7 +1449,6 @@ impl ComponentFactory for PluginComponentFactory {
         for (name, required) in [
             ("consumer", services.consumer.is_some()),
             ("processing", self.metadata.capabilities.indexed_processing),
-            ("consumer_progress", services.consumer_progress),
         ] {
             anyhow::ensure!(
                 !required
@@ -1632,22 +1568,6 @@ impl ComponentFactory for PluginComponentFactory {
         } else {
             None
         };
-        let consumer_progress = if self.metadata.capabilities.services.consumer_progress {
-            Some(
-                context
-                    .resources::<ConsumerProgressSet>("consumer_progress")
-                    .map_err(ComponentCreationError::terminal)?
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| {
-                        ComponentCreationError::terminal(anyhow::anyhow!(
-                            "missing consumer progress resource"
-                        ))
-                    })?,
-            )
-        } else {
-            None
-        };
         let identity = if bound("identity") {
             context
                 .resources::<super::IdentityResource>("identity")
@@ -1703,15 +1623,9 @@ impl ComponentFactory for PluginComponentFactory {
         // paired through the same protocol when coordination is required.
         let source_bootstrap =
             if description.coordination.is_some() && !context.bootstrap_producers().is_empty() {
-                let owners = match (&source_progress, &consumer_progress) {
-                    (Some(owner), None) => {
-                        Some(super::PluginSourceBootstrapProgress::Single(owner.clone()))
-                    }
-                    (None, Some(owners)) => {
-                        Some(super::PluginSourceBootstrapProgress::Shared(owners.clone()))
-                    }
-                    _ => None,
-                };
+                let owners = source_progress
+                    .as_ref()
+                    .map(|owner| super::PluginSourceBootstrapProgress::Single(owner.clone()));
                 owners
                     .map(|owners| {
                         // The coordinator receives pushed activation
@@ -1780,7 +1694,6 @@ impl ComponentFactory for PluginComponentFactory {
         let bindings = Bindings {
             admission,
             source_progress,
-            consumer_progress,
             output_snapshots,
             input_progress,
             identity,

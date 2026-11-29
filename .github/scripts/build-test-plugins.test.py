@@ -11,7 +11,7 @@ import unittest
 SCRIPT = Path(__file__).with_name("build-test-plugins.sh").resolve()
 PLUGINS = {"drasi-reaction-capture", "drasi-source-counter"}
 FIXTURES = {
-    "recovery_fixture", "consumer_progress_metadata_fixture",
+    "recovery_fixture", "position_policy_metadata_fixture",
     "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
     "activation_credentials_fixture", "custom_query_fixture", "scheduling_fixture",
     "worker_failure_fixture", "instance_host_fixture",
@@ -56,7 +56,7 @@ if "--lib" in args:
     artifact(package.replace("-", "_"))
 elif package == "drasi-host-sdk":
     assert "--examples" in args
-    for name in ("recovery_fixture", "consumer_progress_metadata_fixture",
+    for name in ("recovery_fixture", "position_policy_metadata_fixture",
                  "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
                  "activation_credentials_fixture", "custom_query_fixture", "scheduling_fixture",
                  "worker_failure_fixture"):

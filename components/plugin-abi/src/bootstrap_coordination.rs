@@ -8,7 +8,6 @@ use crate::*;
 
 pub const VERSION: u32 = 1;
 pub const SYMBOL: &[u8] = b"drasi_computation_plugin_bootstrap_coordination_v1\0";
-pub const MAX_MEMBERS: usize = 256;
 pub type BootstrapCoordinationFn = unsafe extern "C" fn() -> *const PluginBootstrapCoordinationV1;
 
 #[repr(C)]
@@ -37,24 +36,13 @@ pub struct PluginBootstrapCoordinationV1 {
     >,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct BootstrapProgressMemberV1 {
-    pub id: BorrowedBytes,
-    pub progress: recovery::SourceProgressV1,
-}
-
-/// Either one single owner or a group and all of its real member readers.
-/// Tables and member arrays are borrowed only during construction.
+/// The source's single progress owner. The table is borrowed only during
+/// construction.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct BootstrapProgressV1 {
     pub header: Header,
     pub single: *const recovery::SourceProgressV1,
-    pub consumers: *const consumer_progress::ConsumerProgressV1,
-    pub members: *const BootstrapProgressMemberV1,
-    pub member_count: u32,
-    pub reserved: u32,
 }
 
 #[repr(C)]
@@ -109,6 +97,7 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginBootstrapCoordinationV1>(), 24 + 3 * pointer);
         assert_eq!(size_of::<BootstrapCoordinatorHandle>(), 2 * pointer);
+        assert_eq!(size_of::<BootstrapProgressV1>(), 16 + pointer);
         assert_eq!(size_of::<BootstrapCoordinatorVTable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<SourceBootstrapV1>(), 16 + 5 * pointer);
         assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);

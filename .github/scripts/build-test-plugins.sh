@@ -56,7 +56,7 @@ for plugin in "${plugins[@]}"; do
 done
 
 cargo build --locked -p drasi-host-sdk --examples
-for fixture in recovery_fixture consumer_progress_metadata_fixture \
+for fixture in recovery_fixture position_policy_metadata_fixture \
     bootstrap_coordination_metadata_fixture bootstrap_coordination_partial_fixture \
     activation_credentials_fixture custom_query_fixture scheduling_fixture worker_failure_fixture; do
     artifact="${prefix}${fixture}.${ext}"

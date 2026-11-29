@@ -325,7 +325,6 @@ pub use inspection::*;
 mod inventory;
 pub use inventory::*;
 mod composite_bootstrap;
-mod consumer_progress;
 mod feedback;
 mod journal_budget;
 mod qos_pipe;
@@ -334,7 +333,7 @@ mod query_codec;
 mod retained_pipe;
 mod retained_store;
 mod source_progress;
-pub use consumer_progress::*;
+pub use drasi_contracts::{InputPositionComparator, InputPositionPolicy};
 pub use source_progress::*;
 
 pub use binary_codec::{

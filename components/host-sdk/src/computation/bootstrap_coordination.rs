@@ -1,12 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::{
-    consumer_progress::ConsumerProgressBinding, loader::PluginOwner, progress::ProgressBinding,
-};
+use super::{loader::PluginOwner, progress::ProgressBinding};
 use async_trait::async_trait;
 use drasi_lib::computation::v1::{
-    ComponentId, ConsumerProgressSet, OutputCatalogue, QuerySourceProgress, ResourceCleanup,
+    ComponentId, OutputCatalogue, QuerySourceProgress, ResourceCleanup,
 };
 use drasi_plugin_abi::{self as abi, bootstrap_coordination::*};
 use drasi_plugin_sdk::{
@@ -28,10 +26,9 @@ use std::{
 #[path = "bootstrap_coordination_tests.rs"]
 mod tests;
 
-/// Actual graph-owned progress owners retained by a source coordinator.
+/// The actual graph-owned progress owner retained by a source coordinator.
 pub enum PluginSourceBootstrapProgress {
     Single(Arc<QuerySourceProgress>),
-    Shared(Arc<ConsumerProgressSet>),
 }
 
 impl PluginSourceBootstrapProgress {
@@ -42,90 +39,33 @@ impl PluginSourceBootstrapProgress {
             .ok_or_else(|| anyhow::anyhow!("source bootstrap requires graph scope"))?;
         drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
         drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
-        match self {
-            Self::Single(owner) => anyhow::ensure!(
-                owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
-                "source bootstrap progress belongs to another graph or the source itself"
-            ),
-            Self::Shared(owners) => anyhow::ensure!(
-                owners.graph_id() == scope.graph_id
-                    && owners.producer_id() == &request.id
-                    && !owners.owners().is_empty()
-                    && owners.owners().len() <= MAX_MEMBERS,
-                "source bootstrap consumer progress belongs to another graph or producer"
-            ),
-        }
+        let Self::Single(owner) = self;
+        anyhow::ensure!(
+            owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
+            "source bootstrap progress belongs to another graph or the source itself"
+        );
         Ok(())
     }
 
     fn owns(&self, owner: &Arc<QuerySourceProgress>) -> bool {
-        match self {
-            Self::Single(actual) => Arc::ptr_eq(actual, owner),
-            Self::Shared(actual) => actual.owns(owner),
-        }
+        let Self::Single(actual) = self;
+        Arc::ptr_eq(actual, owner)
     }
 }
 
-enum Bindings {
-    Single(ProgressBinding),
-    Shared {
-        consumers: ConsumerProgressBinding,
-        members: BTreeMap<ComponentId, ProgressBinding>,
-    },
-}
+struct Bindings(ProgressBinding);
 
 impl Bindings {
     fn new(owners: &PluginSourceBootstrapProgress) -> anyhow::Result<Self> {
-        Ok(match owners {
-            PluginSourceBootstrapProgress::Single(owner) => {
-                Self::Single(ProgressBinding::new(owner))
-            }
-            PluginSourceBootstrapProgress::Shared(owners) => {
-                let consumers = ConsumerProgressBinding::new(owners)?;
-                // This only activates a capability. It reads no snapshot and starts no I/O.
-                consumers.activate()?.complete();
-                Self::Shared {
-                    consumers,
-                    members: owners
-                        .owners()
-                        .iter()
-                        .map(|(id, owner)| (id.clone(), ProgressBinding::new(owner)))
-                        .collect(),
-                }
-            }
-        })
+        let PluginSourceBootstrapProgress::Single(owner) = owners;
+        Ok(Self(ProgressBinding::new(owner)))
     }
 
     fn with_table<T>(&self, call: impl FnOnce(&BootstrapProgressV1) -> T) -> T {
-        let single = match self {
-            Self::Single(binding) => Some(binding.table()),
-            _ => None,
-        };
-        let consumers = match self {
-            Self::Shared { consumers, .. } => Some(consumers.table()),
-            _ => None,
-        };
-        let members: Vec<_> = match self {
-            Self::Shared { members, .. } => members
-                .iter()
-                .map(|(id, binding)| BootstrapProgressMemberV1 {
-                    id: abi::BorrowedBytes::new(id.as_str().as_bytes()),
-                    progress: binding.table(),
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let single = self.0.table();
         call(&BootstrapProgressV1 {
             header: abi::Header::new::<BootstrapProgressV1>(),
-            single: single.as_ref().map_or(std::ptr::null(), |table| table),
-            consumers: consumers.as_ref().map_or(std::ptr::null(), |table| table),
-            members: if members.is_empty() {
-                std::ptr::null()
-            } else {
-                members.as_ptr()
-            },
-            member_count: members.len() as u32,
-            reserved: 0,
+            single: &single,
         })
     }
 }
@@ -328,18 +268,12 @@ impl PluginSourceBootstrapResource {
         &self,
         request: &CreateRequest,
         single: Option<&Arc<QuerySourceProgress>>,
-        shared: Option<&Arc<ConsumerProgressSet>>,
         call: impl FnOnce(&BootstrapCoordinatorHandle) -> anyhow::Result<T>,
     ) -> anyhow::Result<T> {
         self.validate_source_request(request)?;
+        let PluginSourceBootstrapProgress::Single(actual) = &self.owners;
         anyhow::ensure!(
-            match (&self.owners, single, shared) {
-                (PluginSourceBootstrapProgress::Single(actual), Some(owner), None) =>
-                    Arc::ptr_eq(actual, owner),
-                (PluginSourceBootstrapProgress::Shared(actual), None, Some(owner)) =>
-                    Arc::ptr_eq(actual, owner),
-                _ => false,
-            },
+            single.is_some_and(|owner| Arc::ptr_eq(actual, owner)),
             "source bootstrap requires the exact actual live progress owner"
         );
         let lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
@@ -644,11 +578,7 @@ impl PluginSourceBootstrapResource {
     /// The actual progress owner of `consumer`, one of the source's bootstrap
     /// consumers.
     pub fn owner_for(&self, consumer: &ComponentId) -> Option<Arc<QuerySourceProgress>> {
-        match &self.owners {
-            PluginSourceBootstrapProgress::Single(owner) => {
-                (owner.component_id() == consumer).then(|| owner.clone())
-            }
-            PluginSourceBootstrapProgress::Shared(owners) => owners.owners().get(consumer).cloned(),
-        }
+        let PluginSourceBootstrapProgress::Single(owner) = &self.owners;
+        (owner.component_id() == consumer).then(|| owner.clone())
     }
 }

@@ -67,7 +67,7 @@ impl PluginLibrary {
                     configuration: Some(exported.configuration()),
                     info: Some(exported.info()),
                     batching: Some(exported.batching()),
-                    consumer_progress: Some(exported.consumer_progress()),
+                    position_policy: Some(exported.position_policy()),
                     source_schema: Some(exported.source_schema()),
                     coordination: Some(exported.bootstrap_coordination()),
                     activation_credentials: Some(exported.activation_credentials()),
@@ -236,8 +236,7 @@ impl PluginLibrary {
             unsafe { read_configuration(extensions.configuration, &manifest)? };
         let info = unsafe { read_info(extensions.info)? };
         let batching = unsafe { read_batching(extensions.batching, &manifest)? };
-        let consumer_progress =
-            unsafe { read_consumer_progress(extensions.consumer_progress, &manifest)? };
+        let position_policy = unsafe { read_position_policy(extensions.position_policy)? };
         let source_schema = unsafe { read_source_schema(extensions.source_schema)? };
         let coordination =
             unsafe { read_bootstrap_coordination(extensions.coordination, &manifest)? };
@@ -308,7 +307,7 @@ impl PluginLibrary {
                     schemas.clone(),
                     super::factory::FactoryExtensions {
                         recovery: recovery.filter(|_| services.source_progress),
-                        consumer_progress: consumer_progress.filter(|_| services.consumer_progress),
+                        position_policy,
                         consumer: consumer.filter(|_| services.consumer.is_some()),
                         batching: batching.filter(|_| services.sink_batching),
                         coordination: coordination.filter(|_| services.bootstrap_coordination),
@@ -400,7 +399,7 @@ pub struct EntryPoints {
     pub configuration: Option<abi::configuration::ConfigurationFn>,
     pub info: Option<abi::info::InfoFn>,
     pub batching: Option<abi::batching::BatchingFn>,
-    pub consumer_progress: Option<abi::consumer_progress::ConsumerProgressFn>,
+    pub position_policy: Option<abi::position_policy::PositionPolicyFn>,
     pub source_schema: Option<abi::source_schema::SourceSchemaFn>,
     pub coordination: Option<abi::bootstrap_coordination::BootstrapCoordinationFn>,
     pub activation_credentials: Option<abi::activation_credentials::Entry>,
@@ -424,7 +423,7 @@ impl EntryPoints {
                 configuration: self.configuration.map(|entry| entry()),
                 info: self.info.map(|entry| entry()),
                 batching: self.batching.map(|entry| entry()),
-                consumer_progress: self.consumer_progress.map(|entry| entry()),
+                position_policy: self.position_policy.map(|entry| entry()),
                 source_schema: self.source_schema.map(|entry| entry()),
                 coordination: self.coordination.map(|entry| entry()),
                 activation_credentials: self.activation_credentials.map(|entry| entry()),
@@ -450,7 +449,7 @@ struct Extensions {
     configuration: Option<*const abi::configuration::ConfigurationMetadataV1>,
     info: Option<*const abi::info::PluginInfoV1>,
     batching: Option<*const abi::batching::PluginBatchingV1>,
-    consumer_progress: Option<*const abi::consumer_progress::PluginConsumerProgressV1>,
+    position_policy: Option<*const abi::position_policy::PluginPositionPolicyV1>,
     source_schema: Option<*const abi::source_schema::PluginSourceSchemaV1>,
     coordination: Option<*const abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
     activation_credentials:
@@ -515,8 +514,8 @@ pub(crate) fn try_load_library(
     let batching = unsafe { library.get::<abi::batching::BatchingFn>(abi::batching::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
-    let consumer_progress = unsafe {
-        library.get::<abi::consumer_progress::ConsumerProgressFn>(abi::consumer_progress::SYMBOL)
+    let position_policy = unsafe {
+        library.get::<abi::position_policy::PositionPolicyFn>(abi::position_policy::SYMBOL)
     }
     .ok()
     .map(|symbol| *symbol);
@@ -573,7 +572,7 @@ pub(crate) fn try_load_library(
         && configuration.is_none()
         && info.is_none()
         && batching.is_none()
-        && consumer_progress.is_none()
+        && position_policy.is_none()
         && source_schema.is_none()
         && coordination.is_none()
         && activation_credentials.is_none()
@@ -609,7 +608,7 @@ pub(crate) fn try_load_library(
                 configuration,
                 info,
                 batching,
-                consumer_progress,
+                position_policy,
                 source_schema,
                 coordination,
                 activation_credentials,
@@ -942,29 +941,23 @@ unsafe fn read_batching(
     Ok(table)
 }
 
-/// Required exactly when some factory declares consumer progress.
-unsafe fn read_consumer_progress(
-    entry: Option<*const abi::consumer_progress::PluginConsumerProgressV1>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::consumer_progress::PluginConsumerProgressV1>> {
-    let table = entry
+/// Optional: a library without it exports no position policy.
+unsafe fn read_position_policy(
+    entry: Option<*const abi::position_policy::PluginPositionPolicyV1>,
+) -> anyhow::Result<Option<abi::position_policy::PluginPositionPolicyV1>> {
+    entry
         .map(|entry| {
             let table = *unsafe { checked_table(entry)? };
             anyhow::ensure!(
-                table.version == abi::consumer_progress::VERSION
+                table.version == abi::position_policy::VERSION
                     && table.reserved == 0
                     && table.inspect.is_some()
                     && table.position_policy.is_some(),
-                "incompatible or incomplete consumer progress extension"
+                "incompatible or incomplete position policy extension"
             );
             Ok(table)
         })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some() || !declares(manifest, |services| services.consumer_progress),
-        "factory declares consumer progress without its extension"
-    );
-    Ok(table)
+        .transpose()
 }
 
 unsafe fn read_source_schema(
@@ -1205,8 +1198,8 @@ pub(crate) fn try_read_metadata(
     let batching = unsafe { library.get::<abi::batching::BatchingFn>(abi::batching::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
-    let consumer_progress = unsafe {
-        library.get::<abi::consumer_progress::ConsumerProgressFn>(abi::consumer_progress::SYMBOL)
+    let position_policy = unsafe {
+        library.get::<abi::position_policy::PositionPolicyFn>(abi::position_policy::SYMBOL)
     }
     .ok()
     .map(|symbol| *symbol);
@@ -1261,7 +1254,7 @@ pub(crate) fn try_read_metadata(
         && configuration.is_none()
         && info.is_none()
         && batching.is_none()
-        && consumer_progress.is_none()
+        && position_policy.is_none()
         && source_schema.is_none()
         && coordination.is_none()
         && output_reads.is_none()
@@ -1293,7 +1286,7 @@ pub(crate) fn try_read_metadata(
     unsafe { read_configuration(configuration.map(|entry| entry()), &manifest)? };
     let info = unsafe { read_info(info.map(|entry| entry()))? };
     unsafe { read_batching(batching.map(|entry| entry()), &manifest)? };
-    unsafe { read_consumer_progress(consumer_progress.map(|entry| entry()), &manifest)? };
+    unsafe { read_position_policy(position_policy.map(|entry| entry()))? };
     unsafe { read_source_schema(source_schema.map(|entry| entry()))? };
     unsafe { read_bootstrap_coordination(coordination.map(|entry| entry()), &manifest)? };
     unsafe { read_output_reads(output_reads.map(|entry| entry()), &manifest)? };
@@ -1527,7 +1520,7 @@ mod bootstrap_coordination_tests {
             drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/coordination-shape",
                 "1",
-                super::super::tests::consumer_progress_fixture::factories(),
+                super::super::tests::position_policy_fixture::factories(),
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
             )?)?;
         let manifest = unsafe { read_metadata(export.metadata())? };
@@ -1576,7 +1569,6 @@ mod bootstrap_coordination_tests {
                         export.entry(out)
                     },
                     Extensions {
-                        consumer_progress: Some(export.consumer_progress()),
                         coordination: Some(&invalid),
                         ..Default::default()
                     },
@@ -1594,7 +1586,6 @@ mod bootstrap_coordination_tests {
 
 #[cfg(test)]
 mod declared_extension_tests {
-    use super::super::tests::consumer_progress_fixture;
     use super::*;
 
     /// A factory's declared services require their extension tables when the
@@ -1605,7 +1596,9 @@ mod declared_extension_tests {
             drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/declared-extension",
                 "1",
-                consumer_progress_fixture::factories(),
+                vec![Arc::new(
+                    super::super::factory::recovery_tests::ProbeFactory(true),
+                )],
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
             )?)?;
         let entered = std::cell::Cell::new(false);
@@ -1620,9 +1613,9 @@ mod declared_extension_tests {
             )
         }
         .err()
-        .expect("consumer progress is declared without its extension");
+        .expect("source progress is declared without its extension");
         assert!(
-            error.to_string().contains("declares consumer progress"),
+            error.to_string().contains("declares source progress"),
             "{error:#}"
         );
         assert!(!entered.get());
@@ -1631,7 +1624,7 @@ mod declared_extension_tests {
                 || export.metadata(),
                 |out| export.entry(out),
                 Extensions {
-                    consumer_progress: Some(export.consumer_progress()),
+                    recovery: Some(export.recovery()),
                     ..Default::default()
                 },
             )?
@@ -1642,24 +1635,23 @@ mod declared_extension_tests {
 }
 
 #[cfg(test)]
-mod consumer_progress_tests {
-    use super::super::tests::consumer_progress_fixture;
+mod position_policy_tests {
+    use super::super::tests::position_policy_fixture;
     use super::*;
 
     #[test]
-    fn consumer_progress_extension_shape_validates_every_required_field() -> anyhow::Result<()> {
+    fn position_policy_extension_shape_validates_every_required_field() -> anyhow::Result<()> {
         let export =
             drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
-                "fixture/consumer-progress-shape",
+                "fixture/position-policy-shape",
                 "1",
-                consumer_progress_fixture::factories(),
+                position_policy_fixture::factories(),
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
             )?)?;
-        let manifest = unsafe { read_metadata(export.metadata())? };
-        let table = unsafe { *export.consumer_progress() };
-        assert!(unsafe { read_consumer_progress(None, &manifest) }.is_err());
-        assert!(unsafe { read_consumer_progress(Some(std::ptr::null()), &manifest) }.is_err());
-        assert!(unsafe { read_consumer_progress(Some(&table), &manifest)? }.is_some());
+        let table = unsafe { *export.position_policy() };
+        assert!(unsafe { read_position_policy(None)? }.is_none());
+        assert!(unsafe { read_position_policy(Some(std::ptr::null())) }.is_err());
+        assert!(unsafe { read_position_policy(Some(&table))? }.is_some());
         for field in 0..5 {
             let mut invalid = table;
             match field {
@@ -1669,12 +1661,12 @@ mod consumer_progress_tests {
                 3 => invalid.inspect = None,
                 _ => invalid.position_policy = None,
             }
-            assert!(unsafe { read_consumer_progress(Some(&invalid), &manifest) }.is_err());
+            assert!(unsafe { read_position_policy(Some(&invalid)) }.is_err());
         }
         Ok(())
     }
     #[test]
-    fn consumer_progress_metadata_only_rejects_a_real_malformed_library_without_entry(
+    fn position_policy_metadata_only_rejects_a_real_malformed_library_without_entry(
     ) -> anyhow::Result<()> {
         let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -1693,20 +1685,20 @@ mod consumer_progress_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| target.join("debug/plugins"));
         let path = directory.join("examples").join(format!(
-            "{}consumer_progress_metadata_fixture{}",
+            "{}position_policy_metadata_fixture{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX,
         ));
         anyhow::ensure!(
             path.is_file(),
-            "first run make build-test-plugins (missing consumer_progress_metadata_fixture fixture)"
+            "first run make build-test-plugins (missing position_policy_metadata_fixture fixture)"
         );
         let library = Arc::new(unsafe { Library::new(path)? });
         let entered =
             unsafe { library.get::<unsafe extern "C" fn() -> u8>(b"drasi_fixture_entered\0")? };
         assert_eq!(unsafe { entered() }, 0);
         let error = try_read_metadata(library.clone()).expect_err("metadata-only scan must reject");
-        assert!(error.to_string().contains("consumer progress extension"));
+        assert!(error.to_string().contains("position policy extension"));
         assert_eq!(unsafe { entered() }, 0);
         assert!(try_load_library(library.clone()).is_err());
         assert_eq!(unsafe { entered() }, 0);

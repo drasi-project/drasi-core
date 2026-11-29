@@ -75,9 +75,7 @@ impl Coordinator {
             offer(&config).is_some(),
             "SQL Server source coordinates bootstrap only with a barrierTable"
         );
-        let SourceBootstrapProgress::Single(owner) = progress else {
-            anyhow::bail!("SQL Server coordination requires the source's single progress owner");
-        };
+        let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
             owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
             "SQL Server coordinator progress belongs to another graph or the source"
@@ -129,9 +127,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         live: SourceBootstrapLiveProgress,
     ) -> Result<CreatedComponent> {
         self.validate_request(request)?;
-        let SourceBootstrapLiveProgress::Single(reader) = live else {
-            anyhow::bail!("SQL Server source/bootstrap live progress mode changed");
-        };
+        let SourceBootstrapLiveProgress::Single(reader) = live;
         anyhow::ensure!(
             reader.component_id() == self.owner.component_id(),
             "SQL Server live progress does not match the coordinator owner"

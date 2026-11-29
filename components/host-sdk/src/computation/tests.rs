@@ -33,20 +33,20 @@ mod bootstrap_tests;
 mod configuration_tests;
 #[path = "../../tests/fixtures/consumer_fixture.rs"]
 mod consumer_fixture;
-#[path = "../../tests/fixtures/consumer_progress_fixture.rs"]
-pub(super) mod consumer_progress_fixture;
-#[path = "consumer_progress_tests.rs"]
-mod consumer_progress_tests;
 #[path = "consumer_tests.rs"]
 pub(super) mod consumer_tests;
 #[path = "deprovision_tests.rs"]
 mod deprovision_tests;
 #[path = "info_tests.rs"]
 mod info_tests;
+#[path = "input_progress_tests.rs"]
+mod input_progress_tests;
 #[path = "output_read_tests.rs"]
 mod output_read_tests;
 #[path = "port_format_tests.rs"]
 mod port_format_tests;
+#[path = "../../tests/fixtures/position_policy_fixture.rs"]
+pub(super) mod position_policy_fixture;
 #[path = "../../tests/fixtures/processing_fixture.rs"]
 mod processing_fixture;
 #[path = "processing_tests.rs"]

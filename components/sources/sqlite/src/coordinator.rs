@@ -98,9 +98,7 @@ impl Coordinator {
             .context("SQLite coordination requires graph scope")?;
         let stream = StreamId::try_new(config.stream.clone())?;
         let engine = config.sqlite()?;
-        let SourceBootstrapProgress::Single(owner) = progress else {
-            anyhow::bail!("SQLite coordination requires single-owner progress");
-        };
+        let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
             owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
             "SQLite coordinator progress belongs to another graph or source"
@@ -172,9 +170,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             .scope
             .as_ref()
             .context("SQLite source scope is missing")?;
-        let SourceBootstrapLiveProgress::Single(reader) = live else {
-            anyhow::bail!("SQLite source/bootstrap live progress mode changed");
-        };
+        let SourceBootstrapLiveProgress::Single(reader) = live;
         anyhow::ensure!(
             reader.graph_id() == scope.graph_id
                 && reader.component_id() == self.owner.component_id(),

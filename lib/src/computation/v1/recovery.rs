@@ -86,7 +86,6 @@ pub struct ComponentRecovery {
     pub(crate) committed_progress: Option<Arc<QuerySourceProgress>>,
     pub(crate) volatile_input_progress: Option<Arc<QuerySourceProgress>>,
     pub(crate) replay_progress: Option<Arc<QuerySourceProgress>>,
-    pub(crate) consumer_progress: Option<Arc<super::ConsumerProgressSet>>,
     pub(crate) consumer_positions: Option<Arc<super::InputPositionPolicy>>,
     pub(crate) source_admission: Option<Arc<super::SourceAdmission>>,
     pub(crate) output_bindings: Option<Arc<super::output_bindings::OutputBindingState>>,
@@ -113,11 +112,6 @@ impl PartialEq for ComponentRecovery {
                 &other.volatile_input_progress,
             )
             && same(&self.replay_progress, &other.replay_progress)
-            && match (&self.consumer_progress, &other.consumer_progress) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                (None, None) => true,
-                _ => false,
-            }
             && match (&self.consumer_positions, &other.consumer_positions) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -214,28 +208,10 @@ impl ComponentRecovery {
         self
     }
 
-    pub(crate) fn handled_input_progress(&self) -> Option<&Arc<QuerySourceProgress>> {
-        self.committed_progress
-            .as_ref()
-            .or(self.volatile_input_progress.as_ref())
-    }
-
-    /// The actual owners whose committed input is observed by this producer.
-    /// This supplies no aggregate cursor, durability or external-effect guarantee.
-    /// The graph validates every required branch and the exact owner resources.
-    pub fn with_consumer_progress(mut self, consumers: Arc<super::ConsumerProgressSet>) -> Self {
-        self.consumer_progress = Some(consumers);
-        self
-    }
-
-    /// Supply source-defined replay filtering for these actual input owners.
-    /// Logical/transport counters never substitute for opaque cursor ordering.
-    pub fn with_consumer_positions(
-        mut self,
-        consumers: Arc<super::ConsumerProgressSet>,
-        policy: Arc<super::InputPositionPolicy>,
-    ) -> Self {
-        self.consumer_progress = Some(consumers);
+    /// The producer's rule for ordering its opaque positions, for the inputs
+    /// that consume them. Logical/transport counters never substitute for
+    /// opaque cursor ordering.
+    pub fn with_consumer_positions(mut self, policy: Arc<super::InputPositionPolicy>) -> Self {
         self.consumer_positions = Some(policy);
         self
     }

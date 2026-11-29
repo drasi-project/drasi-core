@@ -87,9 +87,7 @@ impl Coordinator {
                 )
             })?
             .protocol;
-        let SourceBootstrapProgress::Single(owner) = progress else {
-            anyhow::bail!("MySQL coordinator requires its query's single progress owner");
-        };
+        let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
             owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
             "MySQL coordinator progress belongs to another graph or the source"
@@ -143,9 +141,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let id = request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&id)?;
-        let SourceBootstrapLiveProgress::Single(reader) = live else {
-            anyhow::bail!("MySQL source requires its query's single live progress");
-        };
+        let SourceBootstrapLiveProgress::Single(reader) = live;
         anyhow::ensure!(
             reader.component_id() == self.owner.component_id(),
             "MySQL live progress does not match the coordinator owner"

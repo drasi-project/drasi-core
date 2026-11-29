@@ -11,8 +11,8 @@ use super::*;
 /// Every Host service bound to one construction. A null pointer (or zero
 /// `consumer`) means that service is not bound for this construction. The
 /// Host binds only services the factory's manifest declares; the producer
-/// refuses an undeclared binding and a missing required one (consumer
-/// progress, indexed processing, consumer delivery). Each pointer is borrowed
+/// refuses an undeclared binding and a missing required one (indexed
+/// processing, consumer delivery). Each pointer is borrowed
 /// for the duration of the create call; the producer retains what it keeps.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -20,7 +20,6 @@ pub struct ServiceBindingsV1 {
     pub header: Header,
     pub admission: *const SourceAdmissionV1,
     pub source_progress: *const recovery::SourceProgressV1,
-    pub consumer_progress: *const consumer_progress::ConsumerProgressV1,
     pub output_snapshots: *const output_snapshots::OutputSnapshotsV1,
     /// `ProcessingV1`, or the `ScheduledProcessingV1` prefix when the factory
     /// declares scheduled processing.
@@ -46,7 +45,6 @@ impl ServiceBindingsV1 {
             header: Header::new::<Self>(),
             admission: ptr::null(),
             source_progress: ptr::null(),
-            consumer_progress: ptr::null(),
             output_snapshots: ptr::null(),
             processing: ptr::null(),
             coordinator: ptr::null(),
@@ -93,7 +91,7 @@ mod tests {
     #[test]
     fn one_binding_table_carries_every_service() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 8 * pointer);
+        assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 7 * pointer);
         assert_eq!(size_of::<SourceAdmissionV1>(), 16 + 6 * pointer);
         assert_eq!(size_of::<PluginVTable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<FactoryVTable>(), 16 + 4 * pointer);

@@ -8,7 +8,7 @@ use drasi_contracts::{
     MAX_SOURCE_POSITION_BYTES,
 };
 use drasi_plugin_sdk::{
-    abi::{self, consumer_progress::InputPositionPolicyV1},
+    abi::{self, position_policy::InputPositionPolicyV1},
     input_position::decode_key,
     transport::{take_reply, Failure},
 };
@@ -77,7 +77,10 @@ pub(super) unsafe fn from_borrowed(
 mod tests {
     use super::*;
     use drasi_contracts::SourceProgressKey;
-    use drasi_plugin_sdk::{consumer_progress::encode, input_position::encode_key, transport};
+    use drasi_plugin_sdk::{
+        input_position::{encode, encode_key},
+        transport,
+    };
     use std::{
         ffi::c_void,
         sync::atomic::{AtomicUsize, Ordering},
@@ -120,8 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn consumer_progress_input_policy_checks_tables_keys_boolean_replies_and_release(
-    ) -> anyhow::Result<()> {
+    fn position_policy_checks_tables_keys_boolean_replies_and_release() -> anyhow::Result<()> {
         let mut foreign = Foreign {
             references: AtomicUsize::new(1),
             description: encode_key(&SourceProgressKey::Source(

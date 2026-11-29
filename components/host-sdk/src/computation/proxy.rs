@@ -755,8 +755,8 @@ struct RetirementState {
 pub(super) struct SourceBindings {
     pub(super) admission: Option<(Arc<SourceAdmission>, super::admission::AdmissionBinding)>,
     pub(super) progress: Option<BoundProgress>,
-    pub(super) consumer_progress: Option<BoundConsumerProgress>,
     pub(super) input_progress: Option<Arc<QuerySourceProgress>>,
+    pub(super) position_policy: Option<BoundPositionPolicy>,
 }
 
 pub(super) struct BoundProgress {
@@ -766,27 +766,25 @@ pub(super) struct BoundProgress {
     pub(super) retention: Option<drasi_core::interface::StorageDurability>,
 }
 
-pub(super) struct BoundConsumerProgress {
-    pub(super) owner: Arc<ConsumerProgressSet>,
-    pub(super) binding: super::consumer_progress::ConsumerProgressBinding,
-    pub(super) extension: abi::consumer_progress::PluginConsumerProgressV1,
-    pub(super) retention: Option<drasi_core::interface::StorageDurability>,
-    pub(super) position_policy: Option<Arc<InputPositionPolicy>>,
+/// The producer's exported ordering rule, read once at construction.
+pub(super) struct BoundPositionPolicy {
+    pub(super) extension: abi::position_policy::PluginPositionPolicyV1,
+    pub(super) policy: Option<Arc<InputPositionPolicy>>,
 }
 
 #[cfg(test)]
-mod consumer_position_tests {
-    use super::super::{tests::consumer_progress_fixture as fixture, PluginLibrary};
+mod position_policy_tests {
+    use super::super::{tests::position_policy_fixture as fixture, PluginLibrary};
     use super::*;
     use drasi_contracts::MAX_SOURCE_POSITION_BYTES;
     use drasi_plugin_sdk as sdk;
     use futures_util::poll;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn consumer_progress_input_policy_is_independent_of_pending_processing_and_component_lifetime(
+    async fn position_policy_is_independent_of_pending_processing_and_component_lifetime(
     ) -> anyhow::Result<()> {
         let linked = PluginLibrary::from_definition(sdk::PluginDefinition::new(
-            "fixture/consumer-positions",
+            "fixture/position-policy",
             "1",
             fixture::factories(),
             vec![GraphChangeCodec::schema()],
@@ -803,34 +801,21 @@ mod consumer_position_tests {
                                 .metadata()
                                 .implementation
                                 .name
-                                .starts_with("fixture/consumer-progress-")
+                                .starts_with("fixture/position-policy-")
                     })
                     .unwrap();
                 let id = ComponentId::try_new("cb2d99c8-7382-51f0-b4a1-a4391101b067")?;
-                let owner = Arc::new(QuerySourceProgress::new(
-                    "graph",
-                    ComponentId::try_new("c3ae027b-02d9-5e17-9b44-95861a98f62e")?,
-                )?);
-                let progress = Arc::new(ConsumerProgressSet::new("graph", id.clone(), [owner])?);
-                let mut proxy = factory.create_component_with_consumer_progress(
-                    id,
-                    serde_json::json!({"mode": "positions"}),
-                    sdk::Scope {
-                        graph_id: "graph".into(),
-                        instance_id: "graph".into(),
-                        generation: 1,
-                    },
-                    progress.clone(),
-                )?;
+                let mut proxy =
+                    factory.create_component(id, serde_json::json!({"mode": "positions"}))?;
                 proxy
                     .initialize(&crate::computation::test_hooks::initialize_ctx())
                     .await?;
                 let policy = proxy
                     .bindings
-                    .consumer_progress
+                    .position_policy
                     .as_ref()
                     .unwrap()
-                    .position_policy
+                    .policy
                     .clone()
                     .unwrap();
                 assert_eq!(
@@ -844,7 +829,7 @@ mod consumer_position_tests {
                 );
                 assert_eq!(
                     proxy.recovery_contract(),
-                    ComponentRecovery::default().with_consumer_positions(progress, policy.clone())
+                    ComponentRecovery::default().with_consumer_positions(policy.clone())
                 );
                 proxy
                     .start(&crate::computation::test_hooks::start_ctx())
@@ -898,8 +883,8 @@ mod consumer_position_tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn consumer_progress_comparison_panic_quarantines_pending_processing(
-    ) -> anyhow::Result<()> {
+    async fn position_policy_comparison_panic_quarantines_pending_processing() -> anyhow::Result<()>
+    {
         let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
             "fixture/position-panic",
             "1",
@@ -907,33 +892,17 @@ mod consumer_position_tests {
             vec![GraphChangeCodec::schema()],
         )?)?;
         let id = ComponentId::try_new("cb2d99c8-7382-51f0-b4a1-a4391101b067")?;
-        let progress = Arc::new(ConsumerProgressSet::new(
-            "graph",
-            id.clone(),
-            [Arc::new(QuerySourceProgress::new(
-                "graph",
-                ComponentId::try_new("c3ae027b-02d9-5e17-9b44-95861a98f62e")?,
-            )?)],
-        )?);
-        let mut proxy = plugin.factories()[0].create_component_with_consumer_progress(
-            id,
-            serde_json::json!({"mode":"positions"}),
-            sdk::Scope {
-                graph_id: "graph".into(),
-                instance_id: "graph".into(),
-                generation: 1,
-            },
-            progress,
-        )?;
+        let mut proxy =
+            plugin.factories()[0].create_component(id, serde_json::json!({"mode":"positions"}))?;
         proxy
             .initialize(&crate::computation::test_hooks::initialize_ctx())
             .await?;
         let policy = proxy
             .bindings
-            .consumer_progress
+            .position_policy
             .as_ref()
             .unwrap()
-            .position_policy
+            .policy
             .clone()
             .unwrap();
         proxy
@@ -1016,29 +985,28 @@ impl PluginComponentProxy {
             );
             progress.retention = recovery.retention;
         }
-        if let Some(progress) = &mut bindings.consumer_progress {
+        if let Some(binding) = &mut bindings.position_policy {
             let bytes = unsafe {
-                take_reply(progress.extension.inspect.expect("validated")(
+                take_reply(binding.extension.inspect.expect("validated")(
                     inner.raw.state,
                 ))?
             };
-            let recovery: drasi_plugin_sdk::consumer_progress::InstanceProgress =
-                drasi_plugin_sdk::consumer_progress::decode(&bytes)?;
+            let declaration: drasi_plugin_sdk::input_position::PositionPolicyDeclaration =
+                drasi_plugin_sdk::input_position::decode(&bytes)?;
             anyhow::ensure!(
-                recovery.version == abi::consumer_progress::VERSION,
-                "unsupported consumer progress declaration"
+                declaration.version == abi::position_policy::VERSION,
+                "unsupported position policy declaration"
             );
-            progress.retention = recovery.retention;
-            let mut raw = abi::consumer_progress::InputPositionPolicyV1::null();
+            let mut raw = abi::position_policy::InputPositionPolicyV1::null();
             unsafe {
-                take_status(progress.extension.position_policy.expect("validated")(
+                take_status(binding.extension.position_policy.expect("validated")(
                     inner.raw.state,
                     &mut raw,
                 ))?;
             }
-            progress.position_policy = unsafe { super::input_position::from_borrowed(raw)? };
+            binding.policy = unsafe { super::input_position::from_borrowed(raw)? };
             anyhow::ensure!(
-                progress.position_policy.is_some() == recovery.position_policy,
+                binding.policy.is_some() == declaration.position_policy,
                 "producer changed its declared input position policy"
             );
         }
@@ -1279,13 +1247,13 @@ impl PluginComponentProxy {
         self.management = Some(extension);
         Ok(self)
     }
-    /// The consumers whose progress this source's live position belongs to.
+    /// The subscriber whose progress this source's live position belongs to.
     fn progress_owners(&self) -> Vec<Arc<QuerySourceProgress>> {
-        match (&self.bindings.progress, &self.bindings.consumer_progress) {
-            (Some(progress), _) => vec![progress.owner.clone()],
-            (None, Some(progress)) => progress.owner.owners().values().cloned().collect(),
-            (None, None) => Vec::new(),
-        }
+        self.bindings
+            .progress
+            .iter()
+            .map(|progress| progress.owner.clone())
+            .collect()
     }
 
     /// Whether this is the source's very first start: no consumer has a saved
@@ -1701,7 +1669,6 @@ impl Drop for PluginComponentProxy {
         self.output_snapshots.take();
         self.bindings.admission.take();
         self.bindings.progress.take();
-        self.bindings.consumer_progress.take();
         self.inner.revoke_control();
     }
 }
@@ -1748,29 +1715,25 @@ impl ComputationComponent for PluginComponentProxy {
                 return processing.recovery_contract();
             }
         }
-        let recovery = if let Some(progress) = &self.bindings.consumer_progress {
-            let recovery = progress
-                .retention
-                .map_or_else(ComponentRecovery::default, ComponentRecovery::admitted)
-                .with_consumer_progress(progress.owner.clone());
-            match &progress.position_policy {
-                Some(policy) => {
-                    recovery.with_consumer_positions(progress.owner.clone(), policy.clone())
-                }
-                None => recovery,
+        let recovery = match &self.bindings.progress {
+            Some(progress) => {
+                progress
+                    .retention
+                    .map_or_else(ComponentRecovery::default, |retention| {
+                        ComponentRecovery::admitted(retention)
+                            .replay_until(progress.owner.component_id().clone())
+                    })
             }
-        } else {
-            match &self.bindings.progress {
-                Some(progress) => {
-                    progress
-                        .retention
-                        .map_or_else(ComponentRecovery::default, |retention| {
-                            ComponentRecovery::admitted(retention)
-                                .replay_until(progress.owner.component_id().clone())
-                        })
-                }
-                None => ComponentRecovery::default(),
-            }
+            None => ComponentRecovery::default(),
+        };
+        let recovery = match self
+            .bindings
+            .position_policy
+            .as_ref()
+            .and_then(|binding| binding.policy.clone())
+        {
+            Some(policy) => recovery.with_consumer_positions(policy),
+            None => recovery,
         };
         match &self.bindings.input_progress {
             Some(progress) => recovery.with_volatile_input_progress(progress.clone()),
@@ -2002,12 +1965,6 @@ impl ComputationComponent for PluginComponentProxy {
         if self.inner.stopping.load(Ordering::Acquire) {
             return Err(operation_failure(Failure::closed()));
         }
-        let activation = self
-            .bindings
-            .consumer_progress
-            .as_ref()
-            .map(|progress| progress.binding.activate())
-            .transpose()?;
         if let Some(binding) = &self.output_snapshots {
             binding.activate()?;
         }
@@ -2143,8 +2100,6 @@ impl ComputationComponent for PluginComponentProxy {
                     .into());
                 }
             }
-        } else if let Some(activation) = activation {
-            activation.complete();
         }
         if result.is_ok() {
             self.pending = self.metadata.capabilities.startup_continuation;
@@ -2225,9 +2180,6 @@ impl ComputationComponent for PluginComponentProxy {
             );
             self.stop.get_mut().completed = true;
         }
-        if let Some(progress) = &self.bindings.consumer_progress {
-            progress.binding.deactivate();
-        }
         if let Some(binding) = &self.output_snapshots {
             binding.deactivate();
         }
@@ -2236,9 +2188,6 @@ impl ComputationComponent for PluginComponentProxy {
         }
         if let Some(binding) = &self.output_snapshots {
             binding.ensure_quiesced()?;
-        }
-        if let Some(progress) = &self.bindings.consumer_progress {
-            progress.binding.stopped()?;
         }
         self.inner
             .timing_resolver

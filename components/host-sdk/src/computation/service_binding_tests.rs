@@ -23,11 +23,11 @@ fn scope() -> sdk::Scope {
 #[derive(Default)]
 struct Received {
     processing: AtomicUsize,
-    consumer_progress: AtomicUsize,
+    output_snapshots: AtomicUsize,
 }
 
-/// An indexed transformer that also reads its consumers' progress: a
-/// combination the Host used to refuse.
+/// An indexed transformer that may also read output snapshots: a required
+/// and an optional service declared together.
 struct Factory(Arc<Received>);
 
 impl sdk::Factory for Factory {
@@ -43,7 +43,7 @@ impl sdk::Factory for Factory {
             capabilities: sdk::Capabilities {
                 indexed_processing: true,
                 services: sdk::HostServices {
-                    consumer_progress: true,
+                    output_snapshot_reads: true,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -66,14 +66,12 @@ impl sdk::Factory for Factory {
         services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
         let processing = services.processing.context("processing is bound")?;
-        let progress = services
-            .consumer_progress
-            .context("consumer progress is bound")?;
         self.0.processing.fetch_add(1, Ordering::SeqCst);
-        self.0.consumer_progress.fetch_add(1, Ordering::SeqCst);
+        if services.output_snapshots.is_some() {
+            self.0.output_snapshots.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(sdk::Component::Transformer(Box::new(Transformer {
             descriptor: self.metadata().descriptor(request.id.clone())?,
-            reader: progress.reader(),
             _processing: processing,
         }))
         .into())
@@ -82,7 +80,6 @@ impl sdk::Factory for Factory {
 
 struct Transformer {
     descriptor: ComponentDescriptor,
-    reader: ConsumerProgressView,
     _processing: sdk::HostProcessing,
 }
 
@@ -93,9 +90,6 @@ impl sdk::PluginComponent for Transformer {
     }
     fn configuration(&self) -> anyhow::Result<Value> {
         Ok(json!({}))
-    }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        Some(self.reader.clone())
     }
     drasi_plugin_sdk::passive_lifecycle!();
 }
@@ -122,17 +116,6 @@ fn processing() -> Arc<super::super::PluginProcessingResource> {
     )))
 }
 
-fn consumers() -> anyhow::Result<Arc<ConsumerProgressSet>> {
-    Ok(Arc::new(ConsumerProgressSet::new(
-        GRAPH,
-        component_id(PRODUCER),
-        [Arc::new(QuerySourceProgress::new(
-            GRAPH,
-            component_id(0x5e5),
-        )?)],
-    )?))
-}
-
 #[test]
 fn declared_services_are_bound_together_through_one_create() -> anyhow::Result<()> {
     let received = Arc::new(Received::default());
@@ -140,23 +123,22 @@ fn declared_services_are_bound_together_through_one_create() -> anyhow::Result<(
     let factory = &plugin.factories()[0];
     let dependencies = &factory.descriptor().dependencies;
     assert_eq!(dependencies["processing"].minimum, 1);
-    assert_eq!(dependencies["consumer_progress"].minimum, 1);
+    assert_eq!(dependencies["output_snapshots"].minimum, 0);
     let component = factory.create_component_with_services(
         component_id(PRODUCER),
         json!({}),
         scope(),
         PluginServices {
             processing: Some(processing()),
-            consumer_progress: Some(consumers()?),
             ..Default::default()
         },
     )?;
     assert_eq!(received.processing.load(Ordering::SeqCst), 1);
-    assert_eq!(received.consumer_progress.load(Ordering::SeqCst), 1);
+    assert_eq!(received.output_snapshots.load(Ordering::SeqCst), 0);
     drop(component);
 
     let mut specification = factory.specification(component_id(PRODUCER), json!({}))?;
-    for name in ["processing", "consumer_progress"] {
+    for name in ["processing", "output_snapshots"] {
         specification
             .dependencies
             .insert(name.into(), vec![ResourceId::try_new(name)?]);
@@ -175,15 +157,12 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
             component_id(PRODUCER),
             json!({}),
             scope(),
-            PluginServices {
-                processing: Some(processing()),
-                ..Default::default()
-            },
+            PluginServices::default(),
         )
         .err()
-        .expect("consumer progress is required");
+        .expect("indexed processing is required");
     assert!(
-        error.to_string().contains("consumer progress binding"),
+        error.to_string().contains("indexed processing binding"),
         "{error:#}"
     );
     let error = factory
@@ -193,7 +172,6 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
             scope(),
             PluginServices {
                 processing: Some(processing()),
-                consumer_progress: Some(consumers()?),
                 source_progress: Some(Arc::new(QuerySourceProgress::new(
                     GRAPH,
                     component_id(0x5e6),
@@ -211,17 +189,13 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
     );
     assert_eq!(received.processing.load(Ordering::SeqCst), 0);
     let mut specification = factory.specification(component_id(PRODUCER), json!({}))?;
+    assert!(
+        factory.validate(&specification).is_err(),
+        "the required processing resource is missing"
+    );
     specification.dependencies.insert(
         "processing".into(),
         vec![ResourceId::try_new("processing")?],
-    );
-    assert!(
-        factory.validate(&specification).is_err(),
-        "the required consumer progress resource is missing"
-    );
-    specification.dependencies.insert(
-        "consumer_progress".into(),
-        vec![ResourceId::try_new("progress")?],
     );
     specification
         .dependencies

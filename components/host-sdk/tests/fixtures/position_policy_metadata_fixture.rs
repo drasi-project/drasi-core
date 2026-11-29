@@ -3,7 +3,7 @@
 
 //! Intentionally malformed optional table; metadata scans must not enter it.
 
-mod consumer_progress_fixture;
+mod position_policy_fixture;
 
 use drasi_plugin_sdk::{self as sdk, abi};
 use std::sync::{
@@ -18,9 +18,9 @@ fn export() -> &'static sdk::ExportedPlugin {
     EXPORT.get_or_init(|| {
         sdk::ExportedPlugin::new(
             sdk::PluginDefinition::new(
-                "fixture/malformed-consumer-progress",
+                "fixture/malformed-position-policy",
                 "1",
-                consumer_progress_fixture::factories(),
+                position_policy_fixture::factories(),
                 vec![drasi_contracts::GraphChangeCodec::schema()],
             )
             .expect("valid fixture definition"),
@@ -46,12 +46,12 @@ pub unsafe extern "C" fn drasi_computation_plugin_entry(
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_consumer_progress_v1(
-) -> *const abi::consumer_progress::PluginConsumerProgressV1 {
-    static TABLE: OnceLock<abi::consumer_progress::PluginConsumerProgressV1> = OnceLock::new();
+pub extern "C" fn drasi_computation_plugin_position_policy_v1(
+) -> *const abi::position_policy::PluginPositionPolicyV1 {
+    static TABLE: OnceLock<abi::position_policy::PluginPositionPolicyV1> = OnceLock::new();
     std::panic::catch_unwind(|| {
         TABLE.get_or_init(|| {
-            let mut table = unsafe { *export().consumer_progress() };
+            let mut table = unsafe { *export().position_policy() };
             table.position_policy = None;
             table
         }) as *const _

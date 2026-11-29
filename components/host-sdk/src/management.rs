@@ -17,7 +17,7 @@ mod providers;
 mod references;
 mod time_merge;
 pub use durability::SourceDurability;
-pub use plugin_services::{ConsumerProgressConfig, OutputSnapshotSelector, OutputSnapshotsConfig};
+pub use plugin_services::{OutputSnapshotSelector, OutputSnapshotsConfig};
 use providers::{InstanceResource, ProviderInstance};
 pub use providers::{ProviderReference, ProviderSelector, ENVIRONMENT_RESOLVER};
 pub use references::ConfigurationReferences;
@@ -81,7 +81,6 @@ enum Recipe {
     SourceTimeMergeStorage(SourceTimeMergeStorageConfig),
     ConsumerDelivery(ConsumerDeliveryConfig),
     OutputSnapshots(OutputSnapshotsConfig),
-    ConsumerProgress(ConsumerProgressConfig),
     Middleware,
     QueryMiddleware,
     TransactionalTransformers,
@@ -664,7 +663,6 @@ impl ManagementResourceResolver for HostManagementResources {
                     config.validate_dependencies(resource, &dependencies)?
                 }
                 Recipe::OutputSnapshots(config) => config.validate(resource, &dependencies)?,
-                Recipe::ConsumerProgress(config) => config.validate(resource, &dependencies)?,
                 Recipe::SourceProgress { indexes, .. } => {
                     validate_source_progress(resource, &indexes, &dependencies)?
                 }
@@ -786,9 +784,6 @@ impl ManagementResourceResolver for HostManagementResources {
         }
         if let Recipe::OutputSnapshots(config) = recipe {
             return config.resolve(specification, dependencies);
-        }
-        if let Recipe::ConsumerProgress(config) = recipe {
-            return config.resolve(graph, specification, dependencies);
         }
         if let Recipe::SourceProgress { component, indexes } = recipe {
             validate_source_progress(
@@ -930,9 +925,6 @@ impl ManagementResourceResolver for HostManagementResources {
             }
             Recipe::OutputSnapshots(_) => {
                 unreachable!("output snapshots resolved separately")
-            }
-            Recipe::ConsumerProgress(_) => {
-                unreachable!("consumer progress resolved with dependencies")
             }
             Recipe::SourceProgress { .. } => {
                 unreachable!("source progress resolved with dependencies")
@@ -1469,63 +1461,6 @@ mod tests {
             .await
             .is_err());
 
-        // A consumer-progress set is durable only when every member is.
-        let other = component_id(47);
-        let other_durable = resolver
-            .resolve_with_dependencies(
-                "first",
-                "instance",
-                &checkpoint("other-progress")?,
-                &json!({"kind":"sourceProgress","component":other.as_str(),"indexes":"durable-indexes"}),
-                &durable_deps,
-            )
-            .await?;
-        let set = |members: [(&ComponentId, &str, &ResourceHandle); 2]| {
-            let recipe = json!({
-                "kind":"consumerProgress",
-                "producer": component_id(48).as_str(),
-                "consumers": members
-                    .iter()
-                    .map(|(component, resource, _)| (component.as_str().to_string(), json!(resource)))
-                    .collect::<serde_json::Map<_, _>>(),
-            });
-            let dependencies = members
-                .iter()
-                .map(|(_, resource, handle)| {
-                    Ok((ResourceId::try_new(*resource)?, (*handle).clone()))
-                })
-                .collect::<Result<BTreeMap<_, _>>>();
-            (recipe, dependencies)
-        };
-        let set_specification = checkpoint("consumers")?;
-        let (recipe, dependencies) = set([
-            (&query, "progress", &first),
-            (&other, "other-progress", &other_durable),
-        ]);
-        let durable_set = resolver
-            .resolve_with_dependencies(
-                "first",
-                "instance",
-                &set_specification,
-                &recipe,
-                &dependencies?,
-            )
-            .await?;
-        assert_eq!(durable_set.capabilities(), ResourceCapabilities::DURABLE);
-        let (recipe, dependencies) = set([
-            (&query, "progress", &second),
-            (&other, "other-progress", &other_durable),
-        ]);
-        let mixed_set = resolver
-            .resolve_with_dependencies(
-                "first",
-                "instance",
-                &set_specification,
-                &recipe,
-                &dependencies?,
-            )
-            .await?;
-        assert_eq!(mixed_set.capabilities(), ResourceCapabilities::VOLATILE);
         Ok(())
     }
 

@@ -1,15 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Test-only producers using consumer-progress-v1, shared by static and cdylib tests.
+//! Test-only producers with a position policy, and input-progress sinks, shared
+//! by static and cdylib tests.
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::*;
-use drasi_core::{
-    interface::StorageDurability,
-    models::{Element, ElementReference, ElementValue, SourceChange},
-};
+use drasi_core::models::{Element, ElementReference, ElementValue, SourceChange};
 use drasi_plugin_sdk as sdk;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -18,14 +16,14 @@ use std::sync::{
 
 pub fn factories() -> Vec<Arc<dyn sdk::Factory>> {
     vec![
-        Arc::new(Factory(ComponentRole::Source, false)),
-        Arc::new(Factory(ComponentRole::Transformer, false)),
+        Arc::new(Factory(ComponentRole::Source)),
+        Arc::new(Factory(ComponentRole::Transformer)),
         Arc::new(SinkFactory(SinkCompletion::Handled)),
         Arc::new(SinkFactory(SinkCompletion::Accepted)),
     ]
 }
 
-pub struct Factory(pub ComponentRole, pub bool);
+pub struct Factory(pub ComponentRole);
 
 impl sdk::Factory for Factory {
     fn configuration_details(&self) -> sdk::ConfigDetails {
@@ -46,10 +44,10 @@ impl sdk::Factory for Factory {
         };
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new(
-                format!("fixture/consumer-progress-{:?}", self.0).to_lowercase(),
+                format!("fixture/position-policy-{:?}", self.0).to_lowercase(),
                 "1",
             )
-            .expect("fixed consumer-progress fixture identity"),
+            .expect("fixed position-policy fixture identity"),
             role: self.0,
             configuration_version: 1,
             configuration: sdk::ConfigSchema {
@@ -87,13 +85,6 @@ impl sdk::Factory for Factory {
             completion: (self.0 == ComponentRole::Sink).then_some(SinkCompletion::Handled),
             capabilities: sdk::Capabilities {
                 control: true,
-                // The flag also declares single-owner progress: a
-                // contradiction refused when the plugin is defined.
-                services: sdk::HostServices {
-                    source_progress: self.1,
-                    consumer_progress: true,
-                    ..Default::default()
-                },
                 ..Default::default()
             },
         }
@@ -103,11 +94,8 @@ impl sdk::Factory for Factory {
         &self,
         request: &sdk::CreateRequest,
         _: sdk::ControlSender,
-        services: sdk::ServiceBindings,
+        _services: sdk::ServiceBindings,
     ) -> Result<sdk::CreatedComponent> {
-        let progress = services.consumer_progress.ok_or_else(|| {
-            anyhow::anyhow!("fixture requires its declared consumer_progress binding")
-        })?;
         let mode = request.configuration["mode"]
             .as_str()
             .context("missing fixture mode")?
@@ -115,28 +103,11 @@ impl sdk::Factory for Factory {
         anyhow::ensure!(
             matches!(
                 mode.as_str(),
-                "valid"
-                    | "retained"
-                    | "ignored"
-                    | "substituted"
-                    | "dual"
-                    | "mutate-reader"
-                    | "mutate-retention"
-                    | "start-fail-once"
-                    | "start-pending-once"
-                    | "stop-fail-once"
-                    | "stop-pending-once"
-                    | "wait-recovered"
-                    | "positions"
-                    | "mutate-policy"
-                    | "unstable-policy"
-                    | "fanout"
+                "valid" | "positions" | "mutate-policy" | "unstable-policy" | "fanout"
             ),
             "unknown fixture mode"
         );
         let commands = Arc::new(Commands {
-            reader: progress.reader(),
-            updates: tokio::sync::Mutex::new(None),
             starts: AtomicU64::new(0),
             stops: AtomicU64::new(0),
             transforms: AtomicU64::new(0),
@@ -153,8 +124,6 @@ impl sdk::Factory for Factory {
             mode,
             commands: commands.clone(),
             started: false,
-            starts: 0,
-            stops: 0,
             policy,
         };
         let component = match self.0 {
@@ -169,45 +138,11 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Alternate(ConsumerProgressView);
-impl ConsumerProgressProvider for Alternate {
-    fn graph_id(&self) -> &str {
-        self.0.graph_id()
-    }
-    fn producer_id(&self) -> &ComponentId {
-        self.0.producer_id()
-    }
-    fn snapshot(&self) -> Result<ConsumerProgressSnapshot> {
-        self.0.snapshot()
-    }
-    fn subscribe(&self) -> Result<Box<dyn ConsumerProgressUpdates>> {
-        self.0.subscribe()
-    }
-}
-
-struct SingleOwner(ComponentId);
-impl SourceProgressProvider for SingleOwner {
-    fn graph_id(&self) -> &str {
-        "plugin-consumer-progress"
-    }
-    fn component_id(&self) -> &ComponentId {
-        &self.0
-    }
-    fn snapshot(&self) -> Result<Arc<SourceProgressSnapshot>> {
-        Ok(Arc::new(SourceProgressSnapshot::default()))
-    }
-    fn subscribe(&self) -> Result<Box<dyn SourceProgressUpdates>> {
-        anyhow::bail!("unbound single-owner fixture")
-    }
-}
-
 struct Producer {
     descriptor: ComponentDescriptor,
     mode: String,
     commands: Arc<Commands>,
     started: bool,
-    starts: usize,
-    stops: usize,
     policy: Option<Arc<InputPositionPolicy>>,
 }
 #[async_trait]
@@ -217,22 +152,6 @@ impl sdk::PluginComponent for Producer {
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::json!({"mode": self.mode}))
-    }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        match self.mode.as_str() {
-            "ignored" => None,
-            "substituted" => Some(ConsumerProgressView::new(Arc::new(Alternate(
-                self.commands.reader.clone(),
-            )))),
-            "mutate-reader" if self.started => Some(ConsumerProgressView::new(Arc::new(
-                Alternate(self.commands.reader.clone()),
-            ))),
-            _ => Some(self.commands.reader.clone()),
-        }
-    }
-    fn consumer_replay_retention(&self) -> Option<StorageDurability> {
-        (self.mode == "retained" || (self.mode == "mutate-retention" && !self.started))
-            .then_some(StorageDurability::LOCAL_PROCESS_RESTART)
     }
     fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
         self.policy.as_ref().map(|policy| {
@@ -247,47 +166,17 @@ impl sdk::PluginComponent for Producer {
         &mut self,
         _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
     ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        let result: anyhow::Result<()> = async {
-            self.starts += 1;
-            self.commands.starts.fetch_add(1, Ordering::SeqCst);
-            self.started = true;
-            self.commands.reader.snapshot()?;
-            match self.mode.as_str() {
-                "start-fail-once" if self.starts == 1 => anyhow::bail!("fixture start failed"),
-                "start-pending-once" if self.starts == 1 => std::future::pending().await,
-                "wait-recovered" => {
-                    self.commands.reader.wait_recovered().await?;
-                    Ok(())
-                }
-                _ => Ok(()),
-            }
-        }
-        .await;
-        Ok(result?)
+        self.commands.starts.fetch_add(1, Ordering::SeqCst);
+        self.started = true;
+        Ok(())
     }
     async fn stop(
         &mut self,
         _ctx: &drasi_plugin_sdk::lifecycle::StopContext,
     ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        let result: anyhow::Result<()> = async {
-            self.stops += 1;
-            self.commands.stops.fetch_add(1, Ordering::SeqCst);
-            if self.mode.starts_with("stop-") {
-                self.commands.reader.snapshot()?;
-            }
-            match self.mode.as_str() {
-                "stop-fail-once" if self.stops == 1 => anyhow::bail!("fixture cleanup failed"),
-                "stop-pending-once" if self.stops == 1 => {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    self.commands.reader.snapshot()?;
-                }
-                _ => {}
-            }
-            self.started = false;
-            Ok(())
-        }
-        .await;
-        Ok(result?)
+        self.commands.stops.fetch_add(1, Ordering::SeqCst);
+        self.started = false;
+        Ok(())
     }
     async fn initialize(
         &mut self,
@@ -316,16 +205,7 @@ impl sdk::PluginComponent for Producer {
 }
 #[async_trait]
 impl sdk::PluginSource for Producer {
-    fn recovery_reader(&self) -> Option<SourceProgressView> {
-        (self.mode == "dual").then(|| {
-            SourceProgressView::new(Arc::new(SingleOwner(
-                ComponentId::try_new("efc814e5-7e54-5621-a0a1-4d813f88f3f3")
-                    .expect("fixed fixture consumer"),
-            )))
-        })
-    }
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
-        self.commands.reader.snapshot()?;
         if self.mode == "positions" {
             return std::future::pending().await;
         }
@@ -335,7 +215,6 @@ impl sdk::PluginSource for Producer {
 #[async_trait]
 impl sdk::PluginTransformer for Producer {
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
-        self.commands.reader.snapshot()?;
         let sequence = self.commands.transforms.fetch_add(1, Ordering::SeqCst) + 1;
         if self.mode == "positions" {
             return std::future::pending().await;
@@ -390,24 +269,7 @@ impl InputPositionComparator for Partitioned {
     }
 }
 
-pub fn snapshot_json(snapshot: &ConsumerProgressSnapshot) -> Result<serde_json::Value> {
-    Ok(serde_json::Value::Object(
-        snapshot
-            .consumers
-            .iter()
-            .map(|(id, state)| {
-                Ok((
-                    id.to_string(),
-                    serde_json::json!(sdk::progress::encode_snapshot(state)?),
-                ))
-            })
-            .collect::<Result<_>>()?,
-    ))
-}
-
 struct Commands {
-    reader: ConsumerProgressView,
-    updates: tokio::sync::Mutex<Option<Box<dyn ConsumerProgressUpdates>>>,
     starts: AtomicU64,
     stops: AtomicU64,
     transforms: AtomicU64,
@@ -431,37 +293,6 @@ impl sdk::PluginControlHandler for Commands {
                     actual == payload,
                     "fixture calls differ: {actual} != {payload}"
                 );
-            }
-            "expect" => {
-                anyhow::ensure!(
-                    snapshot_json(&self.reader.snapshot()?)? == payload,
-                    "consumer snapshots differ"
-                );
-            }
-            "snapshot" => {
-                self.reader.snapshot()?;
-            }
-            "subscribe" => {
-                let mut updates = self.reader.subscribe()?;
-                updates.snapshot()?;
-                *self.updates.lock().await = Some(updates);
-            }
-            "wait" => {
-                self.updates
-                    .lock()
-                    .await
-                    .as_mut()
-                    .context("no subscription")?
-                    .changed()
-                    .await?;
-            }
-            "old-snapshot" => {
-                self.updates
-                    .lock()
-                    .await
-                    .as_mut()
-                    .context("no subscription")?
-                    .snapshot()?;
             }
             _ => anyhow::bail!("unknown fixture command"),
         }
@@ -496,9 +327,7 @@ impl sdk::Factory for SinkFactory {
         Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
-        let mut metadata = sdk::Factory::metadata(&Factory(ComponentRole::Sink, false));
-        // A downstream sink reads no progress of its own.
-        metadata.capabilities.services = sdk::HostServices::default();
+        let mut metadata = sdk::Factory::metadata(&Factory(ComponentRole::Sink));
         metadata.implementation = ImplementationIdentity::try_new(
             match self.0 {
                 SinkCompletion::Handled => "fixture/input-progress-handled",

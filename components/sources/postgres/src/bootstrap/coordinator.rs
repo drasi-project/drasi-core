@@ -49,10 +49,7 @@ impl Coordinator {
             super::offer(mode, config.coordinated_snapshot).is_some(),
             "PostgreSQL {mode:?} source does not coordinate bootstrap without coordinatedSnapshot"
         );
-        let owner = match progress {
-            SourceBootstrapProgress::Single(reader) => reader,
-            _ => anyhow::bail!("PostgreSQL coordinator requires single-owner progress"),
-        };
+        let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
             owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
             "PostgreSQL coordinator progress belongs to another graph or the source"
@@ -137,7 +134,6 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
                     self.config.persistent,
                 )?
             }
-            _ => anyhow::bail!("PostgreSQL source/bootstrap live progress mode changed"),
         };
         *self
             .activation

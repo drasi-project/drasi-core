@@ -1,15 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Test-only cdylib: recovery, consumer-progress and processing fixtures.
+//! Test-only cdylib: recovery, position-policy and processing fixtures.
 //! Includes a synthetic query-owned bootstrap provider, not production plugin registration.
 
 mod bootstrap_fixture;
 mod consumer_fixture;
-mod consumer_progress_fixture;
 mod deprovision_fixture;
 mod durable_source_fixture;
 mod input_bindings_fixture;
+mod position_policy_fixture;
 mod processing_fixture;
 
 use drasi_lib::computation::v1::*;
@@ -30,7 +30,7 @@ sdk::export_computation_plugin!(sdk::PluginDefinition::new(
         Arc::new(processing_fixture::Factory),
     ]
     .into_iter()
-    .chain(consumer_progress_fixture::factories())
+    .chain(position_policy_fixture::factories())
     .collect(),
     vec![GraphChangeCodec::schema()],
 )

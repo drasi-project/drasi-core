@@ -524,10 +524,10 @@ fn captured() -> &'static Mutex<Option<sdk::HostSourceProgress>> {
     CAPTURE.get_or_init(|| Mutex::new(None))
 }
 /// A source that declares source progress when its flag is set.
-struct ProbeFactory(bool);
+pub(crate) struct ProbeFactory(pub(crate) bool);
 impl Factory for ProbeFactory {
     fn configuration_details(&self) -> sdk::ConfigDetails {
-        super::super::tests::consumer_progress_fixture::mode_details()
+        super::super::tests::position_policy_fixture::mode_details()
     }
     fn describe(
         &self,

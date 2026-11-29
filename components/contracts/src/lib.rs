@@ -18,7 +18,6 @@ mod component_reference;
 pub mod component_state;
 mod component_update;
 mod configuration_constraint;
-mod consumer_progress;
 #[doc(hidden)]
 pub mod delivery;
 mod delivery_failure;
@@ -75,7 +74,6 @@ pub use component_data::*;
 pub use component_reference::*;
 pub use component_update::*;
 pub use configuration_constraint::{ConfigurationConstraint, ConfigurationPosition};
-pub use consumer_progress::*;
 pub use data::*;
 pub use delivery_failure::{
     delivery_failure_class, DeliveryFailure, DeliveryFailureClass, PermanentFailurePolicy,

@@ -310,24 +310,8 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
     for (services, reason) in [
         (
             crate::HostServices {
-                source_progress: true,
-                consumer_progress: true,
-                ..Default::default()
-            },
-            "both single-owner and consumer-group progress",
-        ),
-        (
-            crate::HostServices {
                 source_admission: true,
                 source_progress: true,
-                ..Default::default()
-            },
-            "source admission owns the source's replay",
-        ),
-        (
-            crate::HostServices {
-                source_admission: true,
-                consumer_progress: true,
                 ..Default::default()
             },
             "source admission owns the source's replay",
@@ -337,7 +321,7 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
                 bootstrap_coordination: true,
                 ..Default::default()
             },
-            "bootstrap coordination requires a source declaring one progress mode",
+            "bootstrap coordination requires a source declaring source progress",
         ),
     ] {
         let error = refusal(source(services));
@@ -370,15 +354,6 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         ..Default::default()
     }))
     .expect("a batching sink may also read output snapshots");
-    define(Shape {
-        services: crate::HostServices {
-            consumer_progress: true,
-            output_snapshot_reads: true,
-            ..Default::default()
-        },
-        ..described()
-    })
-    .expect("a transformer may read consumer progress and output snapshots");
     // Role rules are declared facts too.
     let error = refusal(Shape {
         services: crate::HostServices {
@@ -389,14 +364,6 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
     });
     assert!(
         error.contains("source progress requires a source"),
-        "{error}"
-    );
-    let error = refusal(durable(crate::HostServices {
-        consumer_progress: true,
-        ..Default::default()
-    }));
-    assert!(
-        error.contains("durable output owns retained output"),
         "{error}"
     );
 }

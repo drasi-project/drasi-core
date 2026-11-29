@@ -12,7 +12,7 @@ fn id(value: u128) -> ComponentId {
 
 struct DrainingProgressProducer {
     descriptor: ComponentDescriptor,
-    progress: Arc<ConsumerProgressSet>,
+    progress: Arc<QuerySourceProgress>,
     entered: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Semaphore>,
     stops: Arc<AtomicUsize>,
@@ -27,14 +27,10 @@ impl ComputationComponent for DrainingProgressProducer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    fn recovery_contract(&self) -> ComponentRecovery {
-        ComponentRecovery::default().with_consumer_progress(self.progress.clone())
-    }
     async fn start(
         &mut self,
         _context: &crate::computation::v1::StartContext,
     ) -> anyhow::Result<()> {
-        self.progress.read_only().wait_ready().await?;
         Ok(())
     }
     async fn stop(&mut self, _context: &crate::computation::v1::StopContext) -> anyhow::Result<()> {
@@ -46,13 +42,9 @@ impl ComputationComponent for DrainingProgressProducer {
         }
         let permit = self.release.acquire().await?;
         permit.forget();
+        let owner = self.progress.snapshot();
         anyhow::ensure!(
-            self.progress
-                .read_only()
-                .snapshot()?
-                .consumers
-                .values()
-                .all(|owner| owner.ready && owner.admitting),
+            owner.ready && owner.admitting,
             "actual progress owner retired before producer cleanup"
         );
         Ok(())
@@ -73,6 +65,9 @@ impl ComputationComponent for DrainingProgressProducer {
 
 #[async_trait::async_trait]
 impl EnvelopeSource for DrainingProgressProducer {
+    fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
+        Some(self.progress.clone())
+    }
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         std::future::pending().await
     }
@@ -105,13 +100,8 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
 
     for mode in ["cancelled", "failed", "timed-out", "normal-failed"] {
         let graph_id = "cleanup-progress-owners";
-        let owners =
-            [1, 2].map(|number| Arc::new(QuerySourceProgress::new(graph_id, id(number)).unwrap()));
-        let progress = Arc::new(ConsumerProgressSet::new(
-            graph_id,
-            id(3),
-            owners.iter().cloned(),
-        )?);
+        let owners = [Arc::new(QuerySourceProgress::new(graph_id, id(1)).unwrap())];
+        let progress = owners[0].clone();
         let entered = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Semaphore::new(0));
         let stops = Arc::new(AtomicUsize::new(0));

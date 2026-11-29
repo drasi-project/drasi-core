@@ -10,26 +10,19 @@ use crate::{
     ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
 };
 use async_trait::async_trait;
-use drasi_contracts::{
-    BootstrapLabels, BootstrapProtocol, ComponentId, ConsumerProgressView, SourceProgressView,
-};
+use drasi_contracts::{BootstrapLabels, BootstrapProtocol, ComponentId, SourceProgressView};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ffi::c_void, sync::Arc};
 
-/// Readers kept active by the coordinator resource, including before source start.
+/// The reader kept active by the coordinator resource, including before source start.
 #[derive(Clone)]
 pub enum SourceBootstrapProgress {
     Single(SourceProgressView),
-    Shared {
-        consumers: ConsumerProgressView,
-        members: BTreeMap<ComponentId, SourceProgressView>,
-    },
 }
 
 /// The source's independently negotiated live-reader binding.
 pub enum SourceBootstrapLiveProgress {
     Single(SourceProgressView),
-    Shared(ConsumerProgressView),
 }
 
 #[async_trait]

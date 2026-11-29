@@ -17,7 +17,6 @@ mod component_state;
 #[cfg(feature = "test-support")]
 pub mod conformance;
 mod consumer;
-mod consumer_progress;
 mod control;
 mod factory;
 mod identity;

@@ -3,9 +3,7 @@
 
 use super::*;
 use crate::computation::PluginLibrary;
-use drasi_contracts::{
-    ConsumerProgressUpdates, ConsumerProgressView, SourceProgressUpdates, SourceProgressView,
-};
+use drasi_contracts::{SourceProgressUpdates, SourceProgressView};
 use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::{self as sdk, Factory};
 use serde_json::json;
@@ -70,7 +68,6 @@ struct ProviderStop {
 }
 
 struct SourceFactory {
-    shared: bool,
     state: Arc<State>,
 }
 
@@ -141,8 +138,7 @@ impl sdk::Factory for SourceFactory {
     fn metadata(&self) -> sdk::FactoryMetadata {
         let mut metadata = metadata();
         metadata.capabilities.services = sdk::HostServices {
-            source_progress: !self.shared,
-            consumer_progress: self.shared,
+            source_progress: true,
             bootstrap_coordination: true,
             ..Default::default()
         };
@@ -186,12 +182,6 @@ impl sdk::PluginComponent for LiveSource {
     }
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(json!({}))
-    }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        match &self.live {
-            sdk::SourceBootstrapLiveProgress::Shared(view) => Some(view.clone()),
-            _ => None,
-        }
     }
     async fn start(
         &mut self,
@@ -256,10 +246,8 @@ impl sdk::PluginComponent for LiveSource {
 #[async_trait]
 impl sdk::PluginSource for LiveSource {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
-        match &self.live {
-            sdk::SourceBootstrapLiveProgress::Single(view) => Some(view.clone()),
-            _ => None,
-        }
+        let sdk::SourceBootstrapLiveProgress::Single(view) = &self.live;
+        Some(view.clone())
     }
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         Ok(None)
@@ -281,14 +269,8 @@ impl sdk::PluginSourceBootstrapCoordinator for State {
         _: sdk::ControlSender,
         live: sdk::SourceBootstrapLiveProgress,
     ) -> anyhow::Result<sdk::CreatedComponent> {
-        *self.live.lock().unwrap() = Some(match &live {
-            sdk::SourceBootstrapLiveProgress::Single(view) => {
-                sdk::SourceBootstrapLiveProgress::Single(view.clone())
-            }
-            sdk::SourceBootstrapLiveProgress::Shared(view) => {
-                sdk::SourceBootstrapLiveProgress::Shared(view.clone())
-            }
-        });
+        let sdk::SourceBootstrapLiveProgress::Single(view) = &live;
+        *self.live.lock().unwrap() = Some(sdk::SourceBootstrapLiveProgress::Single(view.clone()));
         Ok(sdk::Component::Source(Box::new(LiveSource {
             descriptor: ComponentDescriptor::try_new(request.id.clone(), metadata().ports)?,
             live,
@@ -422,11 +404,11 @@ impl sdk::BootstrapFactory for PairedFactory {
     }
 }
 
-fn source_definition(shared: bool, state: Arc<State>) -> anyhow::Result<sdk::PluginDefinition> {
+fn source_definition(state: Arc<State>) -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
         "test/source-library",
         "1",
-        vec![Arc::new(SourceFactory { shared, state })],
+        vec![Arc::new(SourceFactory { state })],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -453,344 +435,283 @@ fn owner(id: &str) -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new("graph", named_component_id(id)).unwrap())
 }
 
-fn progress(
-    shared: bool,
-    single: &Arc<QuerySourceProgress>,
-    group: &Arc<ConsumerProgressSet>,
-) -> PluginSourceBootstrapProgress {
-    if shared {
-        PluginSourceBootstrapProgress::Shared(group.clone())
-    } else {
-        PluginSourceBootstrapProgress::Single(single.clone())
-    }
+fn progress(single: &Arc<QuerySourceProgress>) -> PluginSourceBootstrapProgress {
+    PluginSourceBootstrapProgress::Single(single.clone())
 }
 
 fn readers_active(state: &State, active: bool) {
-    match state.progress.lock().unwrap().as_ref().unwrap() {
-        sdk::SourceBootstrapProgress::Single(reader) => {
-            assert_eq!(reader.snapshot().is_ok(), active)
-        }
-        sdk::SourceBootstrapProgress::Shared { consumers, members } => {
-            assert_eq!(consumers.snapshot().is_ok(), active);
-            assert_eq!(members.len(), 2);
-            for reader in members.values() {
-                assert_eq!(reader.snapshot().is_ok(), active);
-            }
-        }
-    }
+    let sdk::SourceBootstrapProgress::Single(reader) =
+        state.progress.lock().unwrap().as_ref().unwrap().clone();
+    assert_eq!(reader.snapshot().is_ok(), active)
 }
 
 async fn coordination_matrix() -> anyhow::Result<()> {
-    for shared in [false, true] {
-        let state = Arc::new(State::default());
-        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
-        let paired = PluginLibrary::from_definition(paired_definition()?)?;
-        let factory = &source.factories()[0];
-        let query = owner("query");
-        let other = owner("other");
-        let group = Arc::new(ConsumerProgressSet::new(
-            "graph",
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            [query.clone(), other.clone()],
-        )?);
-        assert!(
-            factory
-                .create_source_bootstrap(
-                    ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                    json!({}),
-                    scope(0),
-                    progress(!shared, &query, &group),
-                )
-                .is_err(),
-            "a source cannot silently change its negotiated progress mode"
-        );
-        let coordinator = factory.create_source_bootstrap(
+    let state = Arc::new(State::default());
+    let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+    let paired = PluginLibrary::from_definition(paired_definition()?)?;
+    let factory = &source.factories()[0];
+    let query = owner("query");
+    let other = owner("other");
+    let coordinator = factory.create_source_bootstrap(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        json!({}),
+        scope(0),
+        progress(&query),
+    )?;
+    readers_active(&state, true);
+    let binding = coordinator.bind_query(query.component_id(), &scope(0), &query, None)?;
+    let table = binding.table();
+    unsafe {
+        table.retain.unwrap()(table.context);
+        assert!(take_reply(table.describe.unwrap()(table.context)).is_ok());
+    }
+    drop(binding);
+    unsafe {
+        assert!(take_reply(table.describe.unwrap()(table.context)).is_err());
+        let mut raw = abi::bootstrap::BootstrapHandle::null();
+        assert!(take_status(table.open.unwrap()(table.context, &mut raw)).is_err());
+        table.release.unwrap()(table.context);
+    }
+    let foreign_plugin =
+        PluginLibrary::from_definition(source_definition(Arc::new(State::default()))?)?;
+    let foreign_error = foreign_plugin.factories()[0]
+        .create_component_with_source_bootstrap(
             ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
             json!({}),
             scope(0),
-            progress(shared, &query, &group),
-        )?;
-        readers_active(&state, true);
-        let binding = coordinator.bind_query(query.component_id(), &scope(0), &query, None)?;
-        let table = binding.table();
-        unsafe {
-            table.retain.unwrap()(table.context);
-            assert!(take_reply(table.describe.unwrap()(table.context)).is_ok());
-        }
-        drop(binding);
-        unsafe {
-            assert!(take_reply(table.describe.unwrap()(table.context)).is_err());
-            let mut raw = abi::bootstrap::BootstrapHandle::null();
-            assert!(take_status(table.open.unwrap()(table.context, &mut raw)).is_err());
-            table.release.unwrap()(table.context);
-        }
-        let foreign_plugin =
-            PluginLibrary::from_definition(source_definition(shared, Arc::new(State::default()))?)?;
-        let foreign_error = foreign_plugin.factories()[0]
+            coordinator.clone(),
+            progress(&query),
+        )
+        .err()
+        .expect("same factory metadata from a different PluginState cannot adopt a coordinator");
+    assert!(foreign_error.to_string().contains("another actual factory"));
+
+    let foreign = owner("query");
+    assert!(
+        factory
             .create_component_with_source_bootstrap(
                 ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
                 json!({}),
-                scope(0),
+                scope(5),
                 coordinator.clone(),
-                progress(shared, &query, &group),
+                progress(&foreign),
             )
-            .err()
-            .expect(
-                "same factory metadata from a different PluginState cannot adopt a coordinator",
-            );
-        assert!(foreign_error.to_string().contains("another actual factory"));
-
-        let foreign = owner("query");
-        let foreign_group = Arc::new(ConsumerProgressSet::new(
-            "graph",
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            [query.clone(), other.clone()],
-        )?);
-        assert!(
-            factory
-                .create_component_with_source_bootstrap(
-                    ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                    json!({}),
-                    scope(5),
-                    coordinator.clone(),
-                    progress(shared, &foreign, &foreign_group),
-                )
-                .is_err(),
-            "same-named owners and equal memberships are not ownership"
-        );
-        for (id, config, scope) in [
-            ("wrong-source", json!({}), scope(5)),
-            ("source", json!({"different": true}), scope(5)),
-            (
-                "source",
-                json!({}),
-                Scope {
-                    instance_id: "foreign".into(),
-                    ..scope(5)
-                },
-            ),
-            (
-                "source",
-                json!({}),
-                Scope {
-                    graph_id: "foreign".into(),
-                    ..scope(5)
-                },
-            ),
-        ] {
-            assert!(factory
-                .create_component_with_source_bootstrap(
-                    named_component_id(id),
-                    config,
-                    scope,
-                    coordinator.clone(),
-                    progress(shared, &query, &group),
-                )
-                .is_err());
-        }
-        let paired_factory = &paired.bootstrap_factories()[0];
-        assert!(paired_factory
-            .create_provider(
-                query.component_id().clone(),
-                json!({}),
-                Some(scope(0)),
-                Some(query.clone()),
-                drasi_plugin_sdk::BootstrapSession::default(),
+            .is_err(),
+        "same-named owners are not ownership"
+    );
+    for (id, config, scope) in [
+        ("wrong-source", json!({}), scope(5)),
+        ("source", json!({"different": true}), scope(5)),
+        (
+            "source",
+            json!({}),
+            Scope {
+                instance_id: "foreign".into(),
+                ..scope(5)
+            },
+        ),
+        (
+            "source",
+            json!({}),
+            Scope {
+                graph_id: "foreign".into(),
+                ..scope(5)
+            },
+        ),
+    ] {
+        assert!(factory
+            .create_component_with_source_bootstrap(
+                named_component_id(id),
+                config,
+                scope,
+                coordinator.clone(),
+                progress(&query),
             )
             .is_err());
-        assert!(paired_factory
+    }
+    let paired_factory = &paired.bootstrap_factories()[0];
+    assert!(paired_factory
+        .create_provider(
+            query.component_id().clone(),
+            json!({}),
+            Some(scope(0)),
+            Some(query.clone()),
+            drasi_plugin_sdk::BootstrapSession::default(),
+        )
+        .is_err());
+    assert!(paired_factory
+        .create_paired_query_provider(
+            query.component_id().clone(),
+            json!({}),
+            scope(0),
+            foreign,
+            coordinator.clone(),
+            None,
+        )
+        .is_err());
+    assert!(paired_factory
+        .create_paired_query_provider(
+            other.component_id().clone(),
+            json!({}),
+            scope(0),
+            query.clone(),
+            coordinator.clone(),
+            None,
+        )
+        .is_err());
+    let provider = paired_factory.create_paired_query_provider(
+        query.component_id().clone(),
+        json!({}),
+        scope(0),
+        query.clone(),
+        coordinator.clone(),
+        None,
+    )?;
+    assert!(
+        paired_factory
             .create_paired_query_provider(
                 query.component_id().clone(),
-                json!({}),
-                scope(0),
-                foreign,
-                coordinator.clone(),
-                None,
-            )
-            .is_err());
-        assert!(paired_factory
-            .create_paired_query_provider(
-                other.component_id().clone(),
                 json!({}),
                 scope(0),
                 query.clone(),
                 coordinator.clone(),
                 None,
             )
-            .is_err());
-        let provider = paired_factory.create_paired_query_provider(
+            .is_err(),
+        "query provider leases cannot overlap"
+    );
+    assert!(Arc::ptr_eq(provider.source_progress().unwrap(), &query));
+    assert!(
+        matches!(provider.recovery_reader(), Some(SourceProgressReader::Local(actual))
+        if Arc::ptr_eq(&actual, &query))
+    );
+    provider.prepare().await?;
+    assert!(provider.snapshot().await?.changes.next().await.is_none());
+    provider.complete_snapshot().await?;
+
+    // Resource generation zero must accept a reconstructed live generation.
+    let mut live = factory.create_component_with_source_bootstrap(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        json!({}),
+        scope(99),
+        coordinator.clone(),
+        progress(&query),
+    )?;
+    live.initialize(&crate::computation::test_hooks::initialize_ctx())
+        .await?;
+    {
+        let live = state.live.lock().unwrap();
+        let sdk::SourceBootstrapLiveProgress::Single(live) = live.as_ref().unwrap();
+        let progress = state.progress.lock().unwrap();
+        let sdk::SourceBootstrapProgress::Single(progress) = progress.as_ref().unwrap();
+        assert!(!live.same_owner(progress));
+    }
+    live.start(&crate::computation::test_hooks::start_ctx())
+        .await?;
+    assert!(
+        factory
+            .create_component_with_source_bootstrap(
+                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+                json!({}),
+                scope(100),
+                coordinator.clone(),
+                progress(&query),
+            )
+            .is_err(),
+        "a retained live source lease fences reconstruction"
+    );
+    live.stop(&crate::computation::test_hooks::stop_ctx())
+        .await?;
+    assert!(
+        factory
+            .create_component_with_source_bootstrap(
+                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+                json!({}),
+                scope(100),
+                coordinator.clone(),
+                progress(&query),
+            )
+            .is_err(),
+        "a stopped but retained Instance still owns the source lease"
+    );
+    readers_active(&state, true);
+    drop(live);
+    let mut live = factory.create_component_with_source_bootstrap(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        json!({}),
+        scope(101),
+        coordinator.clone(),
+        progress(&query),
+    )?;
+    live.initialize(&crate::computation::test_hooks::initialize_ctx())
+        .await?;
+    live.start(&crate::computation::test_hooks::start_ctx())
+        .await?;
+    live.stop(&crate::computation::test_hooks::stop_ctx())
+        .await?;
+    state.provider_stop.blocked.store(true, Ordering::SeqCst);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), provider.stop())
+            .await
+            .is_err()
+    );
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 1);
+    assert!(provider.prepare().await.is_err());
+    readers_active(&state, true);
+    state.provider_stop.blocked.store(false, Ordering::SeqCst);
+    state.provider_stop.release.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), provider.stop()).await??;
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 1);
+    ResourceCleanup::shutdown(provider.as_ref()).await?;
+    assert!(provider.prepare().await.is_err());
+    drop(provider);
+
+    state.fail_stop.store(true, Ordering::SeqCst);
+    assert!(coordinator.shutdown().await.is_err());
+    readers_active(&state, true);
+    state.block_stop.store(true, Ordering::SeqCst);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), coordinator.shutdown())
+            .await
+            .is_err()
+    );
+    assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
+    readers_active(&state, true);
+    assert!(factory
+        .create_component_with_source_bootstrap(
+            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+            json!({}),
+            scope(102),
+            coordinator.clone(),
+            progress(&query),
+        )
+        .is_err());
+    assert!(paired_factory
+        .create_paired_query_provider(
             query.component_id().clone(),
             json!({}),
             scope(0),
             query.clone(),
             coordinator.clone(),
             None,
-        )?;
-        assert!(
-            paired_factory
-                .create_paired_query_provider(
-                    query.component_id().clone(),
-                    json!({}),
-                    scope(0),
-                    query.clone(),
-                    coordinator.clone(),
-                    None,
-                )
-                .is_err(),
-            "query provider leases cannot overlap"
-        );
-        assert!(Arc::ptr_eq(provider.source_progress().unwrap(), &query));
-        assert!(
-            matches!(provider.recovery_reader(), Some(SourceProgressReader::Local(actual))
-            if Arc::ptr_eq(&actual, &query))
-        );
-        provider.prepare().await?;
-        assert!(provider.snapshot().await?.changes.next().await.is_none());
-        provider.complete_snapshot().await?;
-
-        // Resource generation zero must accept a reconstructed live generation.
-        let mut live = factory.create_component_with_source_bootstrap(
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            json!({}),
-            scope(99),
-            coordinator.clone(),
-            progress(shared, &query, &group),
-        )?;
-        live.initialize(&crate::computation::test_hooks::initialize_ctx())
-            .await?;
-        if shared {
-            let live = state.live.lock().unwrap();
-            let sdk::SourceBootstrapLiveProgress::Shared(live) = live.as_ref().unwrap() else {
-                panic!()
-            };
-            assert!(
-                live.snapshot().is_err(),
-                "live readers activate at source start only"
-            );
-            let progress = state.progress.lock().unwrap();
-            let sdk::SourceBootstrapProgress::Shared { consumers, .. } = progress.as_ref().unwrap()
-            else {
-                panic!()
-            };
-            assert!(!live.same_binding(consumers));
-        } else {
-            let live = state.live.lock().unwrap();
-            let sdk::SourceBootstrapLiveProgress::Single(live) = live.as_ref().unwrap() else {
-                panic!()
-            };
-            let progress = state.progress.lock().unwrap();
-            let sdk::SourceBootstrapProgress::Single(progress) = progress.as_ref().unwrap() else {
-                panic!()
-            };
-            assert!(!live.same_owner(progress));
-        }
+        )
+        .is_err());
+    state.stop_release.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), coordinator.shutdown()).await??;
+    assert_eq!(
+        state.stop_started.load(Ordering::SeqCst),
+        2,
+        "resume the original accepted stop"
+    );
+    readers_active(&state, false);
+    assert!(
         live.start(&crate::computation::test_hooks::start_ctx())
-            .await?;
-        assert!(
-            factory
-                .create_component_with_source_bootstrap(
-                    ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                    json!({}),
-                    scope(100),
-                    coordinator.clone(),
-                    progress(shared, &query, &group),
-                )
-                .is_err(),
-            "a retained live source lease fences reconstruction"
-        );
-        live.stop(&crate::computation::test_hooks::stop_ctx())
-            .await?;
-        assert!(
-            factory
-                .create_component_with_source_bootstrap(
-                    ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                    json!({}),
-                    scope(100),
-                    coordinator.clone(),
-                    progress(shared, &query, &group),
-                )
-                .is_err(),
-            "a stopped but retained Instance still owns the source lease"
-        );
-        readers_active(&state, true);
-        drop(live);
-        let mut live = factory.create_component_with_source_bootstrap(
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            json!({}),
-            scope(101),
-            coordinator.clone(),
-            progress(shared, &query, &group),
-        )?;
-        live.initialize(&crate::computation::test_hooks::initialize_ctx())
-            .await?;
-        live.start(&crate::computation::test_hooks::start_ctx())
-            .await?;
-        live.stop(&crate::computation::test_hooks::stop_ctx())
-            .await?;
-        state.provider_stop.blocked.store(true, Ordering::SeqCst);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), provider.stop())
-                .await
-                .is_err()
-        );
-        assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 1);
-        assert!(provider.prepare().await.is_err());
-        readers_active(&state, true);
-        state.provider_stop.blocked.store(false, Ordering::SeqCst);
-        state.provider_stop.release.notify_one();
-        tokio::time::timeout(Duration::from_secs(2), provider.stop()).await??;
-        assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 1);
-        ResourceCleanup::shutdown(provider.as_ref()).await?;
-        assert!(provider.prepare().await.is_err());
-        drop(provider);
-
-        state.fail_stop.store(true, Ordering::SeqCst);
-        assert!(coordinator.shutdown().await.is_err());
-        readers_active(&state, true);
-        state.block_stop.store(true, Ordering::SeqCst);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), coordinator.shutdown())
-                .await
-                .is_err()
-        );
-        assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
-        readers_active(&state, true);
-        assert!(factory
-            .create_component_with_source_bootstrap(
-                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                json!({}),
-                scope(102),
-                coordinator.clone(),
-                progress(shared, &query, &group),
-            )
-            .is_err());
-        assert!(paired_factory
-            .create_paired_query_provider(
-                query.component_id().clone(),
-                json!({}),
-                scope(0),
-                query.clone(),
-                coordinator.clone(),
-                None,
-            )
-            .is_err());
-        state.stop_release.notify_one();
-        tokio::time::timeout(Duration::from_secs(2), coordinator.shutdown()).await??;
-        assert_eq!(
-            state.stop_started.load(Ordering::SeqCst),
-            2,
-            "resume the original accepted stop"
-        );
-        readers_active(&state, false);
-        assert!(
-            live.start(&crate::computation::test_hooks::start_ctx())
-                .await
-                .is_err(),
-            "a retained old source cannot restart a retired coordinator"
-        );
-        drop(live);
-        coordinator.shutdown().await?;
-    }
+            .await
+            .is_err(),
+        "a retained old source cannot restart a retired coordinator"
+    );
+    drop(live);
+    coordinator.shutdown().await?;
     Ok(())
 }
 
@@ -805,92 +726,85 @@ async fn bootstrap_coordination_multi_thread() -> anyhow::Result<()> {
 }
 
 async fn replacement_matrix() -> anyhow::Result<()> {
-    for shared in [false, true] {
-        let state = Arc::new(State::default());
-        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
-        let paired = PluginLibrary::from_definition(paired_definition()?)?;
-        let query = owner("query");
-        let group = Arc::new(ConsumerProgressSet::new(
-            "graph",
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            [query.clone(), owner("other")],
-        )?);
-        let coordinator = source.factories()[0].create_source_bootstrap(
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+    let state = Arc::new(State::default());
+    let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+    let paired = PluginLibrary::from_definition(paired_definition()?)?;
+    let query = owner("query");
+    let coordinator = source.factories()[0].create_source_bootstrap(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        json!({}),
+        scope(0),
+        progress(&query),
+    )?;
+    let open = || {
+        paired.bootstrap_factories()[0].create_paired_query_provider(
+            query.component_id().clone(),
             json!({}),
             scope(0),
-            progress(shared, &query, &group),
-        )?;
-        let open = || {
-            paired.bootstrap_factories()[0].create_paired_query_provider(
-                query.component_id().clone(),
-                json!({}),
-                scope(0),
-                query.clone(),
-                coordinator.clone(),
-                None,
-            )
-        };
-        let old = open()?;
-        old.prepare().await?;
-        let mut stale_stream = old.snapshot().await?.changes;
-        assert!(open().is_err(), "an active snapshot cannot be superseded");
+            query.clone(),
+            coordinator.clone(),
+            None,
+        )
+    };
+    let old = open()?;
+    old.prepare().await?;
+    let mut stale_stream = old.snapshot().await?.changes;
+    assert!(open().is_err(), "an active snapshot cannot be superseded");
 
-        state.provider_stop.fail.store(true, Ordering::SeqCst);
-        assert!(old.stop().await.is_err());
-        assert!(open().is_err(), "failed cleanup is not a replacement lease");
-        assert!(old.freeze_for_retirement().is_err());
-        readers_active(&state, true);
+    state.provider_stop.fail.store(true, Ordering::SeqCst);
+    assert!(old.stop().await.is_err());
+    assert!(open().is_err(), "failed cleanup is not a replacement lease");
+    assert!(old.freeze_for_retirement().is_err());
+    readers_active(&state, true);
 
-        state.provider_stop.blocked.store(true, Ordering::SeqCst);
-        assert!(tokio::time::timeout(Duration::from_millis(20), old.stop())
-            .await
-            .is_err());
-        assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 2);
-        assert!(
-            open().is_err(),
-            "cancelled waiting cannot publish a stopped lease"
-        );
-        assert!(old.freeze_for_retirement().is_err());
-        readers_active(&state, true);
-        state.provider_stop.blocked.store(false, Ordering::SeqCst);
-        state.provider_stop.release.notify_one();
-        tokio::time::timeout(Duration::from_secs(2), old.stop()).await??;
-        assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 2);
+    state.provider_stop.blocked.store(true, Ordering::SeqCst);
+    assert!(tokio::time::timeout(Duration::from_millis(20), old.stop())
+        .await
+        .is_err());
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 2);
+    assert!(
+        open().is_err(),
+        "cancelled waiting cannot publish a stopped lease"
+    );
+    assert!(old.freeze_for_retirement().is_err());
+    readers_active(&state, true);
+    state.provider_stop.blocked.store(false, Ordering::SeqCst);
+    state.provider_stop.release.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), old.stop()).await??;
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 2);
 
-        let current = open()?;
-        current.prepare().await?;
-        assert!(
-            old.prepare().await.is_err(),
-            "a retained superseded provider cannot resume"
-        );
-        assert!(old.snapshot().await.is_err());
-        assert!(old.complete_snapshot().await.is_err());
-        assert!(stale_stream.next().await.unwrap().is_err());
-        drop(stale_stream);
-        old.stop().await?;
-        old.shutdown().await?;
-        assert_eq!(
-            state.provider_stop.started.load(Ordering::SeqCst),
-            2,
-            "old STOP/retirement must not invoke the engine after replacement"
-        );
-        drop(old);
-        assert!(current.snapshot().await?.changes.next().await.is_none());
-        current.complete_snapshot().await?;
-        current.stop().await?;
-        assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 3);
-        let last = open()?;
-        current.shutdown().await?;
-        assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 3);
-        last.prepare().await?;
-        last.stop().await?;
-        last.shutdown().await?;
-        coordinator.shutdown().await?;
-        assert!(last.prepare().await.is_err());
-        assert!(open().is_err());
-        readers_active(&state, false);
-    }
+    let current = open()?;
+    current.prepare().await?;
+    assert!(
+        old.prepare().await.is_err(),
+        "a retained superseded provider cannot resume"
+    );
+    assert!(old.snapshot().await.is_err());
+    assert!(old.complete_snapshot().await.is_err());
+    assert!(stale_stream.next().await.unwrap().is_err());
+    drop(stale_stream);
+    old.stop().await?;
+    old.shutdown().await?;
+    assert_eq!(
+        state.provider_stop.started.load(Ordering::SeqCst),
+        2,
+        "old STOP/retirement must not invoke the engine after replacement"
+    );
+    drop(old);
+    assert!(current.snapshot().await?.changes.next().await.is_none());
+    current.complete_snapshot().await?;
+    current.stop().await?;
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 3);
+    let last = open()?;
+    current.shutdown().await?;
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 3);
+    last.prepare().await?;
+    last.stop().await?;
+    last.shutdown().await?;
+    coordinator.shutdown().await?;
+    assert!(last.prepare().await.is_err());
+    assert!(open().is_err());
+    readers_active(&state, false);
     Ok(())
 }
 
@@ -907,197 +821,16 @@ async fn bootstrap_coordination_provider_replacement_multi_thread() -> anyhow::R
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fenced(
 ) -> anyhow::Result<()> {
-    for shared in [false, true] {
-        for phase in ["unprepared", "prepared", "failed-stop", "cancelled-stop"] {
-            let state = Arc::new(State::default());
-            let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
-            let paired = PluginLibrary::from_definition(paired_definition()?)?;
-            let query = owner("query");
-            let group = Arc::new(ConsumerProgressSet::new(
-                "graph",
-                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                [query.clone(), owner("other")],
-            )?);
-            let coordinator = source.factories()[0].create_source_bootstrap(
-                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                json!({}),
-                scope(0),
-                progress(shared, &query, &group),
-            )?;
-            let open = || {
-                paired.bootstrap_factories()[0].create_paired_query_provider(
-                    query.component_id().clone(),
-                    json!({}),
-                    scope(0),
-                    query.clone(),
-                    coordinator.clone(),
-                    None,
-                )
-            };
-            let provider = open()?;
-            if phase != "unprepared" {
-                provider.prepare().await?;
-            }
-            if phase == "failed-stop" {
-                state.provider_stop.fail.store(true, Ordering::SeqCst);
-                assert!(provider.stop().await.is_err());
-            }
-            if phase == "cancelled-stop" {
-                state.provider_stop.blocked.store(true, Ordering::SeqCst);
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(20), provider.stop())
-                        .await
-                        .is_err()
-                );
-            }
-            drop(provider);
-            assert!(
-                open().is_err(),
-                "dropping a {phase} provider must not erase its cleanup obligation"
-            );
-            assert_eq!(
-                state.open_calls.load(Ordering::SeqCst),
-                1,
-                "rejected reacquisition must not reach the engine"
-            );
-            readers_active(&state, true);
-            state.provider_stop.blocked.store(false, Ordering::SeqCst);
-            state.provider_stop.release.notify_one();
-            coordinator.shutdown().await?;
-            readers_active(&state, false);
-            assert!(open().is_err());
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow::Result<()> {
-    for shared in [false, true] {
-        for phase in [
-            "failed-start",
-            "failed-stop",
-            "cancelled-start",
-            "cancelled-stop",
-        ] {
-            let state = Arc::new(State::default());
-            let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
-            let query = owner("query");
-            let group = Arc::new(ConsumerProgressSet::new(
-                "graph",
-                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                [query.clone(), owner("other")],
-            )?);
-            let coordinator = source.factories()[0].create_source_bootstrap(
-                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                json!({}),
-                scope(0),
-                progress(shared, &query, &group),
-            )?;
-            let make = |generation| {
-                source.factories()[0].create_component_with_source_bootstrap(
-                    ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-                    json!({}),
-                    scope(generation),
-                    coordinator.clone(),
-                    progress(shared, &query, &group),
-                )
-            };
-            let never_started = make(1)?;
-            drop(never_started);
-            let mut live = make(2)?;
-            live.initialize(&crate::computation::test_hooks::initialize_ctx())
-                .await?;
-            state
-                .source_lifecycle
-                .fail_stop
-                .store(true, Ordering::SeqCst);
-            match phase {
-                "failed-start" => {
-                    state
-                        .source_lifecycle
-                        .fail_start
-                        .store(true, Ordering::SeqCst);
-                    assert!(live
-                        .start(&crate::computation::test_hooks::start_ctx())
-                        .await
-                        .is_err());
-                }
-                "failed-stop" => {
-                    live.start(&crate::computation::test_hooks::start_ctx())
-                        .await?;
-                    assert!(live
-                        .stop(&crate::computation::test_hooks::stop_ctx())
-                        .await
-                        .is_err());
-                }
-                "cancelled-start" => {
-                    state
-                        .source_lifecycle
-                        .block_start
-                        .store(true, Ordering::SeqCst);
-                    assert!(tokio::time::timeout(
-                        Duration::from_millis(20),
-                        live.start(&crate::computation::test_hooks::start_ctx())
-                    )
-                    .await
-                    .is_err());
-                }
-                "cancelled-stop" => {
-                    live.start(&crate::computation::test_hooks::start_ctx())
-                        .await?;
-                    state
-                        .source_lifecycle
-                        .block_stop
-                        .store(true, Ordering::SeqCst);
-                    assert!(tokio::time::timeout(
-                        Duration::from_millis(20),
-                        live.stop(&crate::computation::test_hooks::stop_ctx())
-                    )
-                    .await
-                    .is_err());
-                }
-                _ => unreachable!(),
-            }
-            drop(live);
-            assert!(
-                make(3).is_err(),
-                "dropping a {phase} source must not erase unfinished cleanup"
-            );
-            readers_active(&state, true);
-            state
-                .source_lifecycle
-                .block_start
-                .store(false, Ordering::SeqCst);
-            state
-                .source_lifecycle
-                .block_stop
-                .store(false, Ordering::SeqCst);
-            state.source_lifecycle.release_start.notify_one();
-            state.source_lifecycle.release_stop.notify_one();
-            coordinator.shutdown().await?;
-            readers_active(&state, false);
-        }
-    }
-    Ok(())
-}
-
-async fn rejected_replacement_matrix() -> anyhow::Result<()> {
-    for shared in [false, true] {
+    for phase in ["unprepared", "prepared", "failed-stop", "cancelled-stop"] {
         let state = Arc::new(State::default());
-        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
+        let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
         let paired = PluginLibrary::from_definition(paired_definition()?)?;
         let query = owner("query");
-        let group = Arc::new(ConsumerProgressSet::new(
-            "graph",
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            [query.clone(), owner("other")],
-        )?);
         let coordinator = source.factories()[0].create_source_bootstrap(
             ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
             json!({}),
             scope(0),
-            progress(shared, &query, &group),
+            progress(&query),
         )?;
         let open = || {
             paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -1109,38 +842,198 @@ async fn rejected_replacement_matrix() -> anyhow::Result<()> {
                 None,
             )
         };
-        let old = open()?;
-        old.prepare().await?;
-        old.stop().await?;
-        for failure in [
-            &state.fail_open,
-            &state.foreign_open_reader,
-            &state.invalid_open_scope,
-        ] {
-            failure.store(true, Ordering::SeqCst);
-            assert!(open().is_err());
-            // Rejected construction/validation must not retire the old stopped lease.
-            old.prepare().await?;
-            assert!(old.snapshot().await?.changes.next().await.is_none());
-            old.complete_snapshot().await?;
-            assert!(
-                open().is_err(),
-                "resuming the old provider must fence concurrent replacement"
-            );
-            old.stop().await?;
+        let provider = open()?;
+        if phase != "unprepared" {
+            provider.prepare().await?;
         }
-        let replacement = open()?;
-        replacement.prepare().await?;
-        assert!(old.prepare().await.is_err());
-        let stops = state.provider_stop.started.load(Ordering::SeqCst);
-        old.stop().await?;
-        old.shutdown().await?;
-        assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), stops);
-        assert!(replacement.snapshot().await?.changes.next().await.is_none());
-        replacement.complete_snapshot().await?;
-        replacement.shutdown().await?;
+        if phase == "failed-stop" {
+            state.provider_stop.fail.store(true, Ordering::SeqCst);
+            assert!(provider.stop().await.is_err());
+        }
+        if phase == "cancelled-stop" {
+            state.provider_stop.blocked.store(true, Ordering::SeqCst);
+            assert!(
+                tokio::time::timeout(Duration::from_millis(20), provider.stop())
+                    .await
+                    .is_err()
+            );
+        }
+        drop(provider);
+        assert!(
+            open().is_err(),
+            "dropping a {phase} provider must not erase its cleanup obligation"
+        );
+        assert_eq!(
+            state.open_calls.load(Ordering::SeqCst),
+            1,
+            "rejected reacquisition must not reach the engine"
+        );
+        readers_active(&state, true);
+        state.provider_stop.blocked.store(false, Ordering::SeqCst);
+        state.provider_stop.release.notify_one();
         coordinator.shutdown().await?;
+        readers_active(&state, false);
+        assert!(open().is_err());
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow::Result<()> {
+    for phase in [
+        "failed-start",
+        "failed-stop",
+        "cancelled-start",
+        "cancelled-stop",
+    ] {
+        let state = Arc::new(State::default());
+        let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+        let query = owner("query");
+        let coordinator = source.factories()[0].create_source_bootstrap(
+            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+            json!({}),
+            scope(0),
+            progress(&query),
+        )?;
+        let make = |generation| {
+            source.factories()[0].create_component_with_source_bootstrap(
+                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+                json!({}),
+                scope(generation),
+                coordinator.clone(),
+                progress(&query),
+            )
+        };
+        let never_started = make(1)?;
+        drop(never_started);
+        let mut live = make(2)?;
+        live.initialize(&crate::computation::test_hooks::initialize_ctx())
+            .await?;
+        state
+            .source_lifecycle
+            .fail_stop
+            .store(true, Ordering::SeqCst);
+        match phase {
+            "failed-start" => {
+                state
+                    .source_lifecycle
+                    .fail_start
+                    .store(true, Ordering::SeqCst);
+                assert!(live
+                    .start(&crate::computation::test_hooks::start_ctx())
+                    .await
+                    .is_err());
+            }
+            "failed-stop" => {
+                live.start(&crate::computation::test_hooks::start_ctx())
+                    .await?;
+                assert!(live
+                    .stop(&crate::computation::test_hooks::stop_ctx())
+                    .await
+                    .is_err());
+            }
+            "cancelled-start" => {
+                state
+                    .source_lifecycle
+                    .block_start
+                    .store(true, Ordering::SeqCst);
+                assert!(tokio::time::timeout(
+                    Duration::from_millis(20),
+                    live.start(&crate::computation::test_hooks::start_ctx())
+                )
+                .await
+                .is_err());
+            }
+            "cancelled-stop" => {
+                live.start(&crate::computation::test_hooks::start_ctx())
+                    .await?;
+                state
+                    .source_lifecycle
+                    .block_stop
+                    .store(true, Ordering::SeqCst);
+                assert!(tokio::time::timeout(
+                    Duration::from_millis(20),
+                    live.stop(&crate::computation::test_hooks::stop_ctx())
+                )
+                .await
+                .is_err());
+            }
+            _ => unreachable!(),
+        }
+        drop(live);
+        assert!(
+            make(3).is_err(),
+            "dropping a {phase} source must not erase unfinished cleanup"
+        );
+        readers_active(&state, true);
+        state
+            .source_lifecycle
+            .block_start
+            .store(false, Ordering::SeqCst);
+        state
+            .source_lifecycle
+            .block_stop
+            .store(false, Ordering::SeqCst);
+        state.source_lifecycle.release_start.notify_one();
+        state.source_lifecycle.release_stop.notify_one();
+        coordinator.shutdown().await?;
+        readers_active(&state, false);
+    }
+    Ok(())
+}
+
+async fn rejected_replacement_matrix() -> anyhow::Result<()> {
+    let state = Arc::new(State::default());
+    let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+    let paired = PluginLibrary::from_definition(paired_definition()?)?;
+    let query = owner("query");
+    let coordinator = source.factories()[0].create_source_bootstrap(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        json!({}),
+        scope(0),
+        progress(&query),
+    )?;
+    let open = || {
+        paired.bootstrap_factories()[0].create_paired_query_provider(
+            query.component_id().clone(),
+            json!({}),
+            scope(0),
+            query.clone(),
+            coordinator.clone(),
+            None,
+        )
+    };
+    let old = open()?;
+    old.prepare().await?;
+    old.stop().await?;
+    for failure in [
+        &state.fail_open,
+        &state.foreign_open_reader,
+        &state.invalid_open_scope,
+    ] {
+        failure.store(true, Ordering::SeqCst);
+        assert!(open().is_err());
+        // Rejected construction/validation must not retire the old stopped lease.
+        old.prepare().await?;
+        assert!(old.snapshot().await?.changes.next().await.is_none());
+        old.complete_snapshot().await?;
+        assert!(
+            open().is_err(),
+            "resuming the old provider must fence concurrent replacement"
+        );
+        old.stop().await?;
+    }
+    let replacement = open()?;
+    replacement.prepare().await?;
+    assert!(old.prepare().await.is_err());
+    let stops = state.provider_stop.started.load(Ordering::SeqCst);
+    old.stop().await?;
+    old.shutdown().await?;
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), stops);
+    assert!(replacement.snapshot().await?.changes.next().await.is_none());
+    replacement.complete_snapshot().await?;
+    replacement.shutdown().await?;
+    coordinator.shutdown().await?;
     Ok(())
 }
 
@@ -1156,115 +1049,20 @@ async fn bootstrap_coordination_rejected_replacement_preserves_original_multi_th
     rejected_replacement_matrix().await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn bootstrap_coordination_shared_queries_keep_independent_provider_leases(
-) -> anyhow::Result<()> {
-    let state = Arc::new(State::default());
-    let source = PluginLibrary::from_definition(source_definition(true, state.clone())?)?;
-    let paired = PluginLibrary::from_definition(paired_definition()?)?;
-    let left = owner("left");
-    let right = owner("right");
-    let group = Arc::new(ConsumerProgressSet::new(
-        "graph",
-        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-        [left.clone(), right.clone()],
-    )?);
-    let coordinator = source.factories()[0].create_source_bootstrap(
-        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-        json!({}),
-        scope(0),
-        PluginSourceBootstrapProgress::Shared(group),
-    )?;
-    let open = |owner: &Arc<QuerySourceProgress>| {
-        paired.bootstrap_factories()[0].create_paired_query_provider(
-            owner.component_id().clone(),
-            json!({}),
-            scope(0),
-            owner.clone(),
-            coordinator.clone(),
-            None,
-        )
-    };
-    let first = open(&left)?;
-    let second = open(&right)?;
-    assert!(Arc::ptr_eq(first.source_progress().unwrap(), &left));
-    assert!(Arc::ptr_eq(second.source_progress().unwrap(), &right));
-    assert!(first
-        .validate_query_scope("instance", "graph", right.component_id())
-        .is_err());
-    first.prepare().await?;
-    second.prepare().await?;
-    state.provider_stop.blocked.store(true, Ordering::SeqCst);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(20), first.stop())
-            .await
-            .is_err()
-    );
-    assert!(open(&left).is_err());
-    assert!(second.snapshot().await?.changes.next().await.is_none());
-    second.complete_snapshot().await?;
-    readers_active(&state, true);
-    state.provider_stop.blocked.store(false, Ordering::SeqCst);
-    state.provider_stop.release.notify_one();
-    tokio::time::timeout(Duration::from_secs(2), first.stop()).await??;
-    let replacement = open(&left)?;
-    first.shutdown().await?;
-    readers_active(&state, true);
-    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 1);
-    replacement.prepare().await?;
-    assert!(replacement.snapshot().await?.changes.next().await.is_none());
-    replacement.complete_snapshot().await?;
-    replacement.stop().await?;
-    replacement.shutdown().await?;
-    // Retiring one query binding does not revoke the other member's reader.
-    readers_active(&state, true);
-    second.stop().await?;
-    second.prepare().await?;
-    assert!(second.snapshot().await?.changes.next().await.is_none());
-    second.complete_snapshot().await?;
-    second.shutdown().await?;
-    coordinator.shutdown().await?;
-    readers_active(&state, false);
-    Ok(())
-}
-
 struct Subscriptions {
-    group: Option<Box<dyn ConsumerProgressUpdates>>,
     members: Vec<Box<dyn SourceProgressUpdates>>,
 }
 
 impl Subscriptions {
     fn new(state: &State) -> anyhow::Result<Self> {
-        Ok(match state.progress.lock().unwrap().as_ref().unwrap() {
-            sdk::SourceBootstrapProgress::Single(reader) => Self {
-                group: None,
-                members: vec![reader.subscribe()?],
-            },
-            sdk::SourceBootstrapProgress::Shared { consumers, members } => Self {
-                group: Some(consumers.subscribe()?),
-                members: members
-                    .values()
-                    .map(SourceProgressView::subscribe)
-                    .collect::<anyhow::Result<_>>()?,
-            },
+        let sdk::SourceBootstrapProgress::Single(reader) =
+            state.progress.lock().unwrap().as_ref().unwrap().clone();
+        Ok(Self {
+            members: vec![reader.subscribe()?],
         })
     }
 
     async fn verify(&mut self, active: bool) -> anyhow::Result<()> {
-        if let Some(group) = &mut self.group {
-            assert_eq!(group.snapshot().is_ok(), active);
-            let deadline = if active {
-                Duration::from_millis(10)
-            } else {
-                Duration::from_secs(2)
-            };
-            let wait = tokio::time::timeout(deadline, group.changed()).await;
-            if active {
-                assert!(wait.is_err());
-            } else {
-                assert!(wait?.is_err());
-            }
-        }
         for member in &mut self.members {
             assert_eq!(member.snapshot().is_ok(), active);
             let deadline = if active {
@@ -1286,47 +1084,40 @@ impl Subscriptions {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_coordination_stop_keeps_every_subscription_until_cleanup() -> anyhow::Result<()>
 {
-    for shared in [false, true] {
-        let state = Arc::new(State::default());
-        let source = PluginLibrary::from_definition(source_definition(shared, state.clone())?)?;
-        let query = owner("query");
-        let group = Arc::new(ConsumerProgressSet::new(
-            "graph",
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            [query.clone(), owner("other")],
-        )?);
-        let coordinator = source.factories()[0].create_source_bootstrap(
-            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
-            json!({}),
-            scope(0),
-            progress(shared, &query, &group),
-        )?;
-        let mut subscriptions = Subscriptions::new(&state)?;
-        subscriptions.verify(true).await?;
-        state.fail_stop.store(true, Ordering::SeqCst);
-        assert!(coordinator.shutdown().await.is_err());
-        subscriptions.verify(true).await?;
-        state.block_stop.store(true, Ordering::SeqCst);
-        let (first, second) = tokio::join!(
-            tokio::time::timeout(Duration::from_millis(20), coordinator.shutdown()),
-            tokio::time::timeout(Duration::from_millis(30), coordinator.shutdown()),
-        );
-        assert!(first.is_err() && second.is_err());
-        assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
-        subscriptions.verify(true).await?;
-        let mut late = Subscriptions::new(&state)?;
-        late.verify(true).await?;
-        state.stop_release.notify_one();
-        tokio::time::timeout(Duration::from_secs(2), coordinator.shutdown()).await??;
-        assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
-        subscriptions.verify(false).await?;
-        late.verify(false).await?;
-        assert!(Subscriptions::new(&state).is_err());
-        coordinator.shutdown().await?;
-        assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
-        assert!(coordinator
-            .bind_query(query.component_id(), &scope(0), &query, None)
-            .is_err());
-    }
+    let state = Arc::new(State::default());
+    let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+    let query = owner("query");
+    let coordinator = source.factories()[0].create_source_bootstrap(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        json!({}),
+        scope(0),
+        progress(&query),
+    )?;
+    let mut subscriptions = Subscriptions::new(&state)?;
+    subscriptions.verify(true).await?;
+    state.fail_stop.store(true, Ordering::SeqCst);
+    assert!(coordinator.shutdown().await.is_err());
+    subscriptions.verify(true).await?;
+    state.block_stop.store(true, Ordering::SeqCst);
+    let (first, second) = tokio::join!(
+        tokio::time::timeout(Duration::from_millis(20), coordinator.shutdown()),
+        tokio::time::timeout(Duration::from_millis(30), coordinator.shutdown()),
+    );
+    assert!(first.is_err() && second.is_err());
+    assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
+    subscriptions.verify(true).await?;
+    let mut late = Subscriptions::new(&state)?;
+    late.verify(true).await?;
+    state.stop_release.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), coordinator.shutdown()).await??;
+    assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
+    subscriptions.verify(false).await?;
+    late.verify(false).await?;
+    assert!(Subscriptions::new(&state).is_err());
+    coordinator.shutdown().await?;
+    assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
+    assert!(coordinator
+        .bind_query(query.component_id(), &scope(0), &query, None)
+        .is_err());
     Ok(())
 }

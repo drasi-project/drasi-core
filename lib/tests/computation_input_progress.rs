@@ -42,7 +42,6 @@ const GRAPH: &str = "handled-inputs";
 struct Tracked<T> {
     inner: T,
     progress: Option<Arc<QuerySourceProgress>>,
-    consumers: Option<Arc<ConsumerProgressSet>>,
 }
 
 #[async_trait]
@@ -59,16 +58,10 @@ impl<T: ComputationComponent> ComputationComponent for Tracked<T> {
         if let Some(progress) = &self.progress {
             contract = contract.with_volatile_input_progress(progress.clone());
         }
-        if let Some(consumers) = &self.consumers {
-            contract = contract.with_consumer_progress(consumers.clone());
-        }
         contract
     }
 
     async fn start(&mut self, context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
-        if let Some(consumers) = &self.consumers {
-            consumers.read_only().wait_ready().await?;
-        }
         self.inner.start(context).await
     }
 
@@ -136,12 +129,6 @@ impl<T: EnvelopeSink> EnvelopeSink for Tracked<T> {
 
 fn progress(id: &str) -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new(GRAPH, named_component(id)).expect("progress"))
-}
-
-fn consumers(producer: &str, owners: Vec<Arc<QuerySourceProgress>>) -> Arc<ConsumerProgressSet> {
-    Arc::new(
-        ConsumerProgressSet::new(GRAPH, named_component(producer), owners).expect("consumer set"),
-    )
 }
 
 fn replayed_inputs() -> Result<Vec<OutputEnvelope>> {
@@ -217,14 +204,6 @@ async fn fanout(batched: bool) -> Result<()> {
     let direct_progress = progress("direct");
     let left_progress = progress("left");
     let right_progress = progress("right");
-    let source_consumers = consumers(
-        "source",
-        vec![transform_progress.clone(), direct_progress.clone()],
-    );
-    let transform_consumers = consumers(
-        "transform",
-        vec![left_progress.clone(), right_progress.clone()],
-    );
     let left = Received::default();
     let right = Received::default();
     let direct = Batches::default();
@@ -267,12 +246,10 @@ async fn fanout(batched: bool) -> Result<()> {
                 replayed_inputs()?,
             ),
             progress: None,
-            consumers: Some(source_consumers),
         }))
         .fixture_transformer(Box::new(Tracked {
             inner: transformer,
             progress: Some(transform_progress.clone()),
-            consumers: Some(transform_consumers),
         }))
         .fixture_sink(Box::new(Tracked {
             inner: CollectSink::new(
@@ -283,7 +260,6 @@ async fn fanout(batched: bool) -> Result<()> {
                 left.clone(),
             ),
             progress: Some(left_progress.clone()),
-            consumers: None,
         }))
         .fixture_sink(Box::new(Tracked {
             inner: CollectSink::new(
@@ -294,7 +270,6 @@ async fn fanout(batched: bool) -> Result<()> {
                 right.clone(),
             ),
             progress: Some(right_progress.clone()),
-            consumers: None,
         }));
     let direct_received = Received::default();
     if batched {
@@ -309,7 +284,6 @@ async fn fanout(batched: bool) -> Result<()> {
                 batches: direct.clone(),
             },
             progress: Some(direct_progress.clone()),
-            consumers: None,
         }));
     } else {
         builder = builder.fixture_sink(Box::new(Tracked {
@@ -321,7 +295,6 @@ async fn fanout(batched: bool) -> Result<()> {
                 direct_received.clone(),
             ),
             progress: Some(direct_progress.clone()),
-            consumers: None,
         }));
     }
     let mut graph = builder
@@ -541,7 +514,6 @@ async fn handled_progress_waits_for_every_output_and_continuation_callback() -> 
                 release: release.clone(),
             },
             progress: Some(owner.clone()),
-            consumers: None,
         }))
         .fixture_sink(Box::new(CollectSink::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
@@ -700,7 +672,6 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
                 Vec::new()
             ),
             progress: Some(progress("source")),
-            consumers: None,
         }))
         .build()
         .is_err());
@@ -714,7 +685,6 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
                 Received::default(),
             ),
             progress: Some(foreign),
-            consumers: None,
         }))
         .build()
         .is_err());
@@ -800,7 +770,6 @@ async fn interrupted(fail: bool) -> Result<()> {
                 stopping: stopping.clone(),
             },
             progress: Some(owner.clone()),
-            consumers: None,
         }))
         .bind_stream(
             endpoint(
@@ -1051,136 +1020,10 @@ mod query_row_provenance {
         Ok(outputs)
     }
 
-    struct Relay {
-        descriptor: ComponentDescriptor,
-        sequence: u64,
-    }
-    #[async_trait]
-    impl ComputationComponent for Relay {
-        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-            drasi_lib::computation::v1::ComponentDescription::undeclared()
-        }
-        fn descriptor(&self) -> &ComponentDescriptor {
-            &self.descriptor
-        }
-        fn recovery_contract(&self) -> ComponentRecovery {
-            ComponentRecovery::stateless()
-        }
-        drasi_lib::passive_component_lifecycle!();
-    }
-    #[async_trait]
-    impl Transformer for Relay {
-        async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
-            self.sequence += 1;
-            Ok(vec![output(input.envelope.derive(
-                emission_id(&stream("relay"), self.sequence)?,
-                input.envelope.changes().clone(),
-                SystemMetadata::new(stream("relay"), self.sequence),
-            ))])
-        }
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn validated_stateless_paths_keep_original_query_positions_not_replay_transport(
-    ) -> Result<()> {
-        let outputs = query_outputs().await?;
-        for batching in [false, true] {
-            let received = Received::default();
-            let owner = progress("sink");
-            let mut graph = ComputationGraph::builder(GRAPH)
-                .fixture_source(Box::new(Tracked {
-                    inner: Source {
-                        descriptor: descriptor("source", false, true),
-                        outputs: vec![outputs[0].clone(), output(outputs[0].envelope.reemit(2)?)]
-                            .into(),
-                    },
-                    progress: None,
-                    consumers: Some(consumers("source", vec![owner.clone()])),
-                }))
-                .fixture_transformer(Box::new(Relay {
-                    descriptor: descriptor("relay", true, true),
-                    sequence: 0,
-                }))
-                .fixture_sink(Box::new(Tracked {
-                    inner: Sink {
-                        descriptor: descriptor("sink", true, false),
-                        received: received.clone(),
-                        batching,
-                    },
-                    progress: Some(owner.clone()),
-                    consumers: None,
-                }))
-                .bind_stream(
-                    endpoint(
-                        &drasi_core_types::ComponentId::try_new(
-                            "00000000-0000-0000-0000-00000000004d",
-                        )
-                        .expect("fixture UUID"),
-                        "out",
-                    ),
-                    stream("query"),
-                )
-                .bind_stream(
-                    endpoint(
-                        &drasi_core_types::ComponentId::try_new(
-                            "00000000-0000-0000-0000-0000000001ce",
-                        )
-                        .expect("fixture UUID"),
-                        "out",
-                    ),
-                    stream("relay"),
-                )
-                .connect(
-                    edge(
-                        &drasi_core_types::ComponentId::try_new(
-                            "00000000-0000-0000-0000-00000000004d",
-                        )
-                        .expect("fixture UUID"),
-                        &drasi_core_types::ComponentId::try_new(
-                            "00000000-0000-0000-0000-0000000001ce",
-                        )
-                        .expect("fixture UUID"),
-                    ),
-                    Box::new(BoundedPipeConfig { capacity: 2 }),
-                )
-                .connect(
-                    edge(
-                        &drasi_core_types::ComponentId::try_new(
-                            "00000000-0000-0000-0000-0000000001ce",
-                        )
-                        .expect("fixture UUID"),
-                        &drasi_core_types::ComponentId::try_new(
-                            "00000000-0000-0000-0000-000000000065",
-                        )
-                        .expect("fixture UUID"),
-                    ),
-                    Box::new(BoundedPipeConfig { capacity: 2 }),
-                )
-                .build()?;
-            graph.start()?.await?;
-            assert_eq!(received.lock().expect("rows").len(), 1);
-            let state = owner.snapshot();
-            assert_eq!(
-                state.checkpoints[&SourceProgressKey::Stream(stream("query"))].sequence,
-                1
-            );
-            assert_eq!(state.transport_sequences[&stream("query")], 2);
-            assert_eq!(state.transport_sequences[&stream("relay")], 2);
-        }
-        Ok(())
-    }
-
     #[tokio::test(flavor = "current_thread")]
     async fn inherited_query_positions_do_not_drop_a_transformers_distinct_outputs() -> Result<()> {
         let outputs = query_outputs().await?;
-        for (expand, grouped, batching) in [
-            (false, false, false),
-            (false, false, true),
-            (true, false, false),
-            (true, false, true),
-            (true, true, false),
-            (true, true, true),
-        ] {
+        for (expand, batching) in [(false, false), (false, true), (true, false), (true, true)] {
             let received = Received::default();
             let owner = progress("sink");
             let mut builder = ComputationGraph::builder(GRAPH)
@@ -1199,7 +1042,6 @@ mod query_row_provenance {
                         batching,
                     },
                     progress: Some(owner.clone()),
-                    consumers: None,
                 }))
                 .bind_stream(
                     endpoint(
@@ -1219,7 +1061,6 @@ mod query_row_provenance {
                             sequence: 0,
                         },
                         progress: None,
-                        consumers: grouped.then(|| consumers("expand", vec![owner.clone()])),
                     }))
                     .bind_stream(
                         endpoint(

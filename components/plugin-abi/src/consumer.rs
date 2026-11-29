@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional host-owned consumer progress. The plugin handles operations, but
+//! Optional host-owned consumer delivery progress. The plugin handles operations, but
 //! cannot advance progress, commit the host transaction or acknowledge transport.
 //! Each batch crosses once; subsequent requests contain generation/index/identity.
 

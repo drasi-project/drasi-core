@@ -36,8 +36,8 @@ pub(crate) use addition::RejectedResources;
 pub use addition::{ComponentAddition, ComponentHandle, RejectedAddition};
 pub use configuration::{CapturedComponentConfiguration, GraphConfigurationSnapshot};
 pub use identity::ComponentConflict;
-mod consumer_progress;
 mod input_progress;
+mod position_binding;
 mod recovery;
 mod registry;
 mod resource_tasks;
@@ -2089,102 +2089,9 @@ impl ComputationGraph {
         ))
     }
 
-    fn consumer_progress_validation(
-        &self,
-        component: &ComponentId,
-    ) -> consumer_progress::Validation {
-        let Some(index) = self.ids.get(component) else {
-            return consumer_progress::Validation::failed(topology(
-                "consumer progress producer is not declared",
-            ));
-        };
-        let progress = match self.components[*index].consumer_progress() {
-            Ok(Some(progress)) => progress,
-            Ok(None) => return consumer_progress::Validation::default(),
-            Err(error) => return consumer_progress::Validation::failed(error),
-        };
-        if progress.producer_id() != component {
-            return consumer_progress::Validation::failed(topology(
-                "consumer progress belongs to another producer",
-            ));
-        }
-        let observed = self.observed();
-        let selected = consumer_progress::participants(&self.snapshot, &progress);
-        let mut contracts = BTreeMap::new();
-        let mut pending = BTreeSet::new();
-        for id in selected.iter().cloned() {
-            let Some(index) = self.ids.get(&id) else {
-                pending.insert(id);
-                continue;
-            };
-            let constructed = if observed
-                .components
-                .get(&id)
-                .is_some_and(|node| node.realization == super::RealizationState::Created)
-            {
-                true
-            } else {
-                match self.components[*index].is_constructed() {
-                    Ok(constructed) => constructed,
-                    Err(GraphError::OperationInProgress) => false,
-                    Err(error) => return consumer_progress::Validation::failed(error),
-                }
-            };
-            if !constructed {
-                pending.insert(id);
-                continue;
-            }
-            match self.components[*index].recovery_contract() {
-                Ok(contract) => {
-                    contracts.insert(id, contract);
-                }
-                Err(error) => return consumer_progress::Validation::failed(error),
-            }
-        }
-        let mut validation =
-            consumer_progress::analyze(&self.snapshot, &progress, &contracts, &pending);
-        for edge in self.snapshot.edges.iter().filter(|edge| {
-            selected.contains(&edge.definition.from.component)
-                && !progress
-                    .owners()
-                    .contains_key(&edge.definition.from.component)
-        }) {
-            if !observed
-                .relationships
-                .get(&edge.definition)
-                .is_some_and(|edge| edge.binding == super::BindingState::Bound)
-            {
-                validation.wait_for(edge.definition.to.component.clone());
-            }
-        }
-        for edge in self.snapshot.unbound_relationships.iter().filter(|edge| {
-            selected.contains(&edge.definition.from.component)
-                && !progress
-                    .owners()
-                    .contains_key(&edge.definition.from.component)
-        }) {
-            validation.wait_for(edge.definition.to.component.clone());
-        }
-        for node in self.snapshot.nodes.iter().filter(|node| {
-            selected.contains(node.descriptor.id())
-                && !progress.owners().contains_key(node.descriptor.id())
-        }) {
-            if node.descriptor.ports().iter().any(|port| {
-                port.direction() == super::PortDirection::Output
-                    && port.kind() == PortKind::Data
-                    && !node.output_streams.contains_key(port.id())
-            }) {
-                validation.wait_for(node.descriptor.id().clone());
-            }
-        }
-        validation
-    }
-
     fn validate_recovery(&self, allow_unconstructed: bool) -> GraphResult<()> {
         for component in self.ids.keys() {
             self.validate_input_progress(component)?;
-            self.consumer_progress_validation(component)
-                .validate(allow_unconstructed)?;
         }
         for requirement in &self.snapshot.recovery_requirements {
             if requirement.guarantees.is_empty() || !self.ids.contains_key(&requirement.consumer) {
@@ -2214,8 +2121,6 @@ impl ComputationGraph {
         component: &ComponentId,
     ) -> GraphResult<Option<super::RecoveryRequirement>> {
         self.validate_input_progress(component)?;
-        self.consumer_progress_validation(component)
-            .validate(false)?;
         let mut selected = None;
         for requirement in &self.snapshot.recovery_requirements {
             if !recovery::participants(&requirement.consumer, self.snapshot.data_connections())
@@ -3072,16 +2977,9 @@ fn validate_source_progress(
     let Component::Source(source) = component else {
         return Ok(());
     };
-    let consumers = source.recovery_contract().consumer_progress;
-    if source.admission().is_some() && (source.recovery_progress().is_some() || consumers.is_some())
-    {
+    if source.admission().is_some() && source.recovery_progress().is_some() {
         return Err(topology(
             "source admission cannot also own a separate replay boundary",
-        ));
-    }
-    if consumers.is_some() && source.recovery_progress().is_some() {
-        return Err(topology(
-            "source cannot bind both a single replay owner and a consumer progress set",
         ));
     }
     if let Some(progress) = source.recovery_progress() {
@@ -3879,7 +3777,7 @@ async fn forward_emissions(
                     context.clone(),
                 )))
                 .await;
-            // A volatile joining subscriber that lost its suffix has a failed
+            // A volatile new subscriber that lost its suffix has a failed
             // activation, not an acceptance receipt. It must not stop siblings.
             if matches!(&result, Err(failure) if matches!(&failure.error, PipeError::Backend(error)
                 if error.is::<super::bootstrap_window::WindowGap>()))

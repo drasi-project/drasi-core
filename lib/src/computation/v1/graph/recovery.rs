@@ -232,29 +232,11 @@ pub(super) fn assess(
                     );
                 }
                 if admitted {
-                    let consumers: Vec<_> = match &contract.consumer_progress {
-                        Some(progress) => progress
-                            .owners()
-                            .iter()
-                            .filter(|(id, _)| report.participants.contains(*id))
-                            .map(|(id, owner)| (id, Some(owner)))
-                            .collect(),
-                        None => contract
-                            .replay_until
-                            .as_ref()
-                            .map(|consumer| (consumer, contract.replay_progress.as_ref()))
-                            .into_iter()
-                            .collect(),
-                    };
-                    if contract.consumer_progress.is_some() && consumers.is_empty() {
-                        issue(
-                            &mut report,
-                            participant.clone(),
-                            *guarantee,
-                            RecoveryIncompatibility::ReplayConsumerOutsidePath,
-                        );
-                    }
-                    for (consumer, supplied) in consumers {
+                    if let Some((consumer, supplied)) = contract
+                        .replay_until
+                        .as_ref()
+                        .map(|consumer| (consumer, contract.replay_progress.as_ref()))
+                    {
                         if !report.participants.contains(consumer) || consumer == id {
                             issue(
                                 &mut report,

@@ -63,7 +63,6 @@ pub(super) struct InstanceSlot {
     )>,
     output_readers: Mutex<crate::computation::v1::OutputReaders>,
     recovery: Mutex<crate::computation::v1::ComponentRecovery>,
-    uses_consumer_progress: std::sync::atomic::AtomicBool,
     uses_replay_progress: std::sync::atomic::AtomicBool,
     uses_volatile_input_progress: std::sync::atomic::AtomicBool,
     damaged: Mutex<Option<Arc<GraphError>>>,
@@ -165,7 +164,6 @@ impl InstanceSlot {
             source_schema_reader: Mutex::new((false, None)),
             output_readers: Mutex::new(crate::computation::v1::OutputReaders::default()),
             recovery: Mutex::new(crate::computation::v1::ComponentRecovery::default()),
-            uses_consumer_progress: std::sync::atomic::AtomicBool::new(false),
             uses_replay_progress: std::sync::atomic::AtomicBool::new(false),
             uses_volatile_input_progress: std::sync::atomic::AtomicBool::new(false),
             damaged: Mutex::new(None),
@@ -247,18 +245,6 @@ impl InstanceSlot {
                     self.id
                 ))
             })
-    }
-
-    pub(super) fn consumer_progress(
-        &self,
-    ) -> GraphResult<Option<Arc<crate::computation::v1::ConsumerProgressSet>>> {
-        if !self
-            .uses_consumer_progress
-            .load(std::sync::atomic::Ordering::Acquire)
-        {
-            return Ok(None);
-        }
-        Ok(self.recovery_contract()?.consumer_progress)
     }
 
     pub(super) fn has_volatile_input_progress(&self) -> bool {
@@ -444,10 +430,6 @@ impl InstanceLease {
                 self.slot.id
             ))
         })? = contract.clone();
-        self.slot.uses_consumer_progress.store(
-            contract.consumer_progress.is_some(),
-            std::sync::atomic::Ordering::Release,
-        );
         self.slot.uses_replay_progress.store(
             contract.replay_progress.is_some(),
             std::sync::atomic::Ordering::Release,
@@ -4760,10 +4742,6 @@ impl Operations {
                 && !graph.deferred_activation.contains(id)
                 && !self.conflicts(&BTreeSet::from([*index]), true)
                 && binding_dependencies(graph, id).is_empty()
-                && graph
-                    .consumer_progress_validation(id)
-                    .waiting_for()
-                    .is_empty()
                 && !graph.snapshot.edges.iter().any(|edge| {
                     edge.definition.to.component == *id
                         && edge.policy.activation == ActivationCoupling::RequiresRunning
@@ -5428,8 +5406,6 @@ impl Operations {
                     let captured = lease.slot.recovery_contract()?;
                     if (admission_before.source_admission.is_some()
                         || captured.source_admission.is_some()
-                        || admission_before.consumer_progress.is_some()
-                        || captured.consumer_progress.is_some()
                         || admission_before.volatile_input_progress.is_some()
                         || captured.volatile_input_progress.is_some())
                         && admission_before != captured
@@ -5442,10 +5418,6 @@ impl Operations {
                     }
                     super::input_progress::validate(&admission_before, &node, &graph_id).map_err(
                         |source| component_error(&node, "validate input progress", source),
-                    )?;
-                    super::consumer_progress::bind_positions(
-                        &admission_before,
-                        &admission_snapshot,
                     )?;
                     let expected = if requirement.is_some() {
                         Some(lease.slot.recovery_contract()?)
@@ -5602,8 +5574,6 @@ impl Operations {
                     let actual = lease.refresh_recovery()?;
                     if (admission_before.source_admission.is_some()
                         || actual.source_admission.is_some()
-                        || admission_before.consumer_progress.is_some()
-                        || actual.consumer_progress.is_some()
                         || admission_before.volatile_input_progress.is_some()
                         || actual.volatile_input_progress.is_some())
                         && admission_before != actual
@@ -5613,7 +5583,7 @@ impl Operations {
                             "validate admission",
                             super::emission_error(
                                 &node,
-                                "admission or input/consumer progress changed during activation",
+                                "admission or input progress changed during activation",
                             )
                             .into(),
                         ));
@@ -5679,10 +5649,6 @@ impl Operations {
                         lease.slot.processing_ready.store(true, std::sync::atomic::Ordering::Release);
                     }
                     recovery?;
-                    super::consumer_progress::bind_positions(
-                        &lease.slot.recovery_contract()?,
-                        &admission_snapshot,
-                    )?;
                     super::bind_inputs(&mut lease.component, &node, &admission_snapshot).await?;
                     let delivery = lease.slot.delivery.clone();
                     let Instance {
@@ -6071,7 +6037,6 @@ impl Operations {
             {
                 continue;
             }
-            let consumer_waits = graph.consumer_progress_validation(id).waiting_for();
             if graph.components[index].awaiting_update_confirmation()
                 && (force
                     || graph.snapshot.lifecycle_policies[id].auto_start
@@ -6109,11 +6074,6 @@ impl Operations {
                     || !graph.snapshot.lifecycle_policies[id].auto_start)
             {
                 Some(StartOutcome::NotRequested)
-            } else if !consumer_waits.is_empty() {
-                self.pending_auto_start.insert(index, group.intent(index));
-                Some(StartOutcome::Blocked {
-                    dependencies: consumer_waits.into_iter().collect(),
-                })
             } else if !binding_dependencies(graph, id).is_empty() {
                 self.pending_auto_start.insert(index, group.intent(index));
                 Some(StartOutcome::Blocked {
@@ -7595,7 +7555,7 @@ async fn bind_ready_dependencies(
     }
     let outcome = match reconcile::preview(graph, changes) {
         Ok(preview) => {
-            // Recovery/consumer-progress cuts can include unfinished siblings,
+            // Recovery cuts can include unfinished siblings,
             // not just the endpoints considered when selecting each edge.
             let affected: BTreeSet<_> = preview
                 .paused()
@@ -8238,27 +8198,6 @@ fn handle_command<'a>(
                         } else { Ok(()) }
                     }).and_then(|_| {
                         if subscriptions {
-                            let previous: BTreeSet<_> = old.iter().cloned().collect();
-                            let proposed: BTreeSet<_> = connections.iter().cloned().collect();
-                            let changed: Vec<_> = previous.symmetric_difference(&proposed).collect();
-                            if !changed.is_empty() {
-                                for &index in graph.ids.values() {
-                                    let slot = &graph.components[index];
-                                    if let Some(progress) = slot.consumer_progress()? {
-                                        let participants = super::consumer_progress::participants(
-                                            &graph.snapshot, &progress,
-                                        );
-                                        if changed.iter().any(|(from, _)| {
-                                            participants.contains(from)
-                                                && !progress.owners().contains_key(from)
-                                        }) {
-                                            return Err(topology(
-                                                "consumer-progress subscriptions require reconciled lifecycle changes",
-                                            ));
-                                        }
-                                    }
-                                }
-                            }
                             for (from, _) in &connections {
                                 if let Some(index) = graph.ids.get(from) {
                                     if graph.components[*index].recovery_contract()?.source_admission.is_some() {
@@ -8577,22 +8516,13 @@ fn cleanup_blockers(
         }
         let slot = &graph.components[index];
         if !slot
-            .uses_consumer_progress
+            .uses_replay_progress
             .load(std::sync::atomic::Ordering::Acquire)
-            && !slot
-                .uses_replay_progress
-                .load(std::sync::atomic::Ordering::Acquire)
         {
             continue;
         }
         let contract = slot.recovery_contract()?;
-        let owners = contract.replay_progress.iter().chain(
-            contract
-                .consumer_progress
-                .iter()
-                .flat_map(|group| group.owners().values()),
-        );
-        for owner in owners {
+        for owner in contract.replay_progress.iter() {
             if owner.graph_id() != graph.snapshot.id.as_ref() {
                 continue;
             }

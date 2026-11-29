@@ -197,11 +197,11 @@ impl DescribeRequest {
     }
 
     /// A source whose outputs carry only source replay progress, kept in the
-    /// consumer progress bound to `dependency` (`source_progress` or
-    /// `consumer_progress`). A `durable` source requires that resource to
-    /// declare durability, so wiring it to volatile progress is refused at
-    /// binding, and its own progress then survives a restart; otherwise its
-    /// progress is volatile and any progress resource is accepted.
+    /// progress resource bound to `dependency` (`source_progress`). A
+    /// `durable` source requires that resource to declare durability, so
+    /// wiring it to volatile progress is refused at binding, and its own
+    /// progress then survives a restart; otherwise its progress is volatile
+    /// and any progress resource is accepted.
     pub fn progress_source_description(
         &self,
         dependency: &str,

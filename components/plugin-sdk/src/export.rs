@@ -8,9 +8,8 @@ use crate::{
     PluginSink as EnvelopeSink, PluginSource as EnvelopeSource, PluginTransformer as Transformer,
 };
 use drasi_contracts::{
-    BinaryEnvelopeCodec, ComponentRole, ComponentSemanticKind, ConsumerProgressView,
-    PluginIdentity, PortDirection, Record, RecordImage, RecordReference, Schema,
-    SourceProgressView, WakeupSource,
+    BinaryEnvelopeCodec, ComponentRole, ComponentSemanticKind, PluginIdentity, PortDirection,
+    Record, RecordImage, RecordReference, Schema, SourceProgressView, WakeupSource,
 };
 use std::{
     ffi::c_void,
@@ -156,13 +155,12 @@ pub trait SourceBootstrapCoordination: Send + Sync {
 
 /// Every Host service bound to one construction, delivered together. Each is
 /// present only when the factory declares it in `Capabilities::services` and
-/// the graph bound it; required services (consumer progress, indexed
-/// processing) are always present when declared.
+/// the graph bound it; a required service (indexed processing) is always
+/// present when declared.
 #[derive(Default)]
 #[non_exhaustive]
 pub struct ServiceBindings {
     pub source_progress: Option<crate::HostSourceProgress>,
-    pub consumer_progress: Option<crate::HostConsumerProgress>,
     pub admission: Option<crate::HostAdmission>,
     pub output_snapshots: Option<crate::HostOutputSnapshots>,
     pub processing: Option<crate::HostProcessing>,
@@ -179,10 +177,6 @@ impl ServiceBindings {
     }
     pub fn with_source_progress(mut self, progress: crate::HostSourceProgress) -> Self {
         self.source_progress = Some(progress);
-        self
-    }
-    pub fn with_consumer_progress(mut self, progress: crate::HostConsumerProgress) -> Self {
-        self.consumer_progress = Some(progress);
         self
     }
     pub fn with_admission(mut self, admission: crate::HostAdmission) -> Self {
@@ -230,10 +224,6 @@ impl ServiceBindings {
         anyhow::ensure!(
             self.state.is_none() || services.component_state,
             "factory does not declare component state"
-        );
-        anyhow::ensure!(
-            self.consumer_progress.is_some() == services.consumer_progress,
-            "producer requires exactly its declared consumer progress binding"
         );
         anyhow::ensure!(
             self.processing.is_some() == indexed_processing,
@@ -807,8 +797,8 @@ impl ExportedPlugin {
     pub fn recovery(&self) -> *const abi::recovery::PluginRecoveryV1 {
         &PLUGIN_RECOVERY
     }
-    pub fn consumer_progress(&self) -> *const abi::consumer_progress::PluginConsumerProgressV1 {
-        &PLUGIN_CONSUMER_PROGRESS
+    pub fn position_policy(&self) -> *const abi::position_policy::PluginPositionPolicyV1 {
+        &PLUGIN_POSITION_POLICY
     }
     pub fn source_schema(&self) -> *const abi::source_schema::PluginSourceSchemaV1 {
         &source_schema::EXTENSION
@@ -952,12 +942,12 @@ static PLUGIN_RECOVERY: abi::recovery::PluginRecoveryV1 = abi::recovery::PluginR
     inspect: Some(inspect_recovery),
 };
 
-static PLUGIN_CONSUMER_PROGRESS: abi::consumer_progress::PluginConsumerProgressV1 =
-    abi::consumer_progress::PluginConsumerProgressV1 {
-        header: Header::new::<abi::consumer_progress::PluginConsumerProgressV1>(),
-        version: abi::consumer_progress::VERSION,
+static PLUGIN_POSITION_POLICY: abi::position_policy::PluginPositionPolicyV1 =
+    abi::position_policy::PluginPositionPolicyV1 {
+        header: Header::new::<abi::position_policy::PluginPositionPolicyV1>(),
+        version: abi::position_policy::VERSION,
         reserved: 0,
-        inspect: Some(inspect_consumer_progress),
+        inspect: Some(inspect_position_policy),
         position_policy: Some(input_position_policy),
     };
 
@@ -1465,8 +1455,6 @@ struct Instance {
     batching: bool,
     progress: Option<SourceProgressView>,
     recovery: Option<crate::progress::InstanceRecovery>,
-    consumer_progress: Option<ConsumerProgressView>,
-    consumer_recovery: Option<crate::consumer_progress::InstanceProgress>,
     input_position_policy: Option<crate::input_position::ExportedInputPositionPolicy>,
     consumer: Option<Box<crate::consumer::ConsumerState>>,
 }
@@ -1497,38 +1485,6 @@ fn source_recovery(
     Ok(crate::progress::InstanceRecovery {
         version: abi::recovery::VERSION,
         retention,
-    })
-}
-
-fn consumer_recovery(
-    component: &Component,
-    progress: &ConsumerProgressView,
-    position_policy: bool,
-) -> anyhow::Result<crate::consumer_progress::InstanceProgress> {
-    anyhow::ensure!(
-        matches!(
-            component,
-            Component::Source(_) | Component::Transformer(_) | Component::Transactional(_)
-        ),
-        "consumer progress requires a source or transformer"
-    );
-    if let Component::Source(source) = component {
-        anyhow::ensure!(
-            source.recovery_reader().is_none() && source.replay_retention().is_none(),
-            "producer cannot combine consumer and single-owner progress"
-        );
-    }
-    anyhow::ensure!(
-        component
-            .base()
-            .consumer_progress_reader()
-            .is_some_and(|reader| reader.same_binding(progress)),
-        "producer must use its actual negotiated consumer progress reader"
-    );
-    Ok(crate::consumer_progress::InstanceProgress {
-        version: abi::consumer_progress::VERSION,
-        retention: component.base().consumer_replay_retention(),
-        position_policy,
     })
 }
 
@@ -1613,11 +1569,6 @@ unsafe extern "C" fn create_component(
                         crate::HostSourceProgress::from_borrowed(bindings.source_progress)
                     })
                     .transpose()?,
-                consumer_progress: (!bindings.consumer_progress.is_null())
-                    .then(|| unsafe {
-                        crate::HostConsumerProgress::from_borrowed(bindings.consumer_progress)
-                    })
-                    .transpose()?,
                 admission: (!bindings.admission.is_null())
                     .then(|| unsafe {
                         crate::HostAdmission::from_borrowed(
@@ -1665,20 +1616,6 @@ unsafe extern "C" fn create_component(
                     "progress belongs to a different graph or to the source itself"
                 );
             }
-            let consumer_progress = services
-                .consumer_progress
-                .as_ref()
-                .map(|progress| progress.reader());
-            if let Some(reader) = &consumer_progress {
-                anyhow::ensure!(
-                    request
-                        .scope
-                        .as_ref()
-                        .is_some_and(|scope| scope.graph_id == reader.graph_id())
-                        && &request.id == reader.producer_id(),
-                    "consumer progress belongs to a different graph or producer"
-                );
-            }
             let admission = services.admission.is_some();
             let coordinator = if bindings.coordinator.is_null() {
                 None
@@ -1696,15 +1633,11 @@ unsafe extern "C" fn create_component(
                     // The coordinator constructs its source from the same,
                     // single progress binding (the declaration admits no other
                     // source service beside it).
-                    let live = match (&services.source_progress, &services.consumer_progress) {
-                        (Some(progress), None) => {
+                    let live = match &services.source_progress {
+                        Some(progress) => {
                             crate::SourceBootstrapLiveProgress::Single(progress.reader())
                         }
-                        (None, Some(progress)) => {
-                            coordinator.validate_consumers(progress.consumer_ids())?;
-                            crate::SourceBootstrapLiveProgress::Shared(progress.reader())
-                        }
-                        _ => anyhow::bail!(
+                        None => anyhow::bail!(
                             "source/bootstrap coordination requires its actual live progress"
                         ),
                     };
@@ -1713,13 +1646,6 @@ unsafe extern "C" fn create_component(
                 None => factory.create(&request, control.clone(), services)?,
             };
             let mut component = created.component;
-            anyhow::ensure!(
-                consumer_progress.is_some()
-                    || (component.base().consumer_progress_reader().is_none()
-                        && component.base().consumer_replay_retention().is_none()
-                        && component.base().input_position_policy().is_none()),
-                "consumer progress requires its negotiated service"
-            );
             metadata.validate_instance(component.base().descriptor(), &request.id)?;
             let role = match &mut component {
                 Component::Source(source) => {
@@ -1850,12 +1776,6 @@ unsafe extern "C" fn create_component(
                 })
                 .transpose()?;
             validate_position_policy(&component, &input_position_policy)?;
-            let consumer_recovery = consumer_progress
-                .as_ref()
-                .map(|progress| {
-                    consumer_recovery(&component, progress, input_position_policy.is_some())
-                })
-                .transpose()?;
             let consumer = consumer_mode
                 .map(|mode| {
                     crate::consumer::ConsumerState::new(
@@ -1915,8 +1835,6 @@ unsafe extern "C" fn create_component(
                 batching: declared.sink_batching,
                 progress,
                 recovery,
-                consumer_progress,
-                consumer_recovery,
                 input_position_policy,
                 consumer,
             }))
@@ -1980,30 +1898,25 @@ unsafe extern "C" fn inspect_recovery(state: *mut c_void) -> Reply {
         crate::progress::encode(recovery).map_err(Failure::from)
     })
 }
-unsafe extern "C" fn inspect_consumer_progress(state: *mut c_void) -> Reply {
+unsafe extern "C" fn inspect_position_policy(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
-        let progress = instance.consumer_recovery.as_ref().ok_or_else(|| {
-            Failure::new(abi::status::UNSUPPORTED, "consumer progress is not bound")
-        })?;
-        crate::consumer_progress::encode(progress).map_err(Failure::from)
+        crate::input_position::encode(&crate::input_position::PositionPolicyDeclaration {
+            version: abi::position_policy::VERSION,
+            position_policy: instance.input_position_policy.is_some(),
+        })
+        .map_err(Failure::from)
     })
 }
 unsafe extern "C" fn input_position_policy(
     state: *mut c_void,
-    out: *mut abi::consumer_progress::InputPositionPolicyV1,
+    out: *mut abi::position_policy::InputPositionPolicyV1,
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
-        if instance.consumer_progress.is_none() {
-            return Err(Failure::new(
-                abi::status::UNSUPPORTED,
-                "consumer progress is not bound",
-            ));
-        }
         let policy = instance.input_position_policy.as_ref().map_or_else(
-            abi::consumer_progress::InputPositionPolicyV1::null,
+            abi::position_policy::InputPositionPolicyV1::null,
             crate::input_position::ExportedInputPositionPolicy::table,
         );
         unsafe { transport::write_out(out, policy) }
@@ -2591,17 +2504,7 @@ async fn execute_payload(
                     "source changed its negotiated recovery contract"
                 );
             }
-            if let Some(progress) = &instance.consumer_progress {
-                anyhow::ensure!(
-                    Some(consumer_recovery(
-                        &component,
-                        progress,
-                        instance.input_position_policy.is_some()
-                    )?) == instance.consumer_recovery,
-                    "producer changed its negotiated consumer progress contract"
-                );
-                validate_position_policy(&component, &instance.input_position_policy)?;
-            }
+            validate_position_policy(&component, &instance.input_position_policy)?;
             if let Some(coordinator) = &instance.coordinator {
                 coordinator.starting()?;
             }
@@ -2663,17 +2566,7 @@ async fn execute_payload(
                     "source changed its recovery contract during activation"
                 );
             }
-            if let Some(progress) = &instance.consumer_progress {
-                anyhow::ensure!(
-                    Some(consumer_recovery(
-                        &component,
-                        progress,
-                        instance.input_position_policy.is_some()
-                    )?) == instance.consumer_recovery,
-                    "producer changed its consumer progress contract during activation"
-                );
-                validate_position_policy(&component, &instance.input_position_policy)?;
-            }
+            validate_position_policy(&component, &instance.input_position_policy)?;
             if let Some(schema) = &instance.source_schema {
                 schema.activate()?;
             }
