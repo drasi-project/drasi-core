@@ -447,11 +447,13 @@ impl PersistentStockroom {
         let (completed, completion) = watch::channel(0);
         let (allow_delivery, delivery_ready) = watch::channel(false);
         let progress_at_open = journal.progress().await?;
+        // The edge creates the alerts cursor when it first binds, at the
+        // earliest entry, so a journal opened for the first time has none.
         let handled_at_open = progress_at_open
             .processed
             .get("alerts")
             .copied()
-            .context("output journal omitted its alerts cursor")?;
+            .unwrap_or(0);
         let pending_at_open = progress_at_open
             .accepted
             .checked_sub(handled_at_open)
@@ -549,7 +551,11 @@ impl PersistentStockroom {
                     endpoint(component_id(757), "out")?,
                     endpoint(component_id(759), "in")?,
                 ),
-                Box::new(journal.definition().pipe(journal_id, "alerts", SubscriptionStart::Earliest)),
+                Box::new(journal.definition().pipe(
+                    journal_id,
+                    "alerts",
+                    SubscriptionStart::Earliest,
+                )),
             )
             .build()?;
         let core = DrasiLib::builder()
