@@ -412,8 +412,8 @@ async fn postgres_erase_after_restart_uses_only_activation_credentials() -> Resu
     database.shutdown().await
 }
 
-/// Each mode whose cursors must survive a restart declares that its
-/// progress resource be durable. Wired to volatile progress, the graph
+/// Each mode whose cursors must survive a restart declares that the store
+/// keeping its port view be durable. Wired to a volatile store, the graph
 /// refuses the binding before the source exists or touches the database;
 /// a volatile row source accepts it.
 #[tokio::test(flavor = "current_thread")]
@@ -422,11 +422,15 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
     use drasi_lib::DrasiLib;
     let database = Database::new().await?;
     let plugins = super::libraries::plugins(true)?;
-    for (implementation, persistent, refused) in [
+    let directory = tempfile::tempdir()?;
+    for (case, (implementation, persistent, refused)) in [
         (drasi_source_postgres::POSTGRES_SOURCE, None, true),
         (drasi_source_postgres::POSTGRES_ROWS, Some(true), true),
         (drasi_source_postgres::POSTGRES_ROWS, Some(false), false),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let factory = plugins
             .source
             .factories()
@@ -434,13 +438,11 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
             .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
             .context("PostgreSQL factory")?
             .clone();
-        let owner = Arc::new(QuerySourceProgress::new(
-            ComponentBatch::GRAPH_ID,
-            component_id(46),
-        )?);
-        let progress = ResourceHandle::new(
-            ResourceRole::Checkpoint,
-            Arc::new(QuerySourceProgressResource(owner)),
+        let store = ResourceHandle::new(
+            ResourceRole::IndexBackend,
+            Arc::new(QueryIndexProviderResource(super::rocksdb(
+                &directory.path().join(case.to_string()),
+            )?)),
         );
         let progress_id = ResourceId::try_new("progress")?;
         let settings = ResourceId::try_new("settings")?;
@@ -460,13 +462,13 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
         let batch = ComponentBatch::builder()
             .declare_resource(ResourceSpecification {
                 id: progress_id.clone(),
-                role: ResourceRole::Checkpoint,
+                role: ResourceRole::IndexBackend,
                 ownership: ResourceOwnership::Borrowed,
                 binding: "progress".into(),
             })?
             .provide_resource(
                 progress_id.clone(),
-                progress.with_capabilities(ResourceCapabilities::VOLATILE),
+                store.with_capabilities(ResourceCapabilities::VOLATILE),
             )?
             .declare_resource(ResourceSpecification {
                 id: settings.clone(),
