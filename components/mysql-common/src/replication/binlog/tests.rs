@@ -360,3 +360,51 @@ fn boundary_file_identity_ignores_what_the_server_rewrites_and_binds_the_creatio
     other[5..9].copy_from_slice(&2u32.to_le_bytes());
     assert_ne!(file_identity(&other), identity, "another server's file");
 }
+
+fn committed(version: u32, end: u32) -> Position {
+    Position {
+        version,
+        binding: [7; 32],
+        file: "mysql-bin.000001".into(),
+        start: 4,
+        end,
+        digest: [version as u8; 32],
+    }
+}
+
+#[test]
+fn physical_cursor_order_preserves_snapshot_boundaries_and_rejects_contradictory_history() {
+    use drasi_contracts::InputPositionComparator;
+    use std::cmp::Ordering;
+    let transaction = committed(1, 100);
+    let boundary = committed(2, 100);
+    assert_eq!(
+        compare(&transaction, &boundary).expect("same boundary"),
+        Ordering::Equal
+    );
+    assert_eq!(
+        compare(&committed(1, 150), &boundary).expect("later"),
+        Ordering::Greater
+    );
+    let mut contradictory = transaction.clone();
+    contradictory.digest = [9; 32];
+    assert!(compare(&transaction, &contradictory).is_err());
+    contradictory = transaction.clone();
+    contradictory.file = "other-bin.000002".into();
+    assert!(compare(&transaction, &contradictory).is_err());
+    contradictory = transaction.clone();
+    contradictory.binding = [9; 32];
+    assert!(compare(&transaction, &contradictory).is_err());
+    for version in [3, 4] {
+        contradictory = transaction.clone();
+        contradictory.version = version;
+        assert!(compare(&transaction, &contradictory).is_err(), "{version}");
+    }
+    let mut next_file = committed(1, 20);
+    next_file.file = "mysql-bin.000002".into();
+    assert_eq!(
+        compare(&next_file, &transaction).expect("rotated"),
+        Ordering::Greater
+    );
+    assert!(Positions.is_after(b"not a position", b"{}").is_err());
+}

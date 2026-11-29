@@ -66,7 +66,7 @@ fn gtids_and_manual_keys_are_validated_without_changing_existing_configuration_s
 }
 
 #[test]
-fn shared_transaction_binding_uses_the_component_uuid_stably() -> Result<()> {
+fn transaction_binding_hashes_only_the_bound_key_facts_stably() -> Result<()> {
     use sha2::{Digest, Sha256};
     let mut value = config(3306, MySqlOutput::Transactions);
     value.start = MySqlStartPosition::Position {
@@ -88,10 +88,10 @@ fn shared_transaction_binding_uses_the_component_uuid_stably() -> Result<()> {
     let stream = drasi_contracts::StreamId::try_new("changes")?;
     // Binding format v2: only the selected table set, key columns and their
     // types are bound, so non-key column changes keep committed cursors.
-    let original = br#"["mysql-replication-consumers-v2","server","test",{"items":[["id","int"]]},"8c950040-bfe1-5104-b7f0-744bb1e73e84","changes",{"mode":"position","file":"mysql-bin.000001","position":4},["graph","8c950040-bfe1-5104-b7f0-744bb1e73e84"]]"#;
+    let original = br#"["mysql-replication-v2","server","test",{"items":[["id","int"]]},"8c950040-bfe1-5104-b7f0-744bb1e73e84","changes",{"mode":"position","file":"mysql-bin.000001","position":4},null]"#;
     let expected: [u8; 32] = Sha256::digest(original).into();
     assert_eq!(
-        source::shared_source_binding(&value, "server", &tables, &source, &stream, "graph")?,
+        source::source_binding(&value, "server", &tables, &source, &stream, None)?,
         expected
     );
     let mut widened = tables.clone();
@@ -104,14 +104,14 @@ fn shared_transaction_binding_uses_the_component_uuid_stably() -> Result<()> {
         collation: Some(255),
     });
     assert_eq!(
-        source::shared_source_binding(&value, "server", &widened, &source, &stream, "graph")?,
+        source::source_binding(&value, "server", &widened, &source, &stream, None)?,
         expected,
         "a non-key column change keeps the binding"
     );
     let mut retyped = tables.clone();
     retyped.get_mut("items").unwrap()[0].sql_type = "bigint".into();
     assert_ne!(
-        source::shared_source_binding(&value, "server", &retyped, &source, &stream, "graph")?,
+        source::source_binding(&value, "server", &retyped, &source, &stream, None)?,
         expected,
         "a key type change alters the binding"
     );
@@ -120,7 +120,7 @@ fn shared_transaction_binding_uses_the_component_uuid_stably() -> Result<()> {
         key_columns: vec!["id".into(), "note".into()],
     });
     assert_ne!(
-        source::shared_source_binding(&value, "server", &widened, &source, &stream, "graph")?,
+        source::source_binding(&value, "server", &widened, &source, &stream, None)?,
         expected,
         "different key columns alter the binding"
     );
@@ -152,10 +152,9 @@ fn paired_snapshots_connect_with_the_sources_activation_credentials() {
 }
 
 /// Each progress binding declares exactly the durability its replay needs:
-/// a whole-transaction or durable group source requires durable progress
-/// (so binding it to volatile progress is refused before anything starts),
-/// a non-durable group accepts any progress and keeps volatile progress
-/// itself, and a source without replay keeps no progress or dependency.
+/// a whole-transaction source requires durable progress (so binding it to
+/// volatile progress is refused before anything starts), and a source
+/// without replay keeps no progress or dependency.
 #[test]
 fn descriptions_declare_the_progress_durability_each_binding_requires() -> Result<()> {
     use drasi_contracts::{
@@ -171,16 +170,6 @@ fn descriptions_declare_the_progress_durability_each_binding_requires() -> Resul
             MySqlProgress::Single,
             ProgressPersistence::Durable,
             Some(("source_progress", DurabilityRequirement::Durable)),
-        ),
-        (
-            MySqlProgress::Group { durable: true },
-            ProgressPersistence::Durable,
-            Some(("consumer_progress", DurabilityRequirement::Durable)),
-        ),
-        (
-            MySqlProgress::Group { durable: false },
-            ProgressPersistence::Volatile,
-            Some(("consumer_progress", DurabilityRequirement::Any)),
         ),
     ] {
         let declared = description(progress, &descriptor);
@@ -204,5 +193,47 @@ fn descriptions_declare_the_progress_durability_each_binding_requires() -> Resul
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn checkpoint_position_bounds_are_enforced_before_decoding() -> Result<()> {
+    use bytes::Bytes;
+    use drasi_contracts::{SourceProgressKey, SourceProgressSnapshot, MAX_SOURCE_POSITION_BYTES};
+    use drasi_core_types::interface::SourceCheckpoint;
+    let source = drasi_contracts::ComponentId::try_new("f30c4348-e05b-5450-987e-f320584b70e3")?;
+    let position = binlog::Position {
+        version: 1,
+        binding: [7; 32],
+        file: "mysql-bin.000001".into(),
+        start: 4,
+        end: 100,
+        digest: [1; 32],
+    };
+    let key = SourceProgressKey::Source(source.clone());
+    let mut bytes = serde_json::to_vec(&position)?;
+    bytes.resize(MAX_SOURCE_POSITION_BYTES, b' ');
+    let mut snapshot = SourceProgressSnapshot {
+        checkpoints: [(
+            key.clone(),
+            SourceCheckpoint::new(position.sequence()?, Some(Bytes::from(bytes.clone()))),
+        )]
+        .into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        source::checkpoint(&snapshot, &source, [7; 32])?,
+        Some(position)
+    );
+    bytes.push(b' ');
+    snapshot
+        .checkpoints
+        .get_mut(&key)
+        .context("checkpoint")?
+        .source_position = Some(Bytes::from(bytes));
+    assert!(source::checkpoint(&snapshot, &source, [7; 32])
+        .expect_err("over bound")
+        .to_string()
+        .contains("position limit"));
     Ok(())
 }

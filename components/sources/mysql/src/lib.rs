@@ -3,11 +3,10 @@
 
 //! MySQL binlog sources hosted in the caller's ComputationGraph.
 //!
-//! Seven factories stream MySQL row-based binary logs: untracked row changes
-//! and transactions, whole transactions with query-owned or shared consumer
-//! progress, shared row changes, and positional (`@N`) rows. Every factory
-//! takes one flat camelCase configuration (shared with the MySQL
-//! bootstrap providers), pauses at transaction boundaries, reconnects after
+//! Four factories stream MySQL row-based binary logs: untracked row changes
+//! and transactions, whole transactions with query-owned progress, and
+//! positional (`@N`) rows. Every factory takes one flat camelCase
+//! configuration (shared with the MySQL bootstrap providers), pauses at transaction boundaries, reconnects after
 //! transport failures, supports managed updates, and declares an idempotent
 //! no-op erase because it owns no server-side state.
 //!
@@ -26,16 +25,14 @@ use drasi_contracts::{
     ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, StreamId,
 };
 use drasi_mysql_common::replication::{
-    progress::ConsumerBinding,
     source::{SourceStatus, StatusSink},
     MySqlSource,
 };
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ConfigDetails,
-    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostConsumerProgress,
-    HostServices, PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
-    UpdateRequest,
+    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices,
+    PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -49,18 +46,12 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const MYSQL_CHANGES: &str = "drasi.mysql/changes";
 pub const MYSQL_UNTRACKED_TRANSACTIONS: &str = "drasi.mysql/untracked-transactions";
 pub const MYSQL_TRANSACTIONS: &str = "drasi.mysql/transactions";
-pub const MYSQL_SHARED_TRANSACTIONS: &str = "drasi.mysql/shared-transactions";
-pub const MYSQL_SHARED_CHANGES: &str = "drasi.mysql/shared-changes";
 pub const MYSQL_POSITIONAL_CHANGES: &str = "drasi.mysql/positional-changes";
-pub const MYSQL_SHARED_POSITIONAL_CHANGES: &str = "drasi.mysql/shared-positional-changes";
 
 pub struct MySqlChangesFactory;
 pub struct MySqlUntrackedTransactionsFactory;
 pub struct MySqlTransactionsFactory;
-pub struct MySqlSharedTransactionsFactory;
-pub struct MySqlSharedChangesFactory;
 pub struct MySqlPositionalChangesFactory;
-pub struct MySqlSharedPositionalChangesFactory;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
@@ -70,10 +61,7 @@ pub fn plugin() -> Result<PluginDefinition> {
             Arc::new(MySqlChangesFactory),
             Arc::new(MySqlUntrackedTransactionsFactory),
             Arc::new(MySqlTransactionsFactory),
-            Arc::new(MySqlSharedTransactionsFactory),
-            Arc::new(MySqlSharedChangesFactory),
             Arc::new(MySqlPositionalChangesFactory),
-            Arc::new(MySqlSharedPositionalChangesFactory),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -98,8 +86,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             // Outputs carry source replay progress, not a producer identity of their
             // own (Host admission, when bound, publishes under its durable identity).
             services: HostServices {
-                source_progress: progress(mode, false) == MySqlProgress::Single,
-                consumer_progress: matches!(progress(mode, false), MySqlProgress::Group { .. }),
+                source_progress: progress(mode) == MySqlProgress::Single,
                 bootstrap_coordination: coordinator::protocol(mode).is_some(),
                 activation_credentials: true,
                 ..HostServices::default()
@@ -129,39 +116,28 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
 
 /// The declared description, with the coordination offer of a mode that
 /// pairs with a bootstrap provider: outputs carry only source replay progress,
-/// kept in the progress bound to the source. A mode whose cursors must
-/// survive a process restart requires that progress to be durable, so the
-/// graph refuses wiring it to volatile progress before anything starts.
+/// kept in the progress bound to the source. A replaying mode requires that
+/// progress to be durable, so the graph refuses wiring it to volatile
+/// progress before anything starts.
 fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescription> {
-    let config = SourceConfig::from_value(mode, &request.request.configuration)?;
-    coordinator::declare(
-        mode,
-        request,
-        description(mode, config.persistent, &request.descriptor),
-    )
+    coordinator::declare(mode, request, description(mode, &request.descriptor))
 }
 
-/// The description of a `mode` source; `persistent` applies to the shared
-/// row modes only.
+/// The description of a `mode` source.
 pub fn description(
     mode: Mode,
-    persistent: bool,
     descriptor: &drasi_contracts::ComponentDescriptor,
 ) -> ComponentDescription {
-    drasi_mysql_common::replication::description(progress(mode, persistent), descriptor)
+    drasi_mysql_common::replication::description(progress(mode), descriptor)
 }
 
 /// Where a `mode` source keeps its replay progress.
-pub fn progress(mode: Mode, persistent: bool) -> MySqlProgress {
+pub fn progress(mode: Mode) -> MySqlProgress {
     match mode {
         Mode::Changes | Mode::UntrackedTransactions | Mode::PositionalChanges => {
             MySqlProgress::None
         }
         Mode::Transactions => MySqlProgress::Single,
-        Mode::SharedTransactions => MySqlProgress::Group { durable: true },
-        Mode::SharedChanges | Mode::SharedPositionalChanges => MySqlProgress::Group {
-            durable: persistent,
-        },
     }
 }
 
@@ -205,20 +181,6 @@ fn create_untracked(mode: Mode, request: &CreateRequest) -> Result<CreatedCompon
         config,
         source.with_status(status_sink(&request.id)),
     ))
-}
-
-/// The consumer binding of a shared factory, checked against the graph.
-fn consumers(request: &CreateRequest, progress: &HostConsumerProgress) -> Result<ConsumerBinding> {
-    let scope = request
-        .scope
-        .as_ref()
-        .context("shared MySQL sources require graph scope")?;
-    let view = progress.reader();
-    anyhow::ensure!(
-        view.graph_id() == scope.graph_id,
-        "MySQL consumers belong to another graph"
-    );
-    ConsumerBinding::new(&request.id, view, progress.consumer_ids())
 }
 
 macro_rules! mysql_factory {
@@ -287,12 +249,6 @@ mysql_factory!(
 );
 mysql_factory!(MySqlPositionalChangesFactory, Mode::PositionalChanges);
 mysql_factory!(MySqlTransactionsFactory, Mode::Transactions);
-mysql_factory!(MySqlSharedTransactionsFactory, Mode::SharedTransactions);
-mysql_factory!(MySqlSharedChangesFactory, Mode::SharedChanges);
-mysql_factory!(
-    MySqlSharedPositionalChangesFactory,
-    Mode::SharedPositionalChanges
-);
 
 /// Constructs a `mode` source from the progress its declaration binds.
 fn create(
@@ -309,19 +265,6 @@ fn create(
             services
                 .source_progress
                 .context("MySQL transactions require their actual query progress owner")?,
-        ),
-        Mode::SharedTransactions => create_shared_transactions(
-            request,
-            services
-                .consumer_progress
-                .context("MySQL shared transactions require their actual fixed consumer set")?,
-        ),
-        Mode::SharedChanges | Mode::SharedPositionalChanges => create_shared_rows(
-            mode,
-            request,
-            &services
-                .consumer_progress
-                .context("MySQL shared rows require their actual fixed consumer set")?,
         ),
     }
 }
@@ -343,64 +286,10 @@ fn create_transactions(
     let stream = StreamId::try_new(config.stream.clone())?;
     let engine = config.engine_config(&request.id)?;
     let source = if config.settings.start_from == StartFrom::Snapshot {
-        MySqlSource::with_published_bootstrap(
-            request.id.clone(),
-            stream,
-            engine,
-            Some(reader),
-            None,
-        )?
+        MySqlSource::with_published_bootstrap(request.id.clone(), stream, engine, reader)?
     } else {
         MySqlSource::new(request.id.clone(), stream, engine, Some(reader))?
     };
-    Ok(component(
-        config,
-        source.with_status(status_sink(&request.id)),
-    ))
-}
-
-fn create_shared_transactions(
-    request: &CreateRequest,
-    progress: HostConsumerProgress,
-) -> Result<CreatedComponent> {
-    let config = parse(Mode::SharedTransactions, request)?;
-    let consumers = consumers(request, &progress)?;
-    let stream = StreamId::try_new(config.stream.clone())?;
-    let engine = config.engine_config(&request.id)?;
-    let source = if config.settings.start_from == StartFrom::Snapshot {
-        MySqlSource::with_published_bootstrap(
-            request.id.clone(),
-            stream,
-            engine,
-            None,
-            Some(consumers),
-        )?
-    } else {
-        MySqlSource::new_with_consumer_progress(request.id.clone(), stream, engine, consumers)?
-    };
-    Ok(component(
-        config,
-        source.with_status(status_sink(&request.id)),
-    ))
-}
-
-/// A shared row source (`shared-changes`, `shared-positional-changes`).
-fn create_shared_rows(
-    mode: Mode,
-    request: &CreateRequest,
-    progress: &HostConsumerProgress,
-) -> Result<CreatedComponent> {
-    let config = parse(mode, request)?;
-    let consumers = consumers(request, progress)?;
-    let mut source = MySqlSource::shared_rows(
-        request.id.clone(),
-        StreamId::try_new(config.stream.clone())?,
-        config.engine_config(&request.id)?,
-        consumers,
-    )?;
-    if mode.positional() {
-        source = source.with_positional_metadata()?;
-    }
     Ok(component(
         config,
         source.with_status(status_sink(&request.id)),

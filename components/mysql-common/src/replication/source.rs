@@ -26,8 +26,7 @@ use super::{
     catalog::{self, field, Profile, Tables},
     connection::Connection,
     errors::{self, SourceFailure},
-    progress::{ConsumerBinding, ConsumerUpdates, Positions, Starting},
-    rows, MySqlConfig, MySqlOutput, MySqlRetention, MySqlStartPosition,
+    MySqlConfig, MySqlOutput, MySqlRetention, MySqlStartPosition,
 };
 use anyhow::{Context, Result};
 use bytes::Bytes;
@@ -39,10 +38,10 @@ use drasi_contracts::{
         cancel_owned_worker, join_owned_worker, spawn_owned_worker, WorkerCleanupError,
         WorkerCompletion,
     },
-    ComponentDescriptor, ComponentId, ConsumerProgressSnapshot, GraphChangeCodec,
-    InputPositionPolicy, OperationFailures, OutputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, SourceProgressKey, SourceProgressSnapshot, SourceProgressUpdates,
-    SourceProgressView, SourceTransactionCodec, SourceTransactionError, StreamId,
+    ComponentDescriptor, ComponentId, GraphChangeCodec, OperationFailures, OutputEnvelope,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressKey,
+    SourceProgressSnapshot, SourceProgressUpdates, SourceProgressView, SourceTransactionCodec,
+    SourceTransactionError, StreamId,
 };
 use drasi_core_types::interface::StorageDurability;
 use sha2::{Digest, Sha256};
@@ -105,16 +104,10 @@ pub struct Activation<'a> {
     pub credentials: Option<(String, String)>,
 }
 
-/// The binding scope a cursor is bound to.
+/// The binding scope a cursor is bound to: the query that owns the progress
+/// (graph and component), if any.
 #[derive(Clone, Debug)]
-enum Scope {
-    /// Query-owned (or untracked) progress, with its owner.
-    Single(Option<(String, String)>),
-    /// A fixed consumer set of whole transactions.
-    Shared(String),
-    /// A fixed consumer set of rows.
-    Rows(String),
-}
+struct Scope(Option<(String, String)>);
 
 impl Scope {
     fn binding(
@@ -126,46 +119,20 @@ impl Scope {
         stream: &StreamId,
         positional: bool,
     ) -> Result<[u8; 32]> {
-        let binding = match self {
-            Self::Single(owner) => binding(
-                config,
-                server,
-                tables,
-                source,
-                stream,
-                (
-                    "mysql-replication-v2",
-                    owner
-                        .as_ref()
-                        .map(|(graph, owner)| (graph.as_str(), owner.as_str())),
-                ),
-                positional,
-            )?,
-            Self::Shared(graph) => binding(
-                config,
-                server,
-                tables,
-                source,
-                stream,
-                (
-                    "mysql-replication-consumers-v2",
-                    Some((graph, source.as_str())),
-                ),
-                positional,
-            )?,
-            Self::Rows(graph) => binding(
-                config,
-                server,
-                tables,
-                source,
-                stream,
-                (
-                    "mysql-replication-consumer-rows-v2",
-                    Some((graph, source.as_str())),
-                ),
-                positional,
-            )?,
-        };
+        let binding = binding(
+            config,
+            server,
+            tables,
+            source,
+            stream,
+            (
+                "mysql-replication-v2",
+                self.0
+                    .as_ref()
+                    .map(|(graph, owner)| (graph.as_str(), owner.as_str())),
+            ),
+            positional,
+        )?;
         Ok(if positional {
             Sha256::digest(serde_json::to_vec(&("mysql-positional-rows-v2", binding))?).into()
         } else {
@@ -213,8 +180,6 @@ pub struct MySqlSource {
     config: MySqlConfig,
     credentials: Option<(String, String)>,
     progress: Option<SourceProgressView>,
-    consumers: Option<ConsumerBinding>,
-    position_policy: Option<Arc<InputPositionPolicy>>,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
     shutdown: watch::Sender<Shutdown>,
     pause: PauseControl,
@@ -224,15 +189,10 @@ pub struct MySqlSource {
     reconnect_budget_ms: Arc<AtomicU64>,
     status: Option<StatusSink>,
     snapshot: Option<Arc<super::MySqlSnapshot>>,
-    consumer_snapshots: BTreeMap<ComponentId, Arc<super::MySqlSnapshot>>,
     published_snapshot: bool,
-    /// Shared row mode (row cursors) rather than whole transactions.
-    rows: bool,
     schema: Arc<super::schema::Publication>,
     positional: bool,
     disposed: bool,
-    /// Least quiet time before a row source commits a progress record.
-    idle_progress: Duration,
 }
 
 impl MySqlSource {
@@ -261,14 +221,13 @@ impl MySqlSource {
         id: ComponentId,
         stream: StreamId,
         config: MySqlConfig,
-        progress: Option<SourceProgressView>,
-        consumers: Option<ConsumerBinding>,
+        progress: SourceProgressView,
     ) -> Result<Self> {
         anyhow::ensure!(
             matches!(config.start, MySqlStartPosition::Snapshot { .. }),
             "published MySQL bootstrap requires explicit snapshot mode"
         );
-        let mut source = Self::build(id, stream, config, progress, None, consumers, false)?;
+        let mut source = Self::build(id, stream, config, Some(progress), None)?;
         source.published_snapshot = true;
         Ok(source)
     }
@@ -292,7 +251,7 @@ impl MySqlSource {
             !matches!(config.start, MySqlStartPosition::Snapshot { .. }),
             "MySQL snapshot mode requires its paired bootstrap provider"
         );
-        Self::build(id, stream, config, progress, None, None, false)
+        Self::build(id, stream, config, progress, None)
     }
 
     pub fn coordinated(
@@ -319,70 +278,7 @@ impl MySqlSource {
         snapshot: Arc<super::MySqlSnapshot>,
     ) -> Result<Self> {
         snapshot.validate_source(&id, &stream, &config, &progress)?;
-        Self::build(
-            id,
-            stream,
-            config,
-            Some(progress),
-            Some(snapshot),
-            None,
-            false,
-        )
-    }
-
-    pub fn new_with_consumer_progress(
-        id: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        consumers: ConsumerBinding,
-    ) -> Result<Self> {
-        anyhow::ensure!(
-            !matches!(config.start, MySqlStartPosition::Snapshot { .. }),
-            "MySQL snapshot mode requires its actual consumer bootstrap providers"
-        );
-        Self::build(id, stream, config, None, None, Some(consumers), false)
-    }
-
-    pub fn with_consumer_snapshots(
-        id: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        consumers: ConsumerBinding,
-        snapshots: impl IntoIterator<Item = Arc<super::MySqlSnapshot>>,
-    ) -> Result<Self> {
-        anyhow::ensure!(
-            matches!(config.start, MySqlStartPosition::Snapshot { .. }),
-            "MySQL consumer snapshots require explicit snapshot mode"
-        );
-        let mut providers = BTreeMap::new();
-        for snapshot in snapshots {
-            snapshot.validate_consumer_source(&id, &stream, &config, &consumers)?;
-            anyhow::ensure!(
-                providers
-                    .insert(snapshot.consumer_id().clone(), snapshot)
-                    .is_none(),
-                "duplicate MySQL consumer snapshot"
-            );
-        }
-        anyhow::ensure!(
-            providers.keys().eq(consumers.members.iter()),
-            "MySQL snapshots must cover every actual consumer exactly once"
-        );
-        let mut source = Self::build(id, stream, config, None, None, Some(consumers), false)?;
-        source.consumer_snapshots = providers;
-        Ok(source)
-    }
-
-    pub fn shared_rows(
-        id: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        consumers: ConsumerBinding,
-    ) -> Result<Self> {
-        let snapshot = matches!(config.start, MySqlStartPosition::Snapshot { .. });
-        let mut source = Self::build(id, stream, config, None, None, Some(consumers), true)?;
-        source.published_snapshot = snapshot;
-        Ok(source)
+        Self::build(id, stream, config, Some(progress), Some(snapshot))
     }
 
     fn build(
@@ -391,40 +287,12 @@ impl MySqlSource {
         config: MySqlConfig,
         progress: Option<SourceProgressView>,
         snapshot: Option<Arc<super::MySqlSnapshot>>,
-        consumers: Option<ConsumerBinding>,
-        rows: bool,
     ) -> Result<Self> {
-        if rows {
-            config.validate_rows()?;
-        } else {
-            config.validate()?;
-        }
+        config.validate()?;
         anyhow::ensure!(
-            config.replay.is_some() == (progress.is_some() || consumers.is_some())
-                && !(progress.is_some() && consumers.is_some()),
-            "MySQL replay and actual consumer progress must be configured together"
+            config.replay.is_some() == progress.is_some(),
+            "MySQL replay and its query progress must be configured together"
         );
-        if let Some(consumers) = &consumers {
-            anyhow::ensure!(
-                consumers.producer_id() == &id,
-                "MySQL consumer progress belongs to another producer"
-            );
-        }
-        let position_policy = consumers
-            .as_ref()
-            .map(|_| {
-                InputPositionPolicy::new(
-                    SourceProgressKey::Source(id.clone()),
-                    if rows {
-                        Arc::new(rows::Positions)
-                            as Arc<dyn drasi_contracts::InputPositionComparator>
-                    } else {
-                        Arc::new(Positions)
-                    },
-                )
-                .map(Arc::new)
-            })
-            .transpose()?;
         let descriptor = Self::describe(id, config.output)?;
         let reconnect_budget_ms = Arc::new(AtomicU64::new(config.reconnect_budget_ms));
         Ok(Self {
@@ -432,8 +300,6 @@ impl MySqlSource {
             stream,
             config,
             progress,
-            consumers,
-            position_policy,
             receiver: None,
             shutdown: watch::channel(Shutdown::Running).0,
             pause: PauseControl::new(),
@@ -445,12 +311,9 @@ impl MySqlSource {
             status: None,
             disposed: false,
             snapshot,
-            consumer_snapshots: BTreeMap::new(),
             schema: Arc::new(super::schema::Publication::default()),
             published_snapshot: false,
-            rows,
             positional: false,
-            idle_progress: rows::IDLE_PROGRESS,
         })
     }
 
@@ -480,33 +343,25 @@ impl MySqlSource {
     }
 
     fn scope(&self) -> Scope {
-        match (&self.consumers, self.rows, &self.progress) {
-            (Some(consumers), true, _) => Scope::Rows(consumers.graph_id().to_owned()),
-            (Some(consumers), false, _) => Scope::Shared(consumers.graph_id().to_owned()),
-            (None, _, progress) => Scope::Single(progress.as_ref().map(|owner| {
-                (
-                    owner.graph_id().to_owned(),
-                    owner.component_id().as_str().to_owned(),
-                )
-            })),
-        }
+        Scope(self.progress.as_ref().map(|owner| {
+            (
+                owner.graph_id().to_owned(),
+                owner.component_id().as_str().to_owned(),
+            )
+        }))
     }
 
     fn profile(&self) -> Profile {
         if self.positional {
             Profile::Positional
         } else if self.config.output == MySqlOutput::Changes {
-            if matches!(self.config.start, MySqlStartPosition::Snapshot { .. }) {
-                Profile::Transactional
-            } else {
-                Profile::Rows
-            }
+            Profile::Rows
         } else {
             Profile::Transactional
         }
     }
 
-    async fn prepare(&self, snapshot: Starting) -> Result<Worker> {
+    async fn prepare(&self, snapshot: Option<Arc<SourceProgressSnapshot>>) -> Result<Worker> {
         let config = self.activation_config();
         let progress = self
             .progress
@@ -519,79 +374,34 @@ impl MySqlSource {
             config.timeout(),
         )
         .await?;
-        let prepared = async {
-            let prepared = self
-                .prepare_connection(&config, &mut connection, &snapshot)
-                .await?;
-            let consumer_progress = match (&self.consumers, &snapshot) {
-                (Some(consumers), Starting::Consumers(snapshot)) if !self.rows => {
-                    Some(ConsumerUpdates::new(
-                        consumers,
-                        snapshot,
-                        self.descriptor.id(),
-                        prepared.binding,
-                    )?)
-                }
-                (None, _) | (Some(_), Starting::Consumers(_)) => None,
-                _ => anyhow::bail!("MySQL consumer progress initialization is missing"),
-            };
-            let row_progress = match (&self.consumers, &snapshot) {
-                (Some(consumers), Starting::Consumers(snapshot)) if self.rows => {
-                    Some(rows::Updates::new(
-                        consumers,
-                        snapshot,
-                        self.descriptor.id(),
-                        prepared.binding,
-                    )?)
-                }
-                _ => None,
-            };
-            Ok((prepared, consumer_progress, row_progress))
-        }
-        .await;
+        let prepared = self
+            .prepare_connection(&config, &mut connection, snapshot.as_deref())
+            .await;
         match prepared {
-            Ok((prepared, consumer_progress, row_progress)) => {
-                let mut decoder_config = config.clone();
-                if self.rows {
-                    decoder_config.output = MySqlOutput::Transactions;
-                }
-                Ok(Worker {
-                    decoder_config,
-                    positional: self.positional,
-                    profile: self.profile(),
-                    scope: self.scope(),
-                    schema: self.schema.clone(),
-                    server: prepared.server,
-                    connection: Some(connection),
-                    decoder: prepared.decoder,
-                    start: prepared.start,
-                    binding: prepared.binding,
-                    confirmed: prepared.confirmed,
-                    source: self.descriptor.id().clone(),
-                    progress,
-                    consumer_progress,
-                    row_progress,
-                    row_admitted: self.sequence.load(Ordering::Relaxed),
-                    stream: self.stream.clone(),
-                    sequence: self.sequence.clone(),
-                    limits: config.transactions,
-                    generation: match snapshot {
-                        Starting::Single(snapshot) => snapshot.reset_generation,
-                        _ => 0,
-                    },
-                    holding: prepared.origin.is_some(),
-                    output: prepared.origin.into_iter().collect(),
-                    emission: None,
-                    last_emission: Instant::now(),
-                    idle_progress: self.idle_progress,
-                    pause: self.pause.gate(),
-                    reconnect_budget_ms: self.reconnect_budget_ms.clone(),
-                    status: self.status.clone(),
-                    buffered: VecDeque::new(),
-                    buffered_bytes: 0,
-                    config,
-                })
-            }
+            Ok(prepared) => Ok(Worker {
+                positional: self.positional,
+                profile: self.profile(),
+                scope: self.scope(),
+                schema: self.schema.clone(),
+                server: prepared.server,
+                connection: Some(connection),
+                decoder: prepared.decoder,
+                start: prepared.start,
+                binding: prepared.binding,
+                confirmed: prepared.confirmed,
+                source: self.descriptor.id().clone(),
+                progress,
+                stream: self.stream.clone(),
+                sequence: self.sequence.clone(),
+                generation: snapshot.map_or(0, |snapshot| snapshot.reset_generation),
+                output: VecDeque::new(),
+                pause: self.pause.gate(),
+                reconnect_budget_ms: self.reconnect_budget_ms.clone(),
+                status: self.status.clone(),
+                buffered: VecDeque::new(),
+                buffered_bytes: 0,
+                config,
+            }),
             Err(error) => match connection.close().await {
                 Ok(()) => Err(error),
                 Err(cleanup) => Err(OperationFailures::new(
@@ -607,7 +417,7 @@ impl MySqlSource {
         &self,
         config: &MySqlConfig,
         connection: &mut Connection,
-        starting: &Starting,
+        snapshot: Option<&SourceProgressSnapshot>,
     ) -> Result<Prepared> {
         let found = catalog::inspect_profile(connection, config, self.profile()).await?;
         let (server, tables) = (found.server.clone(), found.tables.clone());
@@ -624,71 +434,23 @@ impl MySqlSource {
             &self.stream,
             self.positional,
         )?;
-        let snapshot = if self.rows {
-            rows::minimum(starting, self.descriptor.id(), binding)?
-        } else {
-            starting.minimum(self.descriptor.id(), binding)?
-        };
-        let row_anchor = if self.rows {
-            snapshot
-                .map(|snapshot| rows::checkpoint(snapshot, self.descriptor.id(), binding))
-                .transpose()?
-                .flatten()
-        } else {
-            None
-        };
-        // A group mixing fresh and resumed members resumes at its minimum:
-        // fresh members join there. Only a group with no cursor at all needs
-        // an origin, which is committed before any row is published.
-        let fresh = self.rows && {
-            let mut fresh = true;
-            for state in starting.states() {
-                fresh &= rows::checkpoint(state, self.descriptor.id(), binding)?.is_none();
-            }
-            fresh
-        };
-        let anchor = if self.rows {
-            row_anchor.as_ref().map(|row| row.position.clone())
-        } else {
-            snapshot
-                .map(|snapshot| checkpoint(snapshot, self.descriptor.id(), binding))
-                .transpose()?
-                .flatten()
-        };
+        let anchor = snapshot
+            .map(|snapshot| checkpoint(snapshot, self.descriptor.id(), binding))
+            .transpose()?
+            .flatten();
         if let Some(provider) = &self.snapshot {
             provider.validate_live(snapshot.context("MySQL snapshot has no owner")?, binding)?;
         }
-        if let Starting::Consumers(group) = starting {
-            for (id, provider) in &self.consumer_snapshots {
-                provider.validate_live(
-                    group
-                        .consumers
-                        .get(id)
-                        .context("MySQL snapshot consumer is missing")?,
-                    binding,
-                )?;
-            }
-        }
         if self.published_snapshot {
-            for progress in starting.states() {
-                anyhow::ensure!(
-                    progress.bootstrap_complete
-                        && if self.rows {
-                            rows::checkpoint(progress, self.descriptor.id(), binding)?.is_some()
-                        } else {
-                            checkpoint(progress, self.descriptor.id(), binding)?.is_some()
-                        },
-                    "MySQL initialization has no complete consumer-owned boundary"
-                );
-            }
+            anyhow::ensure!(
+                snapshot.is_some_and(|progress| progress.bootstrap_complete) && anchor.is_some(),
+                "MySQL initialization has no complete query-owned boundary"
+            );
         }
         anyhow::ensure!(
             self.snapshot.is_some()
-                || !self.consumer_snapshots.is_empty()
                 || self.published_snapshot
-                || anchor
-                    .as_ref()
-                    .is_none_or(|position| matches!(position.version, 1 | 3)),
+                || anchor.as_ref().is_none_or(|position| position.version == 1),
             "snapshot cursor requires its paired bootstrap provider"
         );
         let confirmed = anchor
@@ -696,21 +458,10 @@ impl MySqlSource {
             .map(Position::sequence)
             .transpose()?
             .unwrap_or(0);
-        self.sequence.fetch_max(
-            starting
-                .states()
-                .filter_map(|snapshot| snapshot.transport_sequences.get(&self.stream).copied())
-                .max()
-                .unwrap_or(0),
-            Ordering::Relaxed,
-        );
-        if self.rows {
-            for state in starting.states() {
-                if let Some(position) = rows::checkpoint(state, self.descriptor.id(), binding)? {
-                    self.sequence
-                        .fetch_max(position.sequence, Ordering::Relaxed);
-                }
-            }
+        if let Some(transport) =
+            snapshot.and_then(|snapshot| snapshot.transport_sequences.get(&self.stream))
+        {
+            self.sequence.fetch_max(*transport, Ordering::Relaxed);
         }
         let gtid = match (&anchor, &config.start) {
             (None, MySqlStartPosition::Gtid { set }) => Some(set.clone()),
@@ -719,9 +470,7 @@ impl MySqlSource {
         let (file, offset) = match &anchor {
             Some(position) => (
                 position.file.clone(),
-                if matches!(position.version, 2 | 3)
-                    || row_anchor.as_ref().is_some_and(|row| row.completed())
-                {
+                if position.version == 2 {
                     position.end
                 } else {
                     position.start
@@ -773,31 +522,8 @@ impl MySqlSource {
                 "positional MySQL catalog changed during startup"
             );
         }
-        if let Starting::Consumers(group) = starting {
-            self.verify_consumer_history(config, &server, &tables, &logs, group, binding)
-                .await?;
-        }
-        // A fresh row group starting at the end records that end as a
-        // progress boundary, proven like a snapshot boundary.
-        let origin = if fresh && matches!(config.start, MySqlStartPosition::End) {
-            Some(Position {
-                version: 3,
-                binding,
-                file: file.clone(),
-                start: 4,
-                end: offset,
-                digest: self.boundary_digest(config, &server, &file, offset).await?,
-            })
-        } else {
-            None
-        };
-        let anchor = anchor.or_else(|| origin.clone());
-        let confirmed = match &origin {
-            Some(origin) => origin.sequence()?,
-            None => confirmed,
-        };
         let start = match (&anchor, gtid) {
-            (Some(position), _) if matches!(position.version, 2 | 3) => StartPoint::History {
+            (Some(position), _) if position.version == 2 => StartPoint::History {
                 file: file.clone(),
                 boundary: offset,
                 digest: position.digest,
@@ -807,18 +533,12 @@ impl MySqlSource {
             _ => StartPoint::Binlog {
                 file: file.clone(),
                 offset,
-                anchor: anchor
-                    .clone()
-                    .filter(|position| position.version == 1 && !self.rows),
+                anchor: anchor.clone().filter(|position| position.version == 1),
             },
         };
-        let mut decoder_config = config.clone();
-        if self.rows {
-            decoder_config.output = MySqlOutput::Transactions;
-        }
         let decoder = open_decoder_with(
             connection,
-            &decoder_config,
+            config,
             DecoderStart {
                 source: self.descriptor.id(),
                 stream: &self.stream,
@@ -832,18 +552,12 @@ impl MySqlSource {
             self.config.output == MySqlOutput::Changes,
         )
         .await?;
-        let origin = origin
-            .map(|position| {
-                rows::progress_record(position, self.descriptor.id(), &self.stream, &self.sequence)
-            })
-            .transpose()?;
         Ok(Prepared {
             decoder,
             binding,
             confirmed,
             server,
             start,
-            origin,
         })
     }
 
@@ -909,159 +623,6 @@ impl MySqlSource {
         }
         Ok(())
     }
-
-    /// The file identity of `file` read at `boundary` through a separate,
-    /// finite history connection.
-    async fn boundary_digest(
-        &self,
-        config: &MySqlConfig,
-        server: &str,
-        file: &str,
-        boundary: u32,
-    ) -> Result<[u8; 32]> {
-        let mut connection = Connection::connect(
-            &config.connection,
-            config.max_protocol_bytes.get(),
-            config.timeout(),
-        )
-        .await?;
-        let proof = async {
-            anyhow::ensure!(
-                super::session::server_id(&mut connection).await? == server,
-                "MySQL origin history reached another server"
-            );
-            Binlog::boundary_identity(
-                &mut connection,
-                config,
-                file,
-                boundary,
-                super::binlog::HistoryMode::Verify,
-            )
-            .await
-            .map(|(_, digest)| digest)
-        }
-        .await;
-        let cleanup = connection.close().await;
-        match (proof, cleanup) {
-            (Ok(digest), Ok(())) => Ok(digest),
-            (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-            (Err(error), Err(cleanup)) => Err(OperationFailures::new(
-                "MySQL origin history and close failed",
-                vec![error, cleanup],
-            )
-            .into()),
-        }
-    }
-
-    async fn verify_consumer_history(
-        &self,
-        config: &MySqlConfig,
-        server: &str,
-        tables: &catalog::Tables,
-        logs: &super::connection::Rows,
-        group: &ConsumerProgressSnapshot,
-        binding: [u8; 32],
-    ) -> Result<()> {
-        let mut positions = BTreeMap::new();
-        for snapshot in group.consumers.values() {
-            let position = if self.rows {
-                rows::checkpoint(snapshot, self.descriptor.id(), binding)?.map(|row| row.position)
-            } else {
-                checkpoint(snapshot, self.descriptor.id(), binding)?
-            };
-            let Some(position) = position else {
-                continue;
-            };
-            ensure_retained(self.descriptor.id(), logs, &position.file, position.end)?;
-            let previous = positions.insert(
-                (position.file.clone(), position.end, position.version),
-                position.clone(),
-            );
-            anyhow::ensure!(
-                previous.is_none_or(|previous| previous == position),
-                "MySQL consumers disagree about retained transaction contents"
-            );
-        }
-        for position in positions.into_values() {
-            let mut connection = Connection::connect(
-                &config.connection,
-                config.max_protocol_bytes.get(),
-                config.timeout(),
-            )
-            .await?;
-            let verified = async {
-                let identity = connection.query("SELECT @@server_uuid").await?;
-                anyhow::ensure!(
-                    identity.values.len() == 1 && field(&identity.values[0], 0)? == server,
-                    "MySQL consumer history reached another server"
-                );
-                if matches!(position.version, 2 | 3) {
-                    let (_, digest) = Binlog::boundary_identity(
-                        &mut connection,
-                        config,
-                        &position.file,
-                        position.end,
-                        super::binlog::HistoryMode::Verify,
-                    )
-                    .await?;
-                    anyhow::ensure!(
-                        digest == position.digest,
-                        "MySQL consumer snapshot history changed"
-                    );
-                } else {
-                    connection
-                        .execute("SET @master_binlog_checksum='CRC32'")
-                        .await?;
-                    connection
-                        .start_binlog_history(&position.file, position.start)
-                        .await?;
-                    let mut config = config.clone();
-                    config.output = MySqlOutput::Transactions;
-                    let mut decoder = Binlog::new(Start {
-                        source: self.descriptor.id().clone(),
-                        stream: self.stream.clone(),
-                        config,
-                        tables: tables.clone(),
-                        binding,
-                        file: position.file.clone(),
-                        offset: position.start,
-                        anchor: Some(position),
-                        sequence: Arc::new(AtomicU64::new(0)),
-                        skipped: Default::default(),
-                    })?;
-                    if self.rows {
-                        decoder = decoder.with_row_semantics();
-                    }
-                    if self.positional {
-                        decoder = decoder.with_positional_metadata();
-                    }
-                    while decoder.has_replay_anchor() {
-                        anyhow::ensure!(
-                            decoder
-                                .decode(&read_event(&mut connection).await?)?
-                                .is_empty(),
-                            "MySQL history verification emitted unexpected live data"
-                        );
-                    }
-                }
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            let cleanup = connection.close().await;
-            match (verified, cleanup) {
-                (Ok(()), Ok(())) => {}
-                (Err(error), Ok(())) | (Ok(()), Err(error)) => return Err(error),
-                (Err(error), Err(cleanup)) => {
-                    return Err(OperationFailures::new(
-                        "MySQL consumer history verification and socket cleanup failed",
-                        vec![error, cleanup],
-                    )
-                    .into())
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 /// The result of preparing a replication connection.
@@ -1071,8 +632,6 @@ struct Prepared {
     confirmed: u64,
     server: String,
     start: StartPoint,
-    /// A fresh row group's origin record, emitted before any row.
-    origin: Option<OutputEnvelope>,
 }
 
 /// What a fresh decoder needs besides its configuration.
@@ -1132,8 +691,7 @@ fn ensure_retained(
 /// Starts the binlog dump at `point` and returns a decoder that has seen the
 /// stream's format description. The heartbeat period keeps an idle stream
 /// observable by the dead-peer watchdog. `row_semantics` is set for sources
-/// whose output is row changes (including tracked rows, whose decoder still
-/// assembles whole transactions).
+/// whose output is row changes.
 async fn open_decoder_with(
     connection: &mut Connection,
     config: &MySqlConfig,
@@ -1258,12 +816,6 @@ impl MySqlSource {
         (self.config.replay == Some(MySqlRetention::UntilProcessed))
             .then_some(StorageDurability::LOCAL_PROCESS_RESTART)
     }
-    pub fn consumer_progress(&self) -> Option<ConsumerBinding> {
-        self.consumers.clone()
-    }
-    pub fn position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
-        self.position_policy.clone()
-    }
     /// The engine configuration, nested under `settings` (the in-process
     /// wrapper's configuration shape).
     pub fn configuration(&self) -> Result<serde_json::Value> {
@@ -1290,13 +842,6 @@ impl MySqlSource {
     pub fn is_paused(&self) -> bool {
         self.pause.is_paused()
     }
-    /// Overrides the least quiet time before a row source commits a
-    /// transaction without selected rows as progress (tests).
-    #[doc(hidden)]
-    pub fn set_idle_progress(&mut self, interval: Duration) {
-        self.idle_progress = interval;
-    }
-
     /// Applies a new `reconnectBudgetMs` to the running worker's next
     /// transport failure.
     pub fn set_reconnect_budget(&mut self, millis: u64) {
@@ -1323,11 +868,7 @@ impl MySqlSource {
                 && current.replay == config.replay,
             "MySQL reconfiguration cannot change fields bound to the committed cursor"
         );
-        if self.rows {
-            config.validate_rows()?;
-        } else {
-            config.validate()?;
-        }
+        config.validate()?;
         self.reconnect_budget_ms
             .store(config.reconnect_budget_ms, Ordering::Relaxed);
         self.config = config;
@@ -1364,30 +905,20 @@ impl MySqlSource {
             activation.cancellation,
             activation.deadline,
             async {
-                let snapshot = match (&self.progress, &self.consumers) {
-                    (Some(progress), None) => Starting::Single(progress.wait_ready().await?),
-                    (None, Some(consumers)) => {
-                        Starting::Consumers(consumers.read_only().wait_ready().await?)
+                let snapshot = match &self.progress {
+                    Some(progress) => {
+                        let snapshot = progress.wait_ready().await?;
+                        anyhow::ensure!(
+                            snapshot.ready
+                                && snapshot.recovered
+                                && snapshot.admitting
+                                && snapshot.failure.is_none(),
+                            "MySQL replay requires ready, admitting and unfenced query progress"
+                        );
+                        Some(snapshot)
                     }
-                    (None, None) => Starting::Untracked,
-                    (Some(_), Some(_)) => {
-                        anyhow::bail!("MySQL has conflicting replay progress bindings")
-                    }
+                    None => None,
                 };
-                if let (Some(consumers), Starting::Consumers(group)) = (&self.consumers, &snapshot)
-                {
-                    anyhow::ensure!(
-                        consumers.members.iter().eq(group.consumers.keys()),
-                        "MySQL required consumer membership changed before initialization"
-                    );
-                }
-                if self.rows {
-                    for state in snapshot.states() {
-                        rows::validate(state)?;
-                    }
-                } else {
-                    snapshot.validate()?;
-                }
                 tokio::time::timeout(io, self.prepare(snapshot))
                     .await
                     .map_err(|_| anyhow::anyhow!("MySQL connection setup exceeded ioTimeoutMs"))?
@@ -1590,35 +1121,13 @@ pub fn source_binding(
     stream: &StreamId,
     progress: Option<&SourceProgressView>,
 ) -> Result<[u8; 32]> {
-    Scope::Single(progress.map(|owner| {
+    Scope(progress.map(|owner| {
         (
             owner.graph_id().to_owned(),
             owner.component_id().as_str().to_owned(),
         )
     }))
     .binding(config, server, tables, source, stream, false)
-}
-
-pub fn shared_source_binding(
-    config: &MySqlConfig,
-    server: &str,
-    tables: &Tables,
-    source: &ComponentId,
-    stream: &StreamId,
-    graph: &str,
-) -> Result<[u8; 32]> {
-    Scope::Shared(graph.to_owned()).binding(config, server, tables, source, stream, false)
-}
-
-pub fn row_source_binding(
-    config: &MySqlConfig,
-    server: &str,
-    tables: &Tables,
-    source: &ComponentId,
-    stream: &StreamId,
-    graph: &str,
-) -> Result<[u8; 32]> {
-    Scope::Rows(graph.to_owned()).binding(config, server, tables, source, stream, false)
 }
 
 /// The binding hash (format v2): server, database, the selected table set
@@ -1690,7 +1199,6 @@ impl std::error::Error for SourceError {}
 struct Worker {
     /// The activation configuration (activation credentials applied).
     config: MySqlConfig,
-    decoder_config: MySqlConfig,
     positional: bool,
     profile: Profile,
     scope: Scope,
@@ -1704,25 +1212,12 @@ struct Worker {
     source: ComponentId,
     binding: [u8; 32],
     progress: Option<Box<dyn SourceProgressUpdates>>,
-    consumer_progress: Option<ConsumerUpdates>,
-    row_progress: Option<rows::Updates>,
-    row_admitted: u64,
     stream: StreamId,
     sequence: Arc<AtomicU64>,
-    limits: drasi_contracts::SourceTransactionLimits,
     generation: u64,
     confirmed: u64,
     /// Decoded envelopes not yet admitted by the host.
     output: VecDeque<OutputEnvelope>,
-    /// Holds rows until every member committed the origin record.
-    holding: bool,
-    /// When the worker last admitted an envelope.
-    last_emission: Instant,
-    /// Least quiet time before a transaction without selected rows is
-    /// committed as a progress record.
-    idle_progress: Duration,
-    /// Rows of one decoded transaction, expanded as they are admitted.
-    emission: Option<rows::Emission>,
     pause: PauseGate,
     reconnect_budget_ms: Arc<AtomicU64>,
     status: Option<StatusSink>,
@@ -1760,18 +1255,6 @@ impl Worker {
     }
 
     fn validate_progress(&mut self) -> Result<()> {
-        if let Some(progress) = &mut self.row_progress {
-            return progress.validate(&self.source, self.binding, self.row_admitted);
-        }
-        if let Some(progress) = &mut self.consumer_progress {
-            let confirmed = progress.validate(&self.source, self.binding, self.decoder.admitted)?;
-            anyhow::ensure!(
-                confirmed >= self.confirmed,
-                "MySQL consumer minimum moved backwards"
-            );
-            self.confirmed = confirmed;
-            return Ok(());
-        }
         let Some(progress) = &mut self.progress else {
             return Ok(());
         };
@@ -1782,7 +1265,7 @@ impl Worker {
                 && snapshot.recovered
                 && snapshot.admitting
                 && snapshot.reset_generation == self.generation,
-            "MySQL consumer progress was fenced or reset"
+            "MySQL query progress was fenced or reset"
         );
         if let Some(position) = checkpoint(&snapshot, &self.source, self.binding)? {
             let sequence = position.sequence()?;
@@ -1796,24 +1279,7 @@ impl Worker {
     }
 
     fn has_output(&self) -> bool {
-        !self.output.is_empty() || self.emission.is_some()
-    }
-
-    /// The next envelope to admit, expanding row emissions lazily.
-    fn take_output(&mut self) -> Result<Option<OutputEnvelope>> {
-        if let Some(envelope) = self.output.pop_front() {
-            return Ok(Some(envelope));
-        }
-        let Some(emission) = &mut self.emission else {
-            return Ok(None);
-        };
-        match emission.next() {
-            Some(row) => Ok(Some(row?)),
-            None => {
-                self.emission = None;
-                Ok(None)
-            }
-        }
+        !self.output.is_empty()
     }
 
     /// Streams until a permanent failure. A transport failure reconnects at
@@ -1989,7 +1455,7 @@ impl Worker {
             let row_semantics = self.positional || self.config.output == MySqlOutput::Changes;
             open_decoder_with(
                 &mut connection,
-                &self.decoder_config,
+                &self.config,
                 DecoderStart {
                     source: &self.source,
                     stream: &self.stream,
@@ -2045,20 +1511,6 @@ impl Worker {
                 }
                 continue;
             }
-            if self.holding && !self.has_output() {
-                if self
-                    .row_progress
-                    .as_ref()
-                    .is_some_and(rows::Updates::initialized)
-                {
-                    self.holding = false;
-                    log::info!("MySQL consumers committed the origin; streaming rows");
-                } else {
-                    // Events read meanwhile are buffered as during a pause.
-                    self.paused_wait().await?;
-                    continue;
-                }
-            }
             let has_output = self.has_output();
             if !has_output && self.buffered.is_empty() && self.connection.is_none() {
                 return Err(anyhow::Error::new(PausedClose));
@@ -2068,7 +1520,7 @@ impl Worker {
             let between = self.decoder.at_boundary();
             tokio::select! {
                 biased;
-                changed = progress_changed(&mut self.progress, &mut self.consumer_progress, &mut self.row_progress) => changed?,
+                changed = progress_changed(&mut self.progress) => changed?,
                 _ = async {
                     match deadline {
                         Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -2078,9 +1530,7 @@ impl Worker {
                 _ = self.pause.pause_requested(), if !paused && between => {}
                 permit = sender.reserve(), if has_output => {
                     let permit = permit.context("MySQL output receiver closed")?;
-                    if let Some(envelope) = self.take_output()? {
-                        self.row_admitted = self.row_admitted.max(envelope.envelope.system().sequence());
-                        self.last_emission = Instant::now();
+                    if let Some(envelope) = self.output.pop_front() {
                         permit.send(envelope);
                     }
                 }
@@ -2105,7 +1555,7 @@ impl Worker {
         tokio::select! {
             biased;
             _ = self.pause.changed() => {}
-            changed = progress_changed(&mut self.progress, &mut self.consumer_progress, &mut self.row_progress) => changed?,
+            changed = progress_changed(&mut self.progress) => changed?,
             frame = read_live(&mut self.connection, window), if open => match frame {
                 Ok(frame) => self.hold(frame).await,
                 Err(error) if errors::is_transient(&error) => {
@@ -2148,31 +1598,7 @@ impl Worker {
         if let Some(tables) = self.decoder.pending_inspection(&frame)? {
             self.inspect(&frame, tables).await?;
         }
-        for envelope in self.decoder.decode(&frame)? {
-            if self.row_progress.is_some() {
-                anyhow::ensure!(
-                    self.emission.is_none(),
-                    "MySQL row emission overlaps another transaction"
-                );
-                let emission = rows::Emission::new(
-                    envelope,
-                    self.source.clone(),
-                    self.stream.clone(),
-                    self.sequence.clone(),
-                    self.limits,
-                )?;
-                if !emission.is_empty() {
-                    self.emission = Some(emission);
-                } else if self.last_emission.elapsed() >= self.idle_progress {
-                    // A transaction without selected rows: while the selected
-                    // tables are quiet, commit its end so cursors follow
-                    // binlog retention.
-                    self.output.push_back(emission.progress_record()?);
-                }
-            } else {
-                self.output.push_back(envelope);
-            }
-        }
+        self.output.extend(self.decoder.decode(&frame)?);
         Ok(())
     }
 
@@ -2264,22 +1690,9 @@ impl Worker {
     }
 }
 
-async fn progress_changed(
-    progress: &mut Option<Box<dyn SourceProgressUpdates>>,
-    consumers: &mut Option<ConsumerUpdates>,
-    rows: &mut Option<rows::Updates>,
-) -> Result<()> {
-    if let Some(rows) = rows {
-        anyhow::ensure!(
-            progress.is_none() && consumers.is_none(),
-            "conflicting MySQL row progress bindings"
-        );
-        return rows.changed().await;
-    }
-    match (progress, consumers) {
-        (Some(progress), None) => progress.changed().await,
-        (None, Some(consumers)) => consumers.changed().await,
-        (None, None) => std::future::pending().await,
-        (Some(_), Some(_)) => anyhow::bail!("MySQL has conflicting progress subscriptions"),
+async fn progress_changed(progress: &mut Option<Box<dyn SourceProgressUpdates>>) -> Result<()> {
+    match progress {
+        Some(progress) => progress.changed().await,
+        None => std::future::pending().await,
     }
 }

@@ -171,52 +171,39 @@ pub fn scope(graph: &str) -> drasi_plugin_sdk::Scope {
     }
 }
 
-/// The coordinated snapshot providers of `source`'s queries, as the graph
-/// creates them: the source factory's declared bootstrap coordinator, opened
-/// from the source's own configuration and progress, and one paired
-/// `bootstrap` provider per query owner.
-pub fn paired_providers(
+/// The coordinated snapshot provider of `source`'s query, as the graph
+/// creates it: the source factory's declared bootstrap coordinator, opened
+/// from the source's own configuration and its query owner's progress, and
+/// the paired `bootstrap` provider of that owner.
+pub fn paired_provider(
     source_implementation: &str,
     bootstrap_implementation: &str,
     source: &ComponentId,
     settings: &MySqlConfig,
     stream: &str,
     graph: &str,
-    progress: PluginSourceBootstrapProgress,
-) -> Result<Vec<(ComponentId, Arc<PluginBootstrapProxy>)>> {
+    owner: Arc<QuerySourceProgress>,
+) -> Result<Arc<PluginBootstrapProxy>> {
     let factory = source_factory(source_implementation)?;
     let bootstrap = bootstrap_factory(bootstrap_implementation)?;
     anyhow::ensure!(
         bootstrap.requires_source_bootstrap(),
         "{bootstrap_implementation} is not paired with its source"
     );
-    let owners: Vec<Arc<QuerySourceProgress>> = match &progress {
-        PluginSourceBootstrapProgress::Single(owner) => vec![owner.clone()],
-        PluginSourceBootstrapProgress::Shared(consumers) => {
-            consumers.owners().values().cloned().collect()
-        }
-    };
     let coordinator = factory.create_source_bootstrap(
         source.clone(),
         configuration(settings, stream)?,
         scope(graph),
-        progress,
+        PluginSourceBootstrapProgress::Single(owner.clone()),
     )?;
-    owners
-        .into_iter()
-        .map(|owner| {
-            let query = owner.component_id().clone();
-            let provider = bootstrap.create_paired_query_provider(
-                query.clone(),
-                json!({}),
-                scope(graph),
-                owner,
-                coordinator.clone(),
-                None,
-            )?;
-            Ok((query, provider))
-        })
-        .collect()
+    bootstrap.create_paired_query_provider(
+        owner.component_id().clone(),
+        json!({}),
+        scope(graph),
+        owner,
+        coordinator,
+        None,
+    )
 }
 
 /// Runs the graph `builder` (which declares the source `source` and nothing

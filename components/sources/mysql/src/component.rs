@@ -9,8 +9,7 @@ use crate::management;
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::{
-    ComponentDescriptor, ComponentId, ConsumerProgressView, InputPositionPolicy, OutputEnvelope,
-    SourceProgressKey, SourceProgressView,
+    ComponentDescriptor, ComponentId, OutputEnvelope, SourceProgressKey, SourceProgressView,
 };
 use drasi_core_types::interface::StorageDurability;
 use drasi_mysql_common::replication::source::Activation;
@@ -41,8 +40,6 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 
 impl MySqlComponent {
     /// Whether the host's progress shows no committed cursor for this source.
-    /// Only query-owned progress is observable; shared consumer sets are
-    /// treated as committed.
     fn uncommitted(&self) -> bool {
         let Some(progress) = self.source.recovery_reader() else {
             return !self.config.mode.tracked();
@@ -70,17 +67,6 @@ impl PluginComponent for MySqlComponent {
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         self.config.to_value()
-    }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        self.source.consumer_progress().map(|binding| binding.view)
-    }
-    fn consumer_replay_retention(&self) -> Option<StorageDurability> {
-        self.source
-            .consumer_progress()
-            .and(self.source.replay_retention())
-    }
-    fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
-        self.source.position_policy()
     }
     /// Validates the configuration. No connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {

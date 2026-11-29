@@ -7,7 +7,6 @@ use async_trait::async_trait;
 use drasi_lib::computation::v1::*;
 use drasi_mysql_common::replication::{
     description,
-    progress::ConsumerBinding,
     source::{Activation, MySqlSource as Source},
     MySqlConfig, MySqlOutput, MySqlProgress,
 };
@@ -16,7 +15,6 @@ use std::sync::Arc;
 pub struct MySqlSource {
     inner: Source,
     progress: Option<SourceProgressReader>,
-    consumers: Option<Arc<ConsumerProgressSet>>,
     /// Where replay progress is kept, which decides the declared description.
     declared: MySqlProgress,
 }
@@ -50,7 +48,6 @@ impl MySqlSource {
         Ok(Self {
             inner,
             progress,
-            consumers: None,
             declared,
         })
     }
@@ -92,114 +89,11 @@ impl MySqlSource {
         Ok(Self {
             inner,
             progress: Some(progress),
-            consumers: None,
             declared: MySqlProgress::Single,
-        })
-    }
-    pub fn new_with_consumer_progress(
-        id: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        consumers: Arc<ConsumerProgressSet>,
-    ) -> Result<Self> {
-        let binding = ConsumerBinding::new(
-            &id,
-            consumers.read_only(),
-            &consumers.owners().keys().cloned().collect::<Vec<_>>(),
-        )?;
-        let inner = Source::new_with_consumer_progress(id, stream, config, binding)?;
-        Ok(Self {
-            inner,
-            progress: None,
-            consumers: Some(consumers),
-            declared: MySqlProgress::Group { durable: true },
-        })
-    }
-    pub fn coordinated_consumers(
-        id: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        consumers: Arc<ConsumerProgressSet>,
-    ) -> Result<(Self, Vec<Arc<MySqlSnapshot>>)> {
-        let snapshots = consumers
-            .owners()
-            .keys()
-            .map(|consumer| {
-                MySqlSnapshot::for_consumer_group(
-                    id.clone(),
-                    stream.clone(),
-                    config.clone(),
-                    &consumers,
-                    consumer,
-                )
-                .map(Arc::new)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let source = Self::with_consumer_snapshots(
-            id,
-            stream,
-            config,
-            consumers,
-            snapshots.iter().cloned(),
-        )?;
-        Ok((source, snapshots))
-    }
-    pub fn with_consumer_snapshots(
-        id: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        consumers: Arc<ConsumerProgressSet>,
-        snapshots: impl IntoIterator<Item = Arc<MySqlSnapshot>>,
-    ) -> Result<Self> {
-        let mut providers = Vec::new();
-        for snapshot in snapshots {
-            snapshot.validate_consumer_source(&id, &stream, &config, &consumers)?;
-            providers.push(snapshot.inner.clone());
-        }
-        let binding = ConsumerBinding::new(
-            &id,
-            consumers.read_only(),
-            &consumers.owners().keys().cloned().collect::<Vec<_>>(),
-        )?;
-        let inner = Source::with_consumer_snapshots(id, stream, config, binding, providers)?;
-        Ok(Self {
-            inner,
-            progress: None,
-            consumers: Some(consumers),
-            declared: MySqlProgress::Group { durable: true },
         })
     }
     pub fn describe(id: ComponentId, output: MySqlOutput) -> Result<ComponentDescriptor> {
         Source::describe(id, output)
-    }
-
-    pub fn shared_rows(
-        id: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        consumers: Arc<ConsumerProgressSet>,
-        persistent: bool,
-    ) -> Result<Self> {
-        let binding = ConsumerBinding::new(
-            &id,
-            consumers.read_only(),
-            &consumers.owners().keys().cloned().collect::<Vec<_>>(),
-        )?;
-        let inner = Source::shared_rows(id, stream, config, binding)?;
-        Ok(Self {
-            inner,
-            progress: None,
-            consumers: Some(consumers),
-            declared: MySqlProgress::Group {
-                durable: persistent,
-            },
-        })
-    }
-}
-
-impl MySqlSource {
-    pub fn set_idle_progress(&mut self, interval: std::time::Duration) {
-        self.inner.set_idle_progress(interval);
     }
 }
 
@@ -223,14 +117,7 @@ impl ComputationComponent for MySqlSource {
             .replay_retention()
             .map(ComponentRecovery::admitted)
             .unwrap_or_default();
-        if let Some(consumers) = &self.consumers {
-            contract.with_consumer_positions(
-                consumers.clone(),
-                self.inner
-                    .position_policy()
-                    .expect("consumer position policy"),
-            )
-        } else if let (Some(_), Some(progress)) = (self.inner.replay_retention(), &self.progress) {
+        if let (Some(_), Some(progress)) = (self.inner.replay_retention(), &self.progress) {
             contract.replay_until(progress.component_id().clone())
         } else {
             contract

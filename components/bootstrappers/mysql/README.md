@@ -12,20 +12,17 @@ The owned connection layer supports `mysql_native_password` and
 | Factory | Query/source contract |
 |---|---|
 | `drasi.mysql/coordinated-bootstrap` | One persistent transaction-query owner |
-| `drasi.mysql/shared-transaction-bootstrap` | One actual member of a shared transaction source |
-| `drasi.mysql/shared-row-bootstrap` | One actual row-query owner, including memory queries |
 | `drasi.mysql/snapshot` | Query-scoped repeatable-read snapshot without a replication or handover claim |
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
 [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 
-The coordinated factories take **no configuration**. They pair with the
-MySQL source through its declared coordination protocol: `drasi.mysql/transactions`,
-`drasi.mysql/shared-transactions` and `drasi.mysql/shared-changes` configured
-with `startFrom: snapshot` declare (and require) one protocol each. Connect the
-provider node to that source's `bootstrap` input. The source's coordinator
-opens each query's provider from the source's own identity, stream, server id,
+The coordinated factory takes **no configuration**. It pairs with the
+MySQL source through its declared coordination protocol: `drasi.mysql/transactions`
+configured with `startFrom: snapshot` declares (and requires) that protocol.
+Connect the provider node to that source's `bootstrap` input. The source's
+coordinator opens its query's provider from the source's own identity, stream, server id,
 tables, keys and retention, and connects with the source's current activation
 credentials; the graph refuses the provider on any other source, and refuses
 an unpaired provider on a coordinated source, when the edge binds. Each query
@@ -44,7 +41,7 @@ binary cursor, key/value decoding and server-observed cleanup as coordinated
 loading. It returns no source watermark or durable handover record. This
 preserves standalone initial loading without treating a cursor sampled after
 starting a read transaction as a gap-free CDC boundary. Use the coordinated
-factories when initialization must hand over to replayable live changes.
+factory when initialization must hand over to replayable live changes.
 
 Standalone settings support manual `tableKeys` and views under SELECT-only
 credentials; a table or view without a primary key needs a `tableKeys` entry
@@ -72,9 +69,7 @@ nullable column declarations alone do not prevent loading.
 
 Persistent initialization retains its versioned ownership metadata in the
 query's borrowed, bounded bootstrap state. Completion metadata and the cursor
-are committed by the query together. Memory row initialization does not fabricate
-persistent metadata; restart requests volatile reinitialization instead.
-Single/shared transaction and row handover identities remain distinct.
+are committed by the query together.
 
 A snapshot boundary includes a constant-size proof of its binlog file's identity
 (a hash of the file's format description event), so neither the provider nor

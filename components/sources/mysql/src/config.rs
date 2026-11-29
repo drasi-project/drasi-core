@@ -6,7 +6,7 @@
 //! The connection, selection, start and operational fields are the shared
 //! [`MySqlSourceSettings`], which the MySQL bootstrap providers parse
 //! too. Each factory adds its mode fields (`stream`, and where it applies
-//! `retention` and `persistent`) at the same level.
+//! `retention`) at the same level.
 
 use anyhow::{Context, Result};
 use drasi_contracts::ComponentId;
@@ -16,7 +16,7 @@ use drasi_mysql_common::replication::{
 use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
 use serde_json::{json, Value};
 
-/// Which of the seven factories a configuration belongs to.
+/// Which of the four factories a configuration belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// `drasi.mysql/changes`: untracked row changes.
@@ -25,25 +25,16 @@ pub enum Mode {
     UntrackedTransactions,
     /// `drasi.mysql/transactions`: whole transactions, query-owned progress.
     Transactions,
-    /// `drasi.mysql/shared-transactions`: whole transactions, fixed consumer set.
-    SharedTransactions,
-    /// `drasi.mysql/shared-changes`: row changes, fixed consumer set.
-    SharedChanges,
     /// `drasi.mysql/positional-changes`: untracked rows keyed by `@N` offsets.
     PositionalChanges,
-    /// `drasi.mysql/shared-positional-changes`: positional rows, fixed consumer set.
-    SharedPositionalChanges,
 }
 
 /// Every mode, in factory registration order.
-pub const MODES: [Mode; 7] = [
+pub const MODES: [Mode; 4] = [
     Mode::Changes,
     Mode::UntrackedTransactions,
     Mode::Transactions,
-    Mode::SharedTransactions,
-    Mode::SharedChanges,
     Mode::PositionalChanges,
-    Mode::SharedPositionalChanges,
 ];
 
 impl Mode {
@@ -53,60 +44,32 @@ impl Mode {
             Self::Changes => crate::MYSQL_CHANGES,
             Self::UntrackedTransactions => crate::MYSQL_UNTRACKED_TRANSACTIONS,
             Self::Transactions => crate::MYSQL_TRANSACTIONS,
-            Self::SharedTransactions => crate::MYSQL_SHARED_TRANSACTIONS,
-            Self::SharedChanges => crate::MYSQL_SHARED_CHANGES,
             Self::PositionalChanges => crate::MYSQL_POSITIONAL_CHANGES,
-            Self::SharedPositionalChanges => crate::MYSQL_SHARED_POSITIONAL_CHANGES,
         }
     }
     /// The output port format.
     pub fn output(self) -> MySqlOutput {
         match self {
-            Self::UntrackedTransactions | Self::Transactions | Self::SharedTransactions => {
-                MySqlOutput::Transactions
-            }
-            _ => MySqlOutput::Changes,
+            Self::UntrackedTransactions | Self::Transactions => MySqlOutput::Transactions,
+            Self::Changes | Self::PositionalChanges => MySqlOutput::Changes,
         }
     }
     /// Whether committed progress (and replay retention) applies.
     pub fn tracked(self) -> bool {
-        matches!(
-            self,
-            Self::Transactions
-                | Self::SharedTransactions
-                | Self::SharedChanges
-                | Self::SharedPositionalChanges
-        )
-    }
-    /// Whether a fixed consumer set owns the progress.
-    pub fn shared(self) -> bool {
-        matches!(
-            self,
-            Self::SharedTransactions | Self::SharedChanges | Self::SharedPositionalChanges
-        )
+        self == Self::Transactions
     }
     /// Whether rows use positional (`@N`) properties.
     pub fn positional(self) -> bool {
-        matches!(
-            self,
-            Self::PositionalChanges | Self::SharedPositionalChanges
-        )
-    }
-    /// Whether the `persistent` field applies.
-    pub fn has_persistent(self) -> bool {
-        matches!(self, Self::SharedChanges | Self::SharedPositionalChanges)
+        self == Self::PositionalChanges
     }
     /// Whether `startFrom: snapshot` (a paired coordinated bootstrap) applies.
     pub fn allows_snapshot(self) -> bool {
-        matches!(
-            self,
-            Self::Transactions | Self::SharedTransactions | Self::SharedChanges
-        )
+        self == Self::Transactions
     }
     /// Whether the mode requires a fixed initial position (`position` or
     /// `snapshot`) because consumers replay whole transactions from it.
     pub fn requires_fixed_start(self) -> bool {
-        matches!(self, Self::Transactions | Self::SharedTransactions)
+        self == Self::Transactions
     }
 }
 
@@ -117,13 +80,11 @@ pub struct SourceConfig {
     pub stream: String,
     /// Upstream history retention; tracked modes only.
     pub retention: MySqlRetention,
-    pub persistent: bool,
     pub settings: MySqlSourceSettings,
 }
 
 const STREAM: &str = "stream";
 const RETENTION: &str = "retention";
-const PERSISTENT: &str = "persistent";
 
 /// A placeholder identity for static validation; the real component ID only
 /// changes the derived `serverId`.
@@ -153,19 +114,12 @@ impl SourceConfig {
             }
             Some(value) => retention_from(&value)?,
         };
-        let persistent = match object.remove(PERSISTENT) {
-            None => false,
-            Some(Value::Bool(value)) if mode.has_persistent() => value,
-            Some(Value::Bool(_)) => anyhow::bail!("persistent is not supported by this factory"),
-            Some(_) => anyhow::bail!("persistent must be a boolean"),
-        };
         let settings: MySqlSourceSettings =
             serde_json::from_value(Value::Object(object)).context("invalid MySQL settings")?;
         let config = Self {
             mode,
             stream,
             retention,
-            persistent,
             settings,
         };
         config.validate()?;
@@ -195,12 +149,7 @@ impl SourceConfig {
                 "positional MySQL requires explicit @N tableKeys"
             );
         }
-        let engine = self.engine_config(&validation_id()?)?;
-        if self.mode.tracked() && self.mode.output() == MySqlOutput::Changes {
-            engine.validate_rows()
-        } else {
-            engine.validate()
-        }
+        self.engine_config(&validation_id()?)?.validate()
     }
 
     /// The engine configuration for component `id`.
@@ -220,9 +169,6 @@ impl SourceConfig {
         object.insert(STREAM.into(), Value::String(self.stream.clone()));
         if self.mode.tracked() {
             object.insert(RETENTION.into(), json!(retention_name(self.retention)));
-        }
-        if self.mode.has_persistent() {
-            object.insert(PERSISTENT.into(), Value::Bool(self.persistent));
         }
         Ok(Value::Object(object))
     }
@@ -265,17 +211,6 @@ pub fn definition(mode: Mode) -> ConfigDefinition {
                 .allowed([json!("server"), json!("untilProcessed")]),
         );
     }
-    if mode.has_persistent() {
-        options.push(
-            ConfigOption::new(
-                PERSISTENT,
-                ConfigType::Boolean,
-                false,
-                "Require persistent consumer progress so committed rows survive a process restart.",
-            )
-            .default(false),
-        );
-    }
     ConfigDefinition::try_new(options).expect("constant MySQL source configuration")
 }
 
@@ -309,6 +244,7 @@ mod tests {
                 ("settings", json!({})),
                 ("autoCreateSlot", json!(true)),
                 ("ssl_mode", json!("disabled")),
+                ("persistent", json!(true)),
             ] {
                 let mut unknown = base(mode);
                 unknown[field] = foreign;
@@ -317,13 +253,6 @@ mod tests {
                     "{mode:?} {field}"
                 );
             }
-            let mut persistent = base(mode);
-            persistent["persistent"] = json!(true);
-            assert_eq!(
-                SourceConfig::from_value(mode, &persistent).is_ok(),
-                mode.has_persistent(),
-                "{mode:?} persistent"
-            );
             let mut retention = base(mode);
             retention["retention"] = json!("untilProcessed");
             assert_eq!(
@@ -339,11 +268,10 @@ mod tests {
         let parsed: MySqlSourceSettings =
             serde_json::from_value(json!({"database": "app", "user": "drasi"})).unwrap();
         let serialized = serde_json::to_value(&parsed).unwrap();
-        for (name, field) in definition(Mode::SharedChanges).details().fields {
+        for (name, field) in definition(Mode::Transactions).details().fields {
             if let Some(default) = field.default {
                 let actual = match name.as_ref() {
                     RETENTION => json!("server"),
-                    PERSISTENT => json!(false),
                     other => serialized[other].clone(),
                 };
                 assert_eq!(actual, default, "{name}");

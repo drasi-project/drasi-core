@@ -1,22 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::{
-    binlog::Position,
-    progress::{self, ConsumerBinding, Starting},
-};
+use super::binlog::{self, Position};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
     exchange::{SourceEvent, SourceEventWrapper},
-    ComponentId, ConsumerProgressSnapshot, ConsumerProgressUpdates, GraphChangeCodec,
-    InputPositionComparator, OutputEnvelope, PortId, SourceProgressKey, SourceProgressSnapshot,
-    SourceTransactionCodec, SourceTransactionLimits, StreamId, MAX_SOURCE_POSITION_BYTES,
+    ComponentId, GraphChangeCodec, InputPositionComparator, OutputEnvelope, PortId,
+    SourceProgressKey, SourceProgressSnapshot, SourceTransactionCodec, SourceTransactionLimits,
+    StreamId, MAX_SOURCE_POSITION_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Ordering,
-    collections::BTreeMap,
     sync::{
         atomic::{AtomicU64, Ordering as AtomicOrdering},
         Arc,
@@ -86,8 +82,8 @@ impl RowPosition {
                 "invalid MySQL transaction row offset/count"
             ),
             // A snapshot boundary (version 2, published by a provider), or a
-            // progress record: a transaction without selected rows (version
-            // 1) or a fresh group's origin (version 3).
+            // progress record of a transaction without selected rows
+            // (version 1).
             None => anyhow::ensure!(
                 self.count == 0
                     && match self.position.version {
@@ -126,7 +122,7 @@ impl RowPosition {
 pub fn compare(left: &RowPosition, right: &RowPosition) -> Result<Ordering> {
     left.validate()?;
     right.validate()?;
-    let physical = progress::compare(&left.position, &right.position)?;
+    let physical = binlog::compare(&left.position, &right.position)?;
     if physical != Ordering::Equal {
         return Ok(physical);
     }
@@ -198,15 +194,15 @@ pub struct Emission {
 
 impl Emission {
     pub fn new(
-        group: OutputEnvelope,
+        transaction: OutputEnvelope,
         source: ComponentId,
         stream: StreamId,
         sequence: Arc<AtomicU64>,
         limits: SourceTransactionLimits,
     ) -> Result<Self> {
-        let transaction = SourceTransactionCodec::decode(&group.envelope, limits)?;
-        let position = serde_json::from_slice(transaction.position())?;
-        let changes = transaction.into_changes();
+        let decoded = SourceTransactionCodec::decode(&transaction.envelope, limits)?;
+        let position = serde_json::from_slice(decoded.position())?;
+        let changes = decoded.into_changes();
         let count = changes
             .len()
             .try_into()
@@ -218,7 +214,7 @@ impl Emission {
             source,
             stream,
             sequence,
-            timestamp: group
+            timestamp: transaction
                 .envelope
                 .system()
                 .timestamp()
@@ -276,149 +272,6 @@ impl Iterator for Emission {
                 )?,
             })
         })())
-    }
-}
-
-pub fn validate(state: &SourceProgressSnapshot) -> Result<()> {
-    anyhow::ensure!(
-        state.ready && state.recovered && state.admitting && state.failure.is_none(),
-        "MySQL row consumer is unready or failed"
-    );
-    Ok(())
-}
-
-pub fn minimum<'a>(
-    initial: &'a Starting,
-    source: &ComponentId,
-    binding: [u8; 32],
-) -> Result<Option<&'a SourceProgressSnapshot>> {
-    let mut selected: Option<(&SourceProgressSnapshot, Option<RowPosition>)> = None;
-    let mut history = None;
-    let mut boundaries = BTreeMap::new();
-    for state in initial.states() {
-        validate(state)?;
-        let position = checkpoint(state, source, binding)?;
-        if let Some(position) = &position {
-            if let Some(history) = &history {
-                compare(position, history)?;
-            } else {
-                history = Some(position.clone());
-            }
-            if let Some(previous) = boundaries.insert(
-                (position.position.file.clone(), position.position.end),
-                position.clone(),
-            ) {
-                compare(position, &previous)?;
-            }
-        }
-        // The minimum committed cursor; a member without one joins there.
-        let earlier = match (&selected, &position) {
-            (None, _) | (Some((_, None)), Some(_)) => true,
-            (Some((_, Some(previous))), Some(position)) => {
-                compare(position, previous)? == Ordering::Less
-            }
-            _ => false,
-        };
-        if earlier {
-            selected = Some((state, position));
-        }
-    }
-    Ok(selected.map(|(state, _)| state))
-}
-
-struct Member {
-    generation: u64,
-    initial: u64,
-    position: Option<RowPosition>,
-}
-
-pub struct Updates {
-    updates: Box<dyn ConsumerProgressUpdates>,
-    members: BTreeMap<ComponentId, Member>,
-}
-
-impl Updates {
-    pub fn new(
-        binding: &ConsumerBinding,
-        initial: &ConsumerProgressSnapshot,
-        source: &ComponentId,
-        identity: [u8; 32],
-    ) -> Result<Self> {
-        anyhow::ensure!(
-            binding.members.iter().eq(initial.consumers.keys()),
-            "MySQL row membership changed"
-        );
-        let members = initial
-            .consumers
-            .iter()
-            .map(|(id, state)| {
-                validate(state)?;
-                let position = checkpoint(state, source, identity)?;
-                Ok((
-                    id.clone(),
-                    Member {
-                        generation: state.reset_generation,
-                        initial: position.as_ref().map_or(0, |position| position.sequence),
-                        position,
-                    },
-                ))
-            })
-            .collect::<Result<_>>()?;
-        Ok(Self {
-            updates: binding.view.subscribe()?,
-            members,
-        })
-    }
-
-    pub fn validate(
-        &mut self,
-        source: &ComponentId,
-        identity: [u8; 32],
-        admitted: u64,
-    ) -> Result<()> {
-        let group = self.updates.snapshot()?;
-        anyhow::ensure!(
-            self.members.keys().eq(group.consumers.keys()),
-            "MySQL row membership changed"
-        );
-        for (id, state) in group.consumers {
-            validate(&state)?;
-            let member = self
-                .members
-                .get_mut(&id)
-                .context("missing MySQL row consumer")?;
-            anyhow::ensure!(
-                state.reset_generation == member.generation,
-                "MySQL row consumer reset requires ordered source cleanup and reinitialization"
-            );
-            let position = checkpoint(&state, source, identity)?;
-            if let Some(previous) = &member.position {
-                let next = position
-                    .as_ref()
-                    .context("MySQL row checkpoint disappeared")?;
-                anyhow::ensure!(
-                    compare(next, previous)? != Ordering::Less
-                        && next.sequence >= previous.sequence,
-                    "MySQL row progress moved backwards"
-                );
-            }
-            anyhow::ensure!(
-                position.as_ref().map_or(0, |value| value.sequence) <= admitted.max(member.initial),
-                "MySQL row progress exceeds actual source admission"
-            );
-            member.position = position;
-        }
-        Ok(())
-    }
-    pub async fn changed(&mut self) -> Result<()> {
-        self.updates.changed().await
-    }
-
-    /// Whether every member has committed a cursor.
-    pub fn initialized(&self) -> bool {
-        self.members
-            .values()
-            .all(|member| member.position.is_some())
     }
 }
 

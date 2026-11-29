@@ -1,7 +1,7 @@
 # MySQL source: design
 
 `drasi-source-mysql` streams MySQL row-based binary logs into a
-ComputationGraph. It is a plugin (ABI 0.1) with seven factories, each at
+ComputationGraph. It is a plugin (ABI 0.1) with four factories, each at
 implementation and configuration version `1`. The replication engine lives in
 `drasi-mysql-common`: the owned MySQL protocol and
 authentication (`mysql_native_password`, `caching_sha2_password`), TLS
@@ -21,26 +21,20 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 | `drasi.mysql/changes` | One `GraphChangeCodec` envelope per row change | None | Live changes from `startFrom`; no recovery claim |
 | `drasi.mysql/untracked-transactions` | One `SourceTransactionCodec` envelope per transaction | None | Whole transactions; no recovery claim |
 | `drasi.mysql/transactions` | Whole transactions | One atomic persistent query (`source_progress`) | Whole commits; replay from the committed cursor |
-| `drasi.mysql/shared-transactions` | Whole transactions | A fixed consumer set (`consumer_progress`) | As above, per member; replay from the minimum member |
-| `drasi.mysql/shared-changes` | Row changes | A fixed consumer set | Partial transactions resume at the unhandled row |
 | `drasi.mysql/positional-changes` | Rows keyed by `@N` column offsets | None | MySQL 5.7 / limited row metadata profile |
-| `drasi.mysql/shared-positional-changes` | Positional rows | A fixed consumer set | As shared rows, positional profile |
 
-Factory identity selects the contract. Mode fields (`retention`,
-`persistent`) are accepted only by the factories they apply to; every other
-field is the shared flat configuration also used by the bootstrap providers.
+Factory identity selects the contract. The mode field `retention` is
+accepted only by `transactions`; every other field is the shared flat
+configuration also used by the bootstrap providers.
 
 ### Declared description
 
 Outputs carry only source replay progress (`untracked` identity, no replay
-of their own). The progress resource is a declared dependency:
-`source_progress` for `transactions`, `consumer_progress` for the shared
-factories. `transactions`, `shared-transactions` and the shared row
-factories with `persistent: true` declare durable progress and require that
-resource to declare durability, so the graph refuses wiring them to volatile
+of their own). The progress resource of `transactions` is the declared
+dependency `source_progress`. It declares durable progress and requires that
+resource to declare durability, so the graph refuses wiring it to volatile
 (or undeclared) progress as an `Incompatible` binding failure on the source
-node, before the source starts. Shared row factories without `persistent`
-declare volatile progress and accept any resource. The untracked factories
+node, before the source starts. The untracked factories
 (`changes`, `untracked-transactions`, `positional-changes`) keep no progress
 and declare volatile progress: after a restart they begin again at
 `startFrom`, so a persistent query they feed keeps its restored rows and
@@ -105,10 +99,6 @@ capture, and is fenced after Dispose.
   sequence is `file number << 32 | end`. Resumption re-reads the committed
   transaction at `start` and compares it with the cursor (`anchor`), so a
   reused or rewritten history fails instead of being reinterpreted.
-- **Rows:** the row cursor adds the row's offset and count within the
-  transaction and its logical allocation counter. The last row represents the
-  completed boundary; a partial transaction resumes at its start and skips the
-  handled rows.
 - **Snapshot boundary (version 2):** a coordinated snapshot hands over at
   `{file, start: 4, end: boundary}` with a constant-size proof of the file's
   identity: a SHA-256 of its format description event (creation time,
@@ -120,31 +110,15 @@ capture, and is fenced after Dispose.
   at the provider, at every source start and on reconnect. A reset that
   recreates the same file name within the same second on the same server is
   not detected.
-- **Progress records (row factories):** an empty change set carrying a row
-  cursor without a row offset (`GraphChangeCodec::encode_source_progress`),
-  committed by consumers like any other event. A fresh group (no member has a
-  cursor) with `startFrom: end` first emits its origin, an **origin boundary
-  (version 3)** `{file, start: 4, end}` proven like a snapshot boundary, and
-  holds every row until each member has committed a cursor; a restart, even
-  with a new source object, resumes there and delivers changes made while the
-  process was down. While the selected tables are quiet (30 seconds without an
-  emission), the end of the next transaction that touches no selected table
-  is emitted as a progress record (a version-1 transaction cursor with no
-  rows), so committed cursors follow binlog rotation and purging. The
-  transaction factories already do this with an empty committed transaction
-  for every binlog transaction.
-- **Shared progress:** replay starts at the members' minimum physical
-  position, and a member without a cursor joins there (a crash between two
-  members' first commits therefore restarts); every member's retained
-  history is verified, and members that disagree about the same boundary
-  fence the source.
+- **Progress records:** the transaction factories emit an empty committed
+  transaction for every binlog transaction that touches no selected table,
+  so committed cursors follow binlog rotation and purging.
 
 The **binding** (format version 2) is a SHA-256 over the facts a cursor
-depends on: the scope (`mysql-replication-v2`, `mysql-replication-consumers-v2` or
-`mysql-replication-consumer-rows-v2`, plus the owner), `@@server_uuid`, the
-database, the selected table set with each table's key columns and their
-declared types, the source, the stream and the configured start
-(`snapshot` without its lock timeout). Positional sources wrap it in
+depends on: the scope (`mysql-replication-v2` plus the owning query),
+`@@server_uuid`, the database, the selected table set with each table's key
+columns and their declared types, the source, the stream and the configured
+start (`snapshot` without its lock timeout). Positional sources wrap it in
 `mysql-positional-rows-v2`. Non-key columns are not bound, so adding,
 dropping or changing an ordinary column keeps committed cursors. A cursor
 written under a different binding (including every version-1 cursor) fails
@@ -152,24 +126,23 @@ with the typed `SourceFailure::SchemaChanged`.
 
 ## Snapshot handover
 
-`startFrom: snapshot` pairs the source with a coordinated bootstrap provider
-(`drasi.mysql/coordinated-bootstrap`, `shared-transaction-bootstrap` or
-`shared-row-bootstrap`). The source declares the matching coordination
-protocol (`drasi_mysql_common::replication::coordination`) and requires it; the
-graph refuses any other provider on its `bootstrap` input when the edge binds.
+`startFrom: snapshot` pairs a `transactions` source with the coordinated
+bootstrap provider `drasi.mysql/coordinated-bootstrap`. The source declares
+the matching coordination protocol
+(`drasi_mysql_common::replication::coordination`) and requires it; the graph
+refuses any other provider on its `bootstrap` input when the edge binds.
 The source's coordinator (`coordinator.rs`) constructs the source and opens
-each query's provider from the same request, so the provider uses the
+its query's provider from the same request, so the provider uses the
 source's identity, stream, server id, tables, keys, retention and current
 activation credentials, and takes no configuration of its own. Each query
 snapshots only the selected tables whose label it declares. The provider
-samples the server clock, takes
-`FLUSH TABLES WITH READ LOCK` (bounded by `snapshotLockTimeoutMs`) on one
+samples the server clock, takes `FLUSH TABLES WITH READ LOCK` (bounded by `snapshotLockTimeoutMs`) on one
 session, starts `START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY` on
 another, pins the selected tables' metadata locks, reads the binlog position
 and releases the global lock before scanning through bounded server-side
 cursors. The boundary and its file-identity proof are committed by the query
-together with the snapshot. The source then refuses to start until every
-owner has a completed boundary, and admits live changes only after every
+together with the snapshot. The source then refuses to start until its
+owner has a completed boundary, and admits live changes only after the
 retained boundary's file identity matches. FTWRL is the only server-wide lock the source
 family takes, and only while the view is established.
 
@@ -278,7 +251,7 @@ sessions).
 
 The source owns no server-side state: no slot, no table, no registration that
 outlives its connection (a replica registration ends with the connection).
-Query progress and consumer progress are host-owned. The factories declare
+Query progress is host-owned. The factories declare
 `erases_owned_state`, and Dispose with `StateIntent::Erase` is an idempotent
 no-op beyond retiring the schema reader (the HTTP and gRPC sources follow the
 same rule). Because erase connects to nothing, it needs no activation
@@ -293,8 +266,8 @@ every field; see [CONFIGURATION.md](CONFIGURATION.md#updates).
 `reconnectBudgetMs` applies in place after a completed pause. Connection,
 credential, TLS, `serverId`, heartbeat, timeout and limit changes apply at Stop
 (transaction limits may only grow). Anything the cursor or element identities
-are bound to (`stream`, `database`, `tables`, `tableKeys`, `retention`,
-`persistent`) is unsupported; start fields are a restart only for untracked
+are bound to (`stream`, `database`, `tables`, `tableKeys`, `retention`) is
+unsupported; start fields are a restart only for untracked
 factories or before the first checkpoint. `apply` refuses when the current
 configuration, the plan or the proposed configuration does not match.
 
@@ -340,8 +313,8 @@ SDK has no metric facility yet (Source X-07).
   client key; managed updates; activation credentials.
 - Typed element IDs (`mysql:v1:`) and cursors; the legacy string IDs and
   checkpoints are not read.
-- Whole-transaction and consumer-progress modes, coordinated snapshots, and
-  retained-history verification.
+- A whole-transaction mode with query-owned progress, coordinated snapshots,
+  and retained-history verification.
 - The legacy source ignored DDL entirely; the source ignores unrelated
   DDL and fences only changes to bound facts.
 - The legacy heartbeat default (30 s) and automatic `serverId` are kept; the

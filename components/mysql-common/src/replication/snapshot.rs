@@ -5,8 +5,7 @@ use super::{
     binlog::{self, Position},
     catalog,
     connection::Connection,
-    progress::ConsumerBinding,
-    rows, source, MySqlConfig, MySqlStartPosition,
+    source, MySqlConfig, MySqlStartPosition,
 };
 use crate::keys::quote_identifier;
 use anyhow::{Context, Result};
@@ -167,8 +166,6 @@ pub struct MySqlSnapshot {
     stream: StreamId,
     config: MySqlConfig,
     progress: SourceProgressView,
-    shared_binding: bool,
-    rows: bool,
     shared: Arc<Shared>,
     labels: Option<BootstrapLabels>,
     activation: Option<super::ActivationCredentials>,
@@ -181,31 +178,7 @@ impl MySqlSnapshot {
         config: MySqlConfig,
         progress: SourceProgressView,
     ) -> Result<Self> {
-        Self::build(source, stream, config, progress, false, false)
-    }
-
-    pub fn shared_rows(
-        source: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        progress: SourceProgressView,
-    ) -> Result<Self> {
-        Self::build(source, stream, config, progress, true, true)
-    }
-
-    fn build(
-        source: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        progress: SourceProgressView,
-        shared_binding: bool,
-        rows: bool,
-    ) -> Result<Self> {
-        if rows {
-            config.validate_rows()?;
-        } else {
-            config.validate()?;
-        }
+        config.validate()?;
         anyhow::ensure!(
             matches!(config.start, MySqlStartPosition::Snapshot { .. }),
             "MySQL bootstrap requires explicit snapshot locking mode"
@@ -216,8 +189,6 @@ impl MySqlSnapshot {
             stream,
             config,
             progress,
-            shared_binding,
-            rows,
             shared: Arc::new(Shared {
                 worker: RwLock::new(None),
                 run: Mutex::new(None),
@@ -245,41 +216,6 @@ impl MySqlSnapshot {
         self
     }
 
-    pub fn for_consumer(
-        source: ComponentId,
-        stream: StreamId,
-        config: MySqlConfig,
-        progress: SourceProgressView,
-    ) -> Result<Self> {
-        let mut snapshot = Self::new(source, stream, config, progress)?;
-        snapshot.shared_binding = true;
-        Ok(snapshot)
-    }
-
-    pub fn consumer_id(&self) -> &ComponentId {
-        self.progress.component_id()
-    }
-
-    pub fn validate_consumer_source(
-        &self,
-        source: &ComponentId,
-        stream: &StreamId,
-        config: &MySqlConfig,
-        consumers: &ConsumerBinding,
-    ) -> Result<()> {
-        anyhow::ensure!(
-            self.shared_binding
-                && &self.source == source
-                && &self.stream == stream
-                && consumers.producer_id() == source
-                && consumers.graph_id() == self.progress.graph_id()
-                && consumers.members.contains(self.progress.component_id())
-                && serde_json::to_value(&self.config)? == serde_json::to_value(config)?,
-            "MySQL snapshot does not match its shared source and actual consumer"
-        );
-        Ok(())
-    }
-
     pub fn validate_source(
         &self,
         source: &ComponentId,
@@ -288,8 +224,7 @@ impl MySqlSnapshot {
         progress: &SourceProgressView,
     ) -> Result<()> {
         anyhow::ensure!(
-            !self.shared_binding
-                && &self.source == source
+            &self.source == source
                 && &self.stream == stream
                 && self.progress.same_owner(progress)
                 && serde_json::to_value(&self.config)? == serde_json::to_value(config)?,
@@ -301,13 +236,7 @@ impl MySqlSnapshot {
     fn scope(&self) -> Result<[u8; 32]> {
         let mut hash = Sha256::new();
         hash.update(serde_json::to_vec(&(
-            if self.rows {
-                "mysql-row-consumer-snapshot-v1"
-            } else if self.shared_binding {
-                "mysql-consumer-snapshot-v1"
-            } else {
-                "mysql-snapshot-v1"
-            },
+            "mysql-snapshot-v1",
             &self.config.connection.database,
             &self.config.tables,
             self.source.as_str(),
@@ -338,16 +267,6 @@ impl MySqlSnapshot {
         let boundary = handover
             .position
             .context("MySQL snapshot has no boundary")?;
-        if self.rows {
-            let checkpoint = rows::checkpoint(progress, &self.source, binding)?
-                .context("MySQL row snapshot has no committed checkpoint")?;
-            anyhow::ensure!(
-                rows::compare(&checkpoint, &Self::row_boundary(boundary))?
-                    != std::cmp::Ordering::Less,
-                "MySQL row checkpoint predates its snapshot"
-            );
-            return Ok(());
-        }
         let checkpoint = source::checkpoint(progress, &self.source, binding)?
             .context("MySQL snapshot has no committed checkpoint")?;
         anyhow::ensure!(
@@ -357,16 +276,6 @@ impl MySqlSnapshot {
             "MySQL snapshot boundary changed"
         );
         Ok(())
-    }
-
-    fn row_boundary(position: Position) -> rows::RowPosition {
-        rows::RowPosition {
-            version: 1,
-            position,
-            offset: None,
-            count: 0,
-            sequence: 0,
-        }
     }
 }
 
@@ -411,39 +320,12 @@ impl MySqlSnapshot {
         let progress = self.progress.snapshot()?;
         anyhow::ensure!(
             progress.recovered && progress.failure.is_none(),
-            "MySQL snapshot requires recovered, unfenced consumer progress"
+            "MySQL snapshot requires recovered, unfenced query progress"
         );
-        if self.rows && !progress.persistent {
-            *self
-                .shared
-                .prepared
-                .lock()
-                .map_err(|_| anyhow::anyhow!("MySQL preparation poisoned"))? = false;
-            if progress.bootstrap_complete {
-                return Ok(BootstrapPreparation::RefreshVolatile);
-            }
-            anyhow::ensure!(
-                !progress
-                    .checkpoints
-                    .contains_key(&SourceProgressKey::Source(self.source.clone())),
-                "unfinished volatile MySQL initialization has committed source progress"
-            );
-            *self
-                .shared
-                .handover
-                .lock()
-                .map_err(|_| anyhow::anyhow!("MySQL handover poisoned"))? = None;
-            *self
-                .shared
-                .prepared
-                .lock()
-                .map_err(|_| anyhow::anyhow!("MySQL preparation poisoned"))? = true;
-            return Ok(BootstrapPreparation::Ready);
-        }
         state.durability().require(FailureMode::ProcessRestart)?;
         anyhow::ensure!(
             progress.recovered && progress.persistent && progress.failure.is_none(),
-            "MySQL snapshot requires recovered persistent consumer progress"
+            "MySQL snapshot requires recovered persistent query progress"
         );
         let handover = state
             .read()
@@ -452,7 +334,7 @@ impl MySqlSnapshot {
             .transpose()?;
         if let Some(value) = &handover {
             anyhow::ensure!(
-                value.version == if self.rows { 2 } else { 1 }
+                value.version == 1
                     && value.scope == self.scope()?
                     && value.completed == value.position.is_some()
                     && value.completed == progress.bootstrap_complete,
@@ -463,24 +345,13 @@ impl MySqlSnapshot {
                     boundary.version == 2,
                     "invalid MySQL snapshot boundary kind"
                 );
-                if self.rows {
-                    let checkpoint =
-                        rows::checkpoint(&progress, &self.source, boundary.binding)?
-                            .context("MySQL completed row snapshot has no owner checkpoint")?;
-                    anyhow::ensure!(
-                        rows::compare(&checkpoint, &Self::row_boundary(boundary.clone()))?
-                            != std::cmp::Ordering::Less,
-                        "MySQL row checkpoint predates its snapshot"
-                    );
-                } else {
-                    let checkpoint = source::checkpoint(&progress, &self.source, boundary.binding)?
-                        .context("MySQL completed snapshot has no owner checkpoint")?;
-                    anyhow::ensure!(
-                        checkpoint.sequence()? >= boundary.sequence()?
-                            && (checkpoint.version != 2 || checkpoint == *boundary),
-                        "MySQL snapshot checkpoint predates its boundary"
-                    );
-                }
+                let checkpoint = source::checkpoint(&progress, &self.source, boundary.binding)?
+                    .context("MySQL completed snapshot has no owner checkpoint")?;
+                anyhow::ensure!(
+                    checkpoint.sequence()? >= boundary.sequence()?
+                        && (checkpoint.version != 2 || checkpoint == *boundary),
+                    "MySQL snapshot checkpoint predates its boundary"
+                );
             } else {
                 anyhow::ensure!(
                     !progress
@@ -536,16 +407,14 @@ impl MySqlSnapshot {
             "completed MySQL initialization requires explicit retirement"
         );
         let handover = Handover {
-            version: if self.rows { 2 } else { 1 },
+            version: 1,
             scope: self.scope()?,
             position: None,
             completed: false,
         };
-        if !self.rows || self.progress.snapshot()?.persistent {
-            state
-                .write(Bytes::from(serde_json::to_vec(&handover)?))
-                .await?;
-        }
+        state
+            .write(Bytes::from(serde_json::to_vec(&handover)?))
+            .await?;
         self.shared.store(handover.clone())?;
         let run = Arc::new(Run {
             shutdown: watch::channel(false).0,
@@ -563,8 +432,6 @@ impl MySqlSnapshot {
             config: super::with_activation(&self.config, self.activation.as_ref()),
             labels: self.labels.clone(),
             owner: self.progress.clone(),
-            shared_binding: self.shared_binding,
-            rows: self.rows,
             handover,
             ready: Some(ready),
             control: None,
@@ -632,29 +499,17 @@ impl MySqlSnapshot {
         let position = handover
             .position
             .context("missing MySQL snapshot boundary")?;
-        let (sequence, position) = if self.rows {
-            let position = Self::row_boundary(position);
-            (position.sequence, position.encode()?)
-        } else {
-            (
-                position.sequence()?,
-                Bytes::from(serde_json::to_vec(&position)?),
-            )
-        };
         Ok(vec![BootstrapWatermark {
             producer: None,
             stream: self.stream.clone(),
             source_id: Some(self.source.clone()),
-            sequence,
-            position: Some(position),
+            sequence: position.sequence()?,
+            position: Some(Bytes::from(serde_json::to_vec(&position)?)),
         }])
     }
     pub fn completion_state(&self) -> Result<Option<Bytes>> {
         let handover = self.shared.current()?.context("missing MySQL handover")?;
         anyhow::ensure!(handover.completed, "MySQL snapshot is incomplete");
-        if self.rows && !self.progress.snapshot()?.persistent {
-            return Ok(None);
-        }
         Ok(Some(Bytes::from(serde_json::to_vec(&handover)?)))
     }
     pub async fn stop(&self) -> Result<()> {
@@ -684,8 +539,6 @@ struct Work {
     config: MySqlConfig,
     labels: Option<BootstrapLabels>,
     owner: SourceProgressView,
-    shared_binding: bool,
-    rows: bool,
     handover: Handover,
     ready: Option<oneshot::Sender<()>>,
     control: Option<Connection>,
@@ -753,34 +606,14 @@ impl Work {
             .send(())
             .map_err(|_| anyhow::anyhow!("MySQL snapshot caller cancelled"))?;
         let server = self.server.as_deref().context("missing server")?;
-        let binding = if self.rows {
-            source::row_source_binding(
-                &self.config,
-                server,
-                &tables,
-                &self.source,
-                &self.stream,
-                self.owner.graph_id(),
-            )?
-        } else if self.shared_binding {
-            source::shared_source_binding(
-                &self.config,
-                server,
-                &tables,
-                &self.source,
-                &self.stream,
-                self.owner.graph_id(),
-            )?
-        } else {
-            source::source_binding(
-                &self.config,
-                server,
-                &tables,
-                &self.source,
-                &self.stream,
-                Some(&self.owner),
-            )?
-        };
+        let binding = source::source_binding(
+            &self.config,
+            server,
+            &tables,
+            &self.source,
+            &self.stream,
+            Some(&self.owner),
+        )?;
         let (_, digest) = tokio::time::timeout(
             self.config.timeout(),
             binlog::Binlog::boundary_identity(

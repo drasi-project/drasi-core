@@ -17,22 +17,17 @@ also accepted by the MySQL bootstrap providers
 | Field | Type | Default | Factories | Update |
 |---|---|---|---|---|
 | `stream` | string, required | | all | unsupported |
-| `retention` | `server` \| `untilProcessed` | `server` | tracked: `transactions`, `shared-transactions`, `shared-changes`, `shared-positional-changes` | unsupported |
-| `persistent` | boolean | `false` | `shared-changes`, `shared-positional-changes` | unsupported |
+| `retention` | `server` \| `untilProcessed` | `server` | tracked: `transactions` | unsupported |
 
-`transactions`, `shared-transactions`, and the shared row factories with
-`persistent: true` declare a durable progress requirement on their progress
-binding (`source_progress` or `consumer_progress`). Bind a progress resource
-that declares durability (the progress of queries with persistent indexes);
-volatile or undeclared progress is refused at binding, before the source
-starts, as an `Incompatible` failure on the source node. Without
-`persistent`, shared row factories accept any progress and keep committed
-rows only for the life of that progress.
+`transactions` declares a durable progress requirement on its progress
+binding (`source_progress`). Bind a progress resource that declares
+durability (the progress of a query with persistent indexes); volatile or
+undeclared progress is refused at binding, before the source starts, as an
+`Incompatible` failure on the source node.
 
-`transactions` and `shared-transactions` require `startFrom` `position` or
-`snapshot`. `snapshot` is accepted only by `transactions`,
-`shared-transactions` and `shared-changes`. Positional factories require
-explicit `@N` `tableKeys`.
+`transactions` requires `startFrom` `position` or `snapshot`, and only
+`transactions` accepts `snapshot`. Positional factories require explicit
+`@N` `tableKeys`.
 
 ## Settings
 
@@ -51,7 +46,7 @@ explicit `@N` `tableKeys`.
 | `heartbeatIntervalMs` | integer | `30000` | ≥ 1 | | restart |
 | `tables` | array of names | `[]` (all supported base tables) | distinct, 1-64 chars | | unsupported |
 | `tableKeys` | `[{table, keyColumns}]` | `[]` | | | unsupported |
-| `startFrom` | `end`, `beginning`, `gtid`, `position`, `snapshot` | `end` | | | restart (untracked, or before the first checkpoint; a fresh row group's `end` is committed as its origin first) |
+| `startFrom` | `end`, `beginning`, `gtid`, `position`, `snapshot` | `end` | | | restart (untracked, or before the first checkpoint) |
 | `startGtidSet` | string | none | `startFrom: gtid` | | as `startFrom` |
 | `startBinlogFile` / `startBinlogPosition` | string / integer | none | `startFrom: position`, position ≥ 4 | | as `startFrom` |
 | `snapshotLockTimeoutMs` | integer | `10000` | ≥ 1 | | restart |
@@ -98,7 +93,7 @@ timeouts and limits (transaction limits may only grow). Start fields: restart
 for untracked factories, or for tracked ones before the first checkpoint;
 switching to or from `snapshot` is unsupported. Unsupported (remove with
 erase and add again): `stream`, `database`, `tables`, `tableKeys`,
-`retention`, `persistent`.
+`retention`.
 
 ## Removal and erase
 

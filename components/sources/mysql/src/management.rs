@@ -14,10 +14,10 @@
 //!   that is not the same system (`@@server_uuid`). Transaction limits may
 //!   only grow, so a retained transaction never becomes unpublishable.
 //! - **Unsupported:** anything the committed cursor or the emitted element
-//!   identities are bound to: `stream`, `database`, `tables`, `tableKeys`,
-//!   `retention` and `persistent`. Remove the source with erase and add it
-//!   again; a replacement would need a rebuild of every downstream query,
-//!   which this source does not claim to coordinate.
+//!   identities are bound to: `stream`, `database`, `tables`, `tableKeys`
+//!   and `retention`. Remove the source with erase and add it again; a
+//!   replacement would need a rebuild of every downstream query, which this
+//!   source does not claim to coordinate.
 //! - **Start fields** (`startFrom`, `startGtidSet`, `startBinlogFile`,
 //!   `startBinlogPosition`): Restart for untracked factories (they have no
 //!   cursor) and for tracked factories while no checkpoint exists (the live
@@ -73,7 +73,6 @@ pub(crate) fn plan(
         ("tables", c.tables != p.tables),
         ("tableKeys", c.table_keys != p.table_keys),
         ("retention", current.retention != proposed.retention),
-        ("persistent", current.persistent != proposed.persistent),
         (
             "maxTransactionChanges",
             p.max_transaction_changes < c.max_transaction_changes,
@@ -281,9 +280,6 @@ mod tests {
                     change(mode, &[("retention", json!("untilProcessed"))], false),
                     None
                 );
-            }
-            if mode.has_persistent() {
-                assert_eq!(change(mode, &[("persistent", json!(true))], false), None);
             }
             assert_eq!(
                 change(mode, &[], false),

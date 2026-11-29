@@ -27,16 +27,14 @@ use std::{
 use support::{lifecycle_ctx, MySqlSnapshot, MySqlSource};
 use testcontainers::{runners::AsyncRunner, ContainerRequest, ImageExt};
 use testcontainers_modules::mysql::Mysql;
+#[path = "live_replication/binding.rs"]
+mod binding;
 #[path = "live_replication/plugin.rs"]
 mod plugin;
 #[path = "live_replication/production.rs"]
 mod production;
-#[path = "live_replication/progress.rs"]
-mod progress;
 #[path = "live_replication/rows.rs"]
 mod rows;
-#[path = "live_replication/shared.rs"]
-mod shared;
 #[path = "live_replication/snapshot.rs"]
 mod snapshot;
 #[path = "live_replication/support/mod.rs"]
@@ -1259,25 +1257,22 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         } else {
             None
         };
-        let bootstrap: Option<Arc<dyn ComputationBootstrapProvider>> = if initialize
-            && factory_created
-        {
-            let mut providers = plugin::paired_providers(
-                drasi_source_mysql::MYSQL_TRANSACTIONS,
-                drasi_bootstrap_mysql::MYSQL_BOOTSTRAP,
-                &source_id,
-                &database.settings,
-                "changes",
-                "plugin-mysql",
-                drasi_host_sdk::computation::PluginSourceBootstrapProgress::Single(owner.clone()),
-            )?;
-            anyhow::ensure!(providers.len() == 1, "one paired provider per owner");
-            Some(providers.remove(0).1)
-        } else {
-            snapshot
-                .clone()
-                .map(|snapshot| snapshot as Arc<dyn ComputationBootstrapProvider>)
-        };
+        let bootstrap: Option<Arc<dyn ComputationBootstrapProvider>> =
+            if initialize && factory_created {
+                Some(plugin::paired_provider(
+                    drasi_source_mysql::MYSQL_TRANSACTIONS,
+                    drasi_bootstrap_mysql::MYSQL_BOOTSTRAP,
+                    &source_id,
+                    &database.settings,
+                    "changes",
+                    "plugin-mysql",
+                    owner.clone(),
+                )? as Arc<dyn ComputationBootstrapProvider>)
+            } else {
+                snapshot
+                    .clone()
+                    .map(|snapshot| snapshot as Arc<dyn ComputationBootstrapProvider>)
+            };
         let mut query = query(path.path(), owner.clone()).await?;
         if let Some(bootstrap) = &bootstrap {
             query = query.with_bootstrap(bootstrap.clone());

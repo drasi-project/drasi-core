@@ -1,7 +1,7 @@
 # MySQL sources
 
 `drasi-source-mysql` streams MySQL row-based binary logs into a
-ComputationGraph (plugin ABI 0.1). Seven factories, each at implementation and
+ComputationGraph (plugin ABI 0.1). Four factories, each at implementation and
 configuration version `1`:
 
 | Factory | Output |
@@ -9,15 +9,12 @@ configuration version `1`:
 | `drasi.mysql/changes` | Untracked row changes |
 | `drasi.mysql/untracked-transactions` | Untracked whole transactions |
 | `drasi.mysql/transactions` | Whole transactions for one atomic persistent query |
-| `drasi.mysql/shared-transactions` | Whole transactions for a fixed set of queries |
-| `drasi.mysql/shared-changes` | Row changes for a fixed set of queries |
 | `drasi.mysql/positional-changes` | Untracked `@N` rows (MySQL 5.7 / limited metadata) |
-| `drasi.mysql/shared-positional-changes` | Positional rows for a fixed set of queries |
 
-Each factory declares its progress contract: the replaying factories (and
-shared rows with `persistent: true`) require durable progress, which the
-graph checks when it binds the progress resource; the untracked factories
-declare volatile progress and resume at `startFrom` after a restart.
+Each factory declares its progress contract: `transactions` replays from its
+query's committed cursor and requires durable progress, which the graph
+checks when it binds the progress resource; the untracked factories declare
+volatile progress and resume at `startFrom` after a restart.
 
 ```sh
 cargo build -p drasi-source-mysql --features dynamic-plugin
@@ -50,7 +47,7 @@ flavours. The crate's own live suite (`tests/live_replication.rs`, Podman, ignor
 default) drives the shared engine directly through test-only adapters (erase,
 pause across server timeouts, reconnect after a killed session, DDL policy,
 large transactions, extended types, process exits, coordinated snapshots and
-shared consumer replay) and builds its graph cases from this plugin's factories:
+query-owned replay) and builds its graph cases from this plugin's factories:
 
 ```sh
 cargo test --locked -p drasi-source-mysql --test live_replication -- --ignored --test-threads=1

@@ -6,33 +6,23 @@ use drasi_contracts::{BootstrapLabels, StreamId};
 use drasi_plugin_sdk::{ExportedPlugin, Scope, ServedSource};
 
 #[test]
-fn coordinated_providers_are_paired_and_take_no_configuration() -> Result<()> {
+fn coordinated_provider_is_paired_and_takes_no_configuration() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
-    let factories = [
-        (coordinated_factory(), coordination::TRANSACTIONS),
-        (
-            shared_transaction_factory(),
-            coordination::SHARED_TRANSACTIONS,
-        ),
-        (shared_row_factory(), coordination::SHARED_ROWS),
-    ];
-    for (factory, protocol) in &factories {
-        let metadata = factory.metadata();
-        assert!(metadata.source_progress);
-        assert_eq!(metadata.pairing, Some(coordination::protocol(protocol)));
-        assert!(
-            metadata.configuration.fields.is_empty(),
-            "the source owns its settings, tables, keys, retention and identity"
-        );
-        metadata.validate_description(&factory.describe(&serde_json::json!({}))?)?;
-        assert!(factory
-            .describe(&serde_json::json!({"source": "8b637385-6167-54c4-9589-3dda2fcd1d21"}))
-            .is_err());
-    }
-    assert_ne!(
-        factories[0].0.metadata().implementation,
-        factories[1].0.metadata().implementation
+    let factory = coordinated_factory();
+    let metadata = factory.metadata();
+    assert!(metadata.source_progress);
+    assert_eq!(
+        metadata.pairing,
+        Some(coordination::protocol(coordination::TRANSACTIONS))
     );
+    assert!(
+        metadata.configuration.fields.is_empty(),
+        "the source owns its settings, tables, keys, retention and identity"
+    );
+    metadata.validate_description(&factory.describe(&serde_json::json!({}))?)?;
+    assert!(factory
+        .describe(&serde_json::json!({"source": "8b637385-6167-54c4-9589-3dda2fcd1d21"}))
+        .is_err());
     Ok(())
 }
 

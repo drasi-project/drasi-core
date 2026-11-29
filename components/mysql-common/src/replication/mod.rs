@@ -19,7 +19,6 @@ pub mod connection;
 pub mod ddl;
 pub mod definition;
 pub mod errors;
-pub mod progress;
 pub mod rows;
 pub mod schema;
 pub mod session;
@@ -44,17 +43,13 @@ pub enum MySqlProgress {
     /// Whole transactions replay from one query's committed cursor
     /// (`source_progress`), which must be durable.
     Single,
-    /// The source replays for a fixed consumer set (`consumer_progress`).
-    /// `durable` cursors must survive a process restart.
-    Group { durable: bool },
 }
 
 /// The description a MySQL source declares, for the loaded plugin and the
 /// in-process wrapper alike. Outputs carry only source replay progress, kept
-/// in the bound progress resource. A source whose cursors must survive a
-/// process restart requires that resource to be durable, so the graph
-/// refuses binding it to volatile progress before anything starts; a source
-/// without replay keeps no progress of its own.
+/// in the bound progress resource. A replaying source requires that resource
+/// to be durable, so the graph refuses binding it to volatile progress before
+/// anything starts; a source without replay keeps no progress of its own.
 pub fn description(
     progress: MySqlProgress,
     descriptor: &drasi_contracts::ComponentDescriptor,
@@ -63,22 +58,18 @@ pub fn description(
         ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
         ProgressPersistence,
     };
-    let (dependency, durable) = match progress {
-        MySqlProgress::None => {
-            return ComponentDescription::new(ProgressPersistence::Volatile)
-                .with_outputs(descriptor, OutputDescription::UNTRACKED)
-        }
-        MySqlProgress::Single => ("source_progress", true),
-        MySqlProgress::Group { durable } => ("consumer_progress", durable),
-    };
-    let (persistence, durability) = if durable {
-        (ProgressPersistence::Durable, DurabilityRequirement::Durable)
-    } else {
-        (ProgressPersistence::Volatile, DurabilityRequirement::Any)
-    };
-    ComponentDescription::new(persistence)
-        .with_outputs(descriptor, OutputDescription::UNTRACKED)
-        .with_dependency(dependency, DependencyRequirement { durability })
+    match progress {
+        MySqlProgress::None => ComponentDescription::new(ProgressPersistence::Volatile)
+            .with_outputs(descriptor, OutputDescription::UNTRACKED),
+        MySqlProgress::Single => ComponentDescription::new(ProgressPersistence::Durable)
+            .with_outputs(descriptor, OutputDescription::UNTRACKED)
+            .with_dependency(
+                "source_progress",
+                DependencyRequirement {
+                    durability: DurabilityRequirement::Durable,
+                },
+            ),
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -241,18 +232,9 @@ impl MySqlConfig {
         if matches!(self.start, MySqlStartPosition::Snapshot { .. }) {
             anyhow::ensure!(
                 self.replay.is_some(),
-                "MySQL snapshot requires consumer-owned replay"
+                "MySQL snapshot requires query-owned replay"
             );
         }
-        Ok(())
-    }
-
-    pub fn validate_rows(&self) -> Result<()> {
-        self.validate_common()?;
-        anyhow::ensure!(
-            self.output == MySqlOutput::Changes && self.replay.is_some(),
-            "tracked MySQL rows require change output and explicit upstream replay"
-        );
         Ok(())
     }
 
@@ -373,16 +355,10 @@ pub mod coordination {
     /// `drasi.mysql/transactions` with `startFrom: snapshot` and
     /// `drasi.mysql/coordinated-bootstrap`.
     pub const TRANSACTIONS: &str = "drasi.mysql/coordinated-transactions";
-    /// `drasi.mysql/shared-transactions` with `startFrom: snapshot` and
-    /// `drasi.mysql/shared-transaction-bootstrap`.
-    pub const SHARED_TRANSACTIONS: &str = "drasi.mysql/shared-transactions";
-    /// `drasi.mysql/shared-changes` with `startFrom: snapshot` and
-    /// `drasi.mysql/shared-row-bootstrap`.
-    pub const SHARED_ROWS: &str = "drasi.mysql/shared-rows";
     /// Version of every MySQL coordination protocol.
     pub const VERSION: u32 = 1;
 
-    /// The versioned protocol named `name` (one of the constants above).
+    /// The versioned protocol named `name` (the constant above).
     pub fn protocol(name: &str) -> BootstrapProtocol {
         BootstrapProtocol::new(name, VERSION)
     }

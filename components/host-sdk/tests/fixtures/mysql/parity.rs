@@ -39,12 +39,10 @@ async fn graph_mode(
     query_text: &str,
     positional: bool,
 ) -> Result<Graph> {
-    let tracked = source_settings.get("retention").is_some();
-    let source_name = match (tracked, positional) {
-        (true, false) => drasi_source_mysql::MYSQL_SHARED_CHANGES,
-        (false, false) => drasi_source_mysql::MYSQL_CHANGES,
-        (true, true) => drasi_source_mysql::MYSQL_SHARED_POSITIONAL_CHANGES,
-        (false, true) => drasi_source_mysql::MYSQL_POSITIONAL_CHANGES,
+    let source_name = if positional {
+        drasi_source_mysql::MYSQL_POSITIONAL_CHANGES
+    } else {
+        drasi_source_mysql::MYSQL_CHANGES
     };
     let source_factory = plugins[0]
         .factories()
@@ -61,7 +59,7 @@ async fn graph_mode(
         })
         .context("procedure factory")?
         .clone();
-    let mut source = source_specification(
+    let source = source_specification(
         &source_factory,
         &source_settings,
         json!({"stream":"changes"}),
@@ -77,11 +75,6 @@ async fn graph_mode(
             )?))
         })
         .collect::<Result<Vec<_>>>()?;
-    if tracked {
-        source
-            .dependencies
-            .insert("consumer_progress".into(), vec![resource("consumers")]);
-    }
     let mut builder = super::storedproc::declare_delivery(
         ComponentBatch::builder(),
         &directory.path().join("delivery"),
@@ -105,28 +98,6 @@ async fn graph_mode(
     .component(name("source"), source, source_factory)
     .component(name("procedures"), sink, sink_factory)
     .bind_stream(endpoint("source", "out"), stream("changes"));
-    if tracked {
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: resource("consumers"),
-                role: ResourceRole::Checkpoint,
-                ownership: ResourceOwnership::Borrowed,
-                binding: "consumers".into(),
-            })?
-            .provide_resource(
-                resource("consumers"),
-                ResourceHandle::new(
-                    ResourceRole::Checkpoint,
-                    Arc::new(ConsumerProgressSet::new(
-                        ComponentBatch::GRAPH_ID,
-                        id("source"),
-                        owners.iter().cloned(),
-                    )?),
-                )
-                // The member queries' RocksDB indexes keep their cursors.
-                .with_capabilities(ResourceCapabilities::DURABLE),
-            )?;
-    }
     // The consumer sink requires persistent producer identities.
     let indexes: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
         directory.path().join("queries"),
@@ -148,27 +119,15 @@ async fn graph_mode(
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == if tracked {
-                            drasi_bootstrap_mysql::MYSQL_SHARED_ROW_BOOTSTRAP
-                        } else {
-                            drasi_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
-                        }
+                        == drasi_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
                 })
                 .context("standalone snapshot")?;
             let mut configuration = bootstrap_configuration(settings);
             if !labels.is_empty() {
-                anyhow::ensure!(
-                    !tracked,
-                    "requested labels belong to the standalone factory"
-                );
                 configuration["labels"] = json!(labels);
             }
-            bootstrap = Some(bootstrap_provider(
-                factory,
-                id(label),
-                configuration,
-                tracked.then(|| owner.clone()),
-            )? as Arc<dyn ComputationBootstrapProvider>);
+            bootstrap = Some(bootstrap_provider(factory, id(label), configuration, None)?
+                as Arc<dyn ComputationBootstrapProvider>);
         }
         let (query, results) = plugin_query(
             &definition,
@@ -444,80 +403,11 @@ async fn positional_historical_catalog_fence(dynamic: bool) -> Result<()> {
     finish(matching, &mut database, proof).await
 }
 
-async fn positional_checkpoint_catalog_fence(dynamic: bool) -> Result<()> {
-    let mut database = Database::start(false, true).await?;
-    database.initialize().await?;
-    let plugins = libraries(dynamic)?;
-    let path = tempfile::tempdir()?;
-    let mut graph = tracked_graph(
-        &database,
-        &plugins,
-        path.path(),
-        TrackedMode::PositionalRows,
-        Arc::new(Semaphore::new(64)),
-    )
-    .await?;
-    let key = source_key();
-    let mut checkpoints = Vec::new();
-    let proof = async {
-        graph.core.start().await?;
-        for output in &mut graph.outputs {
-            next(output).await?;
-        }
-        for owner in &graph.owners {
-            checkpoints.push(position(owner, &key)?);
-        }
-        Ok(())
-    }
-    .await;
-    let cleanup = graph.core.shutdown().await.map_err(anyhow::Error::from);
-    drop(graph);
-    combine(
-        "positional checkpoint before catalog change",
-        [proof, cleanup],
-    )?;
-    database
-        .sql(
-            "ALTER TABLE items MODIFY id INT UNSIGNED NOT NULL, \
-        CHANGE value renamed VARCHAR(80) CHARACTER SET utf8mb4 NOT NULL",
-        )
-        .await?;
-    let recovered = tracked_graph(
-        &database,
-        &plugins,
-        path.path(),
-        TrackedMode::PositionalRows,
-        Arc::new(Semaphore::new(64)),
-    )
-    .await?;
-    let proof = async {
-        let error = tokio::time::timeout(Duration::from_secs(30), recovered.core.start())
-            .await?
-            .expect_err("changed catalog must not reinterpret a checkpoint");
-        anyhow::ensure!(format!("{error:#}").contains("binding"), "{error:#}");
-        for (owner, expected) in recovered.owners.iter().zip(&checkpoints) {
-            assert_eq!(&position(owner, &key)?, expected);
-            assert_eq!(owner.snapshot().reset_generation, 0);
-        }
-        Ok(())
-    }
-    .await;
-    recovered.gate.close();
-    let cleanup = recovered.core.shutdown().await.map_err(anyhow::Error::from);
-    drop(recovered);
-    let removed = database.cleanup();
-    combine(
-        "positional checkpoint catalog fence",
-        [proof, cleanup, removed],
-    )
-}
-
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn positional_catalog_fences_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         positional_historical_catalog_fence(dynamic).await?;
-        positional_checkpoint_catalog_fence(dynamic).await?;
     }
     Ok(())
 }
@@ -527,7 +417,6 @@ async fn positional_catalog_fences_current_thread_static_and_dynamic() -> Result
 async fn positional_catalog_fences_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
         positional_historical_catalog_fence(dynamic).await?;
-        positional_checkpoint_catalog_fence(dynamic).await?;
     }
     Ok(())
 }
@@ -707,7 +596,7 @@ async fn configured_start(dynamic: bool, gtid: bool) -> Result<()> {
     finish(graph, &mut database, proof).await
 }
 
-async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
+async fn manual_keys(dynamic: bool) -> Result<()> {
     let mut database = Database::new().await?;
     database.initialize().await?;
     database.sql("ALTER TABLE items DROP PRIMARY KEY; ALTER TABLE items CHANGE id code INT NOT NULL; \
@@ -719,16 +608,9 @@ async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
     untracked(&mut settings);
     settings["startFrom"] = json!("end");
     settings["tableKeys"] = json!([{"table":"items","keyColumns":["tenant","code"]}]);
-    if coordinated {
-        settings["retention"] = json!("server");
-        settings["startFrom"] = json!("snapshot");
-        settings["snapshotLockTimeoutMs"] = json!(5000);
-    }
     let mut snapshot = settings.clone();
-    if !coordinated {
-        snapshot["user"] = json!("snapshot_reader");
-        snapshot["password"] = json!("snapshot-only");
-    }
+    snapshot["user"] = json!("snapshot_reader");
+    snapshot["password"] = json!("snapshot-only");
     let mut graph = graph(
         &database,
         &plugins,
@@ -752,10 +634,9 @@ async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
         }
         for owner in &graph.owners {
             assert!(owner.snapshot().bootstrap_complete);
-            assert_eq!(
+            assert!(
                 owner.snapshot().checkpoints.is_empty(),
-                !coordinated,
-                "only coordinated initialization publishes its actual replay boundary"
+                "a standalone snapshot publishes no replay boundary"
             );
         }
         let schema = graph
@@ -793,20 +674,14 @@ async fn manual_keys(dynamic: bool, coordinated: bool) -> Result<()> {
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
         // The query indexes are RocksDB (the consumer sink needs persistent
         // producers), so a restart restores the queries instead of taking a
-        // new snapshot. The coordinated source resumes at its committed
-        // position and replays the offline update; the untracked source
-        // restarts at the end of the binary log, so the restored rows stay
-        // as they were and only later changes arrive.
-        if coordinated {
-            for output in &mut graph.outputs {
-                next(output).await?;
-            }
-        }
+        // new snapshot. The untracked source restarts at the end of the
+        // binary log, so the restored rows stay as they were and only later
+        // changes arrive.
         let offline = json!({"id":3,"tenant":1,"value":"offline"});
         for result in &graph.rows {
             anyhow::ensure!(
-                rows(result).await?.contains(&offline) == coordinated,
-                "restart did not resume as its retention requires: {:?}",
+                !rows(result).await?.contains(&offline),
+                "an untracked restart replayed history: {:?}",
                 rows(result).await?
             );
         }
@@ -1094,7 +969,7 @@ async fn configured_start_multi_thread_static_and_dynamic() -> Result<()> {
 #[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn standalone_manual_keys_current_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
-        manual_keys(dynamic, false).await?;
+        manual_keys(dynamic).await?;
     }
     Ok(())
 }
@@ -1102,24 +977,7 @@ async fn standalone_manual_keys_current_thread_static_and_dynamic() -> Result<()
 #[ignore = "requires Podman and rebuilt MySQL libraries"]
 async fn standalone_manual_keys_multi_thread_static_and_dynamic() -> Result<()> {
     for dynamic in [false, true] {
-        manual_keys(dynamic, false).await?;
-    }
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-#[ignore = "requires Podman and rebuilt MySQL libraries"]
-async fn coordinated_manual_keys_current_thread_static_and_dynamic() -> Result<()> {
-    for dynamic in [false, true] {
-        manual_keys(dynamic, true).await?;
-    }
-    Ok(())
-}
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires Podman and rebuilt MySQL libraries"]
-async fn coordinated_manual_keys_multi_thread_static_and_dynamic() -> Result<()> {
-    for dynamic in [false, true] {
-        manual_keys(dynamic, true).await?;
+        manual_keys(dynamic).await?;
     }
     Ok(())
 }

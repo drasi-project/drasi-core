@@ -47,11 +47,44 @@ impl Position {
         anyhow::ensure!(
             self.start >= 4
                 && self.end > self.start
-                && matches!(self.version, 1..=3)
+                && matches!(self.version, 1..=2)
                 && (self.version == 1 || self.start == 4),
             "invalid MySQL transaction cursor"
         );
         Ok((u64::from(file_number(&self.file)?) << 32) | u64::from(self.end))
+    }
+}
+
+/// The physical binlog order of two committed boundaries of one source
+/// history. A transaction end and a snapshot boundary at the same offset are
+/// equal; contradictory facts about one boundary are an error.
+pub fn compare(left: &Position, right: &Position) -> Result<std::cmp::Ordering> {
+    let left_sequence = left.sequence()?;
+    let right_sequence = right.sequence()?;
+    anyhow::ensure!(
+        left.binding == right.binding
+            && left.file.rsplit_once('.').map(|part| part.0)
+                == right.file.rsplit_once('.').map(|part| part.0),
+        "MySQL positions belong to different source histories"
+    );
+    let order = left_sequence.cmp(&right_sequence);
+    if order == std::cmp::Ordering::Equal {
+        anyhow::ensure!(
+            left.file == right.file && (left.version != right.version || left == right),
+            "MySQL positions disagree about the same committed boundary"
+        );
+    }
+    Ok(order)
+}
+
+/// Orders encoded whole-transaction cursors by [`compare`].
+pub struct Positions;
+
+impl drasi_contracts::InputPositionComparator for Positions {
+    fn is_after(&self, event: &[u8], handled: &[u8]) -> Result<bool> {
+        let event: Position = serde_json::from_slice(event)?;
+        let handled: Position = serde_json::from_slice(handled)?;
+        Ok(compare(&event, &handled)? == std::cmp::Ordering::Greater)
     }
 }
 

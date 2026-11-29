@@ -3,11 +3,11 @@
 
 //! Query-owned MySQL initialization.
 //!
-//! - The coordinated providers pair with a MySQL source configured
-//!   with `startFrom: snapshot` through its declared coordination protocol.
-//!   The source's coordinator opens their providers from the source's own
-//!   identity, stream, server id, tables, keys and retention, so they take
-//!   no configuration.
+//! - `drasi.mysql/coordinated-bootstrap` pairs with a
+//!   `drasi.mysql/transactions` source configured with `startFrom: snapshot`
+//!   through its declared coordination protocol. The source's coordinator
+//!   opens its provider from the source's own identity, stream, server id,
+//!   tables, keys and retention, so it takes no configuration.
 //! - `drasi.mysql/snapshot` is a standalone repeatable-read snapshot in the
 //!   namespace of the source it is connected to; it takes the same flat
 //!   settings as the source (see `config`) plus `labels`.
@@ -38,33 +38,14 @@ use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const MYSQL_BOOTSTRAP: &str = "drasi.mysql/coordinated-bootstrap";
-pub const MYSQL_SHARED_TRANSACTION_BOOTSTRAP: &str = "drasi.mysql/shared-transaction-bootstrap";
-pub const MYSQL_SHARED_ROW_BOOTSTRAP: &str = "drasi.mysql/shared-row-bootstrap";
 pub const MYSQL_STANDALONE_BOOTSTRAP: &str = "drasi.mysql/snapshot";
-
-fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
-    PairedBootstrapFactory::new(
-        ImplementationIdentity::try_new(name, "1").expect("constant implementation"),
-        coordination::protocol(protocol),
-    )
-}
 
 /// Paired with `drasi.mysql/transactions` (`startFrom: snapshot`).
 pub fn coordinated_factory() -> PairedBootstrapFactory {
-    paired(MYSQL_BOOTSTRAP, coordination::TRANSACTIONS)
-}
-
-/// Paired with `drasi.mysql/shared-transactions` (`startFrom: snapshot`).
-pub fn shared_transaction_factory() -> PairedBootstrapFactory {
-    paired(
-        MYSQL_SHARED_TRANSACTION_BOOTSTRAP,
-        coordination::SHARED_TRANSACTIONS,
+    PairedBootstrapFactory::new(
+        ImplementationIdentity::try_new(MYSQL_BOOTSTRAP, "1").expect("constant implementation"),
+        coordination::protocol(coordination::TRANSACTIONS),
     )
-}
-
-/// Paired with `drasi.mysql/shared-changes` (`startFrom: snapshot`).
-pub fn shared_row_factory() -> PairedBootstrapFactory {
-    paired(MYSQL_SHARED_ROW_BOOTSTRAP, coordination::SHARED_ROWS)
 }
 
 pub fn plugin() -> Result<PluginDefinition> {
@@ -74,8 +55,6 @@ pub fn plugin() -> Result<PluginDefinition> {
         Vec::new(),
         vec![
             Arc::new(coordinated_factory()),
-            Arc::new(shared_transaction_factory()),
-            Arc::new(shared_row_factory()),
             Arc::new(MySqlStandaloneBootstrapFactory),
         ],
         vec![GraphChangeCodec::schema()],

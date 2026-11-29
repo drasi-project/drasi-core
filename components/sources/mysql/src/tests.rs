@@ -86,14 +86,6 @@ fn positional_factories_are_explicit_and_do_not_claim_coordinated_loading() -> R
         ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),
     )?;
-    assert!(!factory.metadata().capabilities.services.consumer_progress);
-    assert!(
-        MySqlSharedPositionalChangesFactory
-            .metadata()
-            .capabilities
-            .services
-            .consumer_progress
-    );
     assert_ne!(
         factory.metadata().implementation,
         MySqlChangesFactory.metadata().implementation
@@ -125,40 +117,33 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     #[cfg(feature = "dynamic-plugin")]
     assert!(!drasi_computation_plugin_metadata().is_null());
-    let factories: [(&str, &dyn Factory, MySqlOutput); 7] = [
-        (MYSQL_CHANGES, &MySqlChangesFactory, MySqlOutput::Changes),
+    let factories: [(&str, &dyn Factory, MySqlOutput, bool); 4] = [
+        (
+            MYSQL_CHANGES,
+            &MySqlChangesFactory,
+            MySqlOutput::Changes,
+            false,
+        ),
         (
             MYSQL_UNTRACKED_TRANSACTIONS,
             &MySqlUntrackedTransactionsFactory,
             MySqlOutput::Transactions,
+            false,
         ),
         (
             MYSQL_TRANSACTIONS,
             &MySqlTransactionsFactory,
             MySqlOutput::Transactions,
-        ),
-        (
-            MYSQL_SHARED_TRANSACTIONS,
-            &MySqlSharedTransactionsFactory,
-            MySqlOutput::Transactions,
-        ),
-        (
-            MYSQL_SHARED_CHANGES,
-            &MySqlSharedChangesFactory,
-            MySqlOutput::Changes,
+            true,
         ),
         (
             MYSQL_POSITIONAL_CHANGES,
             &MySqlPositionalChangesFactory,
             MySqlOutput::Changes,
-        ),
-        (
-            MYSQL_SHARED_POSITIONAL_CHANGES,
-            &MySqlSharedPositionalChangesFactory,
-            MySqlOutput::Changes,
+            false,
         ),
     ];
-    for (name, factory, output) in factories {
+    for (name, factory, output, tracked) in factories {
         let metadata = factory.metadata();
         assert_eq!(
             metadata.implementation,
@@ -178,6 +163,19 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
         assert!(metadata.configuration.fields["tlsClientKeyPem"].secret);
         assert!(!metadata.configuration.fields.contains_key("settings"));
         assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
+        assert!(!metadata.configuration.fields.contains_key("persistent"));
+        // Only `transactions` keeps progress, and only one query owns it.
+        assert_eq!(
+            metadata.capabilities.services,
+            HostServices {
+                source_progress: tracked,
+                bootstrap_coordination: tracked,
+                activation_credentials: true,
+                ..HostServices::default()
+            },
+            "{name}"
+        );
+        assert_eq!(factory.bootstrap_coordination().is_some(), tracked);
         assert!(factory.update_planner().is_some());
         assert!(factory.activation_credentials().is_some());
         let details = factory.configuration_details();
@@ -187,68 +185,13 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
         assert_eq!(descriptor.id(), &id);
         assert_eq!(descriptor.ports(), metadata.ports.as_slice());
     }
-    assert!(
-        !MySqlChangesFactory
-            .metadata()
-            .capabilities
-            .services
-            .source_progress
-    );
-    assert!(
-        !MySqlChangesFactory
-            .metadata()
-            .capabilities
-            .services
-            .consumer_progress
-    );
-    assert!(
-        MySqlTransactionsFactory
-            .metadata()
-            .capabilities
-            .services
-            .source_progress
-    );
-    assert!(
-        !MySqlTransactionsFactory
-            .metadata()
-            .capabilities
-            .services
-            .consumer_progress
-    );
-    assert!(
-        MySqlSharedTransactionsFactory
-            .metadata()
-            .capabilities
-            .services
-            .consumer_progress
-    );
-    assert!(
-        MySqlSharedChangesFactory
-            .metadata()
-            .capabilities
-            .services
-            .consumer_progress
-    );
-    assert!(
-        !MySqlSharedChangesFactory
-            .metadata()
-            .capabilities
-            .services
-            .source_progress
-    );
-    assert!(MySqlSharedChangesFactory
-        .metadata()
-        .configuration
-        .fields
-        .contains_key("persistent"));
     Ok(())
 }
 
-/// Factory identity (and `persistent` on the shared row factories) selects
-/// the declared progress contract. Every replaying factory names the
-/// progress dependency its cursors live in; a factory whose cursors must
-/// survive a restart requires it durable, so the graph refuses binding it to
-/// volatile progress at wiring time. Untracked factories keep only volatile
+/// Factory identity selects the declared progress contract. The replaying
+/// factory names the progress dependency its cursors live in and requires it
+/// durable, so the graph refuses binding it to volatile progress at wiring
+/// time. Untracked factories keep only volatile
 /// progress (MY-36). Outputs carry source replay progress, never a producer
 /// identity.
 #[test]
@@ -260,14 +203,13 @@ fn every_factory_declares_its_progress_durability() -> Result<()> {
     let position = json!({"startFrom": "position", "startBinlogFile": "binlog.000001",
         "startBinlogPosition": 4});
     let durable = Some(DurabilityRequirement::Durable);
-    let any = Some(DurabilityRequirement::Any);
     let cases: [(
         &dyn Factory,
         Value,
         MySqlOutput,
         ProgressPersistence,
         Option<(&str, DurabilityRequirement)>,
-    ); 9] = [
+    ); 4] = [
         (
             &MySqlChangesFactory,
             json!({}),
@@ -291,47 +233,10 @@ fn every_factory_declares_its_progress_durability() -> Result<()> {
         ),
         (
             &MySqlTransactionsFactory,
-            position.clone(),
-            MySqlOutput::Transactions,
-            ProgressPersistence::Durable,
-            durable.map(|d| ("source_progress", d)),
-        ),
-        (
-            &MySqlSharedTransactionsFactory,
             position,
             MySqlOutput::Transactions,
             ProgressPersistence::Durable,
-            durable.map(|d| ("consumer_progress", d)),
-        ),
-        (
-            &MySqlSharedChangesFactory,
-            json!({"persistent": true}),
-            MySqlOutput::Changes,
-            ProgressPersistence::Durable,
-            durable.map(|d| ("consumer_progress", d)),
-        ),
-        (
-            &MySqlSharedChangesFactory,
-            json!({"persistent": false}),
-            MySqlOutput::Changes,
-            ProgressPersistence::Volatile,
-            any.map(|d| ("consumer_progress", d)),
-        ),
-        (
-            &MySqlSharedPositionalChangesFactory,
-            json!({"persistent": true, "tables": ["items"],
-                "tableKeys": [{"table": "items", "keyColumns": ["@0"]}]}),
-            MySqlOutput::Changes,
-            ProgressPersistence::Durable,
-            durable.map(|d| ("consumer_progress", d)),
-        ),
-        (
-            &MySqlSharedPositionalChangesFactory,
-            json!({"tables": ["items"],
-                "tableKeys": [{"table": "items", "keyColumns": ["@0"]}]}),
-            MySqlOutput::Changes,
-            ProgressPersistence::Volatile,
-            any.map(|d| ("consumer_progress", d)),
+            durable.map(|d| ("source_progress", d)),
         ),
     ];
     for (factory, extra, output, progress, dependency) in cases {

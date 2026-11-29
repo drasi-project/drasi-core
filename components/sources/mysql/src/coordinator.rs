@@ -21,26 +21,17 @@ use drasi_contracts::{
     SourceProgressView, StreamId,
 };
 use drasi_mysql_common::replication::{
-    coordination, progress::ConsumerBinding, rows, ActivationCredentials, MySqlSnapshot,
-    MySqlSource, StartFrom,
+    coordination, ActivationCredentials, MySqlSnapshot, MySqlSource, StartFrom,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
 };
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, RwLock},
-};
+use std::sync::{Arc, RwLock};
 
 /// The coordination protocol of a source in `mode`, if the mode can pair.
 pub fn protocol(mode: Mode) -> Option<BootstrapProtocol> {
-    Some(coordination::protocol(match mode {
-        Mode::Transactions => coordination::TRANSACTIONS,
-        Mode::SharedTransactions => coordination::SHARED_TRANSACTIONS,
-        Mode::SharedChanges => coordination::SHARED_ROWS,
-        _ => return None,
-    }))
+    (mode == Mode::Transactions).then(|| coordination::protocol(coordination::TRANSACTIONS))
 }
 
 /// The source's coordination offer: a tracked source starting from a
@@ -72,7 +63,8 @@ pub(crate) struct Coordinator {
     protocol: BootstrapProtocol,
     request: CreateRequest,
     config: SourceConfig,
-    members: BTreeMap<ComponentId, SourceProgressView>,
+    /// The progress of the query that owns the source's committed cursor.
+    owner: SourceProgressView,
     activation: ActivationCredentials,
 }
 
@@ -95,32 +87,18 @@ impl Coordinator {
                 )
             })?
             .protocol;
-        let members = match (config.mode, progress) {
-            (Mode::Transactions, SourceBootstrapProgress::Single(reader)) => {
-                anyhow::ensure!(
-                    reader.graph_id() == scope.graph_id && reader.component_id() != &request.id,
-                    "MySQL coordinator progress belongs to another graph or the source"
-                );
-                BTreeMap::from([(reader.component_id().clone(), reader)])
-            }
-            (
-                Mode::SharedTransactions | Mode::SharedChanges,
-                SourceBootstrapProgress::Shared { consumers, members },
-            ) => {
-                anyhow::ensure!(
-                    consumers.graph_id() == scope.graph_id
-                        && consumers.producer_id() == &request.id,
-                    "MySQL coordinator consumer set belongs to another graph or source"
-                );
-                members
-            }
-            _ => anyhow::bail!("MySQL coordinator progress mode does not match its factory"),
+        let SourceBootstrapProgress::Single(owner) = progress else {
+            anyhow::bail!("MySQL coordinator requires its query's single progress owner");
         };
+        anyhow::ensure!(
+            owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
+            "MySQL coordinator progress belongs to another graph or the source"
+        );
         Ok(Self {
             protocol,
             request: request.clone(),
             config,
-            members,
+            owner,
             activation: Arc::new(RwLock::new(None)),
         })
     }
@@ -165,38 +143,14 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let id = request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&id)?;
-        let consumers = |reader| {
-            let members: Vec<_> = self.members.keys().cloned().collect();
-            ConsumerBinding::new(&id, reader, &members)
+        let SourceBootstrapLiveProgress::Single(reader) = live else {
+            anyhow::bail!("MySQL source requires its query's single live progress");
         };
-        let source = match (self.config.mode, live) {
-            (Mode::Transactions, SourceBootstrapLiveProgress::Single(reader)) => {
-                anyhow::ensure!(
-                    self.members.contains_key(reader.component_id()),
-                    "MySQL live progress does not match the coordinator owner"
-                );
-                MySqlSource::with_published_bootstrap(
-                    id.clone(),
-                    stream,
-                    engine,
-                    Some(reader),
-                    None,
-                )?
-            }
-            (Mode::SharedTransactions, SourceBootstrapLiveProgress::Shared(reader)) => {
-                MySqlSource::with_published_bootstrap(
-                    id.clone(),
-                    stream,
-                    engine,
-                    None,
-                    Some(consumers(reader)?),
-                )?
-            }
-            (Mode::SharedChanges, SourceBootstrapLiveProgress::Shared(reader)) => {
-                MySqlSource::shared_rows(id.clone(), stream, engine, consumers(reader)?)?
-            }
-            _ => anyhow::bail!("MySQL source/bootstrap live progress mode changed"),
-        };
+        anyhow::ensure!(
+            reader.component_id() == self.owner.component_id(),
+            "MySQL live progress does not match the coordinator owner"
+        );
+        let source = MySqlSource::with_published_bootstrap(id.clone(), stream, engine, reader)?;
         Ok(Component::Source(Box::new(MySqlComponent {
             config: self.config.clone(),
             source: source.with_status(status_sink(&id)),
@@ -211,25 +165,18 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         progress: SourceProgressView,
         labels: Option<&BootstrapLabels>,
     ) -> Result<Arc<dyn DurableBootstrapProvider>> {
-        let expected = self
-            .members
-            .get(query)
-            .context("query is not a MySQL coordinator consumer")?;
         anyhow::ensure!(
-            expected.same_owner(&progress),
+            self.owner.component_id() == query,
+            "query does not own the MySQL coordinator progress"
+        );
+        anyhow::ensure!(
+            self.owner.same_owner(&progress),
             "MySQL bootstrap requires its captured actual query reader"
         );
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&source)?;
-        let inner = match self.config.mode {
-            Mode::Transactions => MySqlSnapshot::new(source, stream, engine, progress)?,
-            Mode::SharedTransactions => {
-                MySqlSnapshot::for_consumer(source, stream, engine, progress)?
-            }
-            Mode::SharedChanges => MySqlSnapshot::shared_rows(source, stream, engine, progress)?,
-            mode => anyhow::bail!("MySQL {mode:?} source does not pair with a bootstrap"),
-        };
+        let inner = MySqlSnapshot::new(source, stream, engine, progress)?;
         Ok(Arc::new(Provider {
             instance: self
                 .request
@@ -302,29 +249,26 @@ mod tests {
             "stream": "items/out", "database": "app", "user": "drasi", "startFrom": start,
             "tables": ["items"]
         });
-        if mode == Mode::SharedChanges {
-            value["persistent"] = serde_json::json!(true);
+        if start == "position" {
+            value["startBinlogFile"] = serde_json::json!("binlog.000001");
+            value["startBinlogPosition"] = serde_json::json!(4);
         }
         SourceConfig::from_value(mode, &value)
     }
 
     #[test]
     fn snapshot_start_offers_and_requires_the_modes_protocol() -> Result<()> {
+        let offered = offer(&config(Mode::Transactions, "snapshot")?).context("offered")?;
+        assert!(offered.required);
+        assert_eq!(Some(offered.protocol), protocol(Mode::Transactions));
+        assert_eq!(offer(&config(Mode::Transactions, "position")?), None);
         for mode in [
-            Mode::Transactions,
-            Mode::SharedTransactions,
-            Mode::SharedChanges,
+            Mode::Changes,
+            Mode::UntrackedTransactions,
+            Mode::PositionalChanges,
         ] {
-            let offered = offer(&config(mode, "snapshot")?).context("offered")?;
-            assert!(offered.required);
-            assert_eq!(Some(offered.protocol), protocol(mode));
+            assert_eq!(protocol(mode), None, "untracked sources do not pair");
         }
-        assert_eq!(offer(&config(Mode::SharedChanges, "end")?), None);
-        assert_eq!(
-            protocol(Mode::Changes),
-            None,
-            "untracked sources do not pair"
-        );
         Ok(())
     }
 }
