@@ -208,7 +208,9 @@ the plugin.
 
 A producer's optional immutable cursor comparator (the `position_policy_v1`
 extension) is read once at construction and attached to its recovery contract
-with `with_consumer_positions`. It interprets bounded source positions, not a
+with `with_consumer_positions`. DrasiLib binds it into each subscriber's input
+progress when that subscriber's edge is installed, and uses it to drop repeated
+positions on volatile edges. It interprets bounded source positions, not a
 generic minimum scalar, and can run while source/transformer processing is
 pending. Its opaque handle remains producer-owned; no Rust comparator or storage
 pointer crosses the ABI.

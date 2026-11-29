@@ -2063,11 +2063,53 @@ must be comparable in that source's domain. Invalid or incomparable positions
 fail; they never fall back to comparing query sequences numerically.
 
 [`graph/position_binding.rs`](../src/computation/v1/graph/position_binding.rs)
-binds a producer's policy into the input progress of each target owner along
-the actual data path through stateless relays. Nothing calls it yet: a later
-stage binds each subscriber's ordering rule when its edge connects. Capture
-contracts at construction, activation and supported reconfiguration, never per
-envelope.
+binds a producer's policy into each subscriber's input progress when an edge
+is installed. From the installed edge it walks upstream through stateless relays
+to every producer that originates progress, and downstream through stateless
+relays to every subscriber that owns handled input progress (committed or
+volatile). A stateless relay is a transformer with `ProcessingRecovery`
+`Stateless` and relayed output progress that owns no input progress. A
+subscriber added after its producer started is bound the same way. A
+component's Start binds its input and output edges again, so a replacement
+instance is bound too, and the same producer and policy may bind again on
+another path. A producer without a policy
+binds nothing, so its subscribers keep the progress of their immediate input,
+also behind a relay. Capture contracts at construction, activation and supported
+reconfiguration, never per envelope.
+
+<a id="volatile-edges-switch-with-their-subscriber"></a>
+
+### Volatile edges switch with their subscriber
+
+[`graph/edge_delivery.rs`](../src/computation/v1/graph/edge_delivery.rs) gives
+every Bounded, ByteBounded, Broadcast and Ranked edge a switch and a repeat
+filter. Durable pipes (QoS, Retained) and opaque External pipes keep their own
+read positions and are neither switched nor filtered.
+
+- The graph switches a subscriber's edges off when it publishes "not ready" at a
+  stop request or stop completion, and "unavailable" at a failure. A send that a
+  stopped subscriber's full pipe is blocking is abandoned at that moment, so a
+  stopped or failed subscriber never holds back its producer or siblings. A
+  component's own readiness never switches an edge: that stays backpressure.
+- The edges switch on when that subscriber's Start begins, before its
+  bootstrap window captures. An edge installed while its subscriber is off is
+  installed off.
+- With the producer's ordering rule, a switched-on edge drops every change at or
+  before the last position it delivered, so a re-emitted range reaches no
+  subscriber twice, including subscribers without input progress. Positions the
+  rule cannot order restart the edge's history; the subscriber's own input
+  progress still checks them.
+- The first positioned change an edge delivers after it was switched back on
+  with changes skipped carries an event-local `subscription/start` control
+  whose payload is the last skipped position, unless the producer re-read from
+  the first skipped change. The receiving node removes it before the subscriber
+  sees the change. When the subscriber's saved position is before that payload,
+  the node fails with `QueryRecoveryError::SourceResetRequired`. A subscriber
+  without saved progress ignores it. Producers cannot emit this control kind.
+
+A stateless relay keeps no progress, so it ignores the marker and its own
+subscribers are not told about changes skipped while only the relay was
+stopped.
 
 Replay and retention use each owner's physical coverage, including independently
 captured snapshots. Emission floors separately include the relevant logical and
