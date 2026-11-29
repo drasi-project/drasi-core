@@ -962,9 +962,9 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                 progress.clone(),
             )?;
             query = query.with_bootstrap(bootstrap);
-            Some(source)
+            Some(source.with_port_view()?)
         } else {
-            Some(source(settings_value.clone(), progress.clone())?)
+            Some(source(settings_value.clone(), progress.clone())?.with_port_view()?)
         };
         let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
             component_id(101).clone(),
@@ -1024,10 +1024,8 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                         .map(|(key, value)| (Arc::from(key), value)),
                 )
                 .collect(),
-                dependencies: BTreeMap::from([(
-                    Arc::from("source_progress"),
-                    vec![resource.clone()],
-                )]),
+                // The source's progress is its own port view.
+                dependencies: BTreeMap::new(),
             };
             let mut invalid = specification.clone();
             let schema = GraphChangeCodec::schema();

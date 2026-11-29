@@ -1305,8 +1305,6 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
             let settings = ResourceId::try_new("settings")?;
             let mut spec =
                 plugin::specification(&factory, source_id.clone(), &database.settings, "changes")?;
-            spec.dependencies
-                .insert(Arc::from("source_progress"), vec![resource.clone()]);
             let secrets = || {
                 ResourceHandle::new(
                     ResourceRole::SecretStore,
@@ -1396,7 +1394,8 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 )?
             } else {
                 source(database.settings.clone(), owner)?
-            };
+            }
+            .with_port_view()?;
             graph.source(
                 drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),

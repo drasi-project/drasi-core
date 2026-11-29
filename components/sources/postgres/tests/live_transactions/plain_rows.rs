@@ -157,7 +157,8 @@ async fn row_graph(
                 .map(|(key, value)| (key.into(), value)),
         )
         .collect(),
-        dependencies: BTreeMap::from([("source_progress".into(), vec![owner.clone()])]),
+        // The source's progress is its own port view.
+        dependencies: BTreeMap::new(),
     };
     let batch = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {

@@ -395,6 +395,19 @@ impl PostgresTransactionSource {
             Emission::Rows(RowEmission::new(
                 self.stream.clone(),
                 row_resume,
+                snapshot
+                    .checkpoints
+                    .get(&drasi_contracts::SourceProgressKey::Stream(
+                        self.stream.clone(),
+                    ))
+                    .map_or(0, |reserved| reserved.sequence)
+                    .max(
+                        snapshot
+                            .transport_sequences
+                            .get(&self.stream)
+                            .copied()
+                            .unwrap_or(0),
+                    ),
                 feedback,
                 self.transport_sequence.clone(),
                 config.transactions(),
@@ -421,16 +434,20 @@ impl PostgresTransactionSource {
         ))
     }
 
-    /// Waits for the progress owner, then opens replication. Only the
-    /// connection phase is bounded by `ioTimeoutMs`: readiness can include a
-    /// long coordinated snapshot, bounded only by the host's deadline.
+    /// Reads the source's progress, then opens replication. A coordinated
+    /// source starts at a subscriber's snapshot handover, so it waits for the
+    /// first completed snapshot; afterwards its progress records one. Only
+    /// the connection phase is bounded by `ioTimeoutMs`: that wait can
+    /// include a long coordinated snapshot, bounded only by the host's
+    /// deadline.
     async fn open(&self) -> Result<Worker> {
         let io = self.config.timeout();
+        let coordinated = self.coordinated_snapshot;
         let snapshot = self
             .progress
             .as_ref()
             .context("PostgreSQL source progress binding is invalid")?
-            .wait_ready()
+            .wait_for(|snapshot| snapshot.ready && (!coordinated || snapshot.bootstrap_complete))
             .await?;
         within(io, self.prepare(snapshot)).await
     }

@@ -149,10 +149,13 @@ impl Worker {
         } else {
             None
         };
-        if let Some(next) = next {
+        // The source's port view confirms the oldest position its active
+        // subscribers saved. A slot's confirmation never moves back, so a
+        // lower view keeps the feedback where it is.
+        if let Some(next) = next.filter(|next| *next > self.confirmed) {
             anyhow::ensure!(
-                next >= self.confirmed && next <= self.admitted_lsn(),
-                "PostgreSQL committed cursor moved outside the admitted range"
+                next <= self.admitted_lsn(),
+                "PostgreSQL committed cursor moved beyond the admitted range"
             );
             self.confirmed = next;
         }

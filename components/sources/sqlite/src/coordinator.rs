@@ -100,8 +100,8 @@ impl Coordinator {
         let engine = config.sqlite()?;
         let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
-            owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
-            "SQLite coordinator progress belongs to another graph or source"
+            owner.graph_id() == scope.graph_id,
+            "SQLite coordinator progress belongs to another graph"
         );
         anyhow::ensure!(
             config.mode == Mode::Replay,
@@ -206,19 +206,15 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
     ) -> Result<Arc<dyn DurableBootstrapProvider>> {
         self.ensure_active()?;
         anyhow::ensure!(
-            query == self.owner.component_id(),
-            "query is not a SQLite coordinator consumer"
-        );
-        anyhow::ensure!(
-            self.owner.same_owner(&progress),
-            "SQLite bootstrap requires its captured actual query reader"
+            self.owner.serves(&self.request.id, query, &progress),
+            "SQLite bootstrap requires the actual progress of a subscriber of the source"
         );
         self.snapshot.ensure_bindable()?;
         self.ensure_active()?;
         Ok(Arc::new(Provider {
             snapshot: self.snapshot.clone(),
             labels: labels.cloned(),
-            progress: self.owner.clone(),
+            progress,
             retired: self.retired.clone(),
             instance: self
                 .request
@@ -287,7 +283,7 @@ impl DurableBootstrapProvider for Provider {
         self.ensure_active()?;
         let state =
             state.context("SQLite paired bootstrap requires its actual query-owned state")?;
-        self.snapshot.prepare_with_state(state).await
+        self.snapshot.prepare_for(state, &self.progress).await
     }
     fn has_pending_snapshot(&self) -> Result<bool> {
         Ok(false)

@@ -249,7 +249,8 @@ async fn open(
                 .map(|(key, value)| (key.into(), value)),
         )
         .collect(),
-        dependencies: BTreeMap::from([("source_progress".into(), vec![resource.clone()])]),
+        // The source's progress is its own port view.
+        dependencies: BTreeMap::new(),
     };
     let batch = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {

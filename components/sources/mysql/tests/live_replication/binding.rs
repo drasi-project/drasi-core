@@ -67,9 +67,14 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
             position: 4,
         };
         let factory = plugin::source_factory(drasi_source_mysql::MYSQL_TRANSACTIONS)?;
+        // The source's progress is its own port view; this binding names
+        // the storage that keeps it, which replay requires to be durable.
+        drop(owner);
         let handle = ResourceHandle::new(
-            ResourceRole::Checkpoint,
-            Arc::new(QuerySourceProgressResource(owner)),
+            ResourceRole::IndexBackend,
+            Arc::new(drasi_lib::computation::v1::QueryIndexProviderResource(
+                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            )),
         );
         let handle = match capabilities {
             Some(capabilities) => handle.with_capabilities(capabilities),
@@ -83,7 +88,7 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
         let builder = resource(
             ComputationGraph::builder("plugin-mysql"),
             "progress",
-            ResourceRole::Checkpoint,
+            ResourceRole::IndexBackend,
             handle,
         )?;
         let builder = resource(

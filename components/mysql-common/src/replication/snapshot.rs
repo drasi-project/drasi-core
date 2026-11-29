@@ -223,10 +223,12 @@ impl MySqlSnapshot {
         config: &MySqlConfig,
         progress: &SourceProgressView,
     ) -> Result<()> {
+        // The source reads its subscriber's progress itself, or, in a graph,
+        // its own port view, which the graph keeps from that subscriber.
         anyhow::ensure!(
             &self.source == source
                 && &self.stream == stream
-                && self.progress.same_owner(progress)
+                && (self.progress.same_owner(progress) || progress.component_id() == source)
                 && serde_json::to_value(&self.config)? == serde_json::to_value(config)?,
             "MySQL snapshot does not match its source and actual consumer"
         );

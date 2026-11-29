@@ -434,26 +434,41 @@ async fn a_not_ready_owner_neither_holds_nor_fails_the_source() {
         .unwrap();
 }
 
-/// The worker follows the owner's committed progress: its sequences stay
-/// above the owner's, and an owner reset during the activation fails the
-/// source instead of replaying under the old cursor.
+/// The source numbers its changes above the reserved floor its port view
+/// gave it at start. A floor raised while it runs does not move its
+/// numbering (the view raises it from what the source sends), and a reset
+/// during the activation fails the source instead of replaying under the old
+/// cursor.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_worker_follows_the_owners_sequences_and_fails_on_its_reset() {
+async fn the_worker_numbers_above_its_starting_floor_and_fails_on_a_reset() {
     let mut f = fixture();
+    let floor = 1_000;
+    let mut reserved = snapshot(true, None);
+    reserved
+        .transport_sequences
+        .insert(StreamId::try_new("items/out").unwrap(), floor);
+    publish(&f, reserved);
     let origin = start_streaming(&mut f).await;
+    f.db.change(7, 20, 1, 2, 1, 0);
+    let change = next(&mut f.source).await;
+    let sequence = change.envelope.system().sequence();
+    assert!(
+        sequence > floor,
+        "numbering starts above the reserved floor"
+    );
     let mut raised = snapshot(true, Some(origin.clone()));
     raised.transport_sequences.insert(
         StreamId::try_new("items/out").unwrap(),
-        f.source.sequence() + 100,
+        sequence + 1_000_000,
     );
-    let floor = f.source.sequence() + 100;
     publish(&f, raised);
     tokio::time::sleep(Duration::from_millis(30)).await;
-    f.db.change(7, 20, 1, 2, 1, 0);
-    let change = next(&mut f.source).await;
-    assert!(
-        change.envelope.system().sequence() > floor,
-        "sequences follow the owner's transport floor"
+    f.db.change(7, 21, 1, 2, 2, 0);
+    let next_change = next(&mut f.source).await;
+    assert_eq!(
+        next_change.envelope.system().sequence(),
+        sequence + 1,
+        "a floor raised while running does not move the numbering"
     );
     let mut reset = snapshot(true, Some(origin));
     reset.reset_generation += 1;

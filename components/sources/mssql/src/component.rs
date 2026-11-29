@@ -134,10 +134,6 @@ impl MsSqlSource {
     ) -> Result<Self> {
         config.validate()?;
         config.settings.validate_credentials(identity_bound)?;
-        ensure!(
-            progress.component_id() != &id,
-            "SQL Server progress must be owned by a consumer of the source"
-        );
         let state = Arc::new(ReaderState {
             shared: Arc::new(Shared {
                 settings: RwLock::new(config.settings),

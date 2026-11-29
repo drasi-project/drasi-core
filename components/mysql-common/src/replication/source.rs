@@ -905,9 +905,17 @@ impl MySqlSource {
             activation.cancellation,
             activation.deadline,
             async {
+                // A source initialized from a published snapshot starts at a
+                // subscriber's handover, so it waits for the first completed
+                // snapshot; its progress then records one.
+                let published = self.published_snapshot;
                 let snapshot = match &self.progress {
                     Some(progress) => {
-                        let snapshot = progress.wait_ready().await?;
+                        let snapshot = progress
+                            .wait_for(|snapshot| {
+                                snapshot.ready && (!published || snapshot.bootstrap_complete)
+                            })
+                            .await?;
                         anyhow::ensure!(
                             snapshot.ready
                                 && snapshot.recovered
@@ -1267,13 +1275,17 @@ impl Worker {
                 && snapshot.reset_generation == self.generation,
             "MySQL query progress was fenced or reset"
         );
+        // The source's port view confirms the oldest position its active
+        // subscribers saved; a lower view keeps the confirmation.
         if let Some(position) = checkpoint(&snapshot, &self.source, self.binding)? {
             let sequence = position.sequence()?;
-            anyhow::ensure!(
-                sequence >= self.confirmed && sequence <= self.decoder.admitted,
-                "MySQL committed progress moved outside the admitted range"
-            );
-            self.confirmed = sequence;
+            if sequence > self.confirmed {
+                anyhow::ensure!(
+                    sequence <= self.decoder.admitted,
+                    "MySQL committed progress moved beyond the admitted range"
+                );
+                self.confirmed = sequence;
+            }
         }
         Ok(())
     }

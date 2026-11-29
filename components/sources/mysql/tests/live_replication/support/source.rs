@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub struct MySqlSource {
     inner: Source,
     progress: Option<SourceProgressReader>,
+    stream: StreamId,
+    snapshot: Option<Arc<MySqlSnapshot>>,
     /// Where replay progress is kept, which decides the declared description.
     declared: MySqlProgress,
 }
@@ -36,7 +38,7 @@ impl MySqlSource {
     ) -> Result<Self> {
         let inner = Source::new(
             id,
-            stream,
+            stream.clone(),
             config,
             progress.as_ref().map(SourceProgressReader::read_only),
         )?;
@@ -48,6 +50,8 @@ impl MySqlSource {
         Ok(Self {
             inner,
             progress,
+            stream,
+            snapshot: None,
             declared,
         })
     }
@@ -78,7 +82,7 @@ impl MySqlSource {
         snapshot.validate_source(&id, &stream, &config, &progress)?;
         let inner = Source::with_snapshot(
             id,
-            stream,
+            stream.clone(),
             config,
             snapshot
                 .inner
@@ -89,8 +93,36 @@ impl MySqlSource {
         Ok(Self {
             inner,
             progress: Some(progress),
+            stream,
+            snapshot: Some(snapshot),
             declared: MySqlProgress::Single,
         })
+    }
+    /// Read the source's own port view, which the graph keeps from its
+    /// subscribers, as a source in a graph must.
+    pub fn with_port_view(mut self) -> Result<Self> {
+        let Some(progress) = &self.progress else {
+            return Ok(self);
+        };
+        let id = self.inner.descriptor().id().clone();
+        let view = SourceProgressReader::from(Arc::new(QuerySourceProgress::port_view(
+            progress.graph_id(),
+            id.clone(),
+            None,
+        )?));
+        let config = self.inner.config().clone();
+        self.inner = match &self.snapshot {
+            Some(snapshot) => Source::with_snapshot(
+                id,
+                self.stream.clone(),
+                config,
+                view.read_only(),
+                snapshot.inner.clone(),
+            )?,
+            None => Source::new(id, self.stream.clone(), config, Some(view.read_only()))?,
+        };
+        self.progress = Some(view);
+        Ok(self)
     }
     pub fn describe(id: ComponentId, output: MySqlOutput) -> Result<ComponentDescriptor> {
         Source::describe(id, output)

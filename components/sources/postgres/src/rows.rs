@@ -93,16 +93,22 @@ pub(crate) struct RowEmission {
 }
 
 impl RowEmission {
+    /// `reserved` is the floor of the source's logical numbering: rows are
+    /// numbered above every number it sent before, also after a crash.
     pub fn new(
         stream: StreamId,
         resume: Option<RowPosition>,
+        reserved: u64,
         previous_lsn: u64,
         transport: Arc<AtomicU64>,
         limits: SourceTransactionLimits,
     ) -> Self {
         Self {
             stream,
-            sequence: resume.as_ref().map_or(0, |position| position.sequence),
+            sequence: resume
+                .as_ref()
+                .map_or(0, |position| position.sequence)
+                .max(reserved),
             admitted_sequence: resume.as_ref().map_or(0, |position| position.sequence),
             admitted_lsn: resume
                 .as_ref()

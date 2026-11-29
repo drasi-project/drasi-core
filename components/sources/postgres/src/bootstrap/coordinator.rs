@@ -51,8 +51,8 @@ impl Coordinator {
         );
         let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
-            owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
-            "PostgreSQL coordinator progress belongs to another graph or the source"
+            owner.graph_id() == scope.graph_id,
+            "PostgreSQL coordinator progress belongs to another graph"
         );
         Ok(Self {
             request: request.clone(),
@@ -150,12 +150,8 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         labels: Option<&BootstrapLabels>,
     ) -> Result<Arc<dyn DurableBootstrapProvider>> {
         anyhow::ensure!(
-            self.owner.component_id() == query,
-            "query is not the PostgreSQL coordinator's progress owner"
-        );
-        anyhow::ensure!(
-            self.owner.same_owner(&progress),
-            "PostgreSQL bootstrap requires its captured actual query reader"
+            self.owner.serves(&self.request.id, query, &progress),
+            "PostgreSQL bootstrap requires the actual progress of a subscriber of the source"
         );
         // The provider connects with the constructed source's activation
         // credentials (sessions are relayed only while the source is active),

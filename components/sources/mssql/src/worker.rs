@@ -20,10 +20,12 @@
 //!   this worker, so nothing is lost or replayed; after a restart the source
 //!   resumes at the progress owner's committed cursor instead. Typed
 //!   permanent failures never reconnect.
-//! - **Progress owner:** the worker follows the owner's committed progress
-//!   through its subscription: sequences stay above the owner's, and a
-//!   failed, reset or regressed owner fails the source. A not-ready owner
-//!   (a query restarting) neither fails nor holds the source.
+//! - **Progress:** the source's progress is its port view, which confirms
+//!   the oldest position its active subscribers saved. Its numbering starts
+//!   above the view's reserved floor; the worker follows the confirmation
+//!   through its subscription, and a failed, reset or regressed view fails
+//!   the source. A stopped or restarting subscriber neither fails nor holds
+//!   the source.
 //! - **Progress records:** a start whose owner has no cursor and that
 //!   resolves an origin (`startPosition: current`) first emits a
 //!   progress-only record there and holds every change until the owner has
@@ -156,9 +158,6 @@ impl Worker {
             }
             let snapshot = self.progress.snapshot()?;
             let observation = self.owner.observe(&snapshot)?;
-            self.shared
-                .sequence
-                .fetch_max(observation.sequence, Ordering::AcqRel);
             let settings = self.shared.settings()?;
             if self.holding {
                 if observation.committed.is_none() {

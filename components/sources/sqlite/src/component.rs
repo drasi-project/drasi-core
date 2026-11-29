@@ -212,7 +212,13 @@ impl SqliteSource {
             Progress::None => None,
             Progress::Single(reader) => Some((
                 reader.clone(),
-                progress::prepare(reader, &self.stream, &self.sequence).await?,
+                progress::prepare(
+                    reader,
+                    &self.stream,
+                    &self.sequence,
+                    self.coordinator.is_some(),
+                )
+                .await?,
             )),
         };
         let mut lease = None;

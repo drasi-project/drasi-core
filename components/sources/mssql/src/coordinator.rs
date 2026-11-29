@@ -77,8 +77,8 @@ impl Coordinator {
         );
         let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
-            owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
-            "SQL Server coordinator progress belongs to another graph or the source"
+            owner.graph_id() == scope.graph_id,
+            "SQL Server coordinator progress belongs to another graph"
         );
         Ok(Self {
             request: request.clone(),
@@ -154,12 +154,8 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         labels: Option<&BootstrapLabels>,
     ) -> Result<Arc<dyn DurableBootstrapProvider>> {
         anyhow::ensure!(
-            query == self.owner.component_id(),
-            "query is not the SQL Server source's progress owner"
-        );
-        anyhow::ensure!(
-            self.owner.same_owner(&progress),
-            "SQL Server bootstrap requires its captured actual query reader"
+            self.owner.serves(&self.request.id, query, &progress),
+            "SQL Server bootstrap requires the actual progress of a subscriber of the source"
         );
         // The constructed source's activation credentials, or its literal
         // login before construction when no identity is bound.
@@ -273,11 +269,12 @@ mod tests {
         }
     }
 
-    /// The coordinator pairs the source with its single progress owner only:
-    /// it refuses progress the source owns itself and opens no provider for
-    /// another query or reader.
+    /// Created with the source's own port view, the coordinator serves any
+    /// subscriber of the source with that subscriber's own progress; created
+    /// with one subscriber's progress, it serves only that subscriber, with
+    /// that same reader.
     #[test]
-    fn the_coordinator_serves_only_the_sources_progress_owner() -> Result<()> {
+    fn the_coordinator_serves_the_sources_subscribers() -> Result<()> {
         let source = ComponentId::generate();
         let mut request = drasi_plugin_sdk::testing::create_request(
             &crate::MsSqlSourceFactory,
@@ -294,23 +291,24 @@ mod tests {
         });
         let config = SourceConfig::from_value(&request.configuration)?;
         let reader = |id: &ComponentId| SourceProgressView::new(Arc::new(Owner(id.clone())));
-        assert!(Coordinator::new(
+        let (first, second) = (ComponentId::generate(), ComponentId::generate());
+        let view = Coordinator::new(
             &request,
             config.clone(),
             SourceBootstrapProgress::Single(reader(&source)),
-        )
-        .is_err());
-        let query = ComponentId::generate();
-        let owner = reader(&query);
-        let coordinator = Coordinator::new(
+        )?;
+        view.open(&first, reader(&first), None)?;
+        view.open(&second, reader(&second), None)?;
+        assert!(view.open(&first, reader(&second), None).is_err());
+        let owner = reader(&first);
+        let single = Coordinator::new(
             &request,
             config,
             SourceBootstrapProgress::Single(owner.clone()),
         )?;
-        let other = ComponentId::generate();
-        assert!(coordinator.open(&other, reader(&other), None).is_err());
-        assert!(coordinator.open(&query, reader(&query), None).is_err());
-        coordinator.open(&query, owner, None)?;
+        assert!(single.open(&second, reader(&second), None).is_err());
+        assert!(single.open(&first, reader(&first), None).is_err());
+        single.open(&first, owner, None)?;
         Ok(())
     }
 }

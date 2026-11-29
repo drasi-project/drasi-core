@@ -30,7 +30,11 @@ pub struct PostgresTransactionSource {
     inner: PluginPostgresTransactionSource,
     stream: StreamId,
     config: PostgresTransactionConfig,
+    /// The query's progress, which the snapshot reads; outside a graph the
+    /// source reads it too.
     progress: SourceProgressReader,
+    /// In a graph, the source's own port view, which it reads instead.
+    view: Option<Arc<QuerySourceProgress>>,
     snapshot: Option<Arc<PostgresSnapshot>>,
 }
 
@@ -53,8 +57,29 @@ impl PostgresTransactionSource {
             stream,
             config,
             progress,
+            view: None,
             snapshot: None,
         })
+    }
+
+    /// Read the source's own port view, which the graph keeps from its
+    /// subscribers, as a source in a graph must.
+    pub fn with_port_view(mut self) -> Result<Self> {
+        let id = self.inner.descriptor().id().clone();
+        let view = Arc::new(QuerySourceProgress::port_view(
+            self.progress.graph_id(),
+            id.clone(),
+            None,
+        )?);
+        self.inner = PluginPostgresTransactionSource::new(
+            id,
+            self.stream.clone(),
+            self.config.clone(),
+            SourceProgressReader::from(view.clone()).read_only(),
+            self.snapshot.is_some(),
+        )?;
+        self.view = Some(view);
+        Ok(self)
     }
 
     /// A source and the snapshot it hands its managed slot over to.
@@ -103,7 +128,6 @@ impl ComputationComponent for PostgresTransactionSource {
     }
     fn recovery_contract(&self) -> ComponentRecovery {
         ComponentRecovery::admitted(StorageDurability::LOCAL_PROCESS_RESTART)
-            .replay_until(self.progress.component_id().clone())
     }
     /// The plugin factory's flat configuration for the same source.
     fn configuration(&self) -> Result<serde_json::Value> {
@@ -152,10 +176,14 @@ impl ComputationComponent for PostgresTransactionSource {
 #[async_trait]
 impl EnvelopeSource for PostgresTransactionSource {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
-        Some(self.progress.clone())
+        Some(
+            self.view
+                .clone()
+                .map_or_else(|| self.progress.clone(), SourceProgressReader::from),
+        )
     }
     fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
-        self.progress.local_owner()
+        self.view.clone().or_else(|| self.progress.local_owner())
     }
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         self.inner.next().await

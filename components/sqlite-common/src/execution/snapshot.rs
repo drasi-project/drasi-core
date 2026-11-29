@@ -299,13 +299,23 @@ impl SqliteSnapshot {
         &self,
         state: &dyn BootstrapState,
     ) -> Result<BootstrapPreparation> {
+        self.prepare_for(state, &self.progress).await
+    }
+
+    /// Prepare one subscriber's snapshot, checked against that subscriber's
+    /// own saved progress.
+    pub async fn prepare_for(
+        &self,
+        state: &dyn BootstrapState,
+        subscriber: &SourceProgressView,
+    ) -> Result<BootstrapPreparation> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
             self.shared.worker.read().await.is_none(),
             "SQLite snapshot requires awaited cleanup before preparation"
         );
         state.durability().require(FailureMode::ProcessRestart)?;
-        let progress = self.progress.snapshot()?;
+        let progress = subscriber.snapshot()?;
         anyhow::ensure!(
             progress.recovered && progress.failure.is_none(),
             "SQLite snapshot requires recovered owner progress"

@@ -101,8 +101,8 @@ impl MsSqlSourceFactory {
             .context("SQL Server source requires graph scope")?;
         let reader = progress.reader();
         anyhow::ensure!(
-            reader.graph_id() == scope.graph_id && reader.component_id() != &request.id,
-            "SQL Server progress belongs to another graph or the source itself"
+            reader.graph_id() == scope.graph_id,
+            "SQL Server progress belongs to another graph"
         );
         MsSqlSource::new(
             request.id.clone(),

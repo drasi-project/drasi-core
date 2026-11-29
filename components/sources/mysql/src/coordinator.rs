@@ -89,8 +89,8 @@ impl Coordinator {
             .protocol;
         let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
-            owner.graph_id() == scope.graph_id && owner.component_id() != &request.id,
-            "MySQL coordinator progress belongs to another graph or the source"
+            owner.graph_id() == scope.graph_id,
+            "MySQL coordinator progress belongs to another graph"
         );
         Ok(Self {
             protocol,
@@ -162,12 +162,8 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         labels: Option<&BootstrapLabels>,
     ) -> Result<Arc<dyn DurableBootstrapProvider>> {
         anyhow::ensure!(
-            self.owner.component_id() == query,
-            "query does not own the MySQL coordinator progress"
-        );
-        anyhow::ensure!(
-            self.owner.same_owner(&progress),
-            "MySQL bootstrap requires its captured actual query reader"
+            self.owner.serves(&self.request.id, query, &progress),
+            "MySQL bootstrap requires the actual progress of a subscriber of the source"
         );
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;

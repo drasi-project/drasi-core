@@ -316,7 +316,7 @@ async fn empty_commits_are_progress_records_only_when_idle() -> Result<()> {
     assert!(transaction.into_changes().is_empty());
 
     let mut transactions = self::transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, Arc::new(AtomicU64::new(0)), limits);
+    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
     assert!(feed_rows(&mut transactions, &mut rows, &empty, false)?.is_empty());
     let mut transactions = self::transactions();
     let output = feed_rows(&mut transactions, &mut rows, &empty, true)?;
@@ -352,7 +352,7 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
         commit(),
     ];
     let mut transactions = transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, Arc::new(AtomicU64::new(0)), limits);
+    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
     // The first two rows buffer; the third exceeds the limit and streams all.
     let streamed = feed_rows(&mut transactions, &mut rows, &frames[..5], false)?;
     assert_eq!(streamed.len(), 3, "rows stream before the commit");
@@ -395,6 +395,7 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
     let mut replay = RowEmission::new(
         stream(),
         Some(cursors[1].clone()),
+        0,
         0,
         Arc::new(AtomicU64::new(10)),
         self::limits(16),
@@ -677,7 +678,7 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
     use drasi_postgres_common::replication::rows::RowPosition;
     let limits = limits(16);
     let mut transaction = transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, Arc::new(AtomicU64::new(0)), limits);
+    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
     let output = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
     assert_eq!(output.len(), 2);
     let mut progress = SourceProgressSnapshot::default();
@@ -699,6 +700,7 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
     let mut replacement = RowEmission::new(
         stream(),
         Some(resume),
+        0,
         0,
         Arc::new(AtomicU64::new(10)),
         limits,
@@ -723,6 +725,92 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
         ),
     );
     assert_eq!(replacement.confirmed(&progress, &transaction)?, Some(100));
+    Ok(())
+}
+
+/// The source's port view confirms the oldest position its subscribers saved,
+/// by the row ordering rule, exactly as that subscriber saved it; and the
+/// view's reserved floor counts every subscriber's numbers, also those of a
+/// subscriber that is not the oldest. A source resumed from the view replays
+/// after the oldest position and numbers rows above the floor, so a replayed
+/// row never reuses a number a subscriber has seen.
+#[tokio::test]
+async fn rows_resume_from_the_port_views_oldest_position_above_its_reserved_floor() -> Result<()> {
+    use drasi_core_types::interface::SourceCheckpoint;
+    use drasi_postgres_common::replication::rows::RowPosition;
+    let limits = limits(16);
+    let mut transaction = transactions();
+    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let output = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
+    let saved: Vec<SourceCheckpoint> = output
+        .iter()
+        .map(|output| {
+            let metadata =
+                GraphChangeCodec::source_metadata(&output.envelope)?.context("row metadata")?;
+            Ok(SourceCheckpoint::new(
+                metadata.sequence.context("sequence")?,
+                Some(metadata.source_position.context("row position")?.into()),
+            ))
+        })
+        .collect::<Result<_>>()?;
+    // The oldest of the two subscribers' positions, by the rule.
+    let rule = crate::rows::RowPositionComparator;
+    let position = |checkpoint: &SourceCheckpoint| -> Result<Vec<u8>> {
+        Ok(checkpoint
+            .source_position
+            .clone()
+            .context("position")?
+            .to_vec())
+    };
+    let oldest = if drasi_contracts::InputPositionComparator::is_after(
+        &rule,
+        &position(&saved[1])?,
+        &position(&saved[0])?,
+    )? {
+        saved[0].clone()
+    } else {
+        saved[1].clone()
+    };
+    assert_eq!(oldest, saved[0], "the actual oldest cursor, unchanged");
+    let floor = saved.iter().map(|saved| saved.sequence).max().unwrap_or(0) + (1 << 20);
+    let mut view = SourceProgressSnapshot {
+        ready: true,
+        recovered: true,
+        ..Default::default()
+    };
+    view.checkpoints.insert(
+        SourceProgressKey::Source(ComponentId::try_new(SOURCE_ID)?),
+        oldest.clone(),
+    );
+    view.checkpoints.insert(
+        SourceProgressKey::Stream(stream()),
+        SourceCheckpoint::new(floor, None),
+    );
+    view.transport_sequences.insert(stream(), floor);
+    let resume: RowPosition = serde_json::from_slice(&position(&oldest)?)?;
+    let transport = Arc::new(AtomicU64::new(floor));
+    let mut resumed = RowEmission::new(stream(), Some(resume), floor, 0, transport, limits);
+    let mut transaction = transactions();
+    let replay = feed_rows(&mut transaction, &mut resumed, &self::transaction(), false)?;
+    assert_eq!(replay.len(), 1, "only the row after the oldest position");
+    let replayed =
+        GraphChangeCodec::source_metadata(&replay[0].envelope)?.context("replayed metadata")?;
+    let again: RowPosition =
+        serde_json::from_slice(&replayed.source_position.context("replayed position")?)?;
+    let newer: RowPosition = serde_json::from_slice(&position(&saved[1])?)?;
+    assert_eq!(
+        (again.commit_lsn, again.offset, again.count),
+        (newer.commit_lsn, newer.offset, newer.count),
+        "the newer subscriber's row comes again: a repeat its edge drops"
+    );
+    assert!(replayed.sequence.context("sequence")? > floor);
+    assert_eq!(again.sequence, replayed.sequence.context("sequence")?);
+    assert!(replay[0].envelope.system().sequence() > floor);
+    assert_eq!(
+        resumed.confirmed(&view, &transaction)?,
+        Some(0),
+        "the view confirms no further than its oldest subscriber"
+    );
     Ok(())
 }
 
@@ -864,6 +952,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
             Emission::Rows(RowEmission::new(
                 stream(),
                 None,
+                0,
                 0,
                 Arc::new(AtomicU64::new(0)),
                 limits,
