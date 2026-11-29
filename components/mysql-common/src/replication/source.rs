@@ -104,8 +104,11 @@ pub struct Activation<'a> {
     pub credentials: Option<(String, String)>,
 }
 
-/// The binding scope a cursor is bound to: the query that owns the progress
-/// (graph and component), if any.
+/// The binding scope a cursor is bound to: the graph of the progress that
+/// keeps it and the source, if the source has progress. The source's port
+/// view keeps one cursor for all its subscribers, and a snapshot binds its
+/// handover for whichever subscriber it serves, so the scope names the
+/// source, never the subscriber.
 #[derive(Clone, Debug)]
 struct Scope(Option<(String, String)>);
 
@@ -346,7 +349,7 @@ impl MySqlSource {
         Scope(self.progress.as_ref().map(|owner| {
             (
                 owner.graph_id().to_owned(),
-                owner.component_id().as_str().to_owned(),
+                self.descriptor.id().as_str().to_owned(),
             )
         }))
     }
@@ -1129,18 +1132,13 @@ pub fn source_binding(
     stream: &StreamId,
     progress: Option<&SourceProgressView>,
 ) -> Result<[u8; 32]> {
-    Scope(progress.map(|owner| {
-        (
-            owner.graph_id().to_owned(),
-            owner.component_id().as_str().to_owned(),
-        )
-    }))
-    .binding(config, server, tables, source, stream, false)
+    Scope(progress.map(|owner| (owner.graph_id().to_owned(), source.as_str().to_owned())))
+        .binding(config, server, tables, source, stream, false)
 }
 
 /// The binding hash (format v2): server, database, the selected table set
 /// with each table's key columns and their declared types, source, stream,
-/// configured start and owner scope. Non-key column changes do not change
+/// configured start and scope. Non-key column changes do not change
 /// it, so they never invalidate a committed cursor.
 fn binding(
     config: &MySqlConfig,

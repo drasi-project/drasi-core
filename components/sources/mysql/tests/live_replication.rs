@@ -1321,26 +1321,9 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                     binding: Arc::from("settings"),
                 })
             };
-            // Replay without its progress binding is refused: the graph
-            // records the failure on the source node, which never starts.
-            let mut invalid = spec.clone();
-            invalid.dependencies.clear();
-            let refused = declare(ComputationGraph::builder("plugin-mysql"))?
-                .provide_resource(settings.clone(), secrets())?
-                .component(
-                    drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
-                        .expect("fixture component name"),
-                    invalid,
-                    factory.clone(),
-                )
-                .bind_stream(endpoint(&source_id, "out"), StreamId::try_new("changes")?);
-            let failure = plugin::node_failure(refused, &source_id).await?;
-            anyhow::ensure!(
-                failure.phase == FailurePhase::Creation
-                    && failure.disposition == FailureDisposition::Terminal
-                    && format!("{:#}", failure.cause).contains("actual query progress owner"),
-                "replay without progress must be refused before start: {failure:?}"
-            );
+            // The source keeps its own port view, so it needs no subscriber's
+            // progress; replay bound to a volatile view store is refused in
+            // `binding::replay_bound_to_volatile_progress_is_refused_at_binding`.
             // An output port that is not the factory's declared format is
             // refused by the factory.
             let mut invalid = spec.clone();
