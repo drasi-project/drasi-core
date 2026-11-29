@@ -7497,6 +7497,23 @@ async fn drain_deadline(deadline: Option<tokio::time::Instant>) {
     }
 }
 
+/// Binds the declared edges whose endpoints became ready, when dependencies or
+/// the desired revision changed since the last pass.
+async fn bind_dirty_dependencies(
+    graph: &mut ComputationGraph,
+    operations: &mut Operations,
+    controls: &mut PipeGuard,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+) -> GraphResult<()> {
+    if operations.bindings_dirty || operations.binding_revision != Some(graph.snapshot.revision) {
+        operations.bindings_dirty = false;
+        operations.binding_revision = Some(graph.snapshot.revision);
+        bind_ready_dependencies(graph, operations, controls, cancel, commands).await?;
+    }
+    Ok(())
+}
+
 async fn bind_ready_dependencies(
     graph: &mut ComputationGraph,
     operations: &mut Operations,
@@ -7732,13 +7749,8 @@ pub(super) async fn run(
             super::resource_tasks::advance_construction(graph)?;
         }
         operations.advance_additions(graph)?;
-        if operations.bindings_dirty || operations.binding_revision != Some(graph.snapshot.revision)
-        {
-            operations.bindings_dirty = false;
-            operations.binding_revision = Some(graph.snapshot.revision);
-            bind_ready_dependencies(graph, &mut operations, &mut controls, cancel, &mut commands)
-                .await?;
-        }
+        bind_dirty_dependencies(graph, &mut operations, &mut controls, cancel, &mut commands)
+            .await?;
         if !graph.pending_exclusive_commands.is_empty() {
             continue;
         }
@@ -8147,6 +8159,15 @@ fn handle_command<'a>(
                             }
                         }
                     }
+                    // Bind the edges of the members this reconciliation
+                    // created before reporting, so its caller never sees them
+                    // still binding.
+                    if result.as_ref().is_ok_and(|report| report.committed) {
+                        if let Err(error) = bind_dirty_dependencies(graph, operations, controls, cancel, commands).await {
+                            let _ = reply.send(result);
+                            return Err(error);
+                        }
+                    }
                     let cancelled = matches!(&result, Err(GraphError::Cancelled));
                     let _ = reply.send(result);
                     if cancelled { return Err(GraphError::Cancelled); }
@@ -8411,6 +8432,15 @@ fn handle_command<'a>(
                                     });
                                 }
                             }
+                        }
+                    }
+                    // Bind the edges of the members this reconciliation
+                    // created before reporting, so its caller never sees them
+                    // still binding.
+                    if result.as_ref().is_ok_and(|report| report.committed) {
+                        if let Err(error) = bind_dirty_dependencies(graph, operations, controls, cancel, commands).await {
+                            let _ = reply.send(result);
+                            return Err(error);
                         }
                     }
                     let cancelled = matches!(&result, Err(GraphError::Cancelled));

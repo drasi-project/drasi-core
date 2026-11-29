@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:108e3a7181f769ff",
+  "source_fingerprint": "fnv1a64:e0f84be963db20ed",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -94209,7 +94209,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::graph::controller",
-      "code_lines": 8543,
+      "code_lines": 8564,
       "types": 30,
       "files": [
         "lib/src/computation/v1/graph/controller.rs"

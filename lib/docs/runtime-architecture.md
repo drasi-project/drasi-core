@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1622 named types**. Source fingerprint: `fnv1a64:108e3a7181f769ff`.
+Generated from **419 source files**; **1622 named types**. Source fingerprint: `fnv1a64:e0f84be963db20ed`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -2256,7 +2256,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::graph` | 3568 | 22 |
 | `drasi_lib::computation::v1::graph::addition` | 1125 | 4 |
 | `drasi_lib::computation::v1::graph::configuration` | 99 | 2 |
-| `drasi_lib::computation::v1::graph::controller` | 8543 | 30 |
+| `drasi_lib::computation::v1::graph::controller` | 8564 | 30 |
 | `drasi_lib::computation::v1::graph::controller::reconcile` | 4314 | 5 |
 | `drasi_lib::computation::v1::graph::edge_delivery` | 525 | 5 |
 | `drasi_lib::computation::v1::graph::execution` | 374 | 6 |
