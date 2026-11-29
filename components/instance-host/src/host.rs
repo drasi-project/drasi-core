@@ -911,6 +911,25 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
 
 /// A bridge ingress observed over its own control lane, plus the durable
 /// admission journal this instance owns.
+/// Whether a durable bridge journal holds only the sealed cut and every
+/// subscriber that is not retired has processed it. Subscribers come from the
+/// journal's current read positions, including ones subscribed after the seal.
+async fn journal_drained(
+    journal: &drasi_lib::computation::v1::QosChannel,
+    cut: u64,
+) -> Result<bool> {
+    let progress = journal.progress().await?;
+    ensure!(
+        progress.accepted == cut,
+        "the bridge journal includes history beyond the sealed cut"
+    );
+    Ok(progress
+        .processed
+        .iter()
+        .filter(|(id, _)| !progress.retired.contains(*id))
+        .all(|(_, position)| *position >= cut))
+}
+
 struct Ingress {
     config: BridgeConfig,
     journal: Option<Arc<drasi_lib::computation::v1::QosChannel>>,
@@ -940,16 +959,7 @@ impl Ingress {
         let Some(journal) = &self.journal else {
             return Ok(observer.drain_status(cut).await?.drained);
         };
-        let progress = journal.progress().await?;
-        ensure!(
-            progress.accepted == cut.position,
-            "the bridge journal includes history beyond the sealed cut"
-        );
-        Ok(progress
-            .processed
-            .iter()
-            .filter(|(id, _)| !progress.retired.contains(*id))
-            .all(|(_, position)| *position >= cut.position))
+        journal_drained(journal, cut.position).await
     }
 
     async fn wait_drained(

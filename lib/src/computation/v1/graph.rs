@@ -46,6 +46,8 @@ mod resources;
 mod retirement;
 pub(crate) use registry::GraphRegistrySnapshot;
 pub(crate) use retirement::RecoveryFreeze;
+#[cfg(test)]
+mod qos_subscription_tests;
 mod sink_batching;
 mod sink_delivery;
 mod specification;

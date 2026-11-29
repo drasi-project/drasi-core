@@ -48,6 +48,8 @@ struct LogState {
     cursor: u64,
     /// Re-read from this position at the next start.
     resume_after: Option<u64>,
+    /// How many times the source has started.
+    starts: u64,
 }
 
 /// The source's history, shared with the test.
@@ -84,6 +86,12 @@ impl ReplayLog {
     /// Re-read every change after `after` when the source next starts.
     pub(crate) fn reread_on_start(&self, after: u64) {
         self.state().resume_after = Some(after);
+    }
+
+    /// How many times the source has started, so tests can tell that it was
+    /// not restarted.
+    pub(crate) fn starts(&self) -> u64 {
+        self.state().starts
     }
 
     /// The positions a catch-up request after `after` is answered with.
@@ -177,6 +185,7 @@ impl crate::computation::v1::ComputationComponent for ReplayableSource {
         _context: &crate::computation::v1::StartContext,
     ) -> anyhow::Result<()> {
         let mut state = self.log.state();
+        state.starts += 1;
         if let Some(after) = state.resume_after.take() {
             state.cursor = after;
         }

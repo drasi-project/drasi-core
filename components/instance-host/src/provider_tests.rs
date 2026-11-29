@@ -161,3 +161,101 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     .is_err());
     Ok(())
 }
+
+/// A subscriber added to a durable bridge journal after its cut was sealed
+/// holds the drain until it has processed the cut, from wherever its edge
+/// starts; one that starts at the cut is drained already. Retiring a
+/// subscriber releases it.
+#[tokio::test(flavor = "current_thread")]
+async fn bridge_drain_includes_subscribers_added_after_the_seal() -> Result<()> {
+    use drasi_lib::computation::v1::{
+        GraphChangeCodec, QosChannel, QosChannelDefinition, ResourceCleanup, RetentionPolicy,
+        StreamId, SubscriptionStart,
+    };
+    let channel = QosChannel::volatile(QosChannelDefinition {
+        stream: StreamId::try_new("bridge/in")?,
+        capacity: std::num::NonZeroUsize::new(4).expect("capacity"),
+        durable: false,
+        retention: RetentionPolicy::Backpressure,
+    })?;
+    let resource = ResourceId::try_new("bridge-journal")?;
+    let resources = BTreeMap::from([(resource.clone(), channel.resource())]);
+    let bind = |subscriber: &str, start| {
+        channel
+            .definition()
+            .pipe(resource.clone(), subscriber, start)
+    };
+    let mut first = bind("first", SubscriptionStart::Earliest)
+        .bind(&resources)
+        .await?;
+    let mut receiver = first.pipe.take_receiver()?;
+    for sequence in 1..=2 {
+        let change = drasi_core::models::SourceChange::Insert {
+            element: drasi_core::models::Element::Node {
+                metadata: drasi_core::models::ElementMetadata {
+                    reference: drasi_core::models::ElementReference::new(
+                        "bridge",
+                        &sequence.to_string(),
+                    ),
+                    labels: std::sync::Arc::from([std::sync::Arc::from("Item")]),
+                    effective_from: sequence,
+                },
+                properties: Default::default(),
+            },
+        };
+        channel
+            .publish(&GraphChangeCodec::encode_change(
+                change,
+                StreamId::try_new("bridge/in")?,
+                sequence,
+                None,
+            )?)
+            .await?;
+    }
+    let cut = 2;
+    assert!(!journal_drained(&channel, cut).await?);
+    for _ in 1..=cut {
+        handle(receiver.as_mut()).await?;
+    }
+    assert!(journal_drained(&channel, cut).await?);
+
+    // Subscribed after the seal: from the cut it owes nothing; from the
+    // earliest retained input it holds the drain until it has read the cut.
+    channel
+        .subscribe("at-cut", SubscriptionStart::Latest)
+        .await?;
+    assert!(journal_drained(&channel, cut).await?);
+    let mut late = bind("late", SubscriptionStart::Earliest)
+        .bind(&resources)
+        .await?;
+    assert!(!journal_drained(&channel, cut).await?);
+    let mut late_receiver = late.pipe.take_receiver()?;
+    handle(late_receiver.as_mut()).await?;
+    assert!(!journal_drained(&channel, cut).await?);
+    handle(late_receiver.as_mut()).await?;
+    assert!(journal_drained(&channel, cut).await?);
+
+    channel
+        .subscribe("stopped", SubscriptionStart::After(1))
+        .await?;
+    assert!(!journal_drained(&channel, cut).await?);
+    channel.retire("stopped").await?;
+    assert!(journal_drained(&channel, cut).await?);
+    first.control.cancel();
+    late.control.cancel();
+    channel.shutdown().await?;
+    Ok(())
+}
+
+async fn handle(receiver: &mut dyn drasi_lib::computation::v1::EnvelopeReceiver) -> Result<()> {
+    receiver
+        .receive()
+        .await?
+        .context("journal entry")?
+        .into_parts()
+        .2
+        .context("acknowledgement")?
+        .complete(drasi_lib::computation::v1::HandlingOutcome::Handled)
+        .await?;
+    Ok(())
+}
