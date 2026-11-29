@@ -37,12 +37,16 @@ credentials (username and password or token), which then replace `user` and
 | `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider, which creates and hands over a managed slot. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings. Requires managed slot ownership and no `startLsn`; row mode also requires `persistent`. | unsupported |
 | `persistent` | boolean | `false` | Rows only. Committed rows survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | unsupported |
 
-The transactions factory and persistent or coordinated rows declare a
-durable progress requirement on their progress binding
-(`source_progress`). Bind a progress resource that
-declares durability (the progress of a query with persistent indexes);
-volatile or undeclared progress is refused at binding, before the source
-starts, as an `Incompatible` failure on the source node.
+The source's progress is its own port view, which the graph keeps from the
+progress its subscribers save: it resumes after the oldest position its running
+subscribers saved, numbers its changes above the view's reserved floor, and
+serves any number of subscribers. The optional `source_progress` binding names the
+IndexBackend resource that keeps the view across a crash. The transactions
+factory and persistent or coordinated rows declare a durable requirement on
+it: bind storage that declares durability (persistent indexes); volatile or
+undeclared storage is refused at binding, before the source starts, as an
+`Incompatible` failure on the source node. Without the binding the view lasts
+for the process.
 
 ## Settings
 

@@ -600,8 +600,8 @@ duplicate query results. Explicitly validated stateless paths can retain the
 original query's logical position while separately advancing both transport
 positions.
 
-The single-owner source binding remains guarded: a producer binds at most one
-`source_progress` owner. A source-specific `InputPositionPolicy`, attached with
+A producer binds its own port view, which the graph keeps from its
+subscribers' saved progress; it never binds a subscriber's progress. A source-specific `InputPositionPolicy`, attached with
 `ComponentRecovery::with_consumer_positions`, can compare positions without
 confusing independent bootstrap counters with physical source order. Validated
 relay paths preserve original logical producer identity and both transport

@@ -22,15 +22,15 @@ processes write: writes made by another connection are never captured (see
 |---|---|---|---|---|
 | `drasi.sqlite/changes` | `GraphChangeCodec` | none | none | volatile |
 | `drasi.sqlite/transactions` | `SourceTransactionCodec` | none | none | volatile, atomic per transaction |
-| `drasi.sqlite/replay-transactions` | `SourceTransactionCodec` | owned | one persistent query (`source_progress`) | process restart |
+| `drasi.sqlite/replay-transactions` | `SourceTransactionCodec` | owned | any number of subscribers; its port view (`source_progress`) | process restart |
 
 All factories use implementation and configuration version `1`. The output
 port is `out`.
 
 The description is declared: outputs carry only source replay progress.
-The journal factory requires its progress binding (`source_progress`) to
-declare durability, so the graph refuses wiring them
-to volatile or undeclared progress (an `Incompatible` binding failure on the
+The journal factory reads its own port view, and requires the storage bound
+to `source_progress` to declare durability, so the graph refuses wiring it
+to volatile or undeclared storage (an `Incompatible` binding failure on the
 source node) before the database is opened; the source does not check
 durability itself. The volatile factories keep no progress.
 
@@ -199,7 +199,8 @@ positions, within one journal epoch, which DrasiLib gives to each subscriber
 when its edge is installed.
 On start the worker validates the binding, the recorded capture identity, the journal
 accounting and the consumer cursor, then replays from the cursor. Feedback
-from the bound `source_progress` owner retires handled records. The journal is bounded by
+from the port view (the oldest position its running subscribers saved)
+retires handled records. The journal is bounded by
 `maxJournalTransactions` and `maxJournalBytes`; writes fail while it is full.
 
 Coordinated initialization (`coordinatedSnapshot: true`) pairs the source with

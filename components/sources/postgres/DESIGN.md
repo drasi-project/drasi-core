@@ -14,8 +14,8 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 
 | Factory | Emits | Progress | Guarantee |
 |---|---|---|---|
-| `drasi/postgres-transactions` | One `SourceTransactionCodec` envelope per committed transaction | One atomic persistent query (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
-| `drasi.postgres/changes` | One `GraphChangeCodec` envelope per row change | One query, memory or persistent (`source_progress`) | Intermediate changes visible; partial transactions resume at the unhandled suffix; transactions of any size |
+| `drasi/postgres-transactions` | One `SourceTransactionCodec` envelope per committed transaction | Any number of subscribers; its port view (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
+| `drasi.postgres/changes` | One `GraphChangeCodec` envelope per row change | Any number of subscribers, memory or persistent; its port view (`source_progress`) | Intermediate changes visible; partial transactions resume at the unhandled suffix; transactions of any size |
 
 Factory identity selects the output and cursor format; `persistent` (row
 factories) and `coordinatedSnapshot` select whether cursors must survive a
@@ -24,19 +24,26 @@ process restart, and the description declares it.
 ### Declared description
 
 Outputs carry only source replay progress (`untracked` identity, no
-replay of their own). The progress resource is a declared dependency,
-`source_progress`. The transactions mode and persistent or coordinated rows
-declare durable progress and require that resource to declare durability, so the graph refuses wiring them to volatile (or
-undeclared) progress as an `Incompatible` binding before the source exists.
+replay of their own). The source's progress is its own port view, which the
+graph keeps from its subscribers' saved progress; the declared dependency
+`source_progress` names the storage that keeps it. The transactions mode and
+persistent or coordinated rows declare durable progress and require that
+storage to declare durability, so the graph refuses wiring them to volatile (or
+undeclared) storage as an `Incompatible` binding before the source exists.
 Volatile row modes declare volatile progress and accept any resource. The
 source does not check durability itself at start or feedback. The in-process
 wrapper in `drasi-source-postgres` declares the same description.
 
 ### Cursors and feedback
 
-Feedback to the server follows **committed host progress**, never plugin-queue
-acceptance or the read position. The worker sends standby status every
-`feedbackIntervalMs`, on server request, and whenever progress changes.
+Feedback to the server follows **the port view's confirmed position**: the
+oldest position the source's running subscribers committed, never plugin-queue
+acceptance or the read position. A stopped subscriber does not hold it. The
+worker sends standby status every `feedbackIntervalMs`, on server request, and
+whenever the view changes; a view below the feedback already sent keeps it
+there. At start the transport and row logical numbering begin above the view's
+reserved floor, and a coordinated source waits for the first completed
+snapshot.
 
 - **Transactions:** the cursor is the commit LSN plus the source binding.
   Logical sequence is the commit LSN.

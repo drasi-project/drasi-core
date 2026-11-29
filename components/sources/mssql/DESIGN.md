@@ -24,8 +24,8 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 ## Scope
 
 One envelope per CDC row change (`GraphChangeCodec`), replayed from the
-committed cursor of the source's single progress owner, its immediate
-consumer, bound through `source_progress`. Initial data comes from the
+source's port view (`source_progress`): the oldest committed cursor of its
+running subscribers. Initial data comes from the
 paired providers in
 [`drasi-bootstrap-mssql`](../../bootstrappers/mssql), which take
 the same settings.
@@ -167,16 +167,16 @@ parameters.
 ### Declared description
 
 Outputs carry only source replay progress (`untracked` identity). The
-source's progress is the committed cursor of its single progress owner, the
-query or durable middleware it feeds, bound as the `source_progress`
-dependency. It declares exactly the durability that resource declares: a
-durable owner (a query with persistent indexes) gives durable progress that
-resumes after a process restart; a volatile owner gives volatile progress,
-and a restarted process begins again at `startPosition`. Either binding is
-accepted (requirement `any`); an undeclared binding leaves the source's
-progress undeclared, which satisfies no downstream requirement. The source
-does not check durability at start. The graph requires the owner to be the
-source's immediate consumer, so the source has one subscriber for now.
+source's progress is its own port view, which the graph keeps from the
+committed cursors of the queries and durable middleware it feeds: the oldest
+cursor its running subscribers saved, and a reserved floor for its numbering.
+The optional `source_progress` binding names the IndexBackend resource that
+keeps the view; it declares exactly the durability that resource declares.
+Either binding is accepted (requirement `any`); an undeclared binding leaves
+the source's progress undeclared, which satisfies no downstream requirement.
+The source does not check durability at start. It numbers its changes above
+the floor it read at start, and serves any number of subscribers; catch-up for
+a subscriber returning behind the view comes later.
 
 ### Replay
 

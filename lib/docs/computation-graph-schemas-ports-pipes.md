@@ -501,10 +501,9 @@ Each subscriber has its own progress and at most one outstanding delivery.
 
 With `Backpressure`, the slowest required subscriber determines when space can
 be reclaimed. A disconnected/stopped subscriber still has an obligation.
-Removing an edge does not silently waive it: explicit retirement is required,
-which the graph performs when the subscriber's component is removed with its
-data erased. A retired identity cannot be reused as though it were a new
-subscriber.
+Retirement waives it explicitly: the graph retires a subscriber when its edge
+is removed, unless its component is removed with its data preserved. A
+retired subscriber subscribed again starts afresh from its new edge's start.
 
 With `PruneOldest`, a lagging subscriber either fails on a gap or explicitly
 skips it. A persistent journal can therefore be deliberately lossy: durability

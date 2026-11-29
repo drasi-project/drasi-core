@@ -20,7 +20,7 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 |---|---|---|---|
 | `drasi.mysql/changes` | One `GraphChangeCodec` envelope per row change | None | Live changes from `startFrom`; no recovery claim |
 | `drasi.mysql/untracked-transactions` | One `SourceTransactionCodec` envelope per transaction | None | Whole transactions; no recovery claim |
-| `drasi.mysql/transactions` | Whole transactions | One atomic persistent query (`source_progress`) | Whole commits; replay from the committed cursor |
+| `drasi.mysql/transactions` | Whole transactions | Any number of subscribers; its port view (`source_progress`) | Whole commits; replay from the confirmed cursor |
 | `drasi.mysql/positional-changes` | Rows keyed by `@N` column offsets | None | MySQL 5.7 / limited row metadata profile |
 
 Factory identity selects the contract. The mode field `retention` is
@@ -30,11 +30,12 @@ configuration also used by the bootstrap providers.
 ### Declared description
 
 Outputs carry only source replay progress (`untracked` identity, no replay
-of their own). The progress resource of `transactions` is the declared
-dependency `source_progress`. It declares durable progress and requires that
-resource to declare durability, so the graph refuses wiring it to volatile
-(or undeclared) progress as an `Incompatible` binding failure on the source
-node, before the source starts. The untracked factories
+of their own). `transactions` reads its own port view, which the graph keeps
+from its subscribers' saved progress; the declared dependency
+`source_progress` names the storage that keeps it. It declares durable
+progress and requires that storage to declare durability, so the graph
+refuses wiring it to volatile (or undeclared) storage as an `Incompatible`
+binding failure on the source node, before the source starts. The untracked factories
 (`changes`, `untracked-transactions`, `positional-changes`) keep no progress
 and declare volatile progress: after a restart they begin again at
 `startFrom`, so a persistent query they feed keeps its restored rows and

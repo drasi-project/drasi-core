@@ -263,9 +263,9 @@ the batch. Unconfirmed output cannot be evicted when retention is full. Direct
 callers must drain recovered output and continuations, then confirm only actual
 durable acceptance; this is not acknowledgement of a reaction's external effects.
 
-`with_source_progress` binds replay-capable streaming sources to the container's
-committed input. As with durable middleware, this is replay-only source wiring,
-not a new bootstrap API.
+`with_source_progress` publishes the container's committed input, which a
+replay-capable streaming source reads through its own port view. As with
+durable middleware, this is replay-only source wiring, not a new bootstrap API.
 
 For query-result inputs, the container checks the persistent query's identity,
 reset generation and result sequence rather than an inherited raw-source cursor

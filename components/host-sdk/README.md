@@ -217,7 +217,13 @@ pointer crosses the ABI.
 
 A query binds its own `sourceProgress` resource to `source_progress`; an
 eligible transformer/handled sink binds it to `input_progress`. Matching names
-alone do not establish ownership.
+alone do not establish ownership. A source never binds a subscriber's progress:
+for any factory that declares `source_progress`, the Host creates the source's
+own port view (`QuerySourceProgress::port_view`), which the graph keeps from
+the progress its subscribers save (the oldest saved position of the running
+ones, and reserved change numbers). The source's optional `source_progress`
+binding names an IndexBackend resource (`QueryIndexProviderResource`) that keeps
+the view across a crash; without one, the view lasts for the process.
 
 Handled-branch latency additionally negotiates the optional telemetry V3
 extension, independently of unchanged base/V1/V2 tables. The Host retains
@@ -342,12 +348,17 @@ with a separately loaded paired bootstrap factory. This is not a SQL or general
 service API, and there is no coordinator resource or recipe to declare. The
 source coordinates: when a provider is connected to its `bootstrap` input, the
 source creates its library's coordinator (`PluginSourceBootstrapResource`) from
-its own `source_progress` owner and registers it for its
+its own port view and registers it for its
 instance, graph and component. Registrations are scoped to the running graph, so
 parallel runtimes that reuse instance and component IDs never share a
 coordinator. A paired provider node finds the coordinator of the source its
 `snapshot` output is connected to in its own graph, and serves each session with
-the progress owner of the requesting consumer.
+the actual progress owner of the requesting consumer, as the graph found it on
+the source's edges. The host passes that owner to the coordinator when it opens
+the session (the coordinator's `open` takes the subscriber's
+`SourceProgressV1`), so one coordinator serves every subscriber of its source.
+A subscriber the view knows must use its actual progress; a provider driven
+outside a graph uses its query's own same-graph progress.
 
 ```text
 paired provider.snapshot -> source.bootstrap
@@ -476,8 +487,9 @@ recipe creates a checkpoint resource for the named consumer in the current graph
 Declare the query's own index resource (`indexes`) as its only dependency: the
 query commits its checkpoints there, so the progress resource declares exactly
 the durability that index resource declares, and the query refuses a progress
-binding that declares a different one. Bind that same resource ID to the consumer
-and its replayable source using `source_progress`. The consumer publishes its
+binding that declares a different one. Bind that resource ID to the consumer
+using `source_progress`; its replayable source reads it through its own port
+view, without a binding of its own. The consumer publishes its
 actual recovered state; the recipe cannot supply checkpoints, readiness or
 durability claims. Resolution creates a separate owner per instance,
 not a global cache keyed by component names. Sources across the boundary
@@ -609,9 +621,10 @@ The plugin ABI is **0.1.0**, with wire version **1**. Rebuild plugin
 libraries against the matching SDK; binaries built for another ABI major or
 minor are rejected before any plugin callback.
 
-Optional recovery-v1 source progress binds only an actual
-`QuerySourceProgressResource` under `source_progress`; it is mutually exclusive
-with the source's optional `admission` binding. The proxy retains the real local
+Optional recovery-v1 source progress is the source's own port view, created by
+the Host; the optional `source_progress` binding names only the
+`QueryIndexProviderResource` that keeps it. It is mutually exclusive with the
+source's optional `admission` binding. The proxy retains the real local
 owner for recovery assertions while the plugin receives a bounded, revocable
 read-only capability. Progress support is an explicit capability, not a
 consequence of ABI compatibility. See the [progress contract](../plugin-sdk/README.md#optional-read-only-source-progress).

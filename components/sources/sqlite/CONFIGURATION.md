@@ -21,8 +21,10 @@ resolved by the Host.
 | `drasi.sqlite/transactions` | `stream` |
 | `drasi.sqlite/replay-transactions` | `stream`, `coordinatedSnapshot`, `maxJournalTransactions`, `maxJournalBytes` |
 
-The journal factory needs the Host's progress binding (`source_progress`)
-and a `path`.
+The journal factory reads its own port view, which the graph keeps from its
+subscribers' saved progress, and needs a `path`. Its optional
+`source_progress` binding names the IndexBackend resource that keeps the view;
+it must be durable.
 
 | Field | Type | Default | Range | Update |
 |---|---|---|---|---|
@@ -215,7 +217,7 @@ journal-owned database".
 | `cannot disable replay on a journal-owned database` | The file still has a journal; remove the old journal source with erase. |
 | `SchemaChanged: captured table '…' was dropped or renamed` or `the identity columns of captured table '…' changed` | Through the source: the DDL rolled back; leave the table and its keys as they are. At start: the file was altered while stopped; restore the table, or remove the source with erase and add it again (with `coordinatedSnapshot` if the tables have rows). |
 | `the journal records a capture identity this version cannot read` | The journal was written by another version. Remove the source with erase and add it again. |
-| `Incompatible … dependency 'source_progress' requires Durable resources` | A journal factory was wired to volatile progress. Use a query with persistent storage. |
+| `Incompatible … dependency 'source_progress' requires Durable resources` | A journal factory's port view was bound to volatile storage. Bind persistent index storage. |
 | `journal belongs to a different source, stream, consumer or table selection` | An identity field changed, or another source used the file. Remove with erase, or restore the configuration. |
 | `replay cannot adopt existing rows without coordinated bootstrap` | Set `coordinatedSnapshot: true` and pair the bootstrap provider. |
 | `retained journal exceeds configured limits` | A journal limit was lowered externally; raise it back. |

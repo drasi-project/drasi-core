@@ -112,8 +112,10 @@ the progress owner's committed cursor (a host rename keeps cursors, because
 the binding uses the database's `service_broker_guid`, not the endpoint).
 Unsupported fields are what committed cursors and owned markers are bound
 to: remove the source with erase and add it again, which rebuilds downstream
-queries from a new snapshot. The progress owner is a host dependency
-(`source_progress`), not configuration.
+queries from a new snapshot. The source's progress is its own port view, which
+the graph keeps from its subscribers' saved progress; the optional
+`source_progress` binding names the IndexBackend resource that keeps it. It is
+not configuration.
 
 ## Removal and erase
 

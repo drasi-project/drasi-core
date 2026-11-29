@@ -39,13 +39,14 @@ address needs `authToken` (a secret) or `allowUnauthenticated: true`.
 `PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)` and
 the built dynamic library expose the same three factories; match them by
 implementation identity. `changes` and `transactions` take no progress
-resource. `replay-transactions` requires the query's actual
-`QuerySourceProgressResource` at the Checkpoint slot `source_progress`.
+resource. `replay-transactions` reads its own port view, which the graph keeps
+from its subscribers' saved progress; its optional `source_progress` slot names
+the durable IndexBackend resource that keeps the view.
 Construction validates configuration only: it opens no database and starts no
 worker.
 
-For coordinated initialization set `coordinatedSnapshot: true`. Keep the
-source's `source_progress` binding and add one paired bootstrap provider node
+For coordinated initialization set `coordinatedSnapshot: true` and add one
+paired bootstrap provider node
 from [`drasi-bootstrap-sqlite`](../../bootstrappers/sqlite)
 (`drasi.sqlite/coordinated-bootstrap`).
 Bind each query's actual progress under the provider's `source_progress` slot

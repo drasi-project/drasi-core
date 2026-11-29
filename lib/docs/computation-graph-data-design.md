@@ -2015,9 +2015,10 @@ owner's real checkpoint state. `transport_sequences` remains separate from
 logical source checkpoints because replay transport can advance without new
 business input.
 
-A producer binds at most one `source_progress` owner. Other consumers of the
-same source keep their own checkpoints; a fast consumer's checkpoint does not
-replace a slower consumer's position.
+A producer reads its own port view, never a consumer's progress: the graph
+keeps the oldest position its running consumers saved, with reserved change
+numbers. Each consumer keeps its own checkpoints; a fast consumer's
+checkpoint does not replace a slower consumer's position.
 
 Sources with durable admission keep accepted input in a host-owned persistent
 QoS journal. Each subscriber replays the retained suffix after its committed

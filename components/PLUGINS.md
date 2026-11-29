@@ -160,8 +160,9 @@ The missing coordination is tracked in
 [CW-92](../lib/docs/computation-graph-remaining-work.md#cw-92). See the
 [Host lifecycle contract](host-sdk/README.md#component-lifecycle-and-managed-updates).
 
-A producer binds at most one `source_progress` owner, never a fabricated
-aggregate query checkpoint, and may export the optional `position_policy_v1`
+A producer reads its own port view through `source_progress` (the oldest
+position its running subscribers saved, kept by the graph), never a
+subscriber's progress, and may export the optional `position_policy_v1`
 extension to declare how its positions compare. Standalone transformers and
 handled sinks may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.

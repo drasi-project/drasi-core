@@ -769,11 +769,11 @@ admission or output replay receipts refuse any setting change. Subscribers are
 never part of that comparison.
 
 `retire(subscriber)` explicitly abandons a disconnected subscriber's outstanding
-obligation; the graph calls it when it removes the subscriber's component with
-its data erased. Merely removing a graph edge does not retire its subscriber.
-A retired identity can never subscribe again, so an edge's subscriber name is
-`{consumer component ID}/{input port}`, and a recreated consumer has a new
-component ID. Capacity reductions that would discard required history fail
+obligation; the graph calls it when it removes the edge (unsubscribing), unless
+it removes the subscriber's component with its data preserved. An edge's
+subscriber name is `{consumer component ID}/{input port}`. Subscribing a
+retired name again is a fresh start: the new cursor comes from the new edge's
+`SubscriptionStart`, never from the retired position. Capacity reductions that would discard required history fail
 under `Backpressure`.
 
 `PruneOldest` permits loss. A lagging endpoint defaults to

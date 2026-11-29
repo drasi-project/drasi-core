@@ -3656,9 +3656,9 @@ source.configuration.insert(
         secret: true,
     },
 );
+// The source's progress is its own port view: the graph keeps it from
+// the progress its subscribers save, so it names no query here.
 let progress_id = ResourceId::try_new("inventory-progress")?;
-source.dependencies =
-    BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
 let bootstrap = bootstrap_factory
     .specification_from_config(component_id(760), serde_json::json!({}))?;
 let inventory = InventoryClient {
@@ -3857,7 +3857,8 @@ let query = PluginQuery::new(
     },
     provider.clone(),
 )?
-// The query commits its source positions in the progress the source reads.
+// The query commits its source positions in its own progress; the
+// source's port view reads them from there.
 .with_dependency("source_progress", progress_id.clone());
 ```
 
@@ -4266,9 +4267,11 @@ source, the SQLite plugin's `drasi.sqlite/replay-transactions` factory with
 `coordinatedSnapshot: true`, coordinates its own initialization: one
 `drasi.sqlite/coordinated-bootstrap` provider node is connected to the source's
 `bootstrap` input, and `low-stock` has only its ordinary data edge from the
-source, which it asks for its initial state. Both use the one
-`QuerySourceProgress` owner for `low-stock`: both the query and the source
-receive it as their `source_progress` dependency:
+source, which it asks for its initial state. The query saves its progress in
+its own `QuerySourceProgress` owner, its `source_progress` dependency. The
+source reads its own port view, which the graph keeps from the progress its
+subscribers save, so it names no query; its optional `source_progress`
+binding only names the index storage that keeps that view across a crash:
 
 <!-- illustration: sqlite-bootstrap -->
 ```rust
@@ -4278,8 +4281,6 @@ let progress = Arc::new(QuerySourceProgress::new(
 )?);
 let progress_id = ResourceId::try_new("inventory-progress")?;
 let query = query.with_dependency("source_progress", progress_id.clone());
-source.dependencies =
-    BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
 let batch = query
     .add(ComponentBatch::builder(), "low-stock")?
     .declare_resource(ResourceSpecification {
@@ -4478,9 +4479,9 @@ the complete source groups in [Chapter 13](#13-preserve-transactions).
 `low-stock` and a second audit query. Do not
 create a source per query or make both queries publish through one progress
 owner. Give each query its own `QuerySourceProgress` and bind it to that
-query. A producer binds at most one `source_progress` owner, so only that
-owner's handled position governs the source's own recovery. Matching names or
-a separately allocated same-named owner are not equivalent bindings.
+query. The source's port view confirms the oldest position its running
+queries saved, so a stopped query does not hold the source's history. Matching
+names or a separately allocated same-named owner are not equivalent bindings.
 
 Independent snapshots can cover different source positions. A source-defined
 `InputPositionPolicy` compares those physical positions, and each query filters
@@ -6479,8 +6480,10 @@ recipe for its query component,
 with that index resource as its only dependency. It contains an already
 assigned component UUID, not a name selector, and declares the durability its
 query's index resource declares. Bind it to the query's `source_progress`. A
-source that commits progress binds the owner of the one query it serves to its
-own `source_progress`; a producer binds at most one `source_progress` owner.
+source that keeps progress reads its own port view instead: the graph keeps it
+from the progress of every query it serves, and the source's optional
+`source_progress` binding names an IndexBackend resource that keeps the view
+across a crash.
 Eligible standalone transformers/Handled sinks instead use their own
 `input_progress` slot.
 
@@ -6550,12 +6553,12 @@ source with `coordinatedSnapshot: true`, and add one provider node from
 `drasi.sqlite/coordinated-bootstrap` with an empty configuration
 (`{}`); the source owns the path, tables, keys and stream. A source with a
 provider on its `bootstrap` input creates its library's coordinator from its own
-single `source_progress` owner. There is no coordinator resource or recipe to
-declare.
+port view; the coordinator serves each subscribing query with that query's own
+progress owner. There is no coordinator resource or recipe to declare.
 
 | Binding | Required relationship |
 |---|---|
-| Source `source_progress` | The source's normal progress dependency |
+| Source `source_progress` | Optional: the IndexBackend resource that keeps the source's port view |
 | Paired provider node | No progress dependency of its own; it serves each session with the requesting query's owner from its source |
 | Provider `snapshot` -> source `bootstrap` | The one paired provider for this source |
 | Source `snapshot` -> query `bootstrap` | One bootstrap edge per consuming query |
@@ -7208,7 +7211,7 @@ them together to `create` in `ServiceBindings`:
 
 | `HostServices` field | Role | The component receives | Binding |
 |---|---|---|---|
-| `source_progress` | Source | `HostSourceProgress`, a read-only view of one downstream query's committed progress | Optional |
+| `source_progress` | Source | `HostSourceProgress`, a read-only view of the source's port view: the oldest position its running subscribers saved, and its reserved change numbers. The optional binding names the IndexBackend resource that keeps it | Optional |
 | `source_admission` | Source with one output | `HostAdmission`, which admits input into the host's QoS channel | Optional |
 | `output_snapshot_reads` | Sink or transformer | `HostOutputSnapshots`, committed snapshots of allow-listed outputs | Optional |
 | `consumer` | `Handled` sink | Delivery through the host's `DeliveryRunner`, which records each completed operation | Required |
@@ -7676,7 +7679,7 @@ accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
 | [SQLite](../../../components/sources/sqlite/README.md) | `drasi.sqlite/{changes, transactions, replay-transactions}` | Writes through the source's own REST API or Rust handle, as row changes or whole transactions | `changes` and `transactions` are volatile; `replay-transactions` replays a source-owned journal to one persistent query |
 | [PostgreSQL](../../../components/sources/postgres/README.md) | `drasi/postgres-transactions`, `drasi.postgres/changes` | Logical replication, as row changes or whole commits | One query; the whole-commit factory needs an atomic persistent query |
 | [MySQL](../../../components/sources/mysql/README.md) | `drasi.mysql/{changes, untracked-transactions, transactions, positional-changes}` | The row-based binary log, as row changes, whole transactions or positional `@N` rows | `transactions` needs durable progress; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
-| [SQL Server](../../../components/sources/mssql/README.md) | `drasi.mssql/changes` | Change data capture tables, as row changes | One progress owner; its progress is as durable as the bound `source_progress` owner |
+| [SQL Server](../../../components/sources/mssql/README.md) | `drasi.mssql/changes` | Change data capture tables, as row changes | Any number of subscribers; its port view is as durable as the storage bound to `source_progress` |
 | [Counter](../../../components/sources/counter/README.md) | `drasi.standard/volatile-counter` | A finite example sequence | Volatile; reconstruction resets its position |
 | [Bridge](../../../components/sources/bridge/README.md) | `drasi.bridge/source` | Data sent by another instance's bridge sink | Volatile acceptance or durable receiver admission; a statically linked factory only |
 

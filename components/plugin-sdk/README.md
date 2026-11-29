@@ -445,7 +445,7 @@ Host services its components are constructed with:
 
 | Field | Service | Delivered as | Binding |
 |---|---|---|---|
-| `source_progress` | one downstream owner's committed progress (source) | `ServiceBindings::source_progress` | optional |
+| `source_progress` | the source's own port view: the oldest position its running subscribers saved, and its reserved change numbers (source) | `ServiceBindings::source_progress` | optional |
 | `source_admission` | Host-owned admission channel (single-output source) | `ServiceBindings::admission` | optional |
 | `output_snapshot_reads` | committed snapshots of graph outputs (sink, transformer) | `ServiceBindings::output_snapshots` | optional |
 | `Capabilities::indexed_processing` | Host-owned indexed processing (transformer) | `ServiceBindings::processing` | required |
@@ -1656,10 +1656,13 @@ only the instance retention declaration and is required when a factory
 declares the service. Missing, malformed or undeclared services fail
 explicitly.
 
-The host factory's optional `source_progress` dependency accepts an actual
-`QuerySourceProgressResource`. It checks graph scope before foreign construction,
-retains the real owner locally, and gives the plugin only a `HostSourceProgress`
-C capability. Call `reader()` to pass the same external reader to a source.
+The host creates the source's own port view for a factory that declares the
+service; the factory's optional `source_progress` dependency names only the
+IndexBackend resource that keeps that view. The host retains the view locally
+and gives the plugin only a `HostSourceProgress` C capability; the view's
+identity is the source itself. A bootstrap coordinator created with it serves
+any subscriber of the source with that subscriber's own progress
+(`SourceProgressView::serves`). Call `reader()` to pass the same external reader to a source.
 The SDK requires the source's `recovery_reader()` to return that actual reader,
 not a same-named substitute or a locally fabricated owner. A declared replay
 retention boundary must name its consumer. A reader without guaranteed retention

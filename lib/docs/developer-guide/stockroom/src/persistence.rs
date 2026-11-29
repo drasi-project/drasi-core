@@ -382,9 +382,9 @@ impl PersistentStockroom {
                 secret: true,
             },
         );
+        // The source's progress is its own port view: the graph keeps it from
+        // the progress its subscribers save, so it names no query here.
         let progress_id = ResourceId::try_new("inventory-progress")?;
-        source.dependencies =
-            BTreeMap::from([("source_progress".into(), vec![progress_id.clone()])]);
         let bootstrap = bootstrap_factory
             .specification_from_config(component_id(760), serde_json::json!({}))?;
         let inventory = InventoryClient {
@@ -407,7 +407,8 @@ impl PersistentStockroom {
             },
             provider.clone(),
         )?
-        // The query commits its source positions in the progress the source reads.
+        // The query commits its source positions in its own progress; the
+        // source's port view reads them from there.
         .with_dependency("source_progress", progress_id.clone());
         // ANCHOR_END: persistent-query
         let results = query.results();

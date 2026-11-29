@@ -259,11 +259,12 @@ output is never evicted just to make room. Direct calls return
 limit; deliver and confirm it before retrying the input.
 
 For replay-capable source adapters, bind a `QuerySourceProgress` resource owned
-by the middleware through `with_source_progress`. Those sources must resume from
-the middleware's committed input, not from a downstream query's different
-positions. Configure these adapters with `enable_bootstrap=false`: this is a
-replay-only streaming path, not a middleware bootstrap/reset API. The graph
-rejects a source checkpoint binding that bypasses its immediate consumer.
+by the middleware through `with_source_progress`. The source reads its own port
+view, which the graph keeps from the middleware's committed input, not from a
+downstream query's different positions. Configure these adapters with
+`enable_bootstrap=false`: this is a replay-only streaming path, not a
+middleware bootstrap/reset API. A source that binds another component's
+progress instead of its own port view is refused.
 
 When calling the transformer directly instead of through the graph, drain
 `on_wakeup`/`continue_transform` output before new input and call

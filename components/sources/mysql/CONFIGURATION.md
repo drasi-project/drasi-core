@@ -19,11 +19,14 @@ also accepted by the MySQL bootstrap providers
 | `stream` | string, required | | all | unsupported |
 | `retention` | `server` \| `untilProcessed` | `server` | tracked: `transactions` | unsupported |
 
-`transactions` declares a durable progress requirement on its progress
-binding (`source_progress`). Bind a progress resource that declares
-durability (the progress of a query with persistent indexes); volatile or
-undeclared progress is refused at binding, before the source starts, as an
-`Incompatible` failure on the source node.
+The source's progress is its own port view, which the graph keeps from the
+progress its subscribers save: it resumes after the oldest position its running
+subscribers saved, numbers its changes above the view's reserved floor, and
+serves any number of subscribers. The optional `source_progress` binding names the
+IndexBackend resource that keeps the view across a crash. `transactions`
+declares a durable requirement on it: bind storage that declares durability
+(persistent indexes); volatile or undeclared storage is refused at binding,
+before the source starts, as an `Incompatible` failure on the source node.
 
 `transactions` requires `startFrom` `position` or `snapshot`, and only
 `transactions` accepts `snapshot`. Positional factories require explicit

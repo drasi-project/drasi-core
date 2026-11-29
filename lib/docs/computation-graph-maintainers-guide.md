@@ -1653,13 +1653,14 @@ MySQL, SQL Server and SQLite sources implement pairing, and each family names it
 protocol in its `*-common` crate.
 
 A coordination-capable source declares
-`HostServices::bootstrap_coordination` together with single-owner
-`source_progress`. The Host creates the
-library's coordinator, a `PluginSourceBootstrapResource`, from the source's own
-progress owner through the `bootstrap_coordination_v1` extension, and keeps it
-for the source's lifetime. The coordinator constructs the source with the same
-progress binding. There is no coordinator resource to declare and no
-application database service.
+`HostServices::bootstrap_coordination` together with `source_progress`. The
+Host creates the library's coordinator, a `PluginSourceBootstrapResource`, from
+the source's own port view through the `bootstrap_coordination_v1` extension,
+and keeps it for the source's lifetime. The coordinator constructs the source
+with the same view, and serves any subscriber the graph found on the source's
+edges with that subscriber's actual progress owner
+(`QuerySourceProgress::subscriber_progress`). There is no coordinator resource
+to declare and no application database service.
 
 Every bootstrap factory is registered as a `BootstrapProvider` component
 factory. A paired provider node is connected to the source's `bootstrap` input,
@@ -2051,11 +2052,60 @@ upgrade an acceptance-only plugin to completed handling. The
 [recovery-contract tests](../tests/computation_recovery_contracts.rs) exercise
 those mismatches.
 
+<a id="producer-port-views"></a>
+
+### Producer port views
+
+A producer that needs its subscribers' progress, to resume, to confirm its
+upstream history or to number its changes, binds its own port view
+(`QuerySourceProgress::port_view`): a source through `source_progress` (the
+Host creates it for any factory that declares that service), any producer
+through `ComponentRecovery::with_port_progress`. A view whose owner is not the
+producer itself is refused. The graph keeps the view
+([`graph/port_progress.rs`](../src/computation/v1/graph/port_progress.rs)):
+
+- **Members** are found from the producer's edges, through stateless relays,
+  at each subscriber that saves input progress (committed or volatile). A
+  durable pipe (QoS, retained) is one member at the last change it stored;
+  its subscribers read on from their own positions. Installing, unbinding,
+  starting, stopping and failing an edge's subscriber refresh the members,
+  and `subscriber_progress` returns each one's actual owner.
+- **States.** A member is `Recovering` while it runs without recovered
+  progress, `Active` once ready, and `Excluded` while the graph has announced
+  it stopped or failed (the stage-3 off switch). A stopped subscriber does
+  not hold the producer's history.
+- **Confirmation** is the oldest saved position of the active members and
+  durable pipes, by the producer's ordering rule or, without one, by its own
+  numbering, per key (the rule's key, or the producer's and each output
+  stream's). It does not move while a member is recovering, and never moves
+  backward.
+- **Reservation.** For each output stream the view keeps a floor at least as
+  high as every number any member reported. Before an emission numbered above
+  it is sent, `forward_emissions` moves the floor `2^20` above it and saves
+  it. The floor is published in `transport_sequences` and, unless subscribers
+  may save the producer's positions under the stream's key, as
+  `checkpoints[Stream]`; producers start their numbering above it.
+  `forward_emissions` also refuses a new position (after the last one sent,
+  by the rule) numbered at or below the last one.
+- **Persist, then publish.** Every change is saved (one `ComponentState`
+  commit in the `port-progress.<graph>` scope of the bound index provider)
+  before the view publishes it, so a crash never leaves the store behind what
+  the producer confirmed upstream. A stored view is ready as soon as it is
+  loaded at the producer's Start, so after a crash the producer starts at
+  once. A view without a store has nothing recorded in a new process; it is
+  ready once each member has recovered or stopped, then for the life of the
+  process. `reset_generation` stays 0: a member's reset does not change it.
+- **Recovery assertions** count each subscriber on the producer's paths that
+  saves its progress atomically, on exactly one path, as covered.
+- **Cleanup** keeps every member's progress owner until the producer's
+  cleanup completes.
+
 <a id="a-producer-declares-how-its-positions-compare"></a>
 
 ### A producer declares how its positions compare
 
-A producer binds at most one `source_progress` owner.
+A producer's progress is its own port view (see
+[Producer port views](#producer-port-views)), never a subscriber's.
 `ComponentRecovery::with_consumer_positions` keeps the producer's source-defined
 `InputPositionPolicy`. Source positions may describe a WAL commit, a row within
 a commit, a binlog boundary or a journal epoch. Every input and checkpoint pair
@@ -2071,8 +2121,11 @@ volatile). A stateless relay is a transformer with `ProcessingRecovery`
 `Stateless` and relayed output progress that owns no input progress. A
 subscriber added after its producer started is bound the same way. A
 component's Start binds its input and output edges again, so a replacement
-instance is bound too, and the same producer and policy may bind again on
-another path. A producer without a policy
+instance is bound too, and the same producer and policy may bind again on a
+new path. A subscriber that reaches a producer with a policy on more than one
+live path at once (directly and through a relay, say) is refused at bind: the
+relay's derived changes carry the producer's positions, so one saved position
+cannot tell them from the changes received directly. A producer without a policy
 binds nothing, so its subscribers keep the progress of their immediate input,
 also behind a relay. Capture contracts at construction, activation and supported
 reconfiguration, never per envelope.
@@ -2156,8 +2209,10 @@ keep old data retained.
 
 Temporary disconnection is not subscriber retirement; otherwise a slow consumer
 that reconnects would silently lose its backlog. Only `retire` releases a
-subscriber's obligation; the graph calls it when the subscriber's component is
-removed with its data erased. Lossy retention and gap skipping are explicit
+subscriber's obligation; the graph calls it when the edge is removed
+(unsubscribing), unless the subscriber's component is removed with its data
+preserved. Subscribing the same edge again later is a fresh start from its
+new `SubscriptionStart`, never the retired position. Lossy retention and gap skipping are explicit
 policies, and skip diagnostics must follow confirmed cursor advancement, not a
 cancelled attempt to advance it.
 
@@ -2166,7 +2221,7 @@ Subscribers come from edges, not from the channel definition. Each
 `construct_pipe` binds an edge it awaits `PipeProvider::subscribe`, which
 creates a missing cursor from that start under the channel's state lock and
 persists it, so the cut is exact against concurrent appends. An existing
-cursor is never moved, and a retired identity is refused. Because the
+cursor is never moved; a retired one is replaced by a fresh cursor. Because the
 definition and the resource recipe no longer list subscribers, adding one
 rebinds only its own new edge: no sibling rebinds, no admission or replay
 resource is replaced, and the producer is paused at most, never restarted.
@@ -2838,8 +2893,9 @@ and declares it as its only dependency. The progress handle declares that
 resource's durability. A query refuses a `source_progress` binding whose
 declared durability differs from its index provider's. A query binds its own
 owner to `source_progress`, and an eligible standalone transformer or Handled
-sink binds its own owner to `input_progress`; a producer binds at most one
-`source_progress` owner. The
+sink binds its own owner to `input_progress`. A source's `source_progress`
+binding is different: the Host creates the source's own port view and the
+optional binding names the IndexBackend resource that keeps it. The
 [Host SDK guide](../../components/host-sdk/README.md#handled-input-progress-and-position-policy)
 also distinguishes canonical secret references from literal Server graph
 configuration. The Host's comparator handling lives in

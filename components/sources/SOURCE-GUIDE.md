@@ -56,6 +56,13 @@ A source whose only work is network admission refuses new input while paused
   `state` index-provider resource. Restore state at Start. The Host erases it
   on an erasing disposal; Stop and restart keep it. Replay positions belong in
   committed source progress (`source_progress`), not in component state.
+- `source_progress` is the source's own port view: the oldest position its
+  running subscribers saved, under the source's key, and a reserved floor for
+  each output stream in `transport_sequences`. Resume after the confirmed
+  position, number changes above the floor, and confirm upstream history only
+  up to the view. Never wait for a particular subscriber: a stored view is
+  ready at once, and a stopped subscriber does not hold it. A source whose live
+  start is a coordinated snapshot's handover waits for `bootstrap_complete`.
 
 ## Management
 
