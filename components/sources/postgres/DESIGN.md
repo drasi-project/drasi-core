@@ -48,6 +48,11 @@ acceptance or the read position. The worker sends standby status every
   one streams its rows as they decode, with an unknown count (`count` 0),
   and its commit emits a progress record that completes it. A crash in the
   middle resumes after the last committed row, whatever the limits are then.
+  Rows declare an ordering rule (`position_policy_v1`) over these positions:
+  WAL coverage, never logical counters, and only within one source binding.
+  DrasiLib gives it to each subscriber when its edge is installed, and each
+  edge drops rows at or before the last position it delivered, so a re-read
+  reaches no subscriber twice.
 
 ### Progress records
 

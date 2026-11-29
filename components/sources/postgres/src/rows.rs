@@ -22,7 +22,7 @@ use drasi_contracts::{
 use drasi_core_types::models::SourceChange;
 use drasi_postgres_common::{
     replication::{
-        rows::{row_checkpoint, RowPosition},
+        rows::{compare_row_positions, row_checkpoint, RowPosition},
         Changes, Transactions,
     },
     types::TransactionInfo,
@@ -35,6 +35,30 @@ use std::{
     },
 };
 use tokio::time::Instant;
+
+/// Orders row positions by the WAL coverage they validate, never by a
+/// subscriber's logical counters. Positions from another source binding
+/// cannot be ordered.
+pub(crate) struct RowPositionComparator;
+
+impl drasi_contracts::InputPositionComparator for RowPositionComparator {
+    fn is_after(&self, event: &[u8], handled: &[u8]) -> Result<bool> {
+        let event: RowPosition = serde_json::from_slice(event)?;
+        let handled: RowPosition = serde_json::from_slice(handled)?;
+        Ok(compare_row_positions(&event, &handled)? == std::cmp::Ordering::Greater)
+    }
+}
+
+/// The row source's ordering rule, which every subscriber receives when its
+/// edge is installed.
+pub(crate) fn position_policy(
+    source: &drasi_contracts::ComponentId,
+) -> Result<Arc<drasi_contracts::InputPositionPolicy>> {
+    Ok(Arc::new(drasi_contracts::InputPositionPolicy::new(
+        drasi_contracts::SourceProgressKey::Source(source.clone()),
+        Arc::new(RowPositionComparator),
+    )?))
+}
 
 /// The transaction being decoded.
 struct Open {

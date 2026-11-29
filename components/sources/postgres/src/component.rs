@@ -89,6 +89,8 @@ pub struct PostgresTransactionSource {
     reconnect_budget_ms: Arc<AtomicU64>,
     /// Least quiet time before a progress record.
     idle_progress: Duration,
+    /// The row mode's ordering rule; whole transactions declare none.
+    positions: Option<Arc<drasi_contracts::InputPositionPolicy>>,
 }
 
 impl PostgresTransactionSource {
@@ -115,6 +117,10 @@ impl PostgresTransactionSource {
         } else {
             config.validate()?;
         }
+        let positions = match mode {
+            Mode::Transactions => None,
+            Mode::Rows => Some(crate::rows::position_policy(&id)?),
+        };
         let descriptor = match mode {
             Mode::Transactions => Self::describe(id)?,
             Mode::Rows => Self::describe_rows(id)?,
@@ -135,6 +141,7 @@ impl PostgresTransactionSource {
             transport_sequence: Arc::new(AtomicU64::new(0)),
             reconnect_budget_ms: Arc::new(AtomicU64::new(config.reconnect_budget_ms)),
             idle_progress: crate::worker::IDLE_PROGRESS,
+            positions,
             config,
         })
     }
@@ -590,6 +597,9 @@ impl PluginComponent for PostgresTransactionSource {
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         self.source_config().to_value()
+    }
+    fn input_position_policy(&self) -> Option<Arc<drasi_contracts::InputPositionPolicy>> {
+        self.positions.clone()
     }
     /// Validates the resolved configuration. No connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {

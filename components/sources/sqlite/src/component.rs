@@ -66,6 +66,8 @@ pub struct SqliteSource {
     coordinator: Option<crate::coordinator::SourceBinding>,
     tokens: Tokens,
     control: ControlSender,
+    /// The journal mode's ordering rule over its journal positions.
+    positions: Option<Arc<drasi_contracts::InputPositionPolicy>>,
 }
 
 impl SqliteSource {
@@ -115,7 +117,13 @@ impl SqliteSource {
         runtime.drain_open_transactions(true);
         let tokens = Tokens::default();
         tokens.replace(&config)?;
+        let positions = config
+            .mode
+            .journal()
+            .then(|| journal::position_policy(&id))
+            .transpose()?;
         Ok(Self {
+            positions,
             descriptor: Self::describe(id, engine.output)?,
             stream,
             config,
@@ -268,6 +276,9 @@ impl PluginComponent for SqliteSource {
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         self.config.to_value()
+    }
+    fn input_position_policy(&self) -> Option<Arc<drasi_contracts::InputPositionPolicy>> {
+        self.positions.clone()
     }
     /// Validates the configuration and that a database file's directory
     /// exists. Opens no connection and binds no listener.

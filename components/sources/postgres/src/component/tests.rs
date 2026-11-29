@@ -934,3 +934,95 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
     }
     Ok(())
 }
+
+use drasi_postgres_common::replication::rows::RowPosition;
+
+struct NoProgress(ComponentId);
+impl drasi_contracts::SourceProgressProvider for NoProgress {
+    fn graph_id(&self) -> &str {
+        "graph"
+    }
+    fn component_id(&self) -> &ComponentId {
+        &self.0
+    }
+    fn snapshot(&self) -> Result<Arc<SourceProgressSnapshot>> {
+        Ok(Arc::default())
+    }
+    fn subscribe(&self) -> Result<Box<dyn drasi_contracts::SourceProgressUpdates>> {
+        anyhow::bail!("construction must not subscribe to progress")
+    }
+}
+
+fn row_position(commit_lsn: u64, count: usize, sequence: u64) -> RowPosition {
+    RowPosition {
+        version: 1,
+        binding: [1; 32],
+        commit_lsn,
+        previous_lsn: commit_lsn - 1,
+        // The last row of its commit.
+        offset: Some(count - 1),
+        count,
+        sequence,
+        managed_slot: None,
+    }
+}
+
+#[test]
+fn constructor_retains_capability_without_reading_and_policy_identity_is_stable() -> Result<()> {
+    let config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
+        "database": "database", "user": "user", "publication": "publication",
+        "startLsn": "0/10", "maxTransactionChanges": 16, "maxTransactionBytes": 4096,
+        "maxTransactionDurationMs": 1000, "maxProtocolBytes": 4096, "ioTimeoutMs": 1000,
+        "feedbackIntervalMs": 100
+    }))?;
+    let id = ComponentId::try_new("6f2b9c0e-2c1a-5d7e-9a3b-1f4e8d6c2a10")?;
+    let view = || {
+        SourceProgressView::new(Arc::new(NoProgress(
+            ComponentId::try_new("3f79afd1-493c-5244-9192-130ea10d824f").expect("owner"),
+        )))
+    };
+    let rows =
+        PostgresTransactionSource::rows(id.clone(), stream(), config.clone(), view(), false, true)?;
+    let policy = rows.input_position_policy().context("row ordering rule")?;
+    assert!(Arc::ptr_eq(
+        &policy,
+        &rows.input_position_policy().context("row ordering rule")?
+    ));
+    assert_eq!(policy.key(), &SourceProgressKey::Source(id.clone()));
+    let transactions = PostgresTransactionSource::new(id, stream(), config, view(), false)?;
+    assert!(transactions.input_position_policy().is_none());
+    Ok(())
+}
+
+#[test]
+fn policy_orders_validated_wal_positions_not_logical_counters() -> Result<()> {
+    let compare = |event: &RowPosition, handled: &RowPosition| {
+        drasi_contracts::InputPositionComparator::is_after(
+            &crate::rows::RowPositionComparator,
+            &serde_json::to_vec(event)?,
+            &serde_json::to_vec(handled)?,
+        )
+    };
+    let old = row_position(100, 1, 9_000);
+    let new = row_position(101, 2, 2);
+    assert!(compare(&new, &old)?);
+    assert!(!compare(&old, &new)?);
+    assert!(!compare(&old, &old)?, "equal is not after");
+    let boundary = RowPosition::snapshot([1; 32], "managed".into(), 101);
+    assert!(!compare(&new, &boundary)?);
+    assert!(!compare(&boundary, &new)?);
+    assert!(compare(&row_position(102, 1, 1), &boundary)?);
+    let mut invalid = old.clone();
+    invalid.binding = [2; 32];
+    assert!(compare(&invalid, &old).is_err());
+    invalid = old.clone();
+    invalid.count += 1;
+    assert!(compare(&invalid, &old).is_err());
+    assert!(drasi_contracts::InputPositionComparator::is_after(
+        &crate::rows::RowPositionComparator,
+        b"invalid",
+        b"invalid"
+    )
+    .is_err());
+    Ok(())
+}

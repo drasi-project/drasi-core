@@ -216,7 +216,41 @@ fn cursor_order_validates_journal_epochs_and_logical_positions() -> Result<()> {
     assert!(policy
         .is_after(br#"{"version":2,"epoch":"invalid","sequence":1}"#, &first)
         .is_err());
+    // The journal mode gives this rule to every subscriber; volatile modes
+    // have no journal positions to order.
+    assert!(self::source(config(SqliteOutput::Changes))?
+        .input_position_policy()
+        .is_none());
+    let mut journal = config(SqliteOutput::Transactions);
+    // Construction opens no file.
+    journal.path = Some("ordering-rule.db".into());
+    journal.replay = Some(drasi_sqlite_common::execution::SqliteReplayConfig {
+        max_transactions: NonZeroUsize::new(4).unwrap(),
+        max_bytes: NonZeroUsize::new(1 << 16).unwrap(),
+    });
+    let stream = StreamId::try_new("changes")?;
+    let replay = SqliteSource::build(
+        source_id(),
+        crate::config::SourceConfig::from_engine(&stream, &journal)?,
+        crate::component::Progress::Single(Owner::view(
+            "graph",
+            ComponentId::try_new("3f79afd1-493c-5244-9192-130ea10d824f")?,
+            SourceProgressSnapshot::default(),
+        )),
+    )?;
+    let declared = replay
+        .input_position_policy()
+        .context("journal ordering rule")?;
+    assert_eq!(
+        declared.key(),
+        &drasi_contracts::SourceProgressKey::Source(source_id())
+    );
+    assert!(declared.is_after(&next, &first)?);
     Ok(())
+}
+
+fn source_id() -> ComponentId {
+    ComponentId::try_new(SOURCE_ID).expect("fixture UUID")
 }
 
 #[test]
