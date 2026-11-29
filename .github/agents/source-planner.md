@@ -81,7 +81,7 @@ For **Protocol/Local** sources:
 
 Decide how the source recovers after a restart. Read "Declared services" in the source guide and "Optional read-only source progress" and "Optional graph-owned source admission" in the SDK guide. Choose one:
 
-1. **Committed source progress** (`source_progress`, one owner, or `consumer_progress`, a consumer group): for systems with a replayable log (CDC, binlog, change feed, offsets). The source encodes its position as bytes, publishes it with each change, and resumes from the committed position the host gives it at START. Determine:
+1. **Committed source progress** (`source_progress`, one owner): for systems with a replayable log (CDC, binlog, change feed, offsets). The source encodes its position as bytes, publishes it with each change, and resumes from the committed position the host gives it at START. Determine:
    - the position encoding and how to compare positions;
    - whether the system can seek to an arbitrary position, and at what cost;
    - what happens when the position has expired (retention, vacuum): report a typed failure so the query's recovery policy (`Strict` or `AutoReset`) decides; never fall back silently to a different position.

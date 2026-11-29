@@ -37,16 +37,15 @@ A source whose only work is network admission refuses new input while paused
 ## Declared services
 
 - Declare every Host service once, in `Capabilities::services`
-  (`source_progress`, `consumer_progress`, `source_admission`,
+  (`source_progress`, `source_admission`,
   `bootstrap_coordination`, `activation_credentials`). `Factory::create`
   receives every bound service together in `ServiceBindings`; there are no
   per-service create hooks.
 - Return the factory-level implementations exactly when declared:
   `Factory::activation_credentials` and `Factory::bootstrap_coordination`. The
   library is refused at load otherwise.
-- Only contradictory declarations are refused: single-owner with
-  consumer-group progress, admission with a progress owner, coordination
-  without exactly one progress mode.
+- Only contradictory declarations are refused: admission with a progress
+  owner, coordination without source progress.
 - Keep resume or deduplication state that is not a replay position (seen IDs,
   TTL schedules, poll times) in the Host's durable component state: declare
   `component_state` and use `ServiceBindings::state` (`get`, `keys`, atomic
@@ -56,7 +55,7 @@ A source whose only work is network admission refuses new input while paused
   state and input never diverge after a crash. Without admission, bind a
   `state` index-provider resource. Restore state at Start. The Host erases it
   on an erasing disposal; Stop and restart keep it. Replay positions belong in
-  committed consumer progress, not in component state.
+  committed source progress (`source_progress`), not in component state.
 
 ## Management
 

@@ -113,27 +113,26 @@ its replacement.
 ## Host services: declared once, bound together
 
 A factory declares the Host services its components are constructed with in
-its manifest, `capabilities.services` (`source_progress`, `consumer_progress`,
+its manifest, `capabilities.services` (`source_progress`,
 `source_admission`, `output_snapshot_reads`, `consumer`, `sink_batching`,
 `bootstrap_coordination`, `activation_credentials`; indexed processing is
 `capabilities.indexed_processing`). Hosts read the declaration from the
 manifest; there are no per-factory capability probes and no per-service create
 callbacks. Manifest validation refuses role violations and contradictory
-combinations (single-owner with consumer-group progress, admission with a
-progress owner, a consumer with Host-owned batching, durable output with
-consumer progress, coordination without exactly one progress mode) at load.
-An extension table a declared service needs (recovery, consumer progress,
-consumer, batching, bootstrap coordination, activation credentials) must be
-present then, or the library is refused before its entry runs.
+combinations (admission with a progress owner, a consumer with Host-owned
+batching, coordination without source progress) at load.
+An extension table a declared service needs (recovery, consumer, batching,
+bootstrap coordination, activation credentials) must be present then, or the
+library is refused before its entry runs.
 
 `FactoryVTable::create` is the single constructor. Its non-null
 `services::ServiceBindingsV1` table carries every Host service bound to this
-construction: `admission`, `source_progress`, `consumer_progress`,
+construction: `admission`, `source_progress`,
 `output_snapshots`, `processing` (a `ScheduledProcessingV1` prefix when
 scheduling is declared), the source's retained `coordinator`, and a nonzero
 `consumer` when Host-owned delivery is bound. Null means unbound. The producer
-refuses an undeclared binding and a missing required one (consumer progress,
-indexed processing, consumer delivery). Each table is borrowed for the call;
+refuses an undeclared binding and a missing required one (indexed processing,
+consumer delivery). Each table is borrowed for the call;
 the producer retains what it keeps.
 
 ### Source admission
@@ -174,34 +173,13 @@ There is no storage I/O, forwarding worker, writable progress object or commit
 operation. Admission and separate replay progress are contradictory declarations.
 An extension without base entry points is malformed, not a legacy fallback.
 
-## Consumer progress, version 1
+## Position policy, version 1
 
-`drasi_computation_plugin_consumer_progress_v1` is required when a factory
-declares `consumer_progress` (a producer's complete consumer set). The bound
-`ConsumerProgressV1` arrives in `ServiceBindingsV1` and is required for that
-factory; `PluginConsumerProgressV1` inspects the immutable upstream-retention
-declaration and position policy. Only source and transformer producers declare
-it; single-owner recovery and consumer progress are contradictory.
-
-The identity fixes the graph, producer and 1-256 distinct consumer IDs. Each
-snapshot carries every member's existing recovery-v1 snapshot as a binary frame,
-preserving opaque positions, readiness, failures, reset generations and durability
-independently. Unknown, duplicate, missing or changed members fail rather than being
-omitted. The **whole set** is bounded to 1 MiB and 4,096 combined checkpoint and
-transport entries. No aggregate cursor or consumer durability is synthesized.
-
-Producer-owned contexts use retain/release; owned subscriptions release once.
-There are at most 16 retained subscriptions per binding and one pending wait each.
-Synchronous snapshot callbacks perform no I/O. Failed encoding observes no member,
-and cancelled or completed waits do not consume updates. Stop fences the binding
-before cleanup, wakes pending waits and permanently revokes that generation's
-subscriptions. A successful restart permits new subscriptions, not rebinding old
-ones. Failed/cancelled activation or cleanup requires successful stop before
-reactivation. Dropping the binding permanently revokes retained readers.
-No forwarding task, graph owner, writable progress object or commit operation
-crosses this interface.
-
-The same extension optionally returns a borrowed `InputPositionPolicyV1`. Its
+`drasi_computation_plugin_position_policy_v1` is optional and needs no
+manifest declaration; the Host validates the table whenever a library exports
+it. `PluginPositionPolicyV1::inspect` returns the instance's immutable
+declaration (whether it has a policy), and `position_policy` returns a borrowed
+`InputPositionPolicyV1`, or a null table when there is none. Its
 producer-retained immutable context describes a validated checkpoint key and
 compares event/handled positions, each at most 65,536 bytes. The callback returns
 one MessagePack boolean; invalid positions and comparison failures/panics remain

@@ -196,7 +196,7 @@ sequence. Journal modes identify each transaction by `(epoch, sequence)`
 (JSON, version 1); the query's committed checkpoint carries that position.
 On start the worker validates the binding, the recorded capture identity, the journal
 accounting and the consumer cursor, then replays from the cursor. Feedback
-from consumer progress retires handled records. The journal is bounded by
+from the bound `source_progress` owner retires handled records. The journal is bounded by
 `maxJournalTransactions` and `maxJournalBytes`; writes fail while it is full.
 
 Coordinated initialization (`coordinatedSnapshot: true`) pairs the source with

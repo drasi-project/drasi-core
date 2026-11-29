@@ -187,7 +187,7 @@ cannot substitute a producer's shared transaction group for the consumer's
 own per-operation transaction. Component specifications bind this resource
 under `consumer`. Actual constructed storage must meet the requested guarantee.
 
-## Producer consumer progress
+## Handled input progress and position policy
 
 Standalone transformers and ordinary **Handled** sinks may
 additionally bind an optional `input_progress` dependency. It is a `Checkpoint`
@@ -203,21 +203,19 @@ instances. An instance with this tracker cannot be converted into a transaction
 participant. Omitting it preserves the ordinary fast path.
 
 `PluginComponentFactory::create_component_with_input_progress(id, configuration, scope,
-input_owner, optional_consumer_set)` provides programmatic construction.
-An upstream-facing input owner and downstream `consumer_progress` readers are
-different resources and may coexist on a transformer. Only the latter crosses
-the interface; `input_progress` never reaches the plugin.
+input_owner)` provides programmatic construction. `input_progress` never reaches
+the plugin.
 
-Source/transformer factories advertising `consumer_progress_v1` require
-one `consumer_progress` dependency: a `Checkpoint` resource containing the actual
-`Arc<ConsumerProgressSet>`, not names, a synthetic aggregate or a single-owner
-wrapper. Programmatic construction uses
-`PluginComponentFactory::create_component_with_consumer_progress(id, configuration, scope, set)`.
-Graph/producer identity and exact plugin-side reader binding are checked.
-Single-owner progress and source admission cannot be supplied alongside this
-binding. Non-opt-in factories keep their existing construction and processing.
+A producer's optional immutable cursor comparator (the `position_policy_v1`
+extension) is read once at construction and attached to its recovery contract
+with `with_consumer_positions`. It interprets bounded source positions, not a
+generic minimum scalar, and can run while source/transformer processing is
+pending. Its opaque handle remains producer-owned; no Rust comparator or storage
+pointer crosses the ABI.
 
-The Host attaches the actual set with `ComponentRecovery::with_consumer_progress`.
+A query binds its own `sourceProgress` resource to `source_progress`; an
+eligible transformer/handled sink binds it to `input_progress`. Matching names
+alone do not establish ownership.
 
 Handled-branch latency additionally negotiates the optional telemetry V3
 extension, independently of unchanged base/V1/V2 tables. The Host retains
@@ -239,39 +237,6 @@ Build the actual SDK fixture before qualification:
 `make build-telemetry-fixtures`; the
 `plugin_handled_branch_latency` test then exercises a transformer retaining
 input across a continuation and the final source-to-sink histogram without OTel.
-An optional immutable cursor comparator is captured separately and attached
-with `with_consumer_positions`. It interprets bounded source positions, not a
-generic minimum scalar, and can run while source/transformer processing is pending.
-Its opaque handle remains producer-owned; no Rust comparator or storage pointer
-crosses the ABI. Explicit upstream retention is preserved independently and is
-not proof of every consumer's durability or of an external effect.
-
-Snapshots retain every member's own state and enforce whole-set limits (256
-members, 4,096 entries, 1 MiB). Independent subscriptions are bounded to 16; failed
-encoding and cancelled waits consume no observations. Stop/drop wakes and fences
-old subscriptions, and cancelled/failed cleanup cannot become a successful restart.
-Only successful stop/start allows fresh subscriptions. These services use the
-hosting graph's actual resources; they neither create a graph nor independently
-establish graph-wide fan-out/recovery guarantees.
-
-Managed construction uses the `consumerProgress` resource recipe:
-
-```yaml
-kind: consumerProgress
-producer: input
-consumers:
-  left: left-progress
-  right: right-progress
-```
-
-Declare it as a `Checkpoint` resource, with exactly `left-progress` and
-`right-progress` as `Checkpoint` resource dependencies. Each member is a
-`sourceProgress` recipe for the corresponding actual component. The set is
-durable only when every member is. Bind the set to
-the producer's `consumer_progress` slot. A query binds its own member resource to
-`source_progress`; an eligible transformer/handled sink binds it to
-`input_progress`. Matching names alone do not establish ownership. A transformer's
-own input owner is separate from the set observing its downstream consumers.
 
 Secret-bearing configuration uses canonical component specifications with
 `ConfigurationValue` references to declared configuration resources. Server's
@@ -375,13 +340,12 @@ with a separately loaded paired bootstrap factory. This is not a SQL or general
 service API, and there is no coordinator resource or recipe to declare. The
 source coordinates: when a provider is connected to its `bootstrap` input, the
 source creates its library's coordinator (`PluginSourceBootstrapResource`) from
-its own `source_progress` or `consumer_progress` owners and registers it for its
+its own `source_progress` owner and registers it for its
 instance, graph and component. Registrations are scoped to the running graph, so
 parallel runtimes that reuse instance and component IDs never share a
 coordinator. A paired provider node finds the coordinator of the source its
 `snapshot` output is connected to in its own graph, and serves each session with
-the progress owner of the requesting consumer. In shared mode the source knows
-its bootstrap consumers from its consumer progress set.
+the progress owner of the requesting consumer.
 
 ```text
 paired provider.snapshot -> source.bootstrap
@@ -390,8 +354,7 @@ source.snapshot          -> query.bootstrap
 ```
 
 Pairing requires Arc identity, not matching IDs, paths, configuration, or an
-equal reconstructed member map. Coordinator-owned group/member read
-capabilities activate when the coordinator is created, without snapshot,
+equal reconstructed owner. The coordinator-owned read capability activates when the coordinator is created, without snapshot,
 subscription, or network I/O. The source still receives its separate normal
 live binding, activated by source lifecycle. Cleanup retains an accepted STOP
 operation and readers across cancelled/timed-out awaits and failed cleanup.
@@ -414,9 +377,9 @@ Programmatic assembly outside a graph may still use
 `PluginComponentFactory::create_source_bootstrap(...)`,
 `create_component_with_source_bootstrap(...)`, and
 `PluginBootstrapFactory::create_paired_query_provider(...)` with
-`PluginSourceBootstrapProgress::{Single, Shared}` owners.
+a `PluginSourceBootstrapProgress::Single` owner.
 
-The focused Host coordination tests cover both progress modes, both Tokio runtime
+The focused Host coordination tests cover the single-owner progress mode, both Tokio runtime
 flavors, real malformed/partial library discovery, constructor callback counters,
 exactly-once release of transferred owners, actual owner identity,
 retained-provider replacement, dropped cleanup obligations, and subscription retirement.

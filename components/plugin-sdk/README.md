@@ -446,7 +446,6 @@ Host services its components are constructed with:
 | Field | Service | Delivered as | Binding |
 |---|---|---|---|
 | `source_progress` | one downstream owner's committed progress (source) | `ServiceBindings::source_progress` | optional |
-| `consumer_progress` | every downstream consumer's progress (source, transformer) | `ServiceBindings::consumer_progress` | required |
 | `source_admission` | Host-owned admission channel (single-output source) | `ServiceBindings::admission` | optional |
 | `output_snapshot_reads` | committed snapshots of graph outputs (sink, transformer) | `ServiceBindings::output_snapshots` | optional |
 | `Capabilities::indexed_processing` | Host-owned indexed processing (transformer) | `ServiceBindings::processing` | required |
@@ -462,9 +461,8 @@ with a `ServiceBindingsV1` table); `Factory::create` receives them together.
 The SDK refuses an undeclared binding and a missing required one, and derives
 every ABI answer from the declaration: there are no per-service probes or
 create entries. Only contradictory declarations are refused, when the plugin
-is defined: single-owner with consumer-group progress, admission with a
-progress owner, a consumer with Host-owned batching, durable output with
-consumer progress, and coordination without exactly one progress mode. A
+is defined: admission with a progress owner, a consumer with Host-owned
+batching, and coordination without source progress. A
 source whose coordinator is bound is constructed by that coordinator
 (`PluginSourceBootstrapCoordinator::create_source`) from the same progress
 binding.
@@ -1043,51 +1041,21 @@ both capabilities still receives construction-time bindings and is
 reconstructed when those bindings change. Transaction-sequence steps do not
 have graph input bindings and cannot use this update capability.
 
-## Read-only consumer progress
-
-Source and transformer factories declare `HostServices::consumer_progress` and
-receive `ServiceBindings::consumer_progress` (a `HostConsumerProgress`).
-Declaring it makes the binding required: creation without it fails. Declaring
-both single-owner and consumer-group progress is refused when the plugin is
-defined.
-
-Keep the supplied `HostConsumerProgress::reader()` and return that exact view
-from `PluginComponent::consumer_progress_reader()`. A newly wrapped view with
-matching graph/producer names is not the same binding. Constructors retain the
-capability without reading mutable progress; snapshot/subscription operations
-become available during `start`. `HostConsumerProgress::consumer_ids()` exposes
-the validated immutable membership for constructor checks without a progress read.
-Each snapshot includes every fixed consumer's
-independent `SourceProgressSnapshot`, including consumers without checkpoints or
-with failures. The SDK validates membership and retains the existing opaque
-checkpoint encoding. `wait_ready()` / `wait_recovered()` require all members and
-surface failures instead of skipping the slowest or failing consumer.
-
-`PluginComponent::consumer_replay_retention()` optionally declares the actual
-upstream retention. It does not infer durability from the consumer set, promise
-external effects, or replace the Host's actual owner-resource proof. Both the
-reader and retention declaration must remain unchanged during activation.
+## Position policy
 
 When replayed events require source-defined ordering, implement
 `PluginComponent::input_position_policy() -> Option<Arc<InputPositionPolicy>>`.
 Construct one immutable policy and return clones of that same Arc. The SDK
 captures it separately from mutable processing state and exports an opaque,
-producer-retained comparator. The declared `SourceProgressKey` identifies the
-consumer checkpoint to compare; `is_after(event, handled)` interprets opaque
-positions, including partitioned positions, without I/O. Each position is bounded
-to `MAX_SOURCE_POSITION_BYTES` (65,536 bytes). Errors remain errors, and comparator
-panics quarantine the instance and wake pending operations. A policy
-without consumer progress is rejected; absence is valid when logical replay
-identity is already stable. The Host graph owns policy installation/revocation.
-
-The complete snapshot is bounded to 256 members, 4,096 checkpoint/transport entries
-and 1 MiB, with 16 retained subscriptions per binding and one wait per subscription.
-Limits produce errors, never partial snapshots. Cancelling a wait loses no update;
-only a successful snapshot marks its exact observations seen. Stop/drop fences
-pending reads and waits. After successful stop/start, acquire new subscriptions:
-old subscriptions remain closed. Failed/cancelled start or stop cannot be followed
-by a successful restart without completing stop. The transport polls bounded
-watch operations directly, without a forwarding worker or second graph.
+producer-retained comparator through the optional `position_policy` extension;
+no service declaration or binding is needed. The declared `SourceProgressKey`
+identifies the subscriber checkpoint to compare; `is_after(event, handled)`
+interprets opaque positions, including partitioned positions, without I/O. Each
+position is bounded to `MAX_SOURCE_POSITION_BYTES` (65,536 bytes). Errors remain
+errors, and comparator panics quarantine the instance and wake pending
+operations. The policy must stay the same Arc through activation; absence is
+valid when logical replay identity is already stable. The Host graph owns policy
+installation/revocation.
 
 ## Scheduling and ownership
 
@@ -1738,12 +1706,11 @@ bootstrap providers when initialization must share the source's actual engine
 and leases. It is not a general plugin service or application SQL API.
 
 The source factory constructs one `PluginSourceBootstrapCoordinator` without I/O.
-Its `SourceBootstrapProgress` contains either the actual single owner or the
-fixed consumer group and all actual member readers. These bootstrap readers are
-active under the coordinator resource lifecycle, even before the live source is
-ready. `create_source` receives the separately negotiated
+Its `SourceBootstrapProgress` contains the actual single owner's reader. This
+bootstrap reader is active under the coordinator resource lifecycle, even before
+the live source is ready. `create_source` receives the separately negotiated
 `SourceBootstrapLiveProgress`; the returned source must use that exact live view,
-not substitute the bootstrap view. Both refer to the same underlying owners,
+not substitute the bootstrap view. Both refer to the same underlying owner,
 which the Host verifies by identity.
 
 Source and paired bootstrap resources depend on this graph-owned coordinator.

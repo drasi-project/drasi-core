@@ -1332,7 +1332,7 @@ Query -> Outbox -> Delivery -> Sink handler -> External effect
 
 The [Host SDK guide](../components/host-sdk/README.md#consumer-completion)
 describes consumer completion and
-[producer consumer progress](../components/host-sdk/README.md#producer-consumer-progress);
+[handled input progress and position policy](../components/host-sdk/README.md#handled-input-progress-and-position-policy);
 the [sink guide](../components/reactions/REACTION-GUIDE.md)
 how a sink declares its recovery.
 

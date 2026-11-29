@@ -393,9 +393,9 @@ far.
 - Most network sources declare their own progress persistence as
   `Undeclared`; declare it where a requirement needs it. The PostgreSQL,
   SQLite and MySQL sources declare theirs and require a durable progress
-  binding (`source_progress`/`consumer_progress`) for the modes whose cursors
-  must survive a restart (their untracked modes declare `Volatile`); the SQL
-  Server source declares the durability of its bound consumer progress.
+  binding (`source_progress`) for the modes whose cursors must survive a
+  restart (their untracked modes declare `Volatile`); the SQL Server source
+  declares the durability of its bound `source_progress` owner.
 - Component progress persistence is declared but not yet compared along an
   edge: nothing refuses a `Volatile` source feeding a query with durable
   progress (see [MY-36](#my-36)).
@@ -435,10 +435,12 @@ the description and checked when the edge or resource is bound.
 
 <a id="cw-104"></a>
 
-### Remove the fixed startup hold for late consumer progress bindings (CW-104)
+### Remove the fixed startup hold for late progress bindings (CW-104)
 
 **Kind:** Issue (improvement). **Area:** Core. **Priority:** Medium.
-**Effort:** Medium.
+**Effort:** Medium. **Status:** Needs re-evaluation: the producer start wait
+for late subscribers and its staggered-binding tests were removed; confirm
+whether a late `source_progress` binding still reaches the fixed hold.
 
 When a consumer's progress binding arrives after its producer's start group is
 already reserved, the reconciliation that binds the late edges waits on a
@@ -456,17 +458,15 @@ drives the start for up to `cleanup_timeout` while awaiting its report.
 (the producer's start report, or its members settling), while still keeping
 management and stop requests ordered behind the start, as that test requires.
 
-**Example:** `staggered_consumer_progress_bindings_multi_thread` takes about
-5 s although every component is ready well before; the `current_thread`
-variant shares the same hold.
+**Example:** the removed staggered-binding tests took about 5 s although
+every component was ready well before, on both Tokio flavors.
 
 **Evidence:** `drasi-core/lib/src/computation/v1/graph/reconcile.rs:3343-3353`
 (`drive_reconciliation(..., graph.cleanup_timeout, ...)` awaiting the start
 report); `drasi-core/lib/src/computation/v1/lifecycle.rs:29`
 (`DEFAULT_CLEANUP_TIMEOUT` = 5 s);
 `drasi-core/lib/src/computation/v1/graph/controller.rs:3284-3305`
-(`Operations::conflicts`); `drasi-core/lib/tests/computation_queries.rs:861-994`
-(staggered-binding tests and the comment at `:945-946`).
+(`Operations::conflicts`).
 
 **Done when:** both staggered-binding tests finish well under the cleanup
 timeout on both Tokio flavours, and `managed_wiring_multi_thread` and
@@ -2412,7 +2412,7 @@ GTIDs are used only for the initial start position; checkpoints store file/offse
 
 #### Pair the MySQL source and bootstrapper through the coordinator (MY-16)
 
-**Kind:** Issue. **Priority:** High. **Effort:** Medium. **Status:** Resolved: the transactions, shared-transactions and shared-changes sources with `startFrom: snapshot` declare and implement a coordination protocol (`drasi_mysql_common::replication::coordination`); their coordinator opens `MySqlSnapshot` from the source's own settings, binding and activation credentials, and the paired factories take no configuration. A provider on the wrong source is refused when the edge binds. SQL Server has the same pairing (`drasi.mssql/coordinated-changes`, offered by a source that owns a `barrierTable`).
+**Kind:** Issue. **Priority:** High. **Effort:** Medium. **Status:** Resolved: the transactions source with `startFrom: snapshot` declares and implements a coordination protocol (`drasi_mysql_common::replication::coordination`); its coordinator opens `MySqlSnapshot` from the source's own settings, binding and activation credentials, and the paired factories take no configuration. A provider on the wrong source is refused when the edge binds. SQL Server has the same pairing (`drasi.mssql/coordinated-changes`, offered by a source that owns a `barrierTable`).
 
 Original problem:
 
@@ -3919,20 +3919,18 @@ delivery consumer in CI.
 **Effort:** Small.
 
 Operators cannot read a consumer sink's delivered position through
-management. `consumer_progress_reader` exists only for producers (sources and
-transformers); the Host SDK refuses a consumer-progress binding on a consumer.
-Progress is visible only through the consumer proxy's `progress()` in tests,
-or by querying the destination progress table.
+management. There is no read capability for it: progress is visible only
+through the consumer proxy's `progress()` in tests, or by querying the
+destination progress table.
 
-**What remains:** decide whether consumer delivery progress belongs in
-`consumer_progress_reader` or a separate read capability, and expose the
-runner ledger (and optionally the destination cursor) through it.
+**What remains:** add a read capability for consumer delivery progress and
+expose the runner ledger (and optionally the destination cursor) through it.
 
 **Example:** an operator investigating a stalled SQL Server sink should see
 which stream and operation it last completed without querying the database.
 
-**Evidence:** `drasi-core/components/plugin-sdk/src/component.rs:64-66`;
-`drasi-core/components/host-sdk/src/computation/factory.rs:500-509`.
+**Evidence:** `drasi-core/components/host-sdk/src/computation/consumer.rs`
+(`progress`).
 
 **Done when:** a consumer's delivery progress is readable through management
 for all three sinks.

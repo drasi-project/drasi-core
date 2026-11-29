@@ -20,8 +20,8 @@ checks every plugin library independently, including its build dependencies.
 | Bootstrap | [drasi-bootstrap-http](bootstrappers/http) | `drasi.network/http-bootstrap` | Dynamic or Rust SDK |
 | Bootstrap | [drasi-bootstrap-mysql](bootstrappers/mysql) | [Coordinated and standalone MySQL factories](bootstrappers/mysql/README.md) | Dynamic or Rust SDK |
 | Bootstrap | [drasi-bootstrap-mssql](bootstrappers/mssql) | `drasi.mssql/bootstrap`, `drasi.mssql/snapshot` | Dynamic or Rust SDK; qualification deferred |
-| Bootstrap | [drasi-bootstrap-postgres](bootstrappers/postgres) | `drasi.postgres/coordinated-bootstrap`, `drasi.postgres/coordinated-row-bootstrap`, `drasi.postgres/shared-row-bootstrap`, `drasi.postgres/shared-transaction-bootstrap`, `drasi.postgres/snapshot` | Dynamic or Rust SDK |
-| Bootstrap | [drasi-bootstrap-sqlite](bootstrappers/sqlite) | `drasi.sqlite/file-bootstrap`, `drasi.sqlite/coordinated-bootstrap`, `drasi.sqlite/shared-bootstrap` | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-postgres](bootstrappers/postgres) | `drasi.postgres/coordinated-bootstrap`, `drasi.postgres/coordinated-row-bootstrap`, `drasi.postgres/snapshot` | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-sqlite](bootstrappers/sqlite) | `drasi.sqlite/file-bootstrap`, `drasi.sqlite/coordinated-bootstrap` | Dynamic or Rust SDK |
 | Source | [drasi-source-counter](sources/counter) | `drasi.standard/volatile-counter` | Dynamic or Rust SDK |
 | Source | [drasi-source-http](sources/http) | `drasi.network/http-source` | Dynamic or Rust SDK |
 | Source and bootstrap | [drasi-source-mock](sources/mock) | `drasi.standard/mock`, `drasi.standard/mock-bootstrap` | Dynamic or Rust SDK; volatile synthetic data for tests and demos |
@@ -29,8 +29,8 @@ checks every plugin library independently, including its build dependencies.
 | Source | [drasi-source-otel](sources/otel) | `drasi.network/otel-source` | Dynamic or Rust SDK |
 | Source | [drasi-source-mysql](sources/mysql) | [Row and transaction source factories](sources/mysql/README.md) | Dynamic or Rust SDK |
 | Source | [drasi-source-mssql](sources/mssql) | `drasi.mssql/changes` | Dynamic or Rust SDK; qualification deferred |
-| Source | [drasi-source-postgres](sources/postgres) | `drasi/postgres-transactions`, `drasi.postgres/changes`, `drasi.postgres/shared-changes`, `drasi.postgres/shared-transactions` | Dynamic or Rust SDK |
-| Source | [drasi-source-sqlite](sources/sqlite) | `drasi.sqlite/changes`, `drasi.sqlite/transactions`, `drasi.sqlite/replay-transactions`, `drasi.sqlite/shared-transactions` | Dynamic or Rust SDK |
+| Source | [drasi-source-postgres](sources/postgres) | `drasi/postgres-transactions`, `drasi.postgres/changes` | Dynamic or Rust SDK |
+| Source | [drasi-source-sqlite](sources/sqlite) | `drasi.sqlite/changes`, `drasi.sqlite/transactions`, `drasi.sqlite/replay-transactions` | Dynamic or Rust SDK |
 | Source | [drasi-source-bridge](sources/bridge) | `drasi.bridge/source` | Static Rust factory |
 | Transformer | [drasi-transformer-middleware](transformers/middleware) | `drasi.standard/middleware`, `drasi.standard/stateful-middleware` | Dynamic or Rust SDK |
 | Transformer | [drasi-transformer-view](transformers/view) | `drasi.standard/view` | Dynamic or Rust SDK; maintained view on the shared stateful transformer runtime |
@@ -141,7 +141,7 @@ Existing implementation names, implementation version `"1"` and configuration
 version `1` remain stable. New factory modes have distinct identities; consult
 each family guide for its schemas, resource requirements and recovery boundaries.
 The plugin ABI is **0.1.0**, including the six lifecycle operations and
-separate management (assess/apply). Batching, query-snapshot, consumer-progress/cursor-policy,
+separate management (assess/apply). Batching, query-snapshot, position-policy,
 source-schema, source/bootstrap coordination and activation credentials remain
 separately negotiated extensions.
 Source/bootstrap coordination exposes no application SQL API. The plugin ABI
@@ -160,14 +160,14 @@ The missing coordination is tracked in
 [CW-92](../lib/docs/computation-graph-remaining-work.md#cw-92). See the
 [Host lifecycle contract](host-sdk/README.md#component-lifecycle-and-managed-updates).
 
-Recovery-aware fan-out binds every actual required consumer independently.
-Producers using `consumer_progress_v1` receive the exact read-only set,
-not a fabricated aggregate query checkpoint. Ordinary standalone transformers
-and handled sinks may opt into host-only volatile `input_progress`; transaction
+A producer binds at most one `source_progress` owner, never a fabricated
+aggregate query checkpoint, and may export the optional `position_policy_v1`
+extension to declare how its positions compare. Standalone transformers and
+handled sinks may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.
-The [Host resource guide](host-sdk/README.md#producer-consumer-progress)
-describes both slots and the managed `consumerProgress` recipe. Neither is needed
-for ordinary non-replay graph fan-out.
+The [Host resource guide](host-sdk/README.md#handled-input-progress-and-position-policy)
+describes the slot and the position policy. Neither is needed for non-replay
+graph fan-out.
 
 ## Migrating from the bundled libraries
 

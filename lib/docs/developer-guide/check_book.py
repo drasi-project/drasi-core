@@ -202,26 +202,6 @@ use std::num::NonZeroUsize;
         else:
             body = f"async fn excerpt({context}) -> anyhow::Result<()> {{\n{code}\nOk(())\n}}"
         modules.append(f"mod {name.replace('-', '_')} {{\nuse super::*;\n{body}\n}}\n")
-    recipes = dict(re.findall(
-        r"<!-- json-example: ([a-z-]+) -->\s*```json\n(.*?)\n```",
-        (BOOK / "README.md").read_text(), re.S,
-    ))
-    for name, kind, config in [
-        ("consumer-progress", "consumerProgress", "ConsumerProgressConfig"),
-    ]:
-        if name not in recipes:
-            raise SystemExit(f"Missing typed JSON example: {name}")
-        literal = json.dumps(recipes[name])
-        modules.append(f"""
-#[test]
-fn {name.replace('-', '_')}_recipe_matches_public_types() -> anyhow::Result<()> {{
-    let mut value: serde_json::Value = serde_json::from_str({literal})?;
-    assert_eq!(value["kind"], "{kind}");
-    value.as_object_mut().context("recipe must be an object")?.remove("kind");
-    let _: drasi_host_sdk::management::{config} = serde_json::from_value(value)?;
-    Ok(())
-}}
-""")
     (project / "src/book_fragments.rs").write_text("\n".join(modules))
     with (project / "src/main.rs").open("a") as source:
         source.write(

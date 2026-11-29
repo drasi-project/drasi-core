@@ -600,24 +600,12 @@ duplicate query results. Explicitly validated stateless paths can retain the
 original query's logical position while separately advancing both transport
 positions.
 
-The original single-owner source binding remains guarded. Shared producers
-instead bind a `ConsumerProgressSet` containing the actual owners for all required
-branches. The graph checks pointer identity and the real data paths, allowing
-identity-preserving stateless intermediates but not arbitrary stateful bypasses.
-Each member retains its own readiness, failure, persistence, logical checkpoint,
-opaque cursor and transport counters. A source-specific `InputPositionPolicy`
-can compare positions without confusing independent bootstrap counters with
-physical source order. Validated relay paths preserve original logical producer
-identity and both transport positions; arbitrary inherited provenance does not.
-
-Membership is immutable for an activation. Reconciliation awaits the producer's
-actual stop before replacing a required owner or changing its path; dropping a
-reader does not retire a consumer. `WalReplaySourceFactory` accepts an optional
-`consumer_progress` checkpoint resource, mutually exclusive with `source_progress`.
-It resumes from the earliest actual persistent checkpoint, preserves the maximum
-observed transport counter, and rejects a configured resume that skips an existing
-member. It reports unavailable history explicitly and never owns partition
-deletion or pruning.
+The single-owner source binding remains guarded: a producer binds at most one
+`source_progress` owner. A source-specific `InputPositionPolicy`, attached with
+`ComponentRecovery::with_consumer_positions`, can compare positions without
+confusing independent bootstrap counters with physical source order. Validated
+relay paths preserve original logical producer identity and both transport
+positions; arbitrary inherited provenance does not.
 
 Durable middleware saves its element state, input position and transformed output
 together. The driver calls `Transformer::delivery_completed` only after every

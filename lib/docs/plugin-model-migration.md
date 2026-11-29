@@ -87,7 +87,8 @@ target.
 |---|---|
 | `NativeComponent`, `NativeSource`, `NativeTransformer`, `NativeSink`, `NativeService`, `NativeManagement` | `PluginComponent`, `PluginSource`, `PluginTransformer`, `PluginSink`, `PluginService`, `PluginManagement` |
 | `NativeInputBindings`, `NativeBootstrapInput`, `NativeDurableBootstrapInput`, `NativeDurableOutput`, `NativeConsumer`, `NativeTransactionalConsumer`, `NativeControlHandler`, `NativeBootstrapProvider`, `NativeSourceBootstrapCoordinator` | The same names with a `Plugin` prefix |
-| `NativeProcessing`, `NativeProcessingContext`, `NativeTransactionContext`, `NativeScheduling`, `NativeAdmission`, `NativeSourceProgress`, `NativeConsumerProgress`, `NativeOutputSnapshots`, `NativeOutputSnapshot` | The same names with a `Host` prefix |
+| `NativeProcessing`, `NativeProcessingContext`, `NativeTransactionContext`, `NativeScheduling`, `NativeAdmission`, `NativeSourceProgress`, `NativeOutputSnapshots`, `NativeOutputSnapshot` | The same names with a `Host` prefix |
+| `NativeConsumerProgress` | Removed; a producer binds at most one `source_progress` owner (`HostSourceProgress`) |
 | `NativeSourceBootstrap` | `SourceBootstrapPairing` |
 | `NativeLease`, `NativeTimingLease` | `TimingLease` |
 | `NativePlugin` (Host SDK) | `PluginLibrary` |

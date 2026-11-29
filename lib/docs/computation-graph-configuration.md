@@ -232,7 +232,7 @@ rejected. Construction, live additions and saved definitions use the same
 declaration-first policy.
 
 Deferred binding waits for lifecycle work across the complete affected recovery
-and consumer-progress group, including siblings outside the edge's endpoints.
+group, including siblings outside the edge's endpoints.
 Those connections remain declared until the existing operation completes;
 completion wakes binding again without treating contention as a provider failure.
 

@@ -189,7 +189,7 @@ A plugin library exports `drasi_computation_plugin_metadata` and
 `drasi_computation_plugin_entry`, plus optional extensions negotiated
 separately: configuration, plugin information (`info_v1`: presentation and
 build provenance), providers, logging, management, activation credentials,
-recovery, consumer progress, bootstrap, bootstrap coordination, consumer,
+recovery, position policy, bootstrap, bootstrap coordination, consumer,
 batching, source schema, output reads, output follow and telemetry. Host
 services such as admission, component state and credentials are bound at
 construction (`ServiceBindingsV1`). The [plugin ABI guide](plugin-abi/README.md)
@@ -270,7 +270,6 @@ storage owners. A factory declares the services it needs once in
 | Admission | Bounded publication through the outgoing journal, stable identity and uncertain outcomes | Arbitrary storage access or destination completion |
 | Component state | Durable component-scoped key-value state in the index provider, committed atomically, erased with the component | General shared storage |
 | Read-only source progress | Committed positions and cancellation-safe subscriptions | Permission to advance another owner's progress |
-| Consumer progress | The committed delivery positions of a producer's consumers | Proof of every consumer's durability or external effects |
 | Bootstrap | Query-owned providers, bounded snapshot polling and borrowed initialization-state requests | A second bootstrap executor, or partial snapshots treated as complete |
 | Source and bootstrap coordination | One source-owned initialization engine and query-scoped bootstrap handles | Application SQL access or a process-global registry |
 | Source data schema | Bounded reads of the active source's catalogue | SQL access or substitution of configuration metadata |

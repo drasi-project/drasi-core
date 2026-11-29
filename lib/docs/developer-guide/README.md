@@ -2877,8 +2877,8 @@ forwarding before stop hooks. A timeout reports unfinished work. It does not
 mean that a write rolled back or that the application may open another owner
 of the same resource.
 
-Shared producers may still need their consumers' progress while draining.
-The runtime keeps those owners and read capabilities alive until producer cleanup
+A producer may still need its progress owner while draining.
+The runtime keeps that owner and its read capabilities alive until producer cleanup
 finishes. For example, stopping SQLite closes new HTTP admission but drains
 already accepted requests through its existing worker. Cancelling a stop waiter
 does not abandon the accepted stop operation or authorize a replacement owner.
@@ -4037,7 +4037,7 @@ snapshot together with that boundary, then processes only input after it.
 
 A query receives its initial data in one of two ways: over bootstrap edges from
 other components in the graph, or from a provider object attached to the query
-itself. Loaded sources, including shared database sources, and query
+itself. Loaded sources, including database sources, and query
 chains use bootstrap edges, so this chapter explains them first. Stockroom's
 persistent SQLite lesson pairs a provider node with its source, described in
 [Follow Stockroom's SQLite source](#follow-stockrooms-sqlite-source).
@@ -4185,10 +4185,8 @@ lists every starting state.
 A query added while its source is running is a **late joiner**. It gets its own
 session and its own boundary. Other consumers keep receiving live changes, and
 the late joiner skips the live changes its snapshot covers. Some sources
-restrict late joining. Paired SQLite runs a snapshot and live writes under one
-exclusive lease, and its shared consumer set changes only across a stop. Shared
-PostgreSQL keeps its source stopped while a query enrolled later takes its
-snapshot.
+restrict this: paired SQLite runs a snapshot and live writes under one
+exclusive lease.
 
 #### Choose where a query's initial data comes from
 
@@ -4479,56 +4477,25 @@ the complete source groups in [Chapter 13](#13-preserve-transactions).
 **Alternative: multiple consumers.** One inventory source can feed both
 `low-stock` and a second audit query. Do not
 create a source per query or make both queries publish through one progress
-owner. Give each query its own `QuerySourceProgress`, bind it to that query,
-and construct a `ConsumerProgressSet` from those owner objects, the graph ID
-and the producer ID. The set retains 1 through 256 distinct owners. Matching
-names or a separately allocated same-named owner are not equivalent bindings.
-
-The producer observes each member's readiness, failure, reset generation and
-handled position independently. It must keep enough history for every required
-member. The slow member can therefore hold back upstream acknowledgement or
-pin journal capacity; it cannot be silently dropped to let the source advance.
-The graph checks that the declared owners really cover the required downstream
-paths, including supported stateless intermediates.
+owner. Give each query its own `QuerySourceProgress` and bind it to that
+query. A producer binds at most one `source_progress` owner, so only that
+owner's handled position governs the source's own recovery. Matching names or
+a separately allocated same-named owner are not equivalent bindings.
 
 Independent snapshots can cover different source positions. A source-defined
 `InputPositionPolicy` compares those physical positions, and each query filters
-replayed input against its own checkpoint. Do not take the minimum of unrelated
-query counters or fabricate a combined checkpoint. Logical output positions
-and original/immediate transport counters remain separate from that comparison.
-
-Choose the source's shared interface and matching initialization contract. In
-each coordinated mode, bind every consuming query's progress owner to the
-shared source as its normal progress dependency, and connect one paired
-provider node to the source's `bootstrap` input. The paired node declares no
-progress dependency of its own: the source's coordinator opens a provider for
-each query's session with that query's owner. Each query has its own bootstrap
-edge from the source's `snapshot` output:
-
-| Source | Shared recovery | Provider node on the source's `bootstrap` input |
-|---|---|---|
-| PostgreSQL rows | `drasi.postgres/shared-changes`; memory or persistent query progress | `drasi.postgres/shared-row-bootstrap` |
-| PostgreSQL whole transactions | `drasi.postgres/shared-transactions`; every query atomic, persistent and transaction-enabled | `drasi.postgres/shared-transaction-bootstrap` |
-| MySQL rows | `drasi.mysql/shared-changes` with `startFrom: snapshot`; memory or persistent query progress | `drasi.mysql/shared-row-bootstrap` |
-| MySQL whole transactions | `drasi.mysql/shared-transactions` with `startFrom: snapshot`; atomic persistent queries | `drasi.mysql/shared-transaction-bootstrap` |
-| MySQL positional rows | `drasi.mysql/shared-positional-changes`; per-query row checkpoints | None: no coordinated snapshot or commit-clock claim |
-| SQLite | `drasi.sqlite/shared-transactions` with `coordinatedSnapshot: true`; persistent queries | `drasi.sqlite/shared-bootstrap` |
-
-PostgreSQL's shared providers use independent temporary exported snapshots
-and stream from the source's own slot: with the default managed ownership the
-provider creates the source's derived slot if it does not exist yet, and with
-external ownership the operator's slot must already exist. A provider never
-resets or recreates that slot. Each query commits its own handover before the
-source resumes. Whole transactions remain whole inputs; row-mode fan-out is not
-a substitute for transaction-preserving processing.
+replayed input against its own checkpoint. The producer attaches the policy to
+its own recovery contract; it is not bound into subscribers yet. Do not take
+the minimum of unrelated query counters or fabricate a combined checkpoint.
+Logical output positions and original/immediate transport counters remain
+separate from that comparison.
 
 Stockroom's lesson keeps its single-owner `drasi.sqlite/replay-transactions`
-source. Shared modes have their own source identities and recovery records; do
-not reopen single-owner state as shared state.
+source. Do not reopen one query's recovery state as another query's state.
 See the [PostgreSQL](../../../components/sources/postgres/DESIGN.md#cursors-and-feedback),
 [MySQL](../../../components/sources/mysql/DESIGN.md#cursors-and-binding) and
 [SQLite](../../../components/sources/sqlite/DESIGN.md#ordering-checkpoints-and-recovery)
-contracts for retention and enrollment rules.
+contracts for retention and recovery rules.
 
 #### Pair separately loaded SQLite components
 
@@ -4536,11 +4503,10 @@ contracts for retention and enrollment rules.
 SQLite source and its paired provider share one engine: the provider reads
 through the source's own worker coordination and journal, not another
 connection found by database path. Configure the journal source,
-`drasi.sqlite/replay-transactions` or `drasi.sqlite/shared-transactions`, with
-`coordinatedSnapshot: true`, and connect one `drasi.sqlite/coordinated-bootstrap`
-or `drasi.sqlite/shared-bootstrap` provider node, respectively, to its
+`drasi.sqlite/replay-transactions`, with `coordinatedSnapshot: true`, and
+connect one `drasi.sqlite/coordinated-bootstrap` provider node to its
 `bootstrap` input. When a provider is connected, the source creates its
-library's coordinator from its own progress owners; there is no coordinator
+library's coordinator from its own progress owner; there is no coordinator
 resource to declare. Chapter 16 lists the complete bindings in
 [source-owned database initialization](#declare-source-owned-database-initialization).
 
@@ -5389,8 +5355,8 @@ an opaque external system's behavior.
 
 #### Alternative: track handled input without persistence
 
-A standalone transformer or ordinary `Handled` sink can participate in a
-shared producer's required recovery boundary without becoming a query. Bind
+A standalone transformer or `Handled` sink can record the input it has
+handled without becoming a query. Bind
 its own `QuerySourceProgress` using
 `ComponentRecovery::with_volatile_input_progress`; Host factories expose
 the equivalent optional `input_progress` Checkpoint dependency.
@@ -5409,12 +5375,6 @@ it does not make external effects atomic. Accepted-only sinks, sources,
 services, transaction participants and consumer-wrapper factories
 cannot use this tracker. A transformer factory may support transactions while
 also constructing a separate eligible standalone instance.
-
-An upstream-facing `input_progress` owner and a downstream-facing
-`consumer_progress` set serve different purposes. A transformer may need both:
-one reports its own completed input; the other observes the owners receiving
-its output. This supports transformer-to-transformer and transformer-to-sink
-fan-out without adding another executor.
 
 **Summary.** In the durable path, completion records business progress at the
 selected failure boundary, not just receipt into a queue. Handled in general
@@ -6508,44 +6468,23 @@ lease while its real operation is still running.
 
 <a id="declare-shared-progress-and-composed-bootstrap-resources"></a>
 
-#### Host profile: shared progress and graph bootstrap
+#### Host profile: progress resources and graph bootstrap
 
 This completes the basic managed Stockroom. The following **Host SDK/Server**
-configuration extends it to the shared and multi-input protocols of
+configuration extends it to the multi-input protocols of
 [Chapter 10](#10-join-snapshots-to-live-input); the file-backed managed lesson
 does not need it.
 
-A `consumerProgress` recipe groups downstream owners of **one producer**. This
-JSON object is a recipe configuration, not a complete graph definition: declare
-the resources, dependencies, factories and connections around it.
-It contains already assigned component UUIDs, not name selectors. In this
-illustration, `inventory`, `low-stock`, and `stock-audit` have the IDs ending in
-`2f6`, `2f5`, and `300` respectively. Use the assignments returned by your
-configuration owner. Resource IDs such as `low-stock-progress` remain separate
-named resource keys.
-
-<!-- json-example: consumer-progress -->
-```json
-{
-  "kind": "consumerProgress",
-  "producer": "00000000-0000-0000-0000-0000000002f6",
-  "consumers": {
-    "00000000-0000-0000-0000-0000000002f5": "low-stock-progress",
-    "00000000-0000-0000-0000-000000000300": "stock-audit-progress"
-  }
-}
-```
-
-Declare this as a Checkpoint resource with exactly the two distinct Checkpoint
-dependencies. Each member uses a `sourceProgress` recipe for its query component,
+Each query's progress owner is a Checkpoint resource with a `sourceProgress`
+recipe for its query component,
 `{"kind":"sourceProgress","component":<query>,"indexes":<that query's index resource>}`,
-with that index resource as its only dependency. A member declares the durability
-its query's index resource declares, and the set is durable only when every member
-is, so a source that needs durable consumer progress refuses a set with a volatile
-query in it.
-Bind the set to the source's `consumer_progress`, and each query's own member to
-its `source_progress`. Eligible standalone transformers/Handled sinks instead
-use their own `input_progress` slot.
+with that index resource as its only dependency. It contains an already
+assigned component UUID, not a name selector, and declares the durability its
+query's index resource declares. Bind it to the query's `source_progress`. A
+source that commits progress binds the owner of the one query it serves to its
+own `source_progress`; a producer binds at most one `source_progress` owner.
+Eligible standalone transformers/Handled sinks instead use their own
+`input_progress` slot.
 
 In Host SDK and Server definitions, bootstrap data travels over graph edges;
 there is no bootstrap resource recipe. A provider is a node with the
@@ -6594,9 +6533,9 @@ not a secret reference. Secret-bearing definitions use canonical
 `computation.definition`.
 
 The [Trading example](https://github.com/drasi-project/drasi-server/tree/29ff787a28717bc760df9840d1f2264026a75263/examples/trading)
-generates a complete fixed-member definition from its 11 queries and factory
+generates a complete definition from its 11 queries and factory
 metadata. It submits one `/computation/components` batch, then creates its SSE
-reaction, using two shared PostgreSQL sources and one HTTP source. Each source
+reaction, using two PostgreSQL sources and one HTTP source. Each source
 has a provider node on its `bootstrap` input, and a query with PostgreSQL and
 HTTP inputs bootstraps from both sources; the application starts its price feed
 only after its queries are running. Matching setup is idempotent;
@@ -6609,17 +6548,16 @@ partial/conflicting bundles are errors, not implicit membership replacement.
 A paired database source coordinates its own initialization. SQLite shows the
 bindings; the PostgreSQL, MySQL and SQL Server paired factories follow the same
 pattern with their own protocols. Configure a `drasi.sqlite/replay-transactions`
-or `drasi.sqlite/shared-transactions` source with `coordinatedSnapshot: true`,
-and add one provider node from `drasi.sqlite/coordinated-bootstrap` or
-`drasi.sqlite/shared-bootstrap` respectively, with an empty configuration
+source with `coordinatedSnapshot: true`, and add one provider node from
+`drasi.sqlite/coordinated-bootstrap` with an empty configuration
 (`{}`); the source owns the path, tables, keys and stream. A source with a
 provider on its `bootstrap` input creates its library's coordinator from its own
-single `source_progress` owner or fixed `consumer_progress` set. There is no
-coordinator resource or recipe to declare.
+single `source_progress` owner. There is no coordinator resource or recipe to
+declare.
 
 | Binding | Required relationship |
 |---|---|
-| Source `source_progress` or `consumer_progress` | The source's normal progress dependency |
+| Source `source_progress` | The source's normal progress dependency |
 | Paired provider node | No progress dependency of its own; it serves each session with the requesting query's owner from its source |
 | Provider `snapshot` -> source `bootstrap` | The one paired provider for this source |
 | Source `snapshot` -> query `bootstrap` | One bootstrap edge per consuming query |
@@ -6634,9 +6572,7 @@ The source holds its live output only on its first start, when none of its
 queries has saved progress or a completed bootstrap; later sessions do not
 pause it. SQLite adds a rule of its own: its snapshot and live SQL workers share
 one exclusive lease, and live writes are admitted only after every required
-snapshot completes. A shared source's consumer set is fixed, so adding a query
-later means replacing that set; shared PostgreSQL keeps its source stopped
-while such a query takes its snapshot.
+snapshot completes.
 
 See the [Host coordination contract](../../../components/host-sdk/README.md#source-bootstrap-coordination),
 the [paired SQLite factories](../../../components/bootstrappers/sqlite/README.md#source-paired-snapshots)
@@ -6963,29 +6899,6 @@ identity alongside the old one and cut consumers over after reconciliation,
 or supply a storage migration you can validate. Preserve the old query's
 pending output until its consumers finish or it is explicitly retired.
 
-#### Change shared-source membership through the graph
-
-A `ConsumerProgressSet` has fixed membership for its binding, not necessarily
-for the lifetime of the application. To enroll, remove or reset a required
-member, use explicit reconciliation: await the old producer's stop,
-drain accepted input, replace the affected bindings, initialize new owners,
-and resume only after all required owners are ready. Pausing calls to `next`
-is insufficient: a source-owned connection could still acknowledge upstream
-history while its consumer is being replaced.
-
-Keep the existing owners of unchanged members and follow source-specific
-retention rules. For example, SQLite will not remove a member still behind the
-current journal head. Dropping a reader, observing a disconnected subscriber
-or editing a stored member list cannot release an obligation. Failed cleanup
-or uncertain configuration acceptance must keep the old ownership fenced.
-
-The shared-source qualification covers drained reconstruction and explicit
-drain-barrier replacement, not cold reconstruction with undrained persistent
-input-pipe frames. Do not infer the missing queued counters from handled
-progress or erase the queue to make a replacement start.
-The source-specific guide describes the supported recovery modes; a different
-adapter or transport cannot establish this missing input-pipe guarantee.
-
 #### Restart a component without replacing its definition
 
 Use a handle for a stop/start of an existing component. Resolve the name once
@@ -7298,7 +7211,6 @@ them together to `create` in `ServiceBindings`:
 | `HostServices` field | Role | The component receives | Binding |
 |---|---|---|---|
 | `source_progress` | Source | `HostSourceProgress`, a read-only view of one downstream query's committed progress | Optional |
-| `consumer_progress` | Source or transformer | `HostConsumerProgress`, the committed progress of each required consumer; membership is fixed per binding | Required |
 | `source_admission` | Source with one output | `HostAdmission`, which admits input into the host's QoS channel | Optional |
 | `output_snapshot_reads` | Sink or transformer | `HostOutputSnapshots`, committed snapshots of allow-listed outputs | Optional |
 | `consumer` | `Handled` sink | Delivery through the host's `DeliveryRunner`, which records each completed operation | Required |
@@ -7763,10 +7675,10 @@ accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
 | [HTTP](../../../components/sources/http/README.md) | `drasi.network/http-source` | Graph changes posted to its event and webhook routes | Accepted into a bounded volatile queue. With its admission bound to a persistent QoS channel, each event is committed before the response: at least once, or idempotently per client session and sequence. A batch reports its committed prefix |
 | [gRPC](../../../components/sources/grpc/README.md) | `drasi.network/grpc-source` | `SourceService` calls and streams, and `AdmissionService` client sessions | As for the HTTP source |
 | [OpenTelemetry](../../../components/sources/otel/README.md) | `drasi.network/otel-source` | OTLP metrics, spans and logs, projected into a bounded service graph | Accepted into a volatile queue; no replay or bootstrap |
-| [SQLite](../../../components/sources/sqlite/README.md) | `drasi.sqlite/{changes, transactions, replay-transactions, shared-transactions}` | Writes through the source's own REST API or Rust handle, as row changes or whole transactions | `changes` and `transactions` are volatile; the other two replay a source-owned journal to one persistent query or a fixed set of consumers |
-| [PostgreSQL](../../../components/sources/postgres/README.md) | `drasi/postgres-transactions`, `drasi.postgres/{changes, shared-changes, shared-transactions}` | Logical replication, as row changes or whole commits | One query or a fixed set of queries; whole-commit factories need atomic persistent queries |
-| [MySQL](../../../components/sources/mysql/README.md) | `drasi.mysql/{changes, untracked-transactions, transactions, shared-transactions, shared-changes, positional-changes, shared-positional-changes}` | The row-based binary log, as row changes, whole transactions or positional `@N` rows | `transactions` and `shared-transactions` need durable progress, and the shared row factories need it only with `persistent: true`; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
-| [SQL Server](../../../components/sources/mssql/README.md) | `drasi.mssql/changes` | Change data capture tables, as row changes | A fixed set of consumers; its progress is as durable as the bound consumer progress |
+| [SQLite](../../../components/sources/sqlite/README.md) | `drasi.sqlite/{changes, transactions, replay-transactions}` | Writes through the source's own REST API or Rust handle, as row changes or whole transactions | `changes` and `transactions` are volatile; `replay-transactions` replays a source-owned journal to one persistent query |
+| [PostgreSQL](../../../components/sources/postgres/README.md) | `drasi/postgres-transactions`, `drasi.postgres/changes` | Logical replication, as row changes or whole commits | One query; the whole-commit factory needs an atomic persistent query |
+| [MySQL](../../../components/sources/mysql/README.md) | `drasi.mysql/{changes, untracked-transactions, transactions, positional-changes}` | The row-based binary log, as row changes, whole transactions or positional `@N` rows | `transactions` needs durable progress; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
+| [SQL Server](../../../components/sources/mssql/README.md) | `drasi.mssql/changes` | Change data capture tables, as row changes | One progress owner; its progress is as durable as the bound `source_progress` owner |
 | [Counter](../../../components/sources/counter/README.md) | `drasi.standard/volatile-counter` | A finite example sequence | Volatile; reconstruction resets its position |
 | [Bridge](../../../components/sources/bridge/README.md) | `drasi.bridge/source` | Data sent by another instance's bridge sink | Volatile acceptance or durable receiver admission; a statically linked factory only |
 
@@ -7775,10 +7687,10 @@ accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
 | Provider crate | Standalone snapshot | Paired with its source |
 |---|---|---|
 | [HTTP](../../../components/bootstrappers/http/README.md) | `drasi.network/http-bootstrap`: REST responses mapped to elements, for an HTTP or gRPC source or a query | — |
-| [PostgreSQL](../../../components/bootstrappers/postgres/README.md) | `drasi.postgres/snapshot` | `drasi.postgres/{coordinated-bootstrap, coordinated-row-bootstrap, shared-row-bootstrap, shared-transaction-bootstrap}` |
-| [MySQL](../../../components/bootstrappers/mysql/README.md) | `drasi.mysql/snapshot` | `drasi.mysql/{coordinated-bootstrap, shared-transaction-bootstrap, shared-row-bootstrap}` |
+| [PostgreSQL](../../../components/bootstrappers/postgres/README.md) | `drasi.postgres/snapshot` | `drasi.postgres/{coordinated-bootstrap, coordinated-row-bootstrap}` |
+| [MySQL](../../../components/bootstrappers/mysql/README.md) | `drasi.mysql/snapshot` | `drasi.mysql/coordinated-bootstrap` |
 | [SQL Server](../../../components/bootstrappers/mssql/README.md) | `drasi.mssql/snapshot` | `drasi.mssql/bootstrap` |
-| [SQLite](../../../components/bootstrappers/sqlite/README.md) | `drasi.sqlite/file-bootstrap` | `drasi.sqlite/{coordinated-bootstrap, shared-bootstrap}` |
+| [SQLite](../../../components/bootstrappers/sqlite/README.md) | `drasi.sqlite/file-bootstrap` | `drasi.sqlite/coordinated-bootstrap` |
 
 A standalone snapshot carries no handover position, so it is gap-free only while
 writers are quiet. Use a paired provider when initial data must hand over to
@@ -7825,7 +7737,7 @@ database-free host checks, and are not qualified against a real server
 
 | Database | Required setup |
 |---|---|
-| [SQLite](../../../components/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. Replaying factories need a persistent query or a fixed set of consumers; paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
+| [SQLite](../../../components/sources/sqlite/CONFIGURATION.md#prerequisites) | The source owns the database connection: writes go through its REST API or, when the crate is linked, its Rust handle. Replaying factories need a persistent query; paired initialization needs `coordinatedSnapshot: true` and a paired provider node on the source's `bootstrap` input |
 | [PostgreSQL](../../../components/sources/postgres/CONFIGURATION.md#server-prerequisites) | PostgreSQL 13 or later (15 for coordinated snapshots), `wal_level = logical`, a publication of inserts, updates and deletes without truncate, keyed tables, and a replication slot that the source creates or an operator provides |
 | [MySQL](../../../components/sources/mysql/CONFIGURATION.md#server-prerequisites) | MySQL 8.0.20 or later (5.7.9 for positional factories), row-based binary logging with full row images, and binary-log retention that covers the slowest consumer; MariaDB is not supported |
 | [SQL Server](../../../components/sources/mssql/CONFIGURATION.md#server-prerequisites) | SQL Server 2016 or later, or Azure SQL, with change data capture enabled on the database and each selected table, its capture job running, and the documented permissions. Coordinated snapshots also need an administrator-provisioned barrier table and `ALLOW_SNAPSHOT_ISOLATION ON` |
@@ -8051,7 +7963,6 @@ action.
 | Late joiner | A consumer added while its source runs; it gets its own session and handover boundary |
 | Composite bootstrap | Provider objects that `CompositeBootstrapProvider` combines for one query, with namespaced initialization state and one completion boundary |
 | Checkpoint | A saved position proving only the owning processor's completion boundary |
-| Consumer progress set | The independent input-progress owners required by one producer, not a merged checkpoint |
 | Outbox | Retained committed output available for replay |
 | Journal | Retained transport entries and the progress of their consumers |
 | Admission | Acceptance of responsibility for input, possibly at a durable storage boundary |
@@ -8113,7 +8024,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Normalize data | `MiddlewareTransformer`; [middleware guide](../computation-graph-middleware.md) |
 | Reorder source time | `SourceTimeMergeTransformer`; [time-merge guide](../computation-graph-time-merge.md) |
 | Retain transport and retry identity | `QosChannel`, `SourceAdmission`, `RetainedPipe`; [QoS guide](../computation-graph-qos.md) |
-| Share source recovery | `ConsumerProgressSet`, `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#producer-consumer-progress) |
+| Share source recovery | `InputPositionPolicy`; [Host bindings and recipes](../../../components/host-sdk/README.md#handled-input-progress-and-position-policy) |
 | Load initial data over the graph | `BootstrapProviderComponent`, `BootstrapRelay`, `Query::with_bootstrap_provider`; [bootstrap providers](#connect-a-bootstrap-provider) and [graph bootstrap](../../src/computation/v1/graph_bootstrap.rs) |
 | Bootstrap a query from another query | The upstream query's `snapshot` output; [initial data sources](#choose-where-a-querys-initial-data-comes-from) |
 | Attach or combine provider objects | `QueryBootstrapResource`, `ComputationBootstrapProvider`, `CompositeBootstrapProvider`; [query bootstrap contracts](../../src/computation/v1/query_bootstrap.rs) |

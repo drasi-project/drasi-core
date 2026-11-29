@@ -2015,9 +2015,9 @@ owner's real checkpoint state. `transport_sequences` remains separate from
 logical source checkpoints because replay transport can advance without new
 business input.
 
-For one source with several required consumers, `ConsumerProgressSet` retains
-the actual owners and their individual snapshots. A fast consumer's checkpoint
-does not replace the slower consumers' positions.
+A producer binds at most one `source_progress` owner. Other consumers of the
+same source keep their own checkpoints; a fast consumer's checkpoint does not
+replace a slower consumer's position.
 
 Sources with durable admission keep accepted input in a host-owned persistent
 QoS journal. Each subscriber replays the retained suffix after its committed
@@ -2123,7 +2123,7 @@ rule is that resetting rows, indexes, progress and output inconsistently cannot
 be made safe by changing only a counter or clearing a result cache.
 
 Sources: [source progress][source-progress], [position comparison][position-policy],
-[consumer sets][consumer-progress], [durable source admission][source-admission],
+[durable source admission][source-admission],
 [query recovery][query-recovery],
 [handoff tracking][query-delivery], [replay identity][output-identity],
 [delivery ledger][delivery-runner].
@@ -2480,7 +2480,7 @@ or plugin-authoring structure.
 | Initial data and scheduled data | [bootstrap.rs][bootstrap-data], [query_recovery.rs][query-recovery], [query_scheduling.rs][scheduling] |
 | Current rows, output history and read access | [query_state.rs][query-state], [query_catalog.rs][catalog], [native_query.rs][native-query] |
 | Logical producer and input identities | [producer_identity.rs][producer-progress], [producer_progress.rs][input-progress], [query_identity.rs][query-identity], [output_identity.rs][output-identity] |
-| Input/consumer progress | [source_progress.rs][source-progress], [consumer_progress.rs][consumer-progress], [input_position.rs][position-policy] |
+| Input/consumer progress | [source_progress.rs][source-progress], [input_position.rs][position-policy] |
 | Query handoff, consumer recovery and operation completion | [query_delivery.rs][query-delivery], [consumer_recovery.rs][consumer-recovery], [delivery.rs][delivery-runner] |
 | Durable source admission and replay | [admission journal ingress][source-admission] |
 | Shared transaction state | [transaction.rs][transactions], [shared_storage.rs][shared-storage], [transaction_transformer.rs][transaction-transformer] |
@@ -2539,7 +2539,6 @@ or plugin-authoring structure.
 [query-identity]: ../../components/contracts/src/query_identity.rs
 [source-progress]: ../src/computation/v1/source_progress.rs
 [position-policy]: ../../components/contracts/src/input_position.rs
-[consumer-progress]: ../src/computation/v1/consumer_progress.rs
 [source-admission]: ../src/computation/v1/qos_pipe/ingress.rs
 [query-delivery]: ../src/computation/v1/query_delivery.rs
 [output-identity]: ../../components/contracts/src/output_identity.rs

@@ -379,9 +379,8 @@ no change is missed or repeated.
 when a low-stock-count query is added to read the low-stock query, the new query
 starts with a count of ten and then follows later changes.
 
-Some Sources limit late arrivals. A paired SQLite Source and provider accept a
-new consumer only across a stop, and a shared PostgreSQL Source pauses while a
-newly added query takes its snapshot. Some snapshots carry no switch-over point
+Some Sources limit late arrivals: a paired SQLite Source runs its snapshot and
+live writes under one exclusive lease. Some snapshots carry no switch-over point
 at all, for example one fetched over the web or read from a SQLite file. A
 change made while such a snapshot is read can arrive twice, so keep writers
 quiet until the load finishes.

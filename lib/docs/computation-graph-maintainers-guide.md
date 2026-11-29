@@ -113,7 +113,7 @@ tests that need those crates live in
 | [`query.rs`](../src/computation/v1/query.rs) and the other `query_*.rs` files, [`pipeline.rs`](../src/computation/v1/pipeline.rs) | The query component and its recovery, bootstrap, scheduling, catalogue and API; assembly of configured queries |
 | [`graph_bootstrap.rs`](../src/computation/v1/graph_bootstrap.rs), [`bootstrap_ports.rs`](../src/computation/v1/bootstrap_ports.rs), [`output_bootstrap.rs`](../src/computation/v1/output_bootstrap.rs), [`composite_bootstrap.rs`](../src/computation/v1/composite_bootstrap.rs) | Bootstrap sessions and bootstrap providers |
 | [`bounded_pipe.rs`](../src/computation/v1/bounded_pipe.rs), [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs), [`retained_pipe.rs`](../src/computation/v1/retained_pipe.rs), [`qos_pipe.rs`](../src/computation/v1/qos_pipe.rs), [`shared_storage.rs`](../src/computation/v1/shared_storage.rs) | Connections between components and their retention |
-| [`producer_progress.rs`](../src/computation/v1/producer_progress.rs), [`source_progress.rs`](../src/computation/v1/source_progress.rs), [`consumer_progress.rs`](../src/computation/v1/consumer_progress.rs), [`delivery.rs`](../src/computation/v1/delivery.rs) | Progress owners, their readers and completion ledgers |
+| [`producer_progress.rs`](../src/computation/v1/producer_progress.rs), [`source_progress.rs`](../src/computation/v1/source_progress.rs), [`delivery.rs`](../src/computation/v1/delivery.rs) | Progress owners, their readers and completion ledgers |
 | [`middleware.rs`](../src/computation/v1/middleware.rs), [`transaction_transformer.rs`](../src/computation/v1/transaction_transformer.rs), [`time_merge.rs`](../src/computation/v1/time_merge.rs) | Stateful processing outside queries |
 | [`management/`](../src/management) | The configuration owner: desired state, acceptance receipts, updates and removal |
 | [`observability/`](../src/observability) | Logs, traces, metrics and lifecycle-event history |
@@ -1653,10 +1653,10 @@ MySQL, SQL Server and SQLite sources implement pairing, and each family names it
 protocol in its `*-common` crate.
 
 A coordination-capable source declares
-`HostServices::bootstrap_coordination` together with exactly one progress mode:
-single-owner `source_progress` or group `consumer_progress`. The Host creates the
+`HostServices::bootstrap_coordination` together with single-owner
+`source_progress`. The Host creates the
 library's coordinator, a `PluginSourceBootstrapResource`, from the source's own
-progress owners through the `bootstrap_coordination_v1` extension, and keeps it
+progress owner through the `bootstrap_coordination_v1` extension, and keeps it
 for the source's lifetime. The coordinator constructs the source with the same
 progress binding. There is no coordinator resource to declare and no
 application database service.
@@ -1672,13 +1672,12 @@ selects only elements with the session's labels, runs through PREPARE, SNAPSHOT,
 NEXT, COMPLETE and STOP, and keeps query-owned initialization state. The source
 relays each session to its consumer and adds its handover boundary.
 
-`SourceBootstrapProgress` supplies the single owner or fixed group and all
-member readers; those readers stay active under the coordinator's lifecycle,
-including before the live source is ready. `SourceBootstrapLiveProgress` is the
-source's separately activated live binding. The Host checks owner and group
-identity, and the SDK checks that the source and the provider return their
-negotiated views. Matching IDs, paths or reconstructed member maps are not
-enough. Constructors do no reads, subscriptions or network I/O.
+`SourceBootstrapProgress` supplies the single owner and its reader; that
+reader stays active under the coordinator's lifecycle, including before the
+live source is ready. `SourceBootstrapLiveProgress` is the source's separately
+activated live binding. The Host checks owner identity, and the SDK checks that
+the source and the provider return their negotiated views. Matching IDs or
+paths are not enough. Constructors do no reads, subscriptions or network I/O.
 
 Exported-instance ownership belongs to the SDK; worker, client, snapshot and
 live leases stay in the family engine. Cleanup obligations survive dropped
@@ -2052,30 +2051,23 @@ upgrade an acceptance-only plugin to completed handling. The
 [recovery-contract tests](../tests/computation_recovery_contracts.rs) exercise
 those mismatches.
 
-<a id="a-shared-producer-observes-independent-actual-owners"></a>
+<a id="a-producer-declares-how-its-positions-compare"></a>
 
-### A shared producer observes independent owners
+### A producer declares how its positions compare
 
-[`ConsumerProgressSet`](../src/computation/v1/consumer_progress.rs) binds one
-producer to 1 to 256 `Arc<QuerySourceProgress>` owners in the same graph. It
-keeps each member's readiness, persistence, failure, reset generation and
-checkpoint map. It does not synthesize an aggregate checkpoint, sequence, source
-cursor or persistence flag. Read-only views cannot replace local owner proof, and
-dropping a reader does not retire an obligation.
+A producer binds at most one `source_progress` owner.
+`ComponentRecovery::with_consumer_positions` keeps the producer's source-defined
+`InputPositionPolicy`. Source positions may describe a WAL commit, a row within
+a commit, a binlog boundary or a journal epoch. Every input and checkpoint pair
+must be comparable in that source's domain. Invalid or incomparable positions
+fail; they never fall back to comparing query sequences numerically.
 
-[`graph/consumer_progress.rs`](../src/computation/v1/graph/consumer_progress.rs)
-checks the required downstream paths and exact owner resources. Missing
-prerequisites remain dependency waits; invalid owners or uncovered branches are
-errors. Capture contracts at construction, activation and supported
-reconfiguration, never per envelope. Readiness is an observation, not a lease
-that authorizes a concurrent reset or member replacement.
-
-`ComponentRecovery::with_consumer_progress` exposes the set;
-`with_consumer_positions` also keeps a source-defined `InputPositionPolicy`.
-Source positions may describe a WAL commit, a row within a commit, a binlog
-boundary or a journal epoch. Every input and checkpoint pair must be comparable
-in that source's domain. Invalid or incomparable positions fail; they never fall
-back to comparing query sequences numerically.
+[`graph/position_binding.rs`](../src/computation/v1/graph/position_binding.rs)
+binds a producer's policy into the input progress of each target owner along
+the actual data path through stateless relays. Nothing calls it yet: a later
+stage binds each subscriber's ordering rule when its edge connects. Capture
+contracts at construction, activation and supported reconfiguration, never per
+envelope.
 
 Replay and retention use each owner's physical coverage, including independently
 captured snapshots. Emission floors separately include the relevant logical and
@@ -2084,10 +2076,10 @@ counters as one cursor is wrong. Queries, durable middleware and transaction
 transformers filter physically covered input per owner while keeping truthful
 transport progress.
 
-This remains one producer with independent consumers. It is not one source per
-query, a shared query transaction, or an acknowledgement inferred from queue
-acceptance. Source-specific history retention is an additional contract; the
-progress set alone neither retains WAL nor makes volatile owners durable.
+A position policy is not one source per query, a shared query transaction, or
+an acknowledgement inferred from queue acceptance. Source-specific history
+retention is an additional contract; the policy alone neither retains WAL nor
+makes volatile owners durable.
 
 ### The graph can own volatile handled-input progress
 
@@ -2433,21 +2425,6 @@ queued starts with `StartSuperseded`, so a completed stop is never undone by an
 older start. Conflicting group, structural and recovery-freeze commands still
 return `OperationInProgress`.
 
-Consumer-progress membership and validated paths are immutable for a live
-binding. A change that resets or replaces an owner, or alters that required path,
-must await the producer's `stop`, not merely pause graph polling: source-owned
-I/O could otherwise acknowledge upstream data during the change. Drain admitted
-input before replacing the set, keep unchanged owners, initialize enrolled
-members, then restart with new subscriptions only after all required boundaries
-are ready. A source-specific removal rule can be stronger than a graph drain; the
-SQLite source requires a departing owner to cover the current journal head.
-
-The shared-source qualification covers drained reconstruction and reconciliation
-with the drain barrier. It does not cover cold reconstruction with undrained
-persistent input-pipe frames, because handled progress does not reveal every
-queued transport allocation. Do not infer those counters, discard frames or reset
-source state to hide the missing recovery evidence.
-
 ### Durable acceptance precedes realization
 
 Managed configuration persists *what the instance should contain*. Its
@@ -2721,11 +2698,12 @@ ABI from a package version.
 Optional capabilities are separately exported extension symbols, each with its
 own version: `activation_credentials_v1`, `batching_v1`, `bootstrap_v1`,
 `bootstrap_coordination_v1`, `configuration_v1`, `consumer_v1`,
-`consumer_progress_v1`, `info_v1`, `logging_v1`, `management_v1`, `output_follow_v2`,
-`output_reads_v2`, `recovery_v1`, `source_schema_v1` and `telemetry_v1` to
-`telemetry_v4`. The Host negotiates each one; a declaration whose extension is
-missing is refused, and an unsupported extension is never treated as an empty
-result.
+`info_v1`, `logging_v1`, `management_v1`, `output_follow_v2`,
+`output_reads_v2`, `position_policy_v1`, `recovery_v1`, `source_schema_v1` and
+`telemetry_v1` to `telemetry_v4`. The Host negotiates each one; a declaration
+whose extension is missing is refused, and an unsupported extension is never
+treated as an empty result. `position_policy_v1` needs no declaration: the Host
+reads it for any component whose library exports it.
 
 ### Factories, descriptions and Host services
 
@@ -2752,24 +2730,22 @@ reconstruction.
 [`metadata.rs`](../../components/plugin-sdk/src/metadata.rs)) is the
 one declaration of the Host services a factory's components are constructed
 with. The Host binds any subset of the declared services and passes them
-together to `create` as `ServiceBindings`. Consumer progress, the Host-owned
-consumer and indexed processing are always bound when declared.
+together to `create` as `ServiceBindings`. The Host-owned consumer and
+indexed processing are always bound when declared.
 
 | Service | Allowed roles |
 |---|---|
 | `source_progress` | Source |
-| `consumer_progress` | Source or transformer |
 | `source_admission` | Source with a single output |
 | `output_snapshot_reads` | Sink or transformer |
 | `consumer` (Host-owned delivery) | Handled sink, validated by its consumer mode |
 | `sink_batching` | Sink |
-| `bootstrap_coordination` | Source that declares exactly one of `source_progress` and `consumer_progress` |
+| `bootstrap_coordination` | Source that declares `source_progress` |
 | `activation_credentials` | Any role, with an `activation_credentials()` endpoint |
 
 Contradictory combinations name two owners of the same fact and are refused:
-`source_progress` with `consumer_progress`; `source_admission` with either
-progress service; `consumer` with `sink_batching`; and
-`Capabilities::durable_output` with `consumer_progress`.
+`source_admission` with `source_progress`; `consumer` with `sink_batching`; and
+`bootstrap_coordination` without `source_progress`.
 
 `PluginDefinition::new` (and `new_with_bootstrap` for libraries that also export
 bootstrap factories) checks the library when it is defined, so a broken plugin is
@@ -2782,22 +2758,12 @@ duplicate bootstrap factories. The developer guide covers the author's side in
 [Implement the factory](developer-guide/README.md#implement-the-factory) and
 [Declare Host services](developer-guide/README.md#declare-host-services).
 
-### Producer progress services
+### Producer position policy and input progress
 
-The `consumer_progress_v1` extension adds producer consumer-progress inspection
-and an optional retained position comparator. An opted-in source or transformer
-factory requires one `consumer_progress` Checkpoint dependency holding the
-`Arc<ConsumerProgressSet>`; it cannot coexist with single-owner progress or
-admission on that producer.
-
-`HostConsumerProgress` exposes immutable member IDs and read-only observations,
-not storage writers. Constructors keep it without reading or subscribing before
-start. The bounds are 256 members, 4,096 checkpoint and transport entries, a
-1 MiB encoded progress frame and 16 retained subscriptions. A failed encoding
-must not consume an observation, and a cancelled wait must not consume a
-publication. An accepted STOP keeps the readers needed for the drain; successful
-owned cleanup precedes revocation and new subscriptions. Cancelling the caller's
-wait does not revoke the capability underneath work that is still running.
+The optional `position_policy_v1` extension exposes a producer's retained
+position comparator. It needs no manifest declaration; the Host reads it once
+at construction for any component whose library exports it and attaches the
+policy with `ComponentRecovery::with_consumer_positions`.
 
 The source returns one stable, immutable position-policy handle. Comparisons can
 run outside the component's mutable-operation lock, including while an I/O
@@ -2807,31 +2773,24 @@ quarantines the instance and wakes waiters. Queued input can keep the
 comparator after the component is removed, so the producer-owned handle and the
 loaded library must outlive every such use.
 
-The optional `input_progress` slot points the other way: it binds an eligible
-component's own upstream-facing handled-input owner. The Host attaches the
-volatile contract, but the handle never enters the plugin and direct proxy calls
-never publish it. A transformer can have both its own input owner and a set of
-downstream owners. Refuse to convert a tracked instance into a transactional
-participant.
+The optional `input_progress` slot binds an eligible component's own
+upstream-facing handled-input owner. The Host attaches the volatile contract,
+but the handle never enters the plugin and direct proxy calls never publish it.
+Refuse to convert a tracked instance into a transactional participant.
 
-Managed `ConsumerProgressConfig` resolves
-`{kind: "consumerProgress", producer: <ID>, consumers: {<component>: <resource>}}`.
-Declare exactly one distinct Checkpoint dependency per consumer, using its
-`sourceProgress` resource. A `sourceProgress` recipe names the owning query's
-index resource (`indexes`) and declares it as its only dependency. The progress
-handle declares that resource's durability, and the set is durable only when
-every member is. A query refuses a `source_progress` binding whose declared
-durability differs from its index provider's. The producer binds the set to
-`consumer_progress`; a query binds its member to `source_progress`, and an
-eligible standalone transformer or Handled sink binds its member to
-`input_progress`. The
-[Host SDK recipe guide](../../components/host-sdk/README.md#producer-consumer-progress)
+A `sourceProgress` recipe names the owning query's index resource (`indexes`)
+and declares it as its only dependency. The progress handle declares that
+resource's durability. A query refuses a `source_progress` binding whose
+declared durability differs from its index provider's. A query binds its own
+owner to `source_progress`, and an eligible standalone transformer or Handled
+sink binds its own owner to `input_progress`; a producer binds at most one
+`source_progress` owner. The
+[Host SDK guide](../../components/host-sdk/README.md#handled-input-progress-and-position-policy)
 also distinguishes canonical secret references from literal Server graph
-configuration. Shared producer capabilities live in
-[`consumer_progress.rs`](../../components/host-sdk/src/computation/consumer_progress.rs)
-and [`input_position.rs`](../../components/host-sdk/src/computation/input_position.rs);
+configuration. The Host's comparator handling lives in
+[`input_position.rs`](../../components/host-sdk/src/computation/input_position.rs);
 data-only contracts are in
-[`drasi-contracts`](../../components/contracts/src/consumer_progress.rs).
+[`drasi-contracts`](../../components/contracts/src/input_position.rs).
 
 ### Input bindings and component-owned resources
 
@@ -3016,12 +2975,11 @@ library and its factories, and each plugin's `README.md`, `DESIGN.md` and
 
 A few boundaries matter to `drasi-lib` maintainers:
 
-- The database sources expose separate factories for single-owner and shared
-  progress, and for row and whole-transaction output, for example
-  `drasi.postgres/changes`, `drasi.postgres/shared-changes` and
-  `drasi.postgres/shared-transactions`. Single-owner, row and
-  whole-transaction positions stay distinct; a new factory identity is not
-  permission to reinterpret stored state.
+- The database sources expose separate factories for row and whole-transaction
+  output, for example `drasi.postgres/changes` and
+  `drasi/postgres-transactions`. Row and whole-transaction positions stay
+  distinct; a new factory identity is not permission to reinterpret stored
+  state.
 - The PostgreSQL source never creates or drops an external replication slot;
   coordinated providers create and own their own slots
   ([design](../../components/sources/postgres/DESIGN.md#slots)).
@@ -3029,9 +2987,6 @@ A few boundaries matter to `drasi-lib` maintainers:
   per-connection nonce before issuing `KILL`; a persistent server UUID and a saved
   numeric connection ID are not enough after a restart that reuses IDs
   ([`session.rs`](../../components/mysql-common/src/replication/session.rs)).
-- The SQLite source cannot prune a lagging member's history or drop its
-  enrollment because a reader disappeared, and a departing owner must cover the
-  current journal head.
 - Live SQL Server qualification is explicitly deferred
   ([CW-78](computation-graph-remaining-work.md#cw-78)); its unit, metadata and
   compile-only checks do not replace it.
@@ -3288,7 +3243,7 @@ together:
 | Chained persistent query fails with "graph input logical progress has a gap" after a restart | The [known chain limitation](#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart) |
 | Temporal result disappears after a restart | The committed future queue, bootstrap state and the due-work transaction; not only the timer notification |
 | A slow consumer causes apparent upstream inactivity | Pipe capacity, subscriber cursors and pending output; distinguish backpressure from a dead worker |
-| Shared CDC will not start or acknowledge further history | Every member's readiness, failure, reset generation and source cursor; then owner and path validation and source cleanup |
+| CDC will not start or acknowledge further history | The progress owner's readiness, failure, reset generation and source cursor; then owner validation and source cleanup |
 | A mixed bootstrap will not restart | Each child's preparation outcome, same-query owner binding, namespaced state and retained cleanup; do not silently reset persistent state |
 | A replacement cannot acquire storage or a port | The previous generation's cleanup or retirement owner and retained worker joins |
 | A schema is missing or stale | Construction-time reader capture, the catalogue generation, and stop and replacement fencing on the read side; not configuration-schema metadata |
@@ -3354,9 +3309,9 @@ The essential review questions are:
   forever?
 - Does the ordinary memory-only path take on work or allocations for an unused
   feature?
-- Does a shared producer cover every required owner without merging their cursors
-  or assuming unrelated counters are comparable?
-- Can membership, reset or bootstrap retirement race source-owned I/O after graph
+- Does a producer compare positions only through its position policy, without
+  assuming unrelated counters are comparable?
+- Can reset or bootstrap retirement race source-owned I/O after graph
   polling is paused?
 
 ### Measure the path actually changed
@@ -3444,7 +3399,7 @@ cycles. Backend injection can be tested from `lib` with its backend test
 features.
 
 For progress and position interfaces, include the
-[Host consumer-progress suite](../../components/host-sdk/src/computation/consumer_progress_tests.rs)
+[Host input-progress and position-policy suite](../../components/host-sdk/src/computation/input_progress_tests.rs)
 with freshly built independent libraries. For composed bootstrap, include the
 [PostgreSQL/HTTP test](../../components/host-sdk/tests/postgres_http_bootstrap.rs)
 on both Tokio flavors. It runs against a fresh Podman database and exercises
@@ -3455,14 +3410,12 @@ evidence. For a new or changed plugin, run the
 [conformance kit](#test-plugins-with-the-conformance-kit) against both the
 linked factory and the built library.
 
-Use the connector-specific suites for shared source behavior: PostgreSQL
-[row, snapshot and transaction cases](../../components/sources/postgres/tests/live_transactions),
-MySQL [shared recovery](../../components/sources/mysql/tests/live_replication/shared.rs)
-and SQLite [consumer enrollment](../../components/host-sdk/tests/sqlite_coordination/consumers.rs).
-Check unequal snapshot positions and unrelated counters, the slow member's
-retention floor, exact transaction effects, failure and cancellation, and
-explicit replacement. Passing row fan-out does not qualify whole-transaction
-fan-out.
+Use the connector-specific suites for source recovery behavior: PostgreSQL
+[row, snapshot and transaction cases](../../components/sources/postgres/tests/live_transactions)
+and MySQL [live replication](../../components/sources/mysql/tests/live_replication).
+Check unequal snapshot positions and unrelated counters, the retention floor,
+exact transaction effects, failure and cancellation, and explicit replacement.
+Passing row output does not qualify whole-transaction output.
 
 Database migration is qualified per role and capability, not per package. MySQL
 needs its source, bootstrap provider and stored-procedure sink; SQLite needs its
