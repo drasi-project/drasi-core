@@ -8,7 +8,8 @@ use super::{
 };
 use anyhow::{Context, Result};
 use drasi_contracts::OperationFailures;
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, future::Future, time::Duration};
+use tokio::sync::Notify;
 
 #[cfg(test)]
 mod tests;
@@ -99,42 +100,71 @@ fn validate_owner(rows: &Rows, id: u32, marker: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// The pause between cleanup attempts against a server that did not answer.
+const CLEANUP_BACKOFF: Duration = Duration::from_millis(100);
+
+/// How long a stop waits for session cleanup with I/O timeout `timeout`:
+/// for the operation in flight when the server stopped answering to time
+/// out, then for a fresh attempt. A stop past this keeps the cleanup owned
+/// for a later stop.
+pub fn stop_deadline(timeout: Duration) -> Duration {
+    timeout.saturating_mul(2).saturating_add(CLEANUP_BACKOFF)
+}
+
+/// Runs `work` unless `retry` is notified first, which returns `None`.
+async fn unless_retried<T>(retry: Option<&Notify>, work: impl Future<Output = T>) -> Option<T> {
+    match retry {
+        Some(retry) => tokio::select! {
+            biased;
+            () = retry.notified() => None,
+            value = work => Some(value),
+        },
+        None => Some(work.await),
+    }
+}
+
 impl SessionCleanup<'_> {
     pub async fn cleanup(&mut self) -> Result<()> {
-        let mut failure = None;
-        let mut close_failure = None;
+        self.cleanup_retrying(None).await
+    }
+
+    /// Cleans up like [`Self::cleanup`], but each notification of `retry`
+    /// (a repeated stop) abandons the attempt in flight and starts a fresh
+    /// one at once. An attempt begun while the server was unresponsive waits
+    /// on a connection that may never answer; once the server is back, a new
+    /// connection retires the sessions within one round of queries. The
+    /// abandoned control connection is dropped, so the server ends its
+    /// session as soon as it reads again.
+    pub async fn cleanup_on_request(&mut self, retry: &Notify) -> Result<()> {
+        self.cleanup_retrying(Some(retry)).await
+    }
+
+    /// Retires every owned session, retrying until the server answers. An
+    /// attempt that fails (for example against an unresponsive server) is
+    /// logged and retried; once every session is retired, only a failure to
+    /// close the final control connection is reported.
+    async fn cleanup_retrying(&mut self, retry: Option<&Notify>) -> Result<()> {
         while !self.sessions.is_empty() {
-            if let Err(error) = self.retire().await {
+            let Some(attempt) = unless_retried(retry, self.retire()).await else {
+                self.control.take();
+                continue;
+            };
+            if let Err(error) = attempt {
                 log::error!("MySQL owned session cleanup pending: {error:#}");
-                if failure.is_none() {
-                    failure = Some(error);
-                }
                 if let Some(control) = self.control.take() {
-                    if let Err(error) = control.close().await {
+                    if let Some(Err(error)) = unless_retried(retry, control.close()).await {
                         log::error!("MySQL cleanup control close failed: {error:#}");
-                        if close_failure.is_none() {
-                            close_failure = Some(error);
-                        }
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                unless_retried(retry, tokio::time::sleep(CLEANUP_BACKOFF)).await;
             }
         }
-        if let Some(control) = self.control.take() {
-            if let Err(error) = control.close().await {
-                if close_failure.is_none() {
-                    close_failure = Some(error);
-                }
-            }
-        }
-        let failures: Vec<_> = failure.into_iter().chain(close_failure).collect();
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(
-                OperationFailures::new("MySQL session cleanup encountered failures", failures)
-                    .into(),
-            )
+        match self.control.take() {
+            Some(control) => control
+                .close()
+                .await
+                .context("MySQL session cleanup could not close its control connection"),
+            None => Ok(()),
         }
     }
 

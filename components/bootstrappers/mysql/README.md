@@ -79,7 +79,13 @@ anchor file and subsequent history; missing or reused history is an error.
 
 Cancellation drops the stream and signals its owned reader. Stop retains and
 joins cleanup, including server-observed retirement of this operation's actual
-sessions. It never kills an unrelated lock holder. The lock timeout is not a
+sessions. Stop abandons a read at once, even one waiting on an unresponsive
+server; every read is also bounded by `ioTimeoutMs`. A stop waits up to twice
+`ioTimeoutMs` (plus a short backoff) for the sessions to be retired, and
+otherwise fails while the cleanup stays owned. Each later stop abandons the
+cleanup attempt in flight and starts a fresh one, so once the server answers
+again a stop retires the sessions and succeeds. Failed attempts are logged, not
+reported by that stop. It never kills an unrelated lock holder. The lock timeout is not a
 hard bound on an unrelated application's pause: MySQL can retain a waiting
 `FLUSH TABLES` until a pre-existing read finishes.
 

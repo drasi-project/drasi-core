@@ -343,13 +343,12 @@ async fn snapshot_retains_cleanup_across_cancelled_and_timed_out_stop() -> Resul
     }
     .await;
     database._container.unpause().await?;
+    // The timed-out stop reported the unresponsive server; once it answers,
+    // the retained cleanup retires the sessions and the next stop succeeds.
     let cleanup = bootstrap.stop().await;
     query.stop(&lifecycle_ctx::stop()).await?;
     result?;
-    anyhow::ensure!(
-        cleanup.is_err(),
-        "cleanup discarded its earlier I/O failure"
-    );
+    cleanup.context("cleanup after the server resumed")?;
     let sessions = database.admin.query("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()").await?;
     anyhow::ensure!(
         catalog::field(&sessions.values[0], 0)? == "0",

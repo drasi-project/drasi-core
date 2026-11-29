@@ -22,13 +22,15 @@ use std::{
     },
 };
 use tokio::{
-    sync::{mpsc, oneshot, watch, Mutex, RwLock},
+    sync::{mpsc, oneshot, watch, Mutex, Notify, RwLock},
     task::JoinHandle,
 };
 
 struct Shared {
     worker: RwLock<Option<JoinHandle<Result<()>>>>,
     shutdown: watch::Sender<bool>,
+    /// Notified by every stop: the cleanup abandons its attempt in flight.
+    retry: Notify,
     complete: AtomicBool,
     active: AtomicBool,
     timeout: std::time::Duration,
@@ -36,7 +38,10 @@ struct Shared {
 
 impl Shared {
     async fn join(&self) -> Result<()> {
-        match join_owned_worker_gracefully(&mut *self.worker.write().await, self.timeout).await? {
+        self.join_within(self.timeout).await
+    }
+    async fn join_within(&self, timeout: std::time::Duration) -> Result<()> {
+        match join_owned_worker_gracefully(&mut *self.worker.write().await, timeout).await? {
             WorkerCompletion::Absent => Ok(()),
             WorkerCompletion::Completed(result) => result,
             WorkerCompletion::Cancelled => {
@@ -90,6 +95,7 @@ impl StandaloneSnapshot {
         let shared = Arc::new(Shared {
             worker: RwLock::new(None),
             shutdown: watch::channel(false).0,
+            retry: Notify::new(),
             complete: AtomicBool::new(false),
             active: AtomicBool::new(false),
             timeout: config.timeout(),
@@ -163,7 +169,7 @@ impl StandaloneSnapshot {
                 _ = shutdown.wait_for(|stopped| *stopped) => Ok(false),
                 result = worker.run(&sender) => result.map(|()| true),
             };
-            let cleanup = worker.cleanup().await;
+            let cleanup = worker.cleanup(&shared.retry).await;
             let completed = matches!((&result, &cleanup), (Ok(true), Ok(())));
             let errors: Vec<_> = [result.map(|_| ()), cleanup]
                 .into_iter()
@@ -226,8 +232,11 @@ impl StandaloneSnapshot {
 
     pub async fn stop(&self) -> Result<()> {
         self.shared.shutdown.send_replace(true);
+        self.shared.retry.notify_waiters();
         let _guard = self.lifecycle.lock().await;
-        self.shared.join().await?;
+        self.shared
+            .join_within(super::session::stop_deadline(self.shared.timeout))
+            .await?;
         self.shared.active.store(false, Ordering::Release);
         Ok(())
     }
@@ -307,7 +316,7 @@ impl Worker {
         connection.execute("COMMIT").await?;
         Ok(())
     }
-    async fn cleanup(&mut self) -> Result<()> {
+    async fn cleanup(&mut self, retry: &Notify) -> Result<()> {
         SessionCleanup {
             config: &self.config.connection,
             max_bytes: self.config.max_protocol_bytes.get(),
@@ -317,7 +326,7 @@ impl Worker {
             server: &self.server,
             killed: &mut self.killed,
         }
-        .cleanup()
+        .cleanup_on_request(retry)
         .await
     }
 }

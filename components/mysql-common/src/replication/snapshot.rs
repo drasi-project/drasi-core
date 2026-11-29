@@ -100,6 +100,8 @@ struct Run {
 
 struct Shared {
     worker: RwLock<Option<JoinHandle<Result<Option<Handover>>>>>,
+    /// Notified by every stop: the cleanup abandons its attempt in flight.
+    retry: Arc<tokio::sync::Notify>,
     run: Mutex<Option<Arc<Run>>>,
     handover: Mutex<Option<Handover>>,
     prepared: Mutex<bool>,
@@ -134,8 +136,11 @@ impl Shared {
         Ok(())
     }
     async fn join(&self) -> Result<Option<Handover>> {
+        self.join_within(self.timeout).await
+    }
+    async fn join_within(&self, timeout: Duration) -> Result<Option<Handover>> {
         let mut worker = self.worker.write().await;
-        let result = join_owned_worker_gracefully(&mut worker, self.timeout).await;
+        let result = join_owned_worker_gracefully(&mut worker, timeout).await;
         if worker.is_none() {
             self.run
                 .lock()
@@ -191,6 +196,7 @@ impl MySqlSnapshot {
             progress,
             shared: Arc::new(Shared {
                 worker: RwLock::new(None),
+                retry: Arc::new(tokio::sync::Notify::new()),
                 run: Mutex::new(None),
                 handover: Mutex::new(None),
                 prepared: Mutex::new(false),
@@ -442,6 +448,7 @@ impl MySqlSnapshot {
             killed: BTreeSet::new(),
         };
         let mut shutdown = run.shutdown.subscribe();
+        let retry = self.shared.retry.clone();
         spawn_owned_worker(&self.shared.worker, async move {
             let result = tokio::select! {
                 biased;
@@ -450,7 +457,7 @@ impl MySqlSnapshot {
             };
             work.ready.take();
             drop(outputs);
-            let cleanup = work.cleanup().await;
+            let cleanup = work.cleanup(&retry).await;
             match (result, cleanup) {
                 (Ok(value), Ok(())) => Ok(value),
                 (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
@@ -525,12 +532,15 @@ impl MySqlSnapshot {
         {
             run.shutdown.send_replace(true);
         }
+        self.shared.retry.notify_waiters();
         *self
             .shared
             .prepared
             .lock()
             .map_err(|_| anyhow::anyhow!("MySQL preparation poisoned"))? = false;
-        self.shared.join().await?;
+        self.shared
+            .join_within(super::session::stop_deadline(self.shared.timeout))
+            .await?;
         Ok(())
     }
 }
@@ -706,7 +716,7 @@ impl Work {
         Ok((tables, file, boundary))
     }
 
-    async fn cleanup(&mut self) -> Result<()> {
+    async fn cleanup(&mut self, retry: &tokio::sync::Notify) -> Result<()> {
         super::session::SessionCleanup {
             config: &self.config.connection,
             max_bytes: self.config.max_protocol_bytes.get(),
@@ -716,7 +726,7 @@ impl Work {
             server: &self.server,
             killed: &mut self.killed,
         }
-        .cleanup()
+        .cleanup_on_request(retry)
         .await
     }
 }
