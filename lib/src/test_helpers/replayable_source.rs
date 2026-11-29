@@ -9,6 +9,10 @@
 //! re-read emits the same logical numbering; the transport sequence always
 //! increases. Tests append to the log, ask the running source to re-read from
 //! a position, or read the history after a position as a catch-up answer.
+//!
+//! With a port view ([`ReplayableSource::with_port_view`]) the source starts
+//! like a CDC source: it waits until its view is ready, resumes after the
+//! confirmed position and numbers its changes above the reserved floor.
 
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +24,8 @@ use drasi_core::models::{
 use crate::computation::v1::{
     ComponentDescriptor, ComponentId, ComponentRecovery, EnvelopeSource, GraphChangeCodec,
     InputPositionComparator, InputPositionPolicy, OutputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, SourceProgressKey, StreamId,
+    PortDirection, PortId, QuerySourceProgress, SourceProgressKey, SourceProgressSnapshot,
+    StreamId,
 };
 use drasi_contracts::exchange::{SourceEvent, SourceEventWrapper};
 
@@ -50,6 +55,8 @@ struct LogState {
     resume_after: Option<u64>,
     /// How many times the source has started.
     starts: u64,
+    /// The port view each start resumed from.
+    started_with: Vec<Arc<SourceProgressSnapshot>>,
 }
 
 /// The source's history, shared with the test.
@@ -94,6 +101,11 @@ impl ReplayLog {
         self.state().starts
     }
 
+    /// The port view each start resumed from.
+    pub(crate) fn started_with(&self) -> Vec<Arc<SourceProgressSnapshot>> {
+        self.state().started_with.clone()
+    }
+
     /// The positions a catch-up request after `after` is answered with.
     pub(crate) fn catch_up_after(&self, after: u64) -> Vec<u64> {
         (after + 1..=self.state().len).collect()
@@ -123,6 +135,7 @@ pub(crate) struct ReplayableSource {
     log: Arc<ReplayLog>,
     policy: Arc<InputPositionPolicy>,
     transport: u64,
+    port: Option<Arc<QuerySourceProgress>>,
 }
 
 impl ReplayableSource {
@@ -147,7 +160,14 @@ impl ReplayableSource {
             log,
             policy,
             transport: 0,
+            port: None,
         }
+    }
+
+    /// Bind the source's own port view.
+    pub(crate) fn with_port_view(mut self, view: Arc<QuerySourceProgress>) -> Self {
+        self.port = Some(view);
+        self
     }
 
     pub(crate) fn policy(&self) -> Arc<InputPositionPolicy> {
@@ -184,8 +204,28 @@ impl crate::computation::v1::ComputationComponent for ReplayableSource {
         &mut self,
         _context: &crate::computation::v1::StartContext,
     ) -> anyhow::Result<()> {
+        let view = match &self.port {
+            Some(port) => Some(port.wait_ready().await?),
+            None => None,
+        };
         let mut state = self.log.state();
         state.starts += 1;
+        if let Some(view) = view {
+            if let Some(confirmed) = view
+                .checkpoints
+                .get(&SourceProgressKey::Source(self.source_id.clone()))
+                .and_then(|checkpoint| checkpoint.source_position.as_deref())
+            {
+                state.cursor = position_value(confirmed)?;
+            }
+            self.transport = self.transport.max(
+                view.transport_sequences
+                    .get(&self.stream)
+                    .copied()
+                    .unwrap_or(0),
+            );
+            state.started_with.push(view);
+        }
         if let Some(after) = state.resume_after.take() {
             state.cursor = after;
         }
@@ -200,6 +240,9 @@ impl crate::computation::v1::ComputationComponent for ReplayableSource {
 
 #[async_trait::async_trait]
 impl EnvelopeSource for ReplayableSource {
+    fn recovery_progress(&self) -> Option<Arc<QuerySourceProgress>> {
+        self.port.clone()
+    }
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         let at = self.log.next().await;
         self.transport += 1;

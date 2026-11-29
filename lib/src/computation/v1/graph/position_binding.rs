@@ -10,8 +10,10 @@
 //! input progress. It applies to any producer with an ordering rule and any
 //! subscriber. It runs for every installed edge, so a subscriber added after
 //! its producer started is bound as well, and again for a component's edges
-//! when it starts, so a replacement instance is bound too. Binding the same
-//! producer and rule again on another path is allowed.
+//! when it starts, so a replacement instance is bound too. A subscriber that
+//! reaches a producer with an ordering rule on more than one path (directly
+//! and through a relay, say) is refused: the changes the relay derives carry
+//! the producer's positions, so one saved position cannot cover both paths.
 
 use super::{ComputationGraph, GraphResult};
 use crate::computation::v1::{
@@ -21,7 +23,7 @@ use crate::computation::v1::{
 use std::{collections::BTreeSet, sync::Arc};
 
 /// A transformer that keeps no state and relays its inputs' progress.
-fn is_stateless_relay(graph: &ComputationGraph, id: &ComponentId) -> GraphResult<bool> {
+pub(super) fn is_stateless_relay(graph: &ComputationGraph, id: &ComponentId) -> GraphResult<bool> {
     let Some(&index) = graph.ids.get(id) else {
         return Ok(false);
     };
@@ -131,6 +133,31 @@ fn owners(
     Ok(())
 }
 
+/// Every subscriber with handled input progress that `producer` reaches, once
+/// per path.
+fn producer_paths(
+    graph: &ComputationGraph,
+    producer: &ComponentId,
+) -> GraphResult<Vec<(Arc<QuerySourceProgress>, Vec<StreamId>)>> {
+    let mut found = Vec::new();
+    for edge in graph.edges.values() {
+        if &edge.definition.from.component != producer {
+            continue;
+        }
+        if let Some(stream) = data_stream(graph, &edge.definition) {
+            owners(
+                graph,
+                &edge.definition,
+                stream,
+                Vec::new(),
+                &mut BTreeSet::new(),
+                &mut found,
+            )?;
+        }
+    }
+    Ok(found)
+}
+
 pub(super) fn bind_edge(graph: &ComputationGraph, edge: &EdgeDefinition) -> GraphResult<()> {
     let Some(stream) = data_stream(graph, edge) else {
         return Ok(());
@@ -160,7 +187,28 @@ pub(super) fn bind_edge(graph: &ComputationGraph, edge: &EdgeDefinition) -> Grap
             continue;
         };
         let boundary = ProducerBoundary::of(&graph.nodes[index]);
+        let all = producer_paths(graph, &producer)?;
+        let mut single = Vec::new();
         for (owner, suffix) in &reached {
+            let paths: BTreeSet<_> = all
+                .iter()
+                .filter(|(other, _)| Arc::ptr_eq(other, owner))
+                .map(|(_, path)| path)
+                .collect();
+            if paths.len() <= 1 {
+                single.push((owner, suffix));
+            } else if owner.component_id() == &edge.to.component {
+                // Only the subscriber's own input edges are refused; an edge
+                // into a relay keeps serving the relay's other subscribers.
+                return Err(super::topology(format!(
+                    "subscriber {} reaches producer {producer} on more than one path; changes a \
+                     relay derives would share the positions of the changes it receives \
+                     directly, so its progress cannot tell them apart",
+                    owner.component_id()
+                )));
+            }
+        }
+        for (owner, suffix) in single {
             let path: Vec<_> = prefix.iter().chain(suffix).cloned().collect();
             owner
                 .bind_input_boundary(&producer, boundary, Some(policy.clone()), path)

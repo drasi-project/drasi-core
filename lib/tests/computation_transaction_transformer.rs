@@ -1431,10 +1431,13 @@ async fn replay_contract_builder(
         .expect("real transaction")
         .with_source_progress(progress.clone())
         .expect("progress owner");
+    // The source binds its own port view; the graph finds the transaction
+    // owner's actual progress on its edges. A plain progress, even with the
+    // source's own name, is not a port view.
     let supplied = if mismatched_progress {
-        Arc::new(QuerySourceProgress::new("transactions", id("sequence")).expect("same names"))
+        Arc::new(QuerySourceProgress::new("transactions", id("source")).expect("same names"))
     } else {
-        progress
+        Arc::new(QuerySourceProgress::port_view("transactions", id("source"), None).expect("view"))
     };
     let requirement = RecoveryRequirement {
         consumer: id("sequence"),
@@ -1796,10 +1799,16 @@ async fn stateful_intermediates_and_matching_progress_names_do_not_prove_recover
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             );
         }
-        let Err(GraphError::Recovery(error)) = builder.build() else {
-            panic!("invalid progress path must be rejected");
-        };
-        assert!(error.issues.iter().any(|issue| issue.reason == expected));
+        match builder.build() {
+            // A substituted progress is refused before any recovery report.
+            Err(GraphError::Topology { reason }) if mismatch => {
+                assert!(reason.contains("own port view"), "{reason}");
+            }
+            Err(GraphError::Recovery(error)) if !mismatch => {
+                assert!(error.issues.iter().any(|issue| issue.reason == expected));
+            }
+            other => panic!("invalid progress path must be rejected: {:?}", other.err()),
+        }
         store.shutdown().await.expect("release journal");
     }
 }

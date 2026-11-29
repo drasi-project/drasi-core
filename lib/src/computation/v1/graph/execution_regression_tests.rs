@@ -12,7 +12,10 @@ fn id(value: u128) -> ComponentId {
 
 struct DrainingProgressProducer {
     descriptor: ComponentDescriptor,
+    /// The producer's own port view.
     progress: Arc<QuerySourceProgress>,
+    /// Its subscribers' actual progress owners.
+    owners: Vec<Arc<QuerySourceProgress>>,
     entered: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Semaphore>,
     stops: Arc<AtomicUsize>,
@@ -42,11 +45,13 @@ impl ComputationComponent for DrainingProgressProducer {
         }
         let permit = self.release.acquire().await?;
         permit.forget();
-        let owner = self.progress.snapshot();
-        anyhow::ensure!(
-            owner.ready && owner.admitting,
-            "actual progress owner retired before producer cleanup"
-        );
+        for owner in &self.owners {
+            let owner = owner.snapshot();
+            anyhow::ensure!(
+                owner.ready && owner.admitting,
+                "actual progress owner retired before producer cleanup"
+            );
+        }
         Ok(())
     }
     crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
@@ -100,8 +105,12 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
 
     for mode in ["cancelled", "failed", "timed-out", "normal-failed"] {
         let graph_id = "cleanup-progress-owners";
-        let owners = [Arc::new(QuerySourceProgress::new(graph_id, id(1)).unwrap())];
-        let progress = owners[0].clone();
+        // Two subscribers of one producer: its port view keeps both.
+        let owners = [
+            Arc::new(QuerySourceProgress::new(graph_id, id(1)).unwrap()),
+            Arc::new(QuerySourceProgress::new(graph_id, id(2)).unwrap()),
+        ];
+        let progress = Arc::new(QuerySourceProgress::port_view(graph_id, id(3), None).unwrap());
         let entered = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Semaphore::new(0));
         let stops = Arc::new(AtomicUsize::new(0));
@@ -175,6 +184,7 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
                         )],
                     )?,
                     progress,
+                    owners: owners.to_vec(),
                     entered: entered.clone(),
                     release: release.clone(),
                     stops: stops.clone(),

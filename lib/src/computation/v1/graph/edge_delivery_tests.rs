@@ -754,7 +754,9 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
                 .connect(edge(SOURCE, LATE), bounded(), RelationshipPolicy::default())
                 .await
             {
-                Err(GraphError::StaleGeneration) => tokio::task::yield_now().await,
+                Err(GraphError::StaleGeneration | GraphError::OperationInProgress) => {
+                    tokio::task::yield_now().await
+                }
                 result => break result.expect("connect"),
             }
         };
@@ -805,6 +807,89 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
+/// A subscriber reached from a producer with an ordering rule both directly
+/// and through a stateless relay is refused. The relay's derived changes
+/// carry the producer's positions, so one saved position cannot tell them
+/// from the changes received directly: they would be dropped as repeats.
+/// Only that subscriber's second path fails: the producer, the relay, the
+/// subscriber's direct path and a sibling keep running.
+async fn a_subscriber_on_two_paths_from_a_ruled_producer_is_refused_alone() {
+    const DIAMOND: u128 = 0x5306;
+    let log = Arc::new(ReplayLog::default());
+    let sibling = Received::default();
+    let direct = Received::default();
+    let progress = Arc::new(QuerySourceProgress::new(GRAPH, id(DIAMOND)).expect("progress"));
+    let mut graph = builder(&log)
+        .transformer(
+            name("relay"),
+            Box::new(Relay::new(RELAY, "relay/out", None)),
+        )
+        .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
+        .sink(
+            name("diamond"),
+            Box::new(Collect::new(DIAMOND, &direct, Some(&progress))),
+        )
+        .sink(
+            name("second"),
+            Box::new(Collect::new(SECOND, &sibling, None)),
+        )
+        .connect(edge(SOURCE, DIAMOND), bounded())
+        .connect(edge(SOURCE, RELAY), bounded())
+        .connect(edge(SOURCE, SECOND), bounded())
+        .build()
+        .expect("graph");
+    let run = graph.start().expect("run");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        eventually("the producer to start", || log.starts() == 1).await;
+        log.append(2);
+        eventually("the sibling", || sibling.count() == 2).await;
+        eventually("the direct path", || direct.count() == 2).await;
+        // The second path, through the relay, is refused. It is optional, so
+        // its failure holds neither endpoint (a required edge that fails to
+        // bind holds both, for any reason).
+        let optional = crate::computation::v1::RelationshipPolicy {
+            required_for_creation: false,
+            required_for_binding: false,
+            ..Default::default()
+        };
+        let refused = loop {
+            match control
+                .connect(edge(RELAY, DIAMOND), bounded(), optional.clone())
+                .await
+            {
+                Err(GraphError::StaleGeneration | GraphError::OperationInProgress) => {
+                    tokio::task::yield_now().await
+                }
+                Err(error) => break format!("{error:?}"),
+                Ok(_) => {
+                    let mut failure = None;
+                    eventually("the second path to be refused", || {
+                        failure = control
+                            .observed()
+                            .relationships
+                            .get(&edge(RELAY, DIAMOND))
+                            .and_then(|relationship| relationship.failure.clone())
+                            .map(|failure| format!("{:?}", failure.cause));
+                        failure.is_some()
+                    })
+                    .await;
+                    break failure.expect("refusal");
+                }
+            }
+        };
+        assert!(refused.contains("more than one path"), "{refused}");
+        let last = log.append(3);
+        eventually("the sibling", || sibling.count() == 5).await;
+        assert_eq!(sibling.positions(), positions(1..=last));
+        eventually("the direct path", || direct.count() == 5).await;
+        assert_eq!(direct.positions(), positions(1..=last));
+        assert_eq!(log.starts(), 1, "the producer was not restarted");
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+}
+
 macro_rules! both_flavors {
     ($($name:ident),* $(,)?) => {$(
         mod $name {
@@ -830,4 +915,5 @@ both_flavors!(
     a_restarted_subscriber_is_told_what_it_missed,
     a_re_emitted_range_is_dropped_at_every_edge,
     a_subscriber_added_after_its_producer_started_gets_the_ordering_rule,
+    a_subscriber_on_two_paths_from_a_ruled_producer_is_refused_alone,
 );

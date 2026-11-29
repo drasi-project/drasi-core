@@ -38,6 +38,7 @@ pub use addition::{ComponentAddition, ComponentHandle, RejectedAddition};
 pub use configuration::{CapturedComponentConfiguration, GraphConfigurationSnapshot};
 pub use identity::ComponentConflict;
 mod input_progress;
+mod port_progress;
 mod position_binding;
 mod recovery;
 mod registry;
@@ -603,7 +604,9 @@ impl Component {
                 } else {
                     component.recovery_contract()
                 };
-                contract.replay_progress = component.recovery_progress();
+                if let Some(progress) = component.recovery_progress() {
+                    contract.replay_progress = Some(progress);
+                }
                 contract
             }
             Self::Transformer(component) => {
@@ -1182,7 +1185,6 @@ impl ComputationGraphBuilder {
         let mut ids = BTreeMap::new();
         let mut names = BTreeMap::new();
         let mut nodes = Vec::new();
-        let mut transitive_sources = Vec::new();
         for (id, handle) in &self.resource_handles {
             let declaration = self
                 .resources
@@ -1220,26 +1222,7 @@ impl ComputationGraphBuilder {
                     existing: Box::new(conflict(prior)),
                 });
             }
-            let downstream: Vec<_> = self
-                .edges
-                .iter()
-                .filter(|(edge, _)| &edge.from.component == component.descriptor().id())
-                .map(|(edge, _)| edge.to.component.clone())
-                .collect();
-            let transitive = !self.recovery_requirements.is_empty()
-                && matches!(component, Component::Source(source)
-                if source.recovery_progress().is_some_and(|progress| {
-                    downstream.iter().any(|id| id != progress.component_id())
-                        && self.recovery_requirements.iter().any(|requirement| {
-                            requirement.guarantees.iter().any(|guarantee| {
-                                *guarantee != super::RecoveryGuarantee::Acceptance
-                            })
-                        })
-                }));
-            validate_source_progress(component, &self.id, &downstream, transitive)?;
-            if transitive {
-                transitive_sources.push(component.descriptor().id().clone());
-            }
+            validate_source_progress(component, &self.id)?;
             if let Component::Deferred {
                 specification,
                 factory,
@@ -1677,15 +1660,9 @@ impl ComputationGraphBuilder {
             retirement: None,
             tasks: Arc::default(),
             edge_switches: Default::default(),
+            port_views: Default::default(),
         };
         graph.validate_recovery(true)?;
-        for id in transitive_sources {
-            if !graph.transitive_source_recovery(&id)? {
-                return Err(topology(
-                    "source progress requires a validated path to its owner",
-                ));
-            }
-        }
         Ok(graph)
     }
 }
@@ -1962,6 +1939,7 @@ pub struct ComputationGraph {
     retirement: Option<Arc<retirement::RetirementState>>,
     tasks: Arc<controller::ExecutionTasks>,
     edge_switches: std::sync::Mutex<edge_delivery::Switches>,
+    port_views: std::sync::Mutex<BTreeMap<ComponentId, Arc<port_progress::PortView>>>,
 }
 
 impl ComputationGraph {
@@ -2153,34 +2131,6 @@ impl ComputationGraph {
             })?;
         }
         Ok(())
-    }
-
-    fn transitive_source_recovery(&self, component: &ComponentId) -> GraphResult<bool> {
-        if self.snapshot.recovery_requirements.is_empty() {
-            return Ok(false);
-        }
-        let contract = self.components[self.ids[component]].recovery_contract()?;
-        let Some(progress) = &contract.replay_progress else {
-            return Ok(false);
-        };
-        if contract.replay_until.as_ref() != Some(progress.component_id()) {
-            return Ok(false);
-        }
-        for requirement in &self.snapshot.recovery_requirements {
-            if requirement
-                .guarantees
-                .iter()
-                .any(|guarantee| *guarantee != super::RecoveryGuarantee::Acceptance)
-            {
-                let report = self.recovery_report(requirement)?;
-                if report.participants.contains(component)
-                    && report.participants.contains(progress.component_id())
-                {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
     }
 
     pub fn configuration_snapshot(&self) -> GraphResult<GraphConfigurationSnapshot> {
@@ -2664,6 +2614,8 @@ struct Outgoing {
     queue_id: Arc<str>,
     /// Switch and repeat filter of a volatile edge; durable pipes have none.
     delivery: Option<Arc<edge_delivery::EdgeDelivery>>,
+    /// A durable edge's member of its producer's port view.
+    journal: Option<Arc<port_progress::JournalMember>>,
 }
 
 fn output_destination(
@@ -2983,28 +2935,28 @@ fn check_descriptor(component: &Component, node: &NodeSnapshot) -> GraphResult<(
     Ok(())
 }
 
-fn validate_source_progress(
-    component: &Component,
-    graph_id: &str,
-    downstream: &[ComponentId],
-    transitive: bool,
-) -> GraphResult<()> {
+/// A source's `source_progress` binding is its own port view, which the
+/// graph keeps from its subscribers; a source with admission keeps its
+/// progress in the admission journal instead.
+fn validate_source_progress(component: &Component, graph_id: &str) -> GraphResult<()> {
     let Component::Source(source) = component else {
         return Ok(());
     };
-    if source.admission().is_some() && source.recovery_progress().is_some() {
+    let Some(progress) = source.recovery_progress() else {
+        return Ok(());
+    };
+    if source.admission().is_some() {
         return Err(topology(
             "source admission cannot also own a separate replay boundary",
         ));
     }
-    if let Some(progress) = source.recovery_progress() {
-        if progress.graph_id() != graph_id
-            || !transitive && downstream.iter().any(|id| id != progress.component_id())
-        {
-            return Err(topology(
-                "source recovery progress must belong to its immediate consumer on every branch",
-            ));
-        }
+    if progress.graph_id() != graph_id
+        || !progress.is_port_view()
+        || progress.component_id() != source.descriptor().id()
+    {
+        return Err(topology(
+            "source progress must be the source's own port view in this graph",
+        ));
     }
     Ok(())
 }
@@ -3125,10 +3077,10 @@ fn event_time_selection(
 
 struct SourceRouting<'a> {
     graph_id: &'a str,
-    downstream: &'a [ComponentId],
-    transitive_recovery: bool,
     /// The producer's ordering rule for its own output positions.
     positions: Option<&'a Arc<super::InputPositionPolicy>>,
+    /// The producer's own port view, when it binds one.
+    view: Option<&'a port_progress::PortView>,
 }
 
 // Bound synchronous work per poll without adding periodic yields to nodes that
@@ -3252,12 +3204,7 @@ async fn run_node(
 ) -> GraphResult<()> {
     let execution_scope =
         crate::observability::ExecutionScope::capture().with_context(ExecutionContext::default());
-    validate_source_progress(
-        component,
-        routing.graph_id,
-        routing.downstream,
-        routing.transitive_recovery,
-    )?;
+    validate_source_progress(component, routing.graph_id)?;
     if matches!(component, Component::Sink(_)) {
         // Every sink retains its unacknowledged inputs on the instance lease,
         // so a failed delivery is retried in place across pause and resume.
@@ -3602,6 +3549,7 @@ async fn run_node(
                         budget,
                         Some(&context),
                         routing.positions,
+                        routing.view,
                     )) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
@@ -3610,7 +3558,7 @@ async fn run_node(
             } else {
                 tokio::select! {
                     biased;
-                    result = forward_emissions(node, sequences, &emissions, outputs, budget, None, routing.positions) => result?,
+                    result = forward_emissions(node, sequences, &emissions, outputs, budget, None, routing.positions, routing.view) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
             }
@@ -3743,6 +3691,7 @@ fn observe(
         .map_err(|error| component_error(node, "observe operation", error.into()))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn forward_emissions(
     node: &NodeSnapshot,
     sequences: &mut BTreeMap<PortId, u64>,
@@ -3751,6 +3700,7 @@ async fn forward_emissions(
     budget: &NodeWorkBudget,
     publication_context: Option<&ExecutionContext>,
     positions: Option<&Arc<super::InputPositionPolicy>>,
+    view: Option<&port_progress::PortView>,
 ) -> GraphResult<()> {
     let owner = crate::observability::ComponentObservations::current_or_disabled();
     validate_emissions(node, sequences, emissions).inspect_err(|_| {
@@ -3758,6 +3708,12 @@ async fn forward_emissions(
             owner.failed(crate::observability::ObservedOperation::Transform);
         }
     })?;
+    // Boxed, so a producer without a port view keeps a small node future.
+    if let Some(view) = view {
+        Box::pin(view.admit(&node.output_streams, emissions))
+            .await
+            .map_err(|error| emission_error(node, format!("{error:#}")))?;
+    }
     owner.outputs(emissions.len());
     let mut first_branch = true;
     for emission in emissions {
@@ -3842,6 +3798,9 @@ async fn forward_emissions(
                 })?;
             if let Some(delivery) = &output.delivery {
                 delivery.delivered(positions, &emission.envelope, start);
+            }
+            if let Some(journal) = &output.journal {
+                journal.stored(&emission.envelope);
             }
             accepted_branches += match &output.multicast {
                 Some(group) => outputs

@@ -319,6 +319,10 @@ impl Switches {
         }
     }
 
+    pub(super) fn is_off(&self, subscriber: &ComponentId) -> bool {
+        self.off.contains(subscriber)
+    }
+
     pub(super) fn set(&mut self, subscriber: &ComponentId, on: bool) {
         if on {
             self.off.remove(subscriber);
@@ -357,10 +361,19 @@ impl super::ComputationGraph {
         self.edge_switches().forget(subscriber);
     }
 
+    /// Whether a subscriber is stopped or failed, as the graph announced it.
+    pub(super) fn subscriber_is_off(&self, subscriber: &ComponentId) -> bool {
+        self.edge_switches().is_off(subscriber)
+    }
+
     /// Switch a subscriber's incoming volatile edges. Only the graph's start,
-    /// stop and failure announcements call this.
+    /// stop and failure announcements call this. A switched-off subscriber
+    /// stops holding its producers' port views.
     pub(super) fn switch_subscriber(&self, subscriber: &ComponentId, on: bool) {
         self.edge_switches().set(subscriber, on);
+        if let Err(error) = self.refresh_port_views() {
+            log::error!("port views were not refreshed after switching {subscriber}: {error}");
+        }
     }
 
     /// Prepare a starting component's edges for its current instance, which
@@ -379,10 +392,12 @@ impl super::ComputationGraph {
                 super::position_binding::bind_edge(self, &edge.definition)?;
             }
         }
-        let mut switches = self.edge_switches();
-        switches.bind_progress(subscriber, progress);
-        switches.set(subscriber, true);
-        Ok(())
+        {
+            let mut switches = self.edge_switches();
+            switches.bind_progress(subscriber, progress);
+            switches.set(subscriber, true);
+        }
+        self.refresh_port_views()
     }
 }
 

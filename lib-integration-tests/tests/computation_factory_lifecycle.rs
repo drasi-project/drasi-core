@@ -117,8 +117,9 @@ impl Resources {
 /// source, which may grow while the source is stopped.
 struct ItemLog(PathBuf);
 
-/// Reads the item log from the position its query has committed: a source
-/// with an external store that replays what its consumer has not processed.
+/// Reads the item log from the position its port view confirms (the oldest
+/// position its subscribers saved): a source with an external store that
+/// replays what its subscribers have not processed.
 struct ItemLogSource {
     descriptor: ComponentDescriptor,
     log: Arc<ItemLog>,
@@ -140,16 +141,12 @@ impl ComputationComponent for ItemLogSource {
         if let Some(progress) = &self.progress {
             let snapshot = progress.wait_ready().await?;
             anyhow::ensure!(snapshot.persistent, "resume requires persistent progress");
-            let committed = snapshot
+            // Its subscribers save its changes under its stream, numbered by
+            // their position in the log.
+            self.cursor = snapshot
                 .checkpoints
                 .get(&SourceProgressKey::Stream(self.stream.clone()))
                 .map_or(0, |checkpoint| checkpoint.sequence);
-            let transported = snapshot
-                .transport_sequences
-                .get(&self.stream)
-                .copied()
-                .unwrap_or(0);
-            self.cursor = committed.max(transported);
         }
         Ok(())
     }
@@ -239,9 +236,9 @@ impl ItemLogSourceFactory {
                 ),
                 (
                     Arc::from("source_progress"),
-                    ResourceRequirement::exactly_one::<QuerySourceProgressResource>(
-                        ResourceRole::Checkpoint,
-                    ),
+                    ResourceRequirement::exactly_one::<
+                        drasi_lib::computation::v1::QueryIndexProviderResource,
+                    >(ResourceRole::IndexBackend),
                 ),
             ]),
         }))
@@ -271,10 +268,17 @@ impl ComponentFactory for ItemLogSourceFactory {
                 .resources::<ItemLog>("log")?
                 .pop()
                 .context("item log")?;
-            let progress = context
-                .resources::<QuerySourceProgressResource>("source_progress")?
+            let store = context
+                .resources::<drasi_lib::computation::v1::QueryIndexProviderResource>(
+                    "source_progress",
+                )?
                 .pop()
-                .context("source progress")?;
+                .context("source progress storage")?;
+            let progress = QuerySourceProgress::port_view(
+                context.graph_id.clone(),
+                context.component_id.clone(),
+                Some(store.0.clone()),
+            )?;
             let stream = context.configuration()["stream"]
                 .as_str()
                 .context("source stream")?;
@@ -283,7 +287,7 @@ impl ComponentFactory for ItemLogSourceFactory {
                 log,
                 stream: StreamId::try_new(stream)?,
                 cursor: 0,
-                progress: Some(progress.0.clone()),
+                progress: Some(Arc::new(progress)),
             })
         };
         Ok(ConstructedComponent::source(Box::new(
@@ -564,7 +568,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
         )]),
         dependencies: BTreeMap::from([
             (Arc::from("log"), vec![resource("log")]),
-            (Arc::from("source_progress"), vec![resource("progress")]),
+            (Arc::from("source_progress"), vec![resource("indexes")]),
         ]),
     };
     let definition = ContinuousQueryDefinition {

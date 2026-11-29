@@ -1931,12 +1931,14 @@ fn source_resume_checkpoint_cannot_skip_an_intervening_middleware_boundary() {
             EdgeDefinition::new(endpoint("middleware", "out"), endpoint("query", "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
+    // A source's progress is its own port view: it cannot borrow the
+    // query's checkpoint past the middleware between them.
     assert!(builder
         .build()
         .err()
         .unwrap()
         .to_string()
-        .contains("immediate consumer"));
+        .contains("own port view"));
 }
 
 #[derive(Clone, Copy)]
@@ -2374,7 +2376,8 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
                 envelope: event("source", 3, 3, deletion, false),
             }),
             release: release.clone(),
-            progress: progress.clone(),
+            // The source's own port view; the middleware is its subscriber.
+            progress: Arc::new(QuerySourceProgress::port_view(GRAPH, id("source"), None).unwrap()),
         }))
         .fixture_component(
             specification,

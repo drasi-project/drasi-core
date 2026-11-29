@@ -2550,11 +2550,13 @@ async fn shared_progress_survives_process_exit_at_commit() -> Result<()> {
             );
             assert_eq!(channels[0].publish(&inputs[0]).await?.position(), Some(1));
             if retire && !before_commit {
-                let error = shared_endpoint(&group, &channels[0], "fast")
-                    .await
-                    .err()
-                    .expect("retired subscriber cannot bind again");
-                assert!(error.to_string().contains("retired"), "{error}");
+                // Binding a retired subscriber again subscribes it afresh,
+                // from its edge's start.
+                let pipe = shared_endpoint(&group, &channels[0], "fast").await?;
+                let progress = channels[0].progress().await?;
+                assert_eq!(progress.processed["fast"], 0);
+                assert!(!progress.retired.iter().any(|id| id == "fast"));
+                pipe.control.cancel();
             } else if before_commit {
                 let mut pipe = shared_endpoint(&group, &channels[0], "fast").await?;
                 let mut receiver = pipe.pipe.take_receiver()?;

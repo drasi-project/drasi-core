@@ -232,70 +232,56 @@ pub(super) fn assess(
                     );
                 }
                 if admitted {
-                    if let Some((consumer, supplied)) = contract
-                        .replay_until
-                        .as_ref()
-                        .map(|consumer| (consumer, contract.replay_progress.as_ref()))
-                    {
-                        if !report.participants.contains(consumer) || consumer == id {
-                            issue(
-                                &mut report,
-                                participant.clone(),
-                                *guarantee,
-                                RecoveryIncompatibility::ReplayConsumerOutsidePath,
-                            );
-                        } else if !matches!(
-                            contracts.get(consumer).map(|contract| contract.processing),
-                            Some(ProcessingRecovery::Atomic(_))
-                        ) {
-                            issue(
-                                &mut report,
-                                participant.clone(),
-                                *guarantee,
-                                RecoveryIncompatibility::ReplayConsumerWithoutAtomicProgress,
-                            );
-                        } else {
-                            let actual = contracts
-                                .get(consumer)
-                                .and_then(|owner| owner.committed_progress.as_ref());
-                            let same_resource =
-                                actual.zip(supplied).is_some_and(|(actual, supplied)| {
-                                    Arc::ptr_eq(actual, supplied)
-                                        && actual.graph_id() == snapshot.id.as_ref()
-                                        && actual.component_id() == consumer
-                                });
-                            if !same_resource {
-                                issue(
-                                    &mut report,
-                                    participant.clone(),
-                                    *guarantee,
-                                    RecoveryIncompatibility::MismatchedProgressResource,
-                                );
-                            }
-                            let mut paths = BTreeMap::from([(id.clone(), 1usize)]);
-                            for upstream in &order {
-                                if upstream == consumer {
-                                    break;
+                    let view = contract.replay_progress.as_ref().filter(|view| {
+                        view.is_port_view()
+                            && view.component_id() == id
+                            && view.graph_id() == snapshot.id.as_ref()
+                    });
+                    if view.is_some() {
+                        // The producer's port view holds its history for every
+                        // subscriber on its paths that saves its input
+                        // progress atomically.
+                        let mut paths = BTreeMap::from([(id.clone(), 1usize)]);
+                        for upstream in &order {
+                            let count = paths.get(upstream).copied().unwrap_or(0);
+                            for (from, to) in snapshot.data_connections() {
+                                if from == upstream {
+                                    let next = paths.entry(to.clone()).or_default();
+                                    *next = (*next + count).min(2);
                                 }
-                                let count = paths.get(upstream).copied().unwrap_or(0);
-                                for (from, to) in snapshot.data_connections() {
-                                    if from == upstream {
-                                        let next = paths.entry(to.clone()).or_default();
-                                        *next = (*next + count).min(2);
-                                    }
-                                }
-                            }
-                            if same_resource && paths.get(consumer) == Some(&1) {
-                                coverage.until.insert(consumer.clone());
-                            } else if paths.get(consumer) != Some(&1) {
-                                issue(
-                                    &mut report,
-                                    participant.clone(),
-                                    *guarantee,
-                                    RecoveryIncompatibility::AmbiguousReplayPath,
-                                );
                             }
                         }
+                        for candidate in order.iter().filter(|candidate| *candidate != id) {
+                            let Some(member) = contracts.get(candidate) else {
+                                continue;
+                            };
+                            let saves = matches!(member.processing, ProcessingRecovery::Atomic(_))
+                                && member.committed_progress.as_ref().is_some_and(|progress| {
+                                    progress.component_id() == candidate
+                                        && progress.graph_id() == snapshot.id.as_ref()
+                                });
+                            match paths.get(candidate) {
+                                Some(1) if saves => {
+                                    coverage.until.insert(candidate.clone());
+                                }
+                                Some(count) if *count > 1 && candidate == &requirement.consumer => {
+                                    issue(
+                                        &mut report,
+                                        participant.clone(),
+                                        *guarantee,
+                                        RecoveryIncompatibility::AmbiguousReplayPath,
+                                    );
+                                }
+                                _ => {}
+                            }
+                        }
+                    } else if contract.replay_until.is_some() {
+                        issue(
+                            &mut report,
+                            participant.clone(),
+                            *guarantee,
+                            RecoveryIncompatibility::MismatchedProgressResource,
+                        );
                     }
                     coverage.handoff = contract.publication.is_some_and(|storage| {
                         requirement.scope.survives(storage) == FailureSurvival::Guaranteed

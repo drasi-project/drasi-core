@@ -282,18 +282,17 @@ impl State {
     }
 
     /// The metadata with a new read position for `subscriber`, or `None` when
-    /// it already has one. A retired identity is never reused.
+    /// it already has one. A retired subscriber subscribes again as a fresh
+    /// start: its old read position is gone, and the new one comes from
+    /// `start`, like any new subscriber's.
     fn subscribed(
         &self,
         subscriber: &str,
         start: SubscriptionStart,
     ) -> Result<Option<Metadata>, PipeError> {
         match self.metadata.cursors.get(subscriber) {
-            Some(cursor) if cursor.retired => {
-                Err(backend("a retired QoS subscriber requires a new identity"))
-            }
-            Some(_) => Ok(None),
-            None => {
+            Some(cursor) if !cursor.retired => Ok(None),
+            _ => {
                 let head = self.metadata.head;
                 let floor = self.oldest.map_or(head, |oldest| oldest - 1);
                 let position = match start {
@@ -1536,7 +1535,7 @@ impl QosChannel {
 
     /// Gives `subscriber` a read position from `start` when it has none, and
     /// persists it before returning. An existing position is kept, so a rebind,
-    /// restart or reopen never moves it. A retired identity is refused.
+    /// restart or reopen never moves it. A retired subscriber starts afresh.
     pub async fn subscribe(
         &self,
         subscriber: &str,
@@ -1565,8 +1564,9 @@ impl QosChannel {
     }
 
     /// Retires `subscriber` if it has an unretired read position. The graph
-    /// calls it after cancelling the edge of a subscriber removed with its
-    /// data erased, which releases the history held for it.
+    /// calls it after cancelling a removed edge (unless its subscriber was
+    /// removed with its data preserved), which releases the history held for
+    /// it. Subscribing the same edge again later is a fresh start.
     pub(crate) async fn unsubscribe(&self, subscriber: &str) -> Result<(), PipeError> {
         {
             let state = self.state.lock().await;
@@ -1579,12 +1579,24 @@ impl QosChannel {
             {
                 return Ok(());
             }
+            // The same edge was subscribed and bound again meanwhile.
+            if self
+                .bindings
+                .lock()
+                .map_err(|_| backend("QoS bindings poisoned"))?
+                .consumers
+                .get(subscriber)
+                .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
+            {
+                return Ok(());
+            }
         }
         self.retire(subscriber).await
     }
 
     /// Abandon a disconnected subscriber's remaining obligation explicitly.
-    /// A retired identity cannot be reused as a new subscription.
+    /// Subscribing the same identity again later starts from its new edge's
+    /// start, never from the retired position.
     pub async fn retire(&self, subscriber: &str) -> Result<(), PipeError> {
         if self.shared.is_some() {
             self.retire_shared(subscriber).await?;
@@ -2385,14 +2397,24 @@ mod foundation_tests {
         assert_eq!(progress.processed["earliest"], 0);
         assert_eq!(progress.processed["late"], 1);
         channel.retire("late").await.expect("retired");
-        assert!(channel
-            .subscribe("late", SubscriptionStart::Earliest)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("new identity"));
         assert!(channel.bind("late", ReplayGapPolicy::Strict).is_err());
         channel.unsubscribe("late").await.expect("already retired");
+        // Subscribing a retired subscriber again is a fresh start from its
+        // new edge's start, never from the retired position.
+        channel
+            .publish(&super::super::pipe::test_envelope(2))
+            .await
+            .expect("append");
+        channel
+            .subscribe("late", SubscriptionStart::Earliest)
+            .await
+            .expect("a fresh subscription");
+        let progress = channel.progress().await.expect("progress");
+        assert_eq!(progress.processed["late"], 0);
+        assert!(!progress.retired.contains(&"late".to_owned()));
+        channel
+            .bind("late", ReplayGapPolicy::Strict)
+            .expect("bound again");
         channel
             .unsubscribe("never")
             .await

@@ -3689,23 +3689,25 @@ fn commit_desired(
     let mut retired_outputs = Vec::new();
     let mut retired_inputs = Vec::new();
     let mut retired_handlers = Vec::new();
-    // Durable subscribers removed with their data erased give up their read
-    // positions. A rebind or a preserving removal keeps them.
+    // Removing an edge unsubscribes it: its durable read position is
+    // retired and the history held for it released. A rebind, a replacement
+    // or a removal of the subscriber with its data preserved keeps it.
     let mut unsubscribed = Vec::new();
     for index in old_edges {
         operations.invalidated_bindings.remove(&index);
         let edge = graph.edges.remove(&index).expect("edge");
         if let DesiredPipe::Qos(config) = &edge.pipe {
+            let subscriber = &edge.definition.to.component;
             if plan.unbind.contains(&edge.definition)
-                && plan
-                    .delete_owned_resources
-                    .contains(&edge.definition.to.component)
+                && (!plan.remove.contains(subscriber)
+                    || plan.delete_owned_resources.contains(subscriber))
                 && !plan.remove_resources.contains(&config.resource)
             {
                 unsubscribed.push((config.resource.clone(), config.subscriber.clone()));
             }
         }
         graph.remove_edge_delivery(index);
+        graph.forget_port_journal(index);
         if let Some(control) = controls.0.remove(&index) {
             cancelled_controls.push(control);
         }
@@ -3821,6 +3823,9 @@ fn commit_desired(
         }
     }
     graph.order = order;
+    if let Err(error) = graph.refresh_port_views() {
+        log::error!("port views were not refreshed after reconciliation: {error}");
+    }
     graph.next_generation = next_generation;
     graph.next_edge = next_edge;
     graph.next_binding_generation = next_binding;

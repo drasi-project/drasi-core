@@ -188,6 +188,15 @@ pub struct QuerySourceProgress {
     has_input_positions: AtomicBool,
     volatile_writer: std::sync::Mutex<Option<VolatileWriter>>,
     committed_writer: std::sync::Mutex<std::sync::Weak<()>>,
+    port: Option<PortViewBinding>,
+}
+
+/// What makes a progress view a producer's own port view: the optional store
+/// that keeps it across a crash, and the subscribers the graph found on its
+/// edges.
+struct PortViewBinding {
+    store: Option<Arc<dyn drasi_core::computation::ComputationIndexProvider>>,
+    subscribers: std::sync::RwLock<BTreeMap<ComponentId, Arc<QuerySourceProgress>>>,
 }
 
 impl SourceProgressProvider for QuerySourceProgress {
@@ -230,8 +239,80 @@ impl QuerySourceProgress {
             has_input_positions: AtomicBool::new(false),
             volatile_writer: std::sync::Mutex::new(None),
             committed_writer: std::sync::Mutex::new(std::sync::Weak::new()),
+            port: None,
         })
     }
+
+    /// A producer's own port progress view. The graph keeps it: the oldest
+    /// position the producer's active subscribers have saved, and a reserved
+    /// block of change numbers for each output stream. With `store`, the view
+    /// is saved in that provider before it is published, so after a crash the
+    /// producer starts at once from it. Without one it lasts as long as the
+    /// process.
+    pub fn port_view(
+        graph_id: impl Into<Arc<str>>,
+        producer: ComponentId,
+        store: Option<Arc<dyn drasi_core::computation::ComputationIndexProvider>>,
+    ) -> super::Result<Self> {
+        let mut view = Self::new(graph_id, producer)?;
+        view.port = Some(PortViewBinding {
+            store,
+            subscribers: std::sync::RwLock::new(BTreeMap::new()),
+        });
+        Ok(view)
+    }
+
+    /// Whether this is a producer's own port view (see [`Self::port_view`]).
+    pub fn is_port_view(&self) -> bool {
+        self.port.is_some()
+    }
+
+    pub(super) fn port_store(
+        &self,
+    ) -> Option<Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
+        self.port.as_ref().and_then(|port| port.store.clone())
+    }
+
+    /// The saved progress of one subscriber of this port view, as the graph
+    /// found it on the producer's edges. A bootstrap coordinator serves a
+    /// subscriber with this actual owner, never a same-named substitute.
+    pub fn subscriber_progress(
+        &self,
+        subscriber: &ComponentId,
+    ) -> Option<Arc<QuerySourceProgress>> {
+        self.port.as_ref().and_then(|port| {
+            port.subscribers
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(subscriber)
+                .cloned()
+        })
+    }
+
+    /// The subscribers the graph found for this port view.
+    pub fn subscriber_ids(&self) -> Vec<ComponentId> {
+        self.port.as_ref().map_or_else(Vec::new, |port| {
+            port.subscribers
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .keys()
+                .cloned()
+                .collect()
+        })
+    }
+
+    pub(super) fn set_subscribers(
+        &self,
+        subscribers: BTreeMap<ComponentId, Arc<QuerySourceProgress>>,
+    ) {
+        if let Some(port) = &self.port {
+            *port
+                .subscribers
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = subscribers;
+        }
+    }
+
     pub fn graph_id(&self) -> &str {
         &self.graph_id
     }
@@ -257,6 +338,10 @@ impl QuerySourceProgress {
     }
 
     pub(super) fn claim_volatile_writer(&self, identity: &Arc<()>) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.is_port_view(),
+            "a producer's port view has no input progress writer"
+        );
         let committed = self
             .committed_writer
             .lock()
@@ -606,6 +691,10 @@ impl CommittedProgressPublication {
         atomic: bool,
         replacement: bool,
     ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            !progress.is_port_view(),
+            "a producer's port view has no committed progress writer"
+        );
         let mut writer = progress
             .committed_writer
             .lock()

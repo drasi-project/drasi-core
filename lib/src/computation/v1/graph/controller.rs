@@ -3204,6 +3204,7 @@ fn construct_pipe(
                                 )
                                 .then(|| Arc::new(super::edge_delivery::EdgeDelivery::new()));
                                 let outgoing = Outgoing {
+                                    journal: None,
                                     delivery: delivery.clone(),
                                     queue_id: queue_id.clone(),
                                     edge: index,
@@ -3356,6 +3357,13 @@ fn install_pipe(
     super::position_binding::bind_edge(graph, &edge.definition)?;
     if let Some(delivery) = &outgoing.delivery {
         graph.install_edge_delivery(index, &edge.definition.to.component, delivery.clone());
+    }
+    graph.refresh_port_views()?;
+    if matches!(
+        edge.pipe,
+        super::DesiredPipe::Qos(_) | super::DesiredPipe::Retained(_)
+    ) {
+        outgoing.journal = graph.port_journal(&edge.definition.from.component, index);
     }
     from.outputs.push(outgoing);
     to.inputs.push(incoming);
@@ -4916,11 +4924,6 @@ impl Operations {
         } else {
             Ok(None)
         };
-        let transitive_recovery = if matches!(operation, Operation::Start | Operation::Process) {
-            graph.transitive_source_recovery(&slot.id)?
-        } else {
-            false
-        };
         if operation == Operation::Start {
             graph.peers.reset_ready(&slot.id, slot.generation)?;
         }
@@ -4933,6 +4936,11 @@ impl Operations {
                     .or(contract.volatile_input_progress),
             )?;
         }
+        let port_view = if matches!(operation, Operation::Start | Operation::Process) {
+            graph.port_view(&slot.id)
+        } else {
+            None
+        };
         let mut lease = slot.take()?;
         let outputs = lease
             .outputs
@@ -5035,13 +5043,6 @@ impl Operations {
             .get(&slot.id)
             .and_then(|specification| graph.factories.get(&specification.implementation))
             .cloned();
-        let downstream: Vec<_> = graph
-            .snapshot
-            .edges
-            .iter()
-            .filter(|edge| edge.definition.from.component == slot.id)
-            .map(|edge| edge.definition.to.component.clone())
-            .collect();
         let (quiesce, mut quiescence) = watch::channel(false);
         let feedback = graph.feedback.clone();
         let startup_work = if operation == Operation::Process {
@@ -5463,12 +5464,7 @@ impl Operations {
                         None
                     };
                     check_descriptor(&lease.component, &node)?;
-                    super::validate_source_progress(
-                        &lease.component,
-                        &graph_id,
-                        &downstream,
-                        transitive_recovery,
-                    )?;
+                    super::validate_source_progress(&lease.component, &graph_id)?;
                     if let Component::Source(source) = &lease.component {
                         if let Some(admission) = source.admission() {
                             super::validate_admission(
@@ -5543,6 +5539,14 @@ impl Operations {
                             context = context.with_rebuild_destinations(super::bound_output_destinations(
                                 &node, &lease.outputs, &admission_snapshot, &resources,
                             )?);
+                        }
+                        // The producer's port view is loaded before it
+                        // starts; nothing waits for a subscriber.
+                        if let Some(view) = &port_view {
+                            view.restart();
+                            Box::pin(view.activate()).await.map_err(|source| {
+                                component_error(&node, "load port progress", source)
+                            })?;
                         }
                         super::observe(&node, crate::observability::ObservedOperation::Start,
                             &lifecycle_parent, Default::default())?
@@ -5690,6 +5694,7 @@ impl Operations {
                     super::bind_inputs(&mut lease.component, &node, &admission_snapshot).await?;
                     let delivery = lease.slot.delivery.clone();
                     let positions = lease.slot.recovery_contract()?.consumer_positions;
+                    let port_view = port_view.clone();
                     let Instance {
                         component,
                         sequences,
@@ -5720,9 +5725,8 @@ impl Operations {
                             &mut quiescence,
                             super::SourceRouting {
                                 graph_id: &graph_id,
-                                downstream: &downstream,
-                                transitive_recovery,
                                 positions: positions.as_ref(),
+                                view: port_view.as_deref(),
                             },
                             &budget,
                             sink_batch,
@@ -8569,9 +8573,18 @@ fn cleanup_blockers(
             if owner.graph_id() != graph.snapshot.id.as_ref() {
                 continue;
             }
-            if let Some(&owner_index) = graph.ids.get(owner.component_id()) {
-                if owner_index != index && blocked.insert(owner_index, producer).is_none() {
-                    pending.push_back((owner_index, producer));
+            // A port view keeps every subscriber's saved progress until the
+            // producer's cleanup completes.
+            let owners = if owner.is_port_view() {
+                owner.subscriber_ids()
+            } else {
+                vec![owner.component_id().clone()]
+            };
+            for id in owners {
+                if let Some(&owner_index) = graph.ids.get(&id) {
+                    if owner_index != index && blocked.insert(owner_index, producer).is_none() {
+                        pending.push_back((owner_index, producer));
+                    }
                 }
             }
         }

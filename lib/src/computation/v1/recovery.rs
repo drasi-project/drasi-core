@@ -208,6 +208,15 @@ impl ComponentRecovery {
         self
     }
 
+    /// The producer's own port view ([`QuerySourceProgress::port_view`]). The
+    /// graph keeps it from the progress its subscribers save: the oldest
+    /// saved position and a reserved block of change numbers. A source binds
+    /// it through its `source_progress` service instead.
+    pub fn with_port_progress(mut self, view: Arc<QuerySourceProgress>) -> Self {
+        self.replay_progress = Some(view);
+        self
+    }
+
     /// The producer's rule for ordering its opaque positions, for the inputs
     /// that consume them. Logical/transport counters never substitute for
     /// opaque cursor ordering.

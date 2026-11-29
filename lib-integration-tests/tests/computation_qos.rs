@@ -309,7 +309,8 @@ async fn rejected_qos_reconfiguration_preserves_every_existing_subscriber_obliga
 }
 
 #[tokio::test]
-async fn persistent_qos_rejects_volatile_declarations_and_retired_identity_reuse() -> Result<()> {
+async fn persistent_qos_rejects_volatile_declarations_and_restarts_a_retired_identity_afresh(
+) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let error = persistent(
         directory.path(),
@@ -329,15 +330,17 @@ async fn persistent_qos_rejects_volatile_declarations_and_retired_identity_reuse
     drop(channel);
     let channel = persistent(directory.path(), original.clone()).await?;
     assert_eq!(channel.progress().await?.retired, ["fast"]);
-    let error = channel
-        .subscribe("fast", SubscriptionStart::Earliest)
-        .await
-        .expect_err("retired identity stays retired");
     assert!(
-        error.to_string().contains("requires a new identity"),
-        "{error:#}"
+        endpoint(&channel, &original, "fast", false).is_err(),
+        "a retired subscriber has no read position to bind"
     );
-    assert!(endpoint(&channel, &original, "fast", false).is_err());
+    // Subscribing it again is a fresh start from its new start, never from
+    // the retired position.
+    channel.subscribe("fast", SubscriptionStart::Latest).await?;
+    let progress = channel.progress().await?;
+    assert_eq!(progress.processed["fast"], 1);
+    assert!(progress.retired.is_empty());
+    channel.retire("fast").await?;
     channel
         .subscribe("new-fast", SubscriptionStart::Earliest)
         .await?;

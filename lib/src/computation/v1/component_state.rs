@@ -189,9 +189,20 @@ impl ComponentState {
         graph: &str,
         component: &ComponentId,
     ) -> anyhow::Result<Self> {
+        Self::open_scope(provider, "component-state", graph, component).await
+    }
+
+    /// State in the `<scope>.<graph>` scope of `provider`, for graph-owned
+    /// records kept apart from a component's own state.
+    pub(super) async fn open_scope(
+        provider: &dyn ComputationIndexProvider,
+        scope: &str,
+        graph: &str,
+        component: &ComponentId,
+    ) -> anyhow::Result<Self> {
         super::data::validate_identifier("graph", graph)?;
         let indexes = provider
-            .create_indexes(&format!("component-state.{graph}"), component)
+            .create_indexes(&format!("{scope}.{graph}"), component)
             .await?;
         Ok(Self {
             backend: Backend::Owned {

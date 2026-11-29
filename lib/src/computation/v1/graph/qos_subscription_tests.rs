@@ -421,3 +421,121 @@ async fn a_preserved_subscriber_returns_to_its_read_position() {
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
     graph.shutdown().await.expect("shutdown");
 }
+
+/// Removing only the edge unsubscribes it: its read position is retired and
+/// the history held for it released, while the subscriber component keeps
+/// running. Subscribing the same edge again later is a fresh start from the
+/// new edge's start.
+async fn unsubscribing_releases_the_position_and_subscribing_again_starts_afresh() {
+    let log = Arc::new(ReplayLog::default());
+    let channel = journal(2);
+    let first = Received::default();
+    let mut graph = graph(&log, &channel, &first);
+    let run = graph.start().expect("run");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        started(&control).await;
+        let late = Received::default();
+        add_subscriber(&control, &channel, &late, SubscriptionStart::Earliest).await;
+        let last = log.append(2);
+        eventually("the late subscriber", || late.positions().len() == 2).await;
+        let before = untouched(&control, &log);
+
+        let preview = control
+            .preview(
+                control.desired_snapshot().revision,
+                vec![crate::computation::v1::DesiredMutation::Unbind {
+                    edge: edge(SOURCE, LATE),
+                    policy: crate::computation::v1::RemovalPolicy::Reject,
+                }],
+            )
+            .await
+            .expect("preview");
+        control
+            .reconcile(preview, crate::computation::v1::TopologyBindings::default())
+            .await
+            .expect("unsubscribe")
+            .ensure_committed()
+            .expect("committed");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !channel
+                .progress()
+                .await
+                .expect("progress")
+                .retired
+                .contains(&subscriber(LATE))
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the position to be retired");
+        assert_eq!(
+            untouched(&control, &log),
+            before,
+            "unsubscribing touched others"
+        );
+        // The retired position no longer holds history: the producer and the
+        // sibling move on well past the journal's capacity.
+        let unsubscribed = log.append(6);
+        eventually("the sibling", || {
+            first.positions().len() == unsubscribed as usize
+        })
+        .await;
+        assert_eq!(late.positions(), (1..=last).collect::<Vec<_>>());
+
+        // The same edge again, from the head: a new position, not the old one.
+        let report = loop {
+            match control
+                .connect(
+                    edge(SOURCE, LATE),
+                    qos(&channel, LATE, SubscriptionStart::Latest),
+                    RelationshipPolicy::default(),
+                )
+                .await
+            {
+                Err(GraphError::StaleGeneration) => tokio::task::yield_now().await,
+                result => break result.expect("connect"),
+            }
+        };
+        report.ensure_committed().expect("committed");
+        let progress = channel.progress().await.expect("progress");
+        assert!(progress.retired.is_empty());
+        assert_eq!(progress.processed[&subscriber(LATE)], progress.accepted);
+        let resubscribed = log.append(2);
+        eventually("the resubscribed subscriber", || {
+            late.positions().len() == 4
+        })
+        .await;
+        assert_eq!(
+            late.positions(),
+            [1, 2, resubscribed - 1, resubscribed],
+            "it reads on from the head, not the retired position"
+        );
+        assert_eq!(first.positions(), (1..=resubscribed).collect::<Vec<_>>());
+        assert_eq!(untouched(&control, &log), before);
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+    graph.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn unsubscribing_releases_the_position_and_subscribing_again_starts_afresh_current_thread() {
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        unsubscribing_releases_the_position_and_subscribing_again_starts_afresh(),
+    )
+    .await
+    .expect("scenario");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsubscribing_releases_the_position_and_subscribing_again_starts_afresh_multi_thread() {
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        unsubscribing_releases_the_position_and_subscribing_again_starts_afresh(),
+    )
+    .await
+    .expect("scenario");
+}
