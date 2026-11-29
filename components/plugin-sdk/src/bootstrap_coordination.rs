@@ -10,7 +10,10 @@ use crate::{
     ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
 };
 use async_trait::async_trait;
-use drasi_contracts::{BootstrapLabels, BootstrapProtocol, ComponentId, SourceProgressView};
+use drasi_contracts::{
+    BootstrapLabels, BootstrapProtocol, CatchUpFailure, ComponentId, SourceCatchUp,
+    SourceProgressView,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ffi::c_void, sync::Arc};
 
@@ -51,6 +54,28 @@ pub trait PluginSourceBootstrapCoordinator: Send + Sync {
         labels: Option<&BootstrapLabels>,
     ) -> anyhow::Result<Arc<dyn DurableBootstrapProvider>>;
 
+    /// Whether [`Self::open_catch_up`] answers catch-up requests. It matches
+    /// the source's declared offer (`BootstrapCoordination::catch_up`).
+    fn catches_up(&self) -> bool {
+        false
+    }
+
+    /// Open a provider that answers a returning query's catch-up request:
+    /// its snapshot is the source's own changes after `after`, read from the
+    /// source's history in the source's order, and its completion watermark
+    /// is the position that read reached. Its preparation returns
+    /// `ResetRequired` when the source no longer retains those changes; only
+    /// that query then resets or fails, as its recovery policy says.
+    fn open_catch_up(
+        &self,
+        _query: &ComponentId,
+        _progress: SourceProgressView,
+        _labels: Option<&BootstrapLabels>,
+        _after: &SourceCatchUp,
+    ) -> anyhow::Result<Arc<dyn DurableBootstrapProvider>> {
+        Err(CatchUpFailure::Unsupported.into())
+    }
+
     /// Retire the actual workers and leases before the host revokes readers.
     async fn stop(&self) -> anyhow::Result<()>;
 }
@@ -66,6 +91,9 @@ pub struct SourceBootstrapMetadata {
     pub query: ComponentId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<BootstrapLabels>,
+    /// The query's catch-up request, when the provider answers one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up_after: Option<SourceCatchUp>,
 }
 
 /// What a source coordinator's `describe` returns: the source request it
@@ -75,6 +103,9 @@ pub struct SourceBootstrapMetadata {
 pub struct CoordinatorDescription {
     pub source: CreateRequest,
     pub protocol: BootstrapProtocol,
+    /// The coordinator answers catch-up requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catch_up: bool,
 }
 
 /// A query-scoped pairing supplied only to its independently loaded bootstrapper.

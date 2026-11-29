@@ -167,6 +167,31 @@ impl PluginBootstrapFactory {
         source: Arc<super::PluginSourceBootstrapResource>,
         labels: Option<BootstrapLabels>,
     ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
+        self.create_paired_catch_up_provider(
+            id,
+            configuration,
+            scope,
+            progress,
+            source,
+            labels,
+            None,
+        )
+    }
+
+    /// A paired provider for one session. With `catch_up_after`, it answers
+    /// that catch-up request: the source's changes after the query's saved
+    /// position, from the source's own history.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_paired_catch_up_provider(
+        &self,
+        id: ComponentId,
+        configuration: serde_json::Value,
+        scope: Scope,
+        progress: Arc<QuerySourceProgress>,
+        source: Arc<super::PluginSourceBootstrapResource>,
+        labels: Option<BootstrapLabels>,
+        catch_up_after: Option<drasi_contracts::SourceCatchUp>,
+    ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
         let query_scope = Some((scope.clone(), id.clone()));
         self.create_bound_provider(
             id,
@@ -174,7 +199,7 @@ impl PluginBootstrapFactory {
             Some(scope),
             Some(progress),
             query_scope,
-            Some(source),
+            Some((source, catch_up_after)),
             BootstrapSession::new(None, labels),
         )
     }
@@ -186,10 +211,18 @@ impl PluginBootstrapFactory {
         scope: Option<Scope>,
         progress: Option<Arc<QuerySourceProgress>>,
         query_scope: Option<(Scope, ComponentId)>,
-        source: Option<Arc<super::PluginSourceBootstrapResource>>,
+        source: Option<(
+            Arc<super::PluginSourceBootstrapResource>,
+            Option<drasi_contracts::SourceCatchUp>,
+        )>,
         session: BootstrapSession,
     ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
         session.validate()?;
+        let (source, catch_up_after) = match source {
+            Some((source, after)) => (Some(source), after),
+            None => (None, None),
+        };
+        let catch_up = catch_up_after.is_some();
         let request = CreateRequest {
             inputs: Vec::new(),
             activation_credentials_bound: false,
@@ -241,11 +274,12 @@ impl PluginBootstrapFactory {
         let pairing = source
             .as_ref()
             .map(|source| {
-                source.bind_query(
+                source.bind_query_after(
                     &request.id,
                     request.scope.as_ref().expect("paired scope"),
                     progress.as_ref().expect("paired progress"),
                     labels.clone(),
+                    catch_up_after.clone(),
                 )
             })
             .transpose()?;
@@ -305,6 +339,7 @@ impl PluginBootstrapFactory {
             completion: Mutex::new(None),
             stopping: tokio::sync::Mutex::new(None),
             query_scope,
+            catch_up,
         }))
     }
 }
@@ -528,6 +563,8 @@ pub struct PluginBootstrapProxy {
     completion: Mutex<Option<Option<Bytes>>>,
     stopping: tokio::sync::Mutex<Option<(OperationFuture, CallGuard)>>,
     query_scope: Option<(Scope, ComponentId)>,
+    /// Opened for a catch-up request: its snapshot is the catch-up read.
+    catch_up: bool,
 }
 impl Drop for PluginBootstrapProxy {
     fn drop(&mut self) {
@@ -683,6 +720,17 @@ impl ComputationBootstrapProvider for PluginBootstrapProxy {
     }
     async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
         self.snapshot_inner(None).await
+    }
+    fn catches_up(&self) -> bool {
+        self.catch_up
+    }
+    async fn open_catch_up(
+        &self,
+        _after: &drasi_contracts::SourceCatchUp,
+        state: Arc<dyn BootstrapState>,
+    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+        anyhow::ensure!(self.catch_up, drasi_contracts::CatchUpFailure::Unsupported);
+        self.snapshot_inner(Some(state.as_ref())).await
     }
     async fn snapshot_with_state(
         &self,

@@ -219,6 +219,11 @@ pub struct SourceBootstrapOpen {
     pub query: ComponentId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<BootstrapLabels>,
+    /// A returning query's catch-up request, sent only to a coordinator that
+    /// answers them (see
+    /// [`crate::PluginSourceBootstrapCoordinator::open_catch_up`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up_after: Option<drasi_contracts::SourceCatchUp>,
 }
 
 /// A provider that only streams records: no watermarks, no completion state,

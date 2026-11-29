@@ -35,6 +35,8 @@ struct State {
     invalid_open_scope: AtomicBool,
     source_lifecycle: Arc<SourceLifecycle>,
     opened_labels: Mutex<Option<sdk::BootstrapLabels>>,
+    catch_up: AtomicBool,
+    caught_up_after: Mutex<Option<drasi_contracts::SourceCatchUp>>,
 }
 
 fn named_component_id(value: &str) -> ComponentId {
@@ -299,6 +301,19 @@ impl sdk::PluginSourceBootstrapCoordinator for State {
             self.provider_stop.clone(),
             self.invalid_open_scope.swap(false, Ordering::SeqCst),
         )))
+    }
+    fn catches_up(&self) -> bool {
+        self.catch_up.load(Ordering::SeqCst)
+    }
+    fn open_catch_up(
+        &self,
+        query: &ComponentId,
+        progress: SourceProgressView,
+        labels: Option<&sdk::BootstrapLabels>,
+        after: &drasi_contracts::SourceCatchUp,
+    ) -> anyhow::Result<Arc<dyn sdk::DurableBootstrapProvider>> {
+        *self.caught_up_after.lock().unwrap() = Some(after.clone());
+        sdk::PluginSourceBootstrapCoordinator::open(self, query, progress, labels)
     }
     async fn stop(&self) -> anyhow::Result<()> {
         self.stop_started.fetch_add(1, Ordering::SeqCst);
@@ -713,6 +728,99 @@ async fn coordination_matrix() -> anyhow::Result<()> {
     );
     drop(live);
     coordinator.shutdown().await?;
+    Ok(())
+}
+
+struct Volatile;
+
+#[async_trait]
+impl drasi_contracts::BootstrapState for Volatile {
+    fn durability(&self) -> drasi_core_types::interface::StorageDurability {
+        drasi_core_types::interface::StorageDurability::VOLATILE
+    }
+    async fn read(&self) -> anyhow::Result<Option<bytes::Bytes>> {
+        Ok(None)
+    }
+    async fn write(&self, _: bytes::Bytes) -> anyhow::Result<()> {
+        anyhow::bail!("unused")
+    }
+}
+
+/// A coordinator that answers catch-up requests receives the query's
+/// position and serves the read through its paired provider; one that does
+/// not refuses the request, and its providers fail it typed as unsupported.
+#[tokio::test]
+async fn only_a_catch_up_capable_coordinator_receives_catch_up_requests() -> anyhow::Result<()> {
+    let after = drasi_contracts::SourceCatchUp::new(
+        named_component_id("source"),
+        &drasi_core_types::interface::SourceCheckpoint::new(
+            7,
+            Some(bytes::Bytes::from_static(b"seven")),
+        ),
+    );
+    for catch_up in [false, true] {
+        let state = Arc::new(State::default());
+        state.catch_up.store(catch_up, Ordering::SeqCst);
+        let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+        let paired = PluginLibrary::from_definition(paired_definition()?)?;
+        let query = owner("query");
+        let coordinator = source.factories()[0].create_source_bootstrap(
+            ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+            json!({}),
+            scope(0),
+            progress(&query),
+        )?;
+        readers_active(&state, true);
+        assert_eq!(coordinator.catches_up(), catch_up);
+        let provider = paired.bootstrap_factories()[0].create_paired_catch_up_provider(
+            query.component_id().clone(),
+            json!({}),
+            scope(0),
+            query.clone(),
+            coordinator.clone(),
+            None,
+            Some(after.clone()),
+        );
+        if !catch_up {
+            let refused = provider.err().expect("refused");
+            assert!(
+                refused
+                    .to_string()
+                    .contains("does not answer catch-up requests"),
+                "{refused:#}"
+            );
+            let provider = paired.bootstrap_factories()[0].create_paired_query_provider(
+                query.component_id().clone(),
+                json!({}),
+                scope(0),
+                query.clone(),
+                coordinator.clone(),
+                None,
+            )?;
+            assert!(!provider.catches_up());
+            let unsupported = provider
+                .open_catch_up(&after, Arc::new(Volatile))
+                .await
+                .err()
+                .expect("unsupported");
+            assert!(is_catch_up_failure(
+                &unsupported,
+                CatchUpFailure::Unsupported
+            ));
+            provider.stop().await?;
+        } else {
+            let provider = provider?;
+            assert!(provider.catches_up());
+            assert_eq!(*state.caught_up_after.lock().unwrap(), Some(after.clone()));
+            provider.prepare().await?;
+            let mut read = provider.open_catch_up(&after, Arc::new(Volatile)).await?;
+            assert!(read.changes.next().await.is_none());
+            drop(read);
+            provider.complete_snapshot().await?;
+            provider.stop().await?;
+        }
+        coordinator.shutdown().await?;
+    }
     Ok(())
 }
 

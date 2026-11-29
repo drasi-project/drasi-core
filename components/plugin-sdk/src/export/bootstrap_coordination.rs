@@ -484,6 +484,7 @@ unsafe extern "C" fn describe(raw: *mut c_void) -> Reply {
         crate::bootstrap::encode(&crate::CoordinatorDescription {
             source: owner.request.clone(),
             protocol: owner.engine.protocol(),
+            catch_up: owner.engine.catches_up(),
         })
         .map_err(Failure::from)
     })
@@ -497,8 +498,11 @@ unsafe extern "C" fn open(
     transport::status_boundary(|| {
         require_output(out)?;
         let owner = unsafe { clone_owner(raw)? };
-        let crate::SourceBootstrapOpen { query, labels } =
-            unsafe { crate::bootstrap_coordination::decode_open(query)? };
+        let crate::SourceBootstrapOpen {
+            query,
+            labels,
+            catch_up_after,
+        } = unsafe { crate::bootstrap_coordination::decode_open(query)? };
         let mut lifecycle = owner.active()?;
         let reader = unsafe { owner.member(&query, progress)? };
         if let Some(previous) = lifecycle.providers.get(&query) {
@@ -510,7 +514,14 @@ unsafe extern "C" fn open(
         }
         let scope = owner.request.scope.as_ref().expect("validated scope");
         let inner = owner.invoke(|| {
-            let inner = owner.engine.open(&query, reader.clone(), labels.as_ref())?;
+            let inner = match &catch_up_after {
+                Some(after) => {
+                    owner
+                        .engine
+                        .open_catch_up(&query, reader.clone(), labels.as_ref(), after)?
+                }
+                None => owner.engine.open(&query, reader.clone(), labels.as_ref())?,
+            };
             anyhow::ensure!(
                 inner
                     .recovery_reader()

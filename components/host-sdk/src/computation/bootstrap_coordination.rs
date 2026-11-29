@@ -120,6 +120,7 @@ struct Lifecycle {
 pub struct PluginSourceBootstrapResource {
     request: CreateRequest,
     protocol: BootstrapProtocol,
+    catch_up: bool,
     raw: BootstrapCoordinatorHandle,
     _plugin: Arc<PluginOwner>,
     factory_state: usize,
@@ -228,6 +229,7 @@ impl PluginSourceBootstrapResource {
         let resource = Arc::new(Self {
             request,
             protocol: described.protocol,
+            catch_up: described.catch_up,
             raw: owner.into_raw(),
             _plugin: plugin,
             factory_state: factory_state as usize,
@@ -320,6 +322,24 @@ impl PluginSourceBootstrapResource {
         owner: &Arc<QuerySourceProgress>,
         labels: Option<BootstrapLabels>,
     ) -> anyhow::Result<SourceBootstrapBinding> {
+        self.bind_query_after(query, scope, owner, labels, None)
+    }
+
+    /// Bind a query's paired provider; with `catch_up_after`, the provider
+    /// answers that catch-up request instead of a snapshot.
+    pub(super) fn bind_query_after(
+        self: &Arc<Self>,
+        query: &ComponentId,
+        scope: &Scope,
+        owner: &Arc<QuerySourceProgress>,
+        labels: Option<BootstrapLabels>,
+        catch_up_after: Option<drasi_contracts::SourceCatchUp>,
+    ) -> anyhow::Result<SourceBootstrapBinding> {
+        anyhow::ensure!(
+            catch_up_after.is_none() || self.catch_up,
+            "source '{}' does not answer catch-up requests",
+            self.request.id
+        );
         self.validate_scope(Some(scope))?;
         anyhow::ensure!(
             owner.component_id() == query && self.owners.may_bind(owner),
@@ -334,12 +354,14 @@ impl PluginSourceBootstrapResource {
             open: bootstrap::encode(&SourceBootstrapOpen {
                 query: query.clone(),
                 labels: labels.clone(),
+                catch_up_after: catch_up_after.clone(),
             })?,
             metadata: bootstrap::encode(&SourceBootstrapMetadata {
                 source: self.request.id.clone(),
                 protocol: self.protocol.clone(),
                 query: query.clone(),
                 labels,
+                catch_up_after,
             })?,
             revoked: AtomicBool::new(false),
         })))
@@ -618,6 +640,11 @@ impl PluginSourceBootstrapResource {
     /// The source component this coordinator belongs to.
     pub fn source(&self) -> &ComponentId {
         &self.request.id
+    }
+
+    /// Whether the source library's coordinator answers catch-up requests.
+    pub fn catches_up(&self) -> bool {
+        self.catch_up
     }
 
     /// The coordination protocol the source library's coordinator implements.

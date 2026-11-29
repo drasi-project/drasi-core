@@ -241,13 +241,21 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                         request.consumer
                     )
                 })?;
-                let provider = factory.create_paired_query_provider(
+                // Only a coordinator that answers catch-up requests gets one;
+                // any other provider fails the session typed as unsupported.
+                let catch_up_after = request
+                    .catch_up_after
+                    .as_deref()
+                    .filter(|_| source.catches_up())
+                    .cloned();
+                let provider = factory.create_paired_catch_up_provider(
                     origin,
                     configuration.clone(),
                     scope.clone(),
                     owner,
                     source,
                     labels,
+                    catch_up_after,
                 )?;
                 return Ok(
                     provider as Arc<dyn drasi_lib::computation::v1::ComputationBootstrapProvider>
