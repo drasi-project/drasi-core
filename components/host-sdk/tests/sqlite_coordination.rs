@@ -28,8 +28,6 @@ use std::{
 };
 use tokio::time::timeout;
 
-#[path = "sqlite_coordination/consumers.rs"]
-mod consumers;
 #[path = "sqlite_coordination/snapshot.rs"]
 mod snapshot;
 
@@ -190,18 +188,6 @@ async fn replay_source(
                 ..Default::default()
             },
         )?;
-    source.initialize(&lifecycle_ctx::initialize()).await?;
-    Ok(source)
-}
-
-/// The shared journal source (`shared-transactions`) of `consumers`,
-/// initialized.
-async fn shared_source(
-    config: Value,
-    consumers: Arc<ConsumerProgressSet>,
-) -> Result<PluginComponentProxy> {
-    let mut source = source_factory(drasi_source_sqlite::SQLITE_SHARED)?
-        .create_component_with_consumer_progress(id(SOURCE_ID), config, scope(), consumers)?;
     source.initialize(&lifecycle_ctx::initialize()).await?;
     Ok(source)
 }

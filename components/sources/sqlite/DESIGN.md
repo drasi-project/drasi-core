@@ -9,7 +9,7 @@ becomes one output envelope; a rolled-back one produces nothing.
 
 The engine (worker, capture, journal, snapshots, REST routes) lives in
 `drasi-sqlite-common` (feature `rest`). This crate adds the
-four factories, the flat configuration, lifecycle, management, the hardened
+three factories, the flat configuration, lifecycle, management, the hardened
 REST listener and the source/bootstrap coordinator.
 
 The source is not a change-data-capture reader for a database that other
@@ -23,14 +23,13 @@ processes write: writes made by another connection are never captured (see
 | `drasi.sqlite/changes` | `GraphChangeCodec` | none | none | volatile |
 | `drasi.sqlite/transactions` | `SourceTransactionCodec` | none | none | volatile, atomic per transaction |
 | `drasi.sqlite/replay-transactions` | `SourceTransactionCodec` | owned | one persistent query (`source_progress`) | process restart |
-| `drasi.sqlite/shared-transactions` | `SourceTransactionCodec` | owned | fixed consumer set (`consumer_progress`) | process restart |
 
 All factories use implementation and configuration version `1`. The output
 port is `out`.
 
 The description is declared: outputs carry only source replay progress.
-The journal factories require their progress binding (`source_progress` or
-`consumer_progress`) to declare durability, so the graph refuses wiring them
+The journal factory requires its progress binding (`source_progress`) to
+declare durability, so the graph refuses wiring them
 to volatile or undeclared progress (an `Incompatible` binding failure on the
 source node) before the database is opened; the source does not check
 durability itself. The volatile factories keep no progress.
@@ -44,18 +43,15 @@ durability itself. The volatile factories keep no progress.
   the same database file, in the same SQLite transaction as the user's write.
   The worker replays the journal from the query's committed cursor and
   retires records once the query has handled them. A Stop loses nothing.
-- **shared-transactions** shares one journal across a fixed set of
-  persistent consumers; a record is retired when every member has handled it.
 
 ### Journal tables and ownership
 
-The journal factories own four tables in the user's database file:
+The journal factory owns three tables in the user's database file:
 
 | Table | Content |
 |---|---|
 | `__drasi_journal_state_v1` | binding (source, stream, graph, owner, tables, keys), journal epoch, head, retired position, retained bytes, capture identity |
 | `__drasi_journal_outbox_v1` | retained transactions (sequence, timestamp, payload) |
-| `__drasi_journal_consumers_v1` | shared mode: per-consumer boundary and position |
 | `__drasi_journal_bootstrap_v1` | coordinated mode: the snapshot epoch |
 
 They are created in one transaction on first start. The binding records the
@@ -204,7 +200,7 @@ from consumer progress retires handled records. The journal is bounded by
 `maxJournalTransactions` and `maxJournalBytes`; writes fail while it is full.
 
 Coordinated initialization (`coordinatedSnapshot: true`) pairs the source with
-`drasi.sqlite/coordinated-bootstrap` or `drasi.sqlite/shared-bootstrap` through
+`drasi.sqlite/coordinated-bootstrap` through
 the source's `PluginSourceBootstrapCoordinator`: each query's provider reads a
 consistent snapshot before the live worker admits writes, and the snapshot
 and live workers share one exclusive lease. The coordinator holds the
@@ -266,7 +262,7 @@ it succeeds.
 
 `dispose` with `StateIntent::Erase`:
 
-- journal factories drop `__drasi_native_{outbox,consumers,bootstrap,state}_v1`
+- the journal factory drops `__drasi_journal_{outbox,bootstrap,state}_v1`
   in one `BEGIN IMMEDIATE` transaction on a `spawn_blocking` thread. User
   tables are never touched; the database file is never deleted;
 - a missing file, a file without a journal, or a journal whose binding names
@@ -380,7 +376,7 @@ worker or listener fails. The SDK has no metric facility yet, so counters
 ## Rust embedding
 
 A host that links the crate can construct `SqliteSource::new`,
-`new_replayable` or `new_replayable_with_consumers` from a `SqliteConfig`, call
+or `new_replayable` from a `SqliteConfig`, call
 `handle()` for SQL (writes captured, refused while paused) and
 `with_rest_api` for an unauthenticated loopback listener. `bound_rest_address`
 returns the bound address (useful with port 0). These are not available

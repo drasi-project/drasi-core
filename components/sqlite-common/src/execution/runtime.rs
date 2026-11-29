@@ -3,7 +3,6 @@
 
 use super::{
     handle::{Command, SqliteHandle},
-    progress::{Observed, Reader},
     schema::SqliteSchemaReader,
     worker::{self, WorkerControl, WorkerOutcome},
     SqliteConfig, SqliteConnectionOptions,
@@ -100,7 +99,11 @@ pub struct StartContext {
     pub connection: SqliteConnectionOptions,
     pub sequence: Arc<AtomicU64>,
     pub rest: Option<RestSettings>,
-    pub progress: Option<(Reader, Observed, Option<uuid::Uuid>)>,
+    pub progress: Option<(
+        drasi_contracts::SourceProgressView,
+        Arc<drasi_contracts::SourceProgressSnapshot>,
+        Option<uuid::Uuid>,
+    )>,
 }
 
 /// How a Stop ended.

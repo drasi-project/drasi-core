@@ -68,7 +68,6 @@ struct Hosted {
 enum TransactionMode {
     Volatile,
     Replay,
-    Shared,
 }
 
 fn id(value: &str) -> ComponentId {
@@ -189,7 +188,7 @@ fn plugins(dynamic: bool) -> Result<Plugins> {
         }
     };
     anyhow::ensure!(
-        plugins.source.factories().len() == 4,
+        plugins.source.factories().len() == 3,
         "unexpected SQLite source catalogue"
     );
     anyhow::ensure!(
@@ -846,7 +845,7 @@ async fn transaction_graph(
     port: u16,
     mode: TransactionMode,
 ) -> Result<(Hosted, Vec<Arc<QuerySourceProgress>>)> {
-    let names = if mode != TransactionMode::Replay {
+    let names = if mode == TransactionMode::Volatile {
         vec!["first", "second"]
     } else {
         vec!["first"]
@@ -861,7 +860,6 @@ async fn transaction_graph(
         })
         .collect::<Result<Vec<_>>>()?;
     let kind = match mode {
-        TransactionMode::Shared => drasi_source_sqlite::SQLITE_SHARED,
         TransactionMode::Replay => drasi_source_sqlite::SQLITE_REPLAY,
         TransactionMode::Volatile => drasi_source_sqlite::SQLITE_TRANSACTIONS,
     };
@@ -881,24 +879,9 @@ async fn transaction_graph(
     let mut specification =
         factory.specification(id("source"), flat(&config, Some(port), false))?;
     let resource = ResourceId::try_new("progress")?;
-    let handle = if mode == TransactionMode::Shared {
-        specification
-            .dependencies
-            .insert("consumer_progress".into(), vec![resource.clone()]);
-        // The journal factories require durable progress: the queries'
+    let handle = if mode == TransactionMode::Replay {
+        // The journal factory requires durable progress: the query's
         // persistent indexes.
-        Some(
-            ResourceHandle::new(
-                ResourceRole::Checkpoint,
-                Arc::new(ConsumerProgressSet::new(
-                    ComponentBatch::GRAPH_ID,
-                    id("source"),
-                    owners.clone(),
-                )?),
-            )
-            .with_capabilities(ResourceCapabilities::DURABLE),
-        )
-    } else if mode == TransactionMode::Replay {
         specification
             .dependencies
             .insert("source_progress".into(), vec![resource.clone()]);
@@ -1017,7 +1000,7 @@ async fn transaction_graph(
     ))
 }
 
-async fn persistent_replay(shared: bool) -> Result<()> {
+async fn persistent_replay() -> Result<()> {
     for dynamic in [false, true] {
         let plugins = plugins(dynamic)?;
         let directory = tempfile::tempdir()?;
@@ -1032,11 +1015,7 @@ async fn persistent_replay(shared: bool) -> Result<()> {
             &path,
             &directory.path().join("indexes"),
             port,
-            if shared {
-                TransactionMode::Shared
-            } else {
-                TransactionMode::Replay
-            },
+            TransactionMode::Replay,
         )
         .await?;
         let result = async {
@@ -1120,20 +1099,14 @@ async fn persistent_replay(shared: bool) -> Result<()> {
         .await;
         let cleanup = graph.core.shutdown().await;
         result?;
-        cleanup.with_context(|| {
-            format!("SQLite replay shutdown (shared={shared}, dynamic={dynamic})")
-        })?;
+        cleanup.with_context(|| format!("SQLite replay shutdown (dynamic={dynamic})"))?;
         drop(graph);
         let (restarted, _) = transaction_graph(
             &plugins,
             &path,
             &directory.path().join("indexes"),
             port,
-            if shared {
-                TransactionMode::Shared
-            } else {
-                TransactionMode::Replay
-            },
+            TransactionMode::Replay,
         )
         .await?;
         let result = async {
@@ -1186,24 +1159,25 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_SHARED
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY
         })
-        .context("SQLite shared factory")?;
+        .context("SQLite replay factory")?;
     let mut config = settings(path);
     config.output = SqliteOutput::Transactions;
     config.replay = Some(SqliteReplayConfig {
         max_transactions: size(8),
         max_bytes: size(8 << 20),
     });
-    let consumers = Arc::new(ConsumerProgressSet::new(
-        ComponentBatch::GRAPH_ID,
-        id("source"),
-        vec![Arc::new(QuerySourceProgress::new(
-            ComponentBatch::GRAPH_ID,
-            id("first"),
-        )?)],
-    )?);
-    let mut source = factory.create_component_with_consumer_progress(
+    let progress = || -> Result<computation::PluginServices> {
+        Ok(computation::PluginServices {
+            source_progress: Some(Arc::new(QuerySourceProgress::new(
+                ComponentBatch::GRAPH_ID,
+                id("first"),
+            )?)),
+            ..Default::default()
+        })
+    };
+    let mut source = factory.create_component_with_services(
         id("source"),
         flat(&config, None, false),
         drasi_plugin_sdk::Scope {
@@ -1211,7 +1185,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 1,
         },
-        consumers,
+        progress()?,
     )?;
     source.initialize(&crate::hooks::initialize_ctx()).await?;
     tokio::time::timeout(DEADLINE, source.dispose(&crate::hooks::erase_ctx())).await??;
@@ -1224,7 +1198,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         )? == 1,
         "erase touched a user table"
     );
-    let mut retry = factory.create_component_with_consumer_progress(
+    let mut retry = factory.create_component_with_services(
         id("source"),
         flat(&config, None, false),
         drasi_plugin_sdk::Scope {
@@ -1232,14 +1206,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 2,
         },
-        Arc::new(ConsumerProgressSet::new(
-            ComponentBatch::GRAPH_ID,
-            id("source"),
-            vec![Arc::new(QuerySourceProgress::new(
-                ComponentBatch::GRAPH_ID,
-                id("first"),
-            )?)],
-        )?),
+        progress()?,
     )?;
     retry.initialize(&crate::hooks::initialize_ctx()).await?;
     tokio::time::timeout(DEADLINE, retry.dispose(&crate::hooks::erase_ctx())).await??;
@@ -1402,25 +1369,15 @@ async fn security_pause_and_memory_multi_thread_static_and_dynamic() -> Result<(
 
 #[tokio::test(flavor = "current_thread")]
 async fn persistent_single_current_thread_static_and_dynamic() -> Result<()> {
-    persistent_replay(false).await
+    persistent_replay().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn persistent_single_multi_thread_static_and_dynamic() -> Result<()> {
-    persistent_replay(false).await
+    persistent_replay().await
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn persistent_shared_current_thread_static_and_dynamic() -> Result<()> {
-    persistent_replay(true).await
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn persistent_shared_multi_thread_static_and_dynamic() -> Result<()> {
-    persistent_replay(true).await
-}
-
-async fn shared_stop_drains_accepted_sql() -> Result<()> {
+async fn replay_stop_drains_accepted_sql() -> Result<()> {
     for dynamic in [false, true] {
         let plugins = plugins(dynamic)?;
         let directory = tempfile::tempdir()?;
@@ -1434,7 +1391,7 @@ async fn shared_stop_drains_accepted_sql() -> Result<()> {
             &path,
             &directory.path().join("indexes"),
             port,
-            TransactionMode::Shared,
+            TransactionMode::Replay,
         )
         .await?;
         let result = async {
@@ -1487,13 +1444,13 @@ async fn shared_stop_drains_accepted_sql() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn persistent_shared_stop_drains_sql_current_thread() -> Result<()> {
-    shared_stop_drains_accepted_sql().await
+async fn persistent_stop_drains_sql_current_thread() -> Result<()> {
+    replay_stop_drains_accepted_sql().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn persistent_shared_stop_drains_sql_multi_thread() -> Result<()> {
-    shared_stop_drains_accepted_sql().await
+async fn persistent_stop_drains_sql_multi_thread() -> Result<()> {
+    replay_stop_drains_accepted_sql().await
 }
 
 async fn volatile_transactions() -> Result<()> {
@@ -1801,9 +1758,7 @@ fn factory_modes_are_explicit_and_constructors_do_not_open_sqlite() -> Result<()
             if name != drasi_source_sqlite::SQLITE_CHANGES {
                 config.output = SqliteOutput::Transactions;
             }
-            if name == drasi_source_sqlite::SQLITE_REPLAY
-                || name == drasi_source_sqlite::SQLITE_SHARED
-            {
+            if name == drasi_source_sqlite::SQLITE_REPLAY {
                 config.replay = Some(SqliteReplayConfig {
                     max_transactions: size(4),
                     max_bytes: size(4 << 20),

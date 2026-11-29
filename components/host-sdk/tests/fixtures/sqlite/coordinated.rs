@@ -81,7 +81,6 @@ impl ResourceCleanup for GatedProvider {
 }
 
 struct Options {
-    shared: bool,
     names: Vec<&'static str>,
     max_bytes: usize,
     recovery: QueryRecoveryPolicy,
@@ -90,14 +89,9 @@ struct Options {
 }
 
 impl Options {
-    fn new(shared: bool) -> Self {
+    fn new() -> Self {
         Self {
-            shared,
-            names: if shared {
-                vec!["first", "second"]
-            } else {
-                vec!["first"]
-            },
+            names: vec!["first"],
             max_bytes: 1 << 20,
             recovery: QueryRecoveryPolicy::Strict,
             gates: None,
@@ -260,14 +254,8 @@ fn provide(
         .provide_resource(id, value)?)
 }
 
-async fn graph(
-    plugins: &Plugins,
-    path: &Path,
-    indexes: &Path,
-    port: u16,
-    shared: bool,
-) -> Result<Graph> {
-    graph_with_options(plugins, path, indexes, port, Options::new(shared)).await
+async fn graph(plugins: &Plugins, path: &Path, indexes: &Path, port: u16) -> Result<Graph> {
+    graph_with_options(plugins, path, indexes, port, Options::new()).await
 }
 
 async fn graph_with_options(
@@ -277,7 +265,6 @@ async fn graph_with_options(
     port: u16,
     options: Options,
 ) -> Result<Graph> {
-    let shared = options.shared;
     let names = options.names;
     let owners = names
         .iter()
@@ -293,12 +280,7 @@ async fn graph_with_options(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == if shared {
-                    drasi_source_sqlite::SQLITE_SHARED
-                } else {
-                    drasi_source_sqlite::SQLITE_REPLAY
-                }
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY
         })
         .cloned()
         .context("coordinated SQLite source factory")?;
@@ -308,11 +290,7 @@ async fn graph_with_options(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == if shared {
-                    drasi_bootstrap_sqlite::SHARED_BOOTSTRAP
-                } else {
-                    drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP
-                }
+                == drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP
         })
         .context("paired SQLite bootstrap factory")?;
     let mut settings = settings(path);
@@ -338,33 +316,9 @@ async fn graph_with_options(
             .with_capabilities(ResourceCapabilities::DURABLE),
         )?;
     }
-    let progress_id = if shared {
-        let group = Arc::new(ConsumerProgressSet::new(
-            ComponentBatch::GRAPH_ID,
-            id("source"),
-            owners.clone(),
-        )?);
-        builder = provide(
-            builder,
-            "consumers",
-            ResourceRole::Checkpoint,
-            ResourceOwnership::Borrowed,
-            ResourceHandle::new(ResourceRole::Checkpoint, group.clone())
-                .with_capabilities(ResourceCapabilities::DURABLE),
-        )?;
-        "consumers".to_owned()
-    } else {
-        "first-progress".to_owned()
-    };
     let mut source = factory.specification(id("source"), configuration)?;
-    source.dependencies = BTreeMap::from([(
-        if shared {
-            "consumer_progress".into()
-        } else {
-            "source_progress".into()
-        },
-        vec![resource(&progress_id)?],
-    )]);
+    source.dependencies =
+        BTreeMap::from([("source_progress".into(), vec![resource("first-progress")?])]);
     let superseded = Superseded::default();
     let provider = Arc::new(PairedProviderNode {
         node: PluginBootstrapNodeFactory::new(bootstrap.clone()),
@@ -539,142 +493,129 @@ async fn wait_rows(graph: &Graph, expected: &[Value]) -> Result<()> {
 async fn snapshot_live_restart() -> Result<()> {
     for dynamic in [false, true] {
         let plugins = plugins(dynamic)?;
-        for shared in [false, true] {
-            let directory = tempfile::tempdir()?;
-            let path = directory.path().join("source.db");
-            rusqlite::Connection::open(&path)?.execute_batch(
-                "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
-                 INSERT INTO items VALUES(1,'initial'),(2,'before');",
-            )?;
-            let port = port()?;
-            let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
-            let opened = graph(
-                &plugins,
-                &path,
-                &directory.path().join("indexes"),
-                port,
-                shared,
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("source.db");
+        rusqlite::Connection::open(&path)?.execute_batch(
+            "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
+             INSERT INTO items VALUES(1,'initial'),(2,'before');",
+        )?;
+        let port = port()?;
+        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+        let opened = graph(&plugins, &path, &directory.path().join("indexes"), port).await?;
+        let result = async {
+            opened.core.start().await?;
+            tokio::time::timeout(
+                DEADLINE,
+                opened
+                    .core
+                    .component_by_name(
+                        &drasi_core_types::ComponentName::try_new("source")
+                            .expect("fixture component name"),
+                    )?
+                    .wait_started(),
             )
-            .await?;
-            let result = async {
-                opened.core.start().await?;
-                tokio::time::timeout(
-                    DEADLINE,
+            .await
+            .with_context(|| {
+                format!(
+                    "snapshot source startup (dynamic={dynamic}): {:?}",
                     opened
                         .core
-                        .component_by_name(
-                            &drasi_core_types::ComponentName::try_new("source")
-                                .expect("fixture component name"),
-                        )?
-                        .wait_started(),
+                        .computation_control()
+                        .map(|control| control.observed())
                 )
-                .await
-                .with_context(|| {
-                    format!(
-                        "snapshot source startup (dynamic={dynamic}, shared={shared}): {:?}",
-                        opened
-                            .core
-                            .computation_control()
-                            .map(|control| control.observed())
-                    )
-                })??;
-                wait_rows(
-                    &opened,
-                    &[
-                        json!({"id":1,"value":"initial"}),
-                        json!({"id":2,"value":"before"}),
-                    ],
-                )
-                .await?;
-                for owner in &opened.owners {
-                    let state = owner.snapshot();
-                    anyhow::ensure!(
-                        state.persistent && state.bootstrap_complete,
-                        "paired initialization is not committed"
-                    );
-                    let watermark = state
-                        .checkpoints
-                        .get(&SourceProgressKey::Source(
-                            drasi_core_types::ComponentId::try_new(
-                                "00000000-0000-0000-0000-00000000004d",
-                            )
-                            .expect("fixture UUID"),
-                        ))
-                        .context("source watermark")?;
-                    anyhow::ensure!(
-                        watermark.sequence == 0 && watermark.source_position.is_some(),
-                        "initial snapshot has no real journal boundary"
-                    );
-                }
-                let url = format!("http://127.0.0.1:{port}/api/batch");
-                client
-                    .post(url)
-                    .json(&json!({"operations":[
-                        {"op":"update","table":"items","id":"1","data":{"id":10,"value":"rekey"}},
-                        {"op":"delete","table":"items","id":"2"},
-                        {"op":"insert","table":"items","data":{"id":3,"value":"live"}}
-                    ]}))
-                    .send()
-                    .await?
-                    .error_for_status()?;
-                wait_rows(
-                    &opened,
-                    &[
-                        json!({"id":3,"value":"live"}),
-                        json!({"id":10,"value":"rekey"}),
-                    ],
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            let cleanup = opened.core.shutdown().await;
-            result?;
-            cleanup?;
-            drop(opened);
-            let restarted = graph(
-                &plugins,
-                &path,
-                &directory.path().join("indexes"),
-                port,
-                shared,
+            })??;
+            wait_rows(
+                &opened,
+                &[
+                    json!({"id":1,"value":"initial"}),
+                    json!({"id":2,"value":"before"}),
+                ],
             )
             .await?;
-            let result = async {
-                restarted.core.start().await?;
-                tokio::time::timeout(
-                    DEADLINE,
+            for owner in &opened.owners {
+                let state = owner.snapshot();
+                anyhow::ensure!(
+                    state.persistent && state.bootstrap_complete,
+                    "paired initialization is not committed"
+                );
+                let watermark = state
+                    .checkpoints
+                    .get(&SourceProgressKey::Source(
+                        drasi_core_types::ComponentId::try_new(
+                            "00000000-0000-0000-0000-00000000004d",
+                        )
+                        .expect("fixture UUID"),
+                    ))
+                    .context("source watermark")?;
+                anyhow::ensure!(
+                    watermark.sequence == 0 && watermark.source_position.is_some(),
+                    "initial snapshot has no real journal boundary"
+                );
+            }
+            let url = format!("http://127.0.0.1:{port}/api/batch");
+            client
+                .post(url)
+                .json(&json!({"operations":[
+                    {"op":"update","table":"items","id":"1","data":{"id":10,"value":"rekey"}},
+                    {"op":"delete","table":"items","id":"2"},
+                    {"op":"insert","table":"items","data":{"id":3,"value":"live"}}
+                ]}))
+                .send()
+                .await?
+                .error_for_status()?;
+            wait_rows(
+                &opened,
+                &[
+                    json!({"id":3,"value":"live"}),
+                    json!({"id":10,"value":"rekey"}),
+                ],
+            )
+            .await?;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        let cleanup = opened.core.shutdown().await;
+        result?;
+        cleanup?;
+        drop(opened);
+        let restarted = graph(&plugins, &path, &directory.path().join("indexes"), port).await?;
+        let result = async {
+            restarted.core.start().await?;
+            tokio::time::timeout(
+                DEADLINE,
+                restarted
+                    .core
+                    .component_by_name(
+                        &drasi_core_types::ComponentName::try_new("source")
+                            .expect("fixture component name"),
+                    )?
+                    .wait_started(),
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "snapshot restarted source startup (dynamic={dynamic}): {:?}",
                     restarted
                         .core
-                        .component_by_name(
-                            &drasi_core_types::ComponentName::try_new("source")
-                                .expect("fixture component name"),
-                        )?
-                        .wait_started(),
+                        .computation_control()
+                        .map(|control| control.observed())
                 )
-                .await
-                .with_context(|| {
-                    format!(
-                    "snapshot restarted source startup (dynamic={dynamic}, shared={shared}): {:?}",
-                    restarted.core.computation_control().map(|control| control.observed())
-                )
-                })??;
-                wait_rows(
-                    &restarted,
-                    &[
-                        json!({"id":3,"value":"live"}),
-                        json!({"id":10,"value":"rekey"}),
-                    ],
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            let cleanup = restarted.core.shutdown().await;
-            result?;
-            cleanup?;
-            drop(restarted);
+            })??;
+            wait_rows(
+                &restarted,
+                &[
+                    json!({"id":3,"value":"live"}),
+                    json!({"id":10,"value":"rekey"}),
+                ],
+            )
+            .await?;
+            Ok::<_, anyhow::Error>(())
         }
+        .await;
+        let cleanup = restarted.core.shutdown().await;
+        result?;
+        cleanup?;
+        drop(restarted);
     }
     Ok(())
 }
@@ -692,260 +633,231 @@ async fn paired_snapshot_multi_thread_static_and_dynamic() -> Result<()> {
 async fn binding_identity_and_retirement() -> Result<()> {
     for dynamic in [false, true] {
         let plugins = plugins(dynamic)?;
-        for shared in [false, true] {
-            let directory = tempfile::tempdir()?;
-            let path = directory.path().join("must-not-open.db");
-            let mut config = settings(&path);
-            config.output = SqliteOutput::Transactions;
-            config.replay = Some(SqliteReplayConfig {
-                max_transactions: size(8),
-                max_bytes: size(4 << 20),
-            });
-            let configuration = super::flat(&config, None, true);
-            let owner = Arc::new(QuerySourceProgress::new(
-                ComponentBatch::GRAPH_ID,
-                id("first"),
-            )?);
-            let group = Arc::new(ConsumerProgressSet::new(
-                ComponentBatch::GRAPH_ID,
-                id("source"),
-                [owner.clone()],
-            )?);
-            let binding = || {
-                if shared {
-                    PluginSourceBootstrapProgress::Shared(group.clone())
-                } else {
-                    PluginSourceBootstrapProgress::Single(owner.clone())
-                }
-            };
-            let factory = plugins
-                .source
-                .factories()
-                .iter()
-                .find(|factory| {
-                    factory.metadata().implementation.name.as_ref()
-                        == if shared {
-                            drasi_source_sqlite::SQLITE_SHARED
-                        } else {
-                            drasi_source_sqlite::SQLITE_REPLAY
-                        }
-                })
-                .context("source factory")?;
-            let bootstrap = plugins
-                .bootstrap
-                .bootstrap_factories()
-                .iter()
-                .find(|factory| {
-                    factory.metadata().implementation.name.as_ref()
-                        == if shared {
-                            drasi_bootstrap_sqlite::SHARED_BOOTSTRAP
-                        } else {
-                            drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP
-                        }
-                })
-                .context("bootstrap factory")?;
-            let coordinator = factory.create_source_bootstrap(
-                id("source"),
-                configuration.clone(),
-                scope(),
-                binding(),
-            )?;
-            anyhow::ensure!(
-                bootstrap
-                    .create_provider(
-                        id("first"),
-                        json!({}),
-                        Some(scope()),
-                        Some(owner.clone()),
-                        drasi_plugin_sdk::BootstrapSession::default()
-                    )
-                    .is_err(),
-                "paired factory accepted no coordinator"
-            );
-            let substitute = Arc::new(QuerySourceProgress::new(
-                ComponentBatch::GRAPH_ID,
-                id("first"),
-            )?);
-            anyhow::ensure!(
-                bootstrap
-                    .create_paired_query_provider(
-                        id("first"),
-                        json!({}),
-                        scope(),
-                        substitute,
-                        coordinator.clone(),
-                        None
-                    )
-                    .is_err(),
-                "same-name query substituted for actual owner"
-            );
-            for configuration in [
-                json!({"source":id("second"),"stream":"sqlite/out"}),
-                json!({"source":id("source"),"stream":"different"}),
-            ] {
-                anyhow::ensure!(
-                    bootstrap
-                        .create_paired_query_provider(
-                            id("first"),
-                            configuration,
-                            scope(),
-                            owner.clone(),
-                            coordinator.clone(),
-                            None
-                        )
-                        .is_err(),
-                    "a paired provider takes no source or stream configuration"
-                );
-            }
-            let provider = bootstrap.create_paired_query_provider(
-                id("first"),
-                json!({}),
-                scope(),
-                owner.clone(),
-                coordinator.clone(),
-                None,
-            )?;
-            anyhow::ensure!(
-                bootstrap
-                    .create_paired_query_provider(
-                        id("first"),
-                        json!({}),
-                        scope(),
-                        owner.clone(),
-                        coordinator.clone(),
-                        None
-                    )
-                    .is_err(),
-                "duplicate paired provider acquired the same member"
-            );
-            let substitute = if shared {
-                PluginSourceBootstrapProgress::Shared(Arc::new(ConsumerProgressSet::new(
-                    ComponentBatch::GRAPH_ID,
-                    id("source"),
-                    [owner.clone()],
-                )?))
-            } else {
-                PluginSourceBootstrapProgress::Single(Arc::new(QuerySourceProgress::new(
-                    ComponentBatch::GRAPH_ID,
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("must-not-open.db");
+        let mut config = settings(&path);
+        config.output = SqliteOutput::Transactions;
+        config.replay = Some(SqliteReplayConfig {
+            max_transactions: size(8),
+            max_bytes: size(4 << 20),
+        });
+        let configuration = super::flat(&config, None, true);
+        let owner = Arc::new(QuerySourceProgress::new(
+            ComponentBatch::GRAPH_ID,
+            id("first"),
+        )?);
+        let binding = || PluginSourceBootstrapProgress::Single(owner.clone());
+        let factory = plugins
+            .source
+            .factories()
+            .iter()
+            .find(|factory| {
+                factory.metadata().implementation.name.as_ref()
+                    == drasi_source_sqlite::SQLITE_REPLAY
+            })
+            .context("source factory")?;
+        let bootstrap = plugins
+            .bootstrap
+            .bootstrap_factories()
+            .iter()
+            .find(|factory| {
+                factory.metadata().implementation.name.as_ref()
+                    == drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP
+            })
+            .context("bootstrap factory")?;
+        let coordinator = factory.create_source_bootstrap(
+            id("source"),
+            configuration.clone(),
+            scope(),
+            binding(),
+        )?;
+        anyhow::ensure!(
+            bootstrap
+                .create_provider(
                     id("first"),
-                )?))
-            };
-            anyhow::ensure!(
-                factory
-                    .create_component_with_source_bootstrap(
-                        id("source"),
-                        configuration.clone(),
-                        scope(),
-                        coordinator.clone(),
-                        substitute,
-                    )
-                    .is_err(),
-                "same-named live progress substituted for the captured actual owner"
-            );
-            let mut foreign_scope = scope();
-            foreign_scope.instance_id = "different-instance".into();
-            anyhow::ensure!(
-                factory
-                    .create_component_with_source_bootstrap(
-                        id("source"),
-                        configuration.clone(),
-                        foreign_scope,
-                        coordinator.clone(),
-                        binding(),
-                    )
-                    .is_err(),
-                "source reused a coordinator from another instance"
-            );
-            let mut source_scope = scope();
-            source_scope.generation = 9;
-            let source = factory.create_component_with_source_bootstrap(
-                id("source"),
-                configuration.clone(),
-                source_scope,
-                coordinator.clone(),
-                binding(),
-            )?;
-            anyhow::ensure!(
-                factory
-                    .create_component_with_source_bootstrap(
-                        id("source"),
-                        configuration.clone(),
-                        scope(),
-                        coordinator.clone(),
-                        binding()
-                    )
-                    .is_err(),
-                "duplicate live source owner acquired the coordinator"
-            );
-            drop(source);
-            let mut changed = configuration.clone();
-            changed["maxSqlBytes"] = json!(32768);
-            anyhow::ensure!(
-                factory
-                    .create_component_with_source_bootstrap(
-                        id("source"),
-                        changed,
-                        scope(),
-                        coordinator.clone(),
-                        binding()
-                    )
-                    .is_err(),
-                "coordinator accepted a different immutable configuration"
-            );
-            let mut source_scope = scope();
-            source_scope.generation = 10;
-            let replacement = factory.create_component_with_source_bootstrap(
-                id("source"),
-                configuration.clone(),
-                source_scope,
-                coordinator.clone(),
-                binding(),
-            )?;
-            drop(replacement);
-            anyhow::ensure!(!path.exists(), "coordinator construction opened SQLite");
-            drop(provider);
+                    json!({}),
+                    Some(scope()),
+                    Some(owner.clone()),
+                    drasi_plugin_sdk::BootstrapSession::default()
+                )
+                .is_err(),
+            "paired factory accepted no coordinator"
+        );
+        let substitute = Arc::new(QuerySourceProgress::new(
+            ComponentBatch::GRAPH_ID,
+            id("first"),
+        )?);
+        anyhow::ensure!(
+            bootstrap
+                .create_paired_query_provider(
+                    id("first"),
+                    json!({}),
+                    scope(),
+                    substitute,
+                    coordinator.clone(),
+                    None
+                )
+                .is_err(),
+            "same-name query substituted for actual owner"
+        );
+        for configuration in [
+            json!({"source":id("second"),"stream":"sqlite/out"}),
+            json!({"source":id("source"),"stream":"different"}),
+        ] {
             anyhow::ensure!(
                 bootstrap
                     .create_paired_query_provider(
                         id("first"),
-                        json!({}),
-                        scope(),
-                        owner.clone(),
-                        coordinator.clone(),
-                        None,
-                    )
-                    .is_err(),
-                "dropping an unstopped provider erased its cleanup obligation"
-            );
-            coordinator.shutdown().await?;
-            coordinator.shutdown().await?;
-            anyhow::ensure!(
-                factory
-                    .create_component_with_source_bootstrap(
-                        id("source"),
                         configuration,
                         scope(),
-                        coordinator.clone(),
-                        binding()
-                    )
-                    .is_err(),
-                "retired coordinator accepted a new source"
-            );
-            anyhow::ensure!(
-                bootstrap
-                    .create_paired_query_provider(
-                        id("first"),
-                        json!({}),
-                        scope(),
-                        owner,
+                        owner.clone(),
                         coordinator.clone(),
                         None
                     )
                     .is_err(),
-                "retired coordinator accepted a new provider"
+                "a paired provider takes no source or stream configuration"
             );
-            anyhow::ensure!(!path.exists(), "retirement created source data");
         }
+        let provider = bootstrap.create_paired_query_provider(
+            id("first"),
+            json!({}),
+            scope(),
+            owner.clone(),
+            coordinator.clone(),
+            None,
+        )?;
+        anyhow::ensure!(
+            bootstrap
+                .create_paired_query_provider(
+                    id("first"),
+                    json!({}),
+                    scope(),
+                    owner.clone(),
+                    coordinator.clone(),
+                    None
+                )
+                .is_err(),
+            "duplicate paired provider acquired the same member"
+        );
+        let substitute = PluginSourceBootstrapProgress::Single(Arc::new(QuerySourceProgress::new(
+            ComponentBatch::GRAPH_ID,
+            id("first"),
+        )?));
+        anyhow::ensure!(
+            factory
+                .create_component_with_source_bootstrap(
+                    id("source"),
+                    configuration.clone(),
+                    scope(),
+                    coordinator.clone(),
+                    substitute,
+                )
+                .is_err(),
+            "same-named live progress substituted for the captured actual owner"
+        );
+        let mut foreign_scope = scope();
+        foreign_scope.instance_id = "different-instance".into();
+        anyhow::ensure!(
+            factory
+                .create_component_with_source_bootstrap(
+                    id("source"),
+                    configuration.clone(),
+                    foreign_scope,
+                    coordinator.clone(),
+                    binding(),
+                )
+                .is_err(),
+            "source reused a coordinator from another instance"
+        );
+        let mut source_scope = scope();
+        source_scope.generation = 9;
+        let source = factory.create_component_with_source_bootstrap(
+            id("source"),
+            configuration.clone(),
+            source_scope,
+            coordinator.clone(),
+            binding(),
+        )?;
+        anyhow::ensure!(
+            factory
+                .create_component_with_source_bootstrap(
+                    id("source"),
+                    configuration.clone(),
+                    scope(),
+                    coordinator.clone(),
+                    binding()
+                )
+                .is_err(),
+            "duplicate live source owner acquired the coordinator"
+        );
+        drop(source);
+        let mut changed = configuration.clone();
+        changed["maxSqlBytes"] = json!(32768);
+        anyhow::ensure!(
+            factory
+                .create_component_with_source_bootstrap(
+                    id("source"),
+                    changed,
+                    scope(),
+                    coordinator.clone(),
+                    binding()
+                )
+                .is_err(),
+            "coordinator accepted a different immutable configuration"
+        );
+        let mut source_scope = scope();
+        source_scope.generation = 10;
+        let replacement = factory.create_component_with_source_bootstrap(
+            id("source"),
+            configuration.clone(),
+            source_scope,
+            coordinator.clone(),
+            binding(),
+        )?;
+        drop(replacement);
+        anyhow::ensure!(!path.exists(), "coordinator construction opened SQLite");
+        drop(provider);
+        anyhow::ensure!(
+            bootstrap
+                .create_paired_query_provider(
+                    id("first"),
+                    json!({}),
+                    scope(),
+                    owner.clone(),
+                    coordinator.clone(),
+                    None,
+                )
+                .is_err(),
+            "dropping an unstopped provider erased its cleanup obligation"
+        );
+        coordinator.shutdown().await?;
+        coordinator.shutdown().await?;
+        anyhow::ensure!(
+            factory
+                .create_component_with_source_bootstrap(
+                    id("source"),
+                    configuration,
+                    scope(),
+                    coordinator.clone(),
+                    binding()
+                )
+                .is_err(),
+            "retired coordinator accepted a new source"
+        );
+        anyhow::ensure!(
+            bootstrap
+                .create_paired_query_provider(
+                    id("first"),
+                    json!({}),
+                    scope(),
+                    owner,
+                    coordinator.clone(),
+                    None
+                )
+                .is_err(),
+            "retired coordinator accepted a new provider"
+        );
+        anyhow::ensure!(!path.exists(), "retirement created source data");
     }
     Ok(())
 }
@@ -992,105 +904,101 @@ async fn wait_partial(gates: &[Arc<SnapshotGate>]) -> Result<usize> {
 async fn retained_provider_replacement() -> Result<()> {
     for dynamic in [false, true] {
         let plugins = plugins(dynamic)?;
-        for shared in [false, true] {
-            let directory = tempfile::tempdir()?;
-            let path = directory.path().join("source.db");
-            rusqlite::Connection::open(&path)?.execute_batch(
-                "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
-                 INSERT INTO items VALUES(1,'first'),(2,'second'),(3,'third');",
-            )?;
-            let mut options = Options::new(shared);
-            let gates = gates(options.names.len());
-            options.gates = Some(gates.clone());
-            options.supersede_stopped = true;
-            let graph = graph_with_options(
-                &plugins,
-                &path,
-                &directory.path().join("indexes"),
-                port()?,
-                options,
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("source.db");
+        rusqlite::Connection::open(&path)?.execute_batch(
+            "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
+             INSERT INTO items VALUES(1,'first'),(2,'second'),(3,'third');",
+        )?;
+        let mut options = Options::new();
+        let gates = gates(options.names.len());
+        options.gates = Some(gates.clone());
+        options.supersede_stopped = true;
+        let graph = graph_with_options(
+            &plugins,
+            &path,
+            &directory.path().join("indexes"),
+            port()?,
+            options,
+        )
+        .await?;
+        let result = async {
+            let exercise = async {
+                wait_partial(&gates).await?;
+                let superseded = graph
+                    .superseded
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("superseded providers poisoned"))?
+                    .clone();
+                for old in &superseded {
+                    let error = match old.prepare().await {
+                        Ok(_) => {
+                            anyhow::bail!("retired provider restarted while replacement was active")
+                        }
+                        Err(error) => error,
+                    };
+                    anyhow::ensure!(
+                        format!("{error:#}").contains("paired bootstrap provider was replaced"),
+                        "old provider failed for an unrelated reason: {error:#}"
+                    );
+                    anyhow::ensure!(
+                        old.snapshot().await.is_err(),
+                        "retired provider reopened a snapshot"
+                    );
+                    anyhow::ensure!(
+                        old.complete_snapshot().await.is_err(),
+                        "retired provider completed replacement work"
+                    );
+                    old.stop().await?;
+                }
+                for gate in &gates {
+                    gate.permits.add_permits(8);
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            tokio::time::timeout(DEADLINE, async {
+                tokio::try_join!(
+                    async { graph.core.start().await.map_err(anyhow::Error::from) },
+                    exercise,
+                )
+            })
+            .await??;
+            tokio::time::timeout(
+                DEADLINE,
+                graph
+                    .core
+                    .component_by_name(
+                        &drasi_core_types::ComponentName::try_new("source")
+                            .expect("fixture component name"),
+                    )?
+                    .wait_started(),
+            )
+            .await??;
+            wait_rows(
+                &graph,
+                &[
+                    json!({"id":1,"value":"first"}),
+                    json!({"id":2,"value":"second"}),
+                    json!({"id":3,"value":"third"}),
+                ],
             )
             .await?;
-            let result = async {
-                let exercise = async {
-                    wait_partial(&gates).await?;
-                    let superseded = graph
-                        .superseded
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("superseded providers poisoned"))?
-                        .clone();
-                    for old in &superseded {
-                        let error = match old.prepare().await {
-                            Ok(_) => {
-                                anyhow::bail!(
-                                    "retired provider restarted while replacement was active"
-                                )
-                            }
-                            Err(error) => error,
-                        };
-                        anyhow::ensure!(
-                            format!("{error:#}").contains("paired bootstrap provider was replaced"),
-                            "old provider failed for an unrelated reason: {error:#}"
-                        );
-                        anyhow::ensure!(
-                            old.snapshot().await.is_err(),
-                            "retired provider reopened a snapshot"
-                        );
-                        anyhow::ensure!(
-                            old.complete_snapshot().await.is_err(),
-                            "retired provider completed replacement work"
-                        );
-                        old.stop().await?;
-                    }
-                    for gate in &gates {
-                        gate.permits.add_permits(8);
-                    }
-                    Ok::<_, anyhow::Error>(())
-                };
-                tokio::time::timeout(DEADLINE, async {
-                    tokio::try_join!(
-                        async { graph.core.start().await.map_err(anyhow::Error::from) },
-                        exercise,
-                    )
-                })
-                .await??;
-                tokio::time::timeout(
-                    DEADLINE,
-                    graph
-                        .core
-                        .component_by_name(
-                            &drasi_core_types::ComponentName::try_new("source")
-                                .expect("fixture component name"),
-                        )?
-                        .wait_started(),
-                )
-                .await??;
-                wait_rows(
-                    &graph,
-                    &[
-                        json!({"id":1,"value":"first"}),
-                        json!({"id":2,"value":"second"}),
-                        json!({"id":3,"value":"third"}),
-                    ],
-                )
-                .await?;
-                anyhow::ensure!(
-                    graph
-                        .owners
-                        .iter()
-                        .all(|owner| owner.snapshot().bootstrap_complete),
-                    "retained old handle interrupted replacement completion"
-                );
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            for gate in &gates {
-                gate.permits.add_permits(8);
-            }
-            let cleanup = graph.core.shutdown().await;
-            result?;
-            cleanup?;
+            anyhow::ensure!(
+                graph
+                    .owners
+                    .iter()
+                    .all(|owner| owner.snapshot().bootstrap_complete),
+                "retained old handle interrupted replacement completion"
+            );
+            Ok::<_, anyhow::Error>(())
         }
+        .await;
+        for gate in &gates {
+            gate.permits.add_permits(8);
+        }
+        let cleanup = graph.core.shutdown().await;
+        result?;
+        cleanup?;
     }
     Ok(())
 }
@@ -1142,110 +1050,117 @@ async fn expect_failed_initialization(graph: &Graph, partial: usize) -> Result<(
 async fn incomplete_initialization(cancel: bool) -> Result<()> {
     for dynamic in [false, true] {
         let plugins = plugins(dynamic)?;
-        for shared in [false, true] {
-            let directory = tempfile::tempdir()?;
-            let path = directory.path().join("source.db");
-            let indexes = directory.path().join("indexes");
-            let database = rusqlite::Connection::open(&path)?;
-            database
-                .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
-            let value = if cancel {
-                "snapshot".to_owned()
-            } else {
-                "x".repeat(8192)
-            };
-            for id in 1..=3 {
-                database.execute(
-                    "INSERT INTO items VALUES(?1,?2)",
-                    rusqlite::params![id, value],
-                )?;
-            }
-            drop(database);
-            let mut options = Options::new(shared);
-            if !cancel {
-                options.max_bytes = 1024;
-            }
-            let gates = gates(options.names.len());
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("source.db");
+        let indexes = directory.path().join("indexes");
+        let database = rusqlite::Connection::open(&path)?;
+        database
+            .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
+        let value = if cancel {
+            "snapshot".to_owned()
+        } else {
+            "x".repeat(8192)
+        };
+        for id in 1..=3 {
+            database.execute(
+                "INSERT INTO items VALUES(?1,?2)",
+                rusqlite::params![id, value],
+            )?;
+        }
+        drop(database);
+        let mut options = Options::new();
+        if !cancel {
+            options.max_bytes = 1024;
+        }
+        let gates = gates(options.names.len());
+        if cancel {
+            options.gates = Some(gates.clone());
+        }
+        let opened = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
+        let mut partial = 0;
+        let result = async {
             if cancel {
-                options.gates = Some(gates.clone());
-            }
-            let opened = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
-            let mut partial = 0;
-            let result = async {
-                if cancel {
-                    let core = opened.core.clone();
-                    let starting = tokio::spawn(async move { core.start().await });
-                    let result = wait_partial(&gates).await.map(|index| partial = index);
-                    starting.abort();
-                    match starting.await {
-                        Ok(result) => result?,
-                        Err(error) if error.is_cancelled() => {}
-                        Err(error) => return Err(error.into()),
-                    }
-                    result
-                } else {
-                    tokio::time::timeout(DEADLINE, expect_failed_initialization(&opened, 0)).await?
+                let core = opened.core.clone();
+                let starting = tokio::spawn(async move { core.start().await });
+                let result = wait_partial(&gates).await.map(|index| partial = index);
+                starting.abort();
+                match starting.await {
+                    Ok(result) => result?,
+                    Err(error) if error.is_cancelled() => {}
+                    Err(error) => return Err(error.into()),
                 }
+                result
+            } else {
+                tokio::time::timeout(DEADLINE, expect_failed_initialization(&opened, 0)).await?
             }
-            .await;
-            let cleanup = opened.core.shutdown().await;
-            result?;
-            cleanup?;
-            drop(opened);
-            let mut options = Options::new(shared);
-            if !cancel {
-                options.max_bytes = 1024;
-            }
-            let strict = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
-            let result =
-                tokio::time::timeout(DEADLINE, expect_failed_initialization(&strict, partial))
-                    .await
-                    .with_context(|| format!(
-                        "strict incomplete startup (dynamic={dynamic}, shared={shared}, cancel={cancel}): {:?}",
-                        strict.core.computation_control().map(|control| control.observed())
-                    ));
-            let cleanup = strict.core.shutdown().await;
-            result??;
-            cleanup?;
-            drop(strict);
-            let mut options = Options::new(shared);
-            options.recovery = QueryRecoveryPolicy::AutoReset;
-            let recovered = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
-            let result = async {
-                recovered.core.start().await?;
-                tokio::time::timeout(
-                    DEADLINE,
+        }
+        .await;
+        let cleanup = opened.core.shutdown().await;
+        result?;
+        cleanup?;
+        drop(opened);
+        let mut options = Options::new();
+        if !cancel {
+            options.max_bytes = 1024;
+        }
+        let strict = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
+        let result = tokio::time::timeout(DEADLINE, expect_failed_initialization(&strict, partial))
+            .await
+            .with_context(|| {
+                format!(
+                    "strict incomplete startup (dynamic={dynamic}, cancel={cancel}): {:?}",
+                    strict
+                        .core
+                        .computation_control()
+                        .map(|control| control.observed())
+                )
+            });
+        let cleanup = strict.core.shutdown().await;
+        result??;
+        cleanup?;
+        drop(strict);
+        let mut options = Options::new();
+        options.recovery = QueryRecoveryPolicy::AutoReset;
+        let recovered = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
+        let result = async {
+            recovered.core.start().await?;
+            tokio::time::timeout(
+                DEADLINE,
+                recovered
+                    .core
+                    .component_by_name(
+                        &drasi_core_types::ComponentName::try_new("source")
+                            .expect("fixture component name"),
+                    )?
+                    .wait_started(),
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "reconstructed source startup (dynamic={dynamic}, cancel={cancel}): {:?}",
                     recovered
                         .core
-                        .component_by_name(
-                            &drasi_core_types::ComponentName::try_new("source")
-                                .expect("fixture component name"),
-                        )?
-                        .wait_started(),
+                        .computation_control()
+                        .map(|control| control.observed())
                 )
-                .await
-                .with_context(|| format!(
-                    "reconstructed source startup (dynamic={dynamic}, shared={shared}, cancel={cancel}): {:?}",
-                    recovered.core.computation_control().map(|control| control.observed())
-                ))??;
-                let expected = (1..=3)
-                    .map(|id| json!({"id":id,"value":value}))
-                    .collect::<Vec<_>>();
-                wait_rows(&recovered, &expected).await?;
-                anyhow::ensure!(
-                    recovered
-                        .owners
-                        .iter()
-                        .all(|owner| owner.snapshot().bootstrap_complete),
-                    "explicit reconstruction did not complete real consumer state"
-                );
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            let cleanup = recovered.core.shutdown().await;
-            result?;
-            cleanup?;
+            })??;
+            let expected = (1..=3)
+                .map(|id| json!({"id":id,"value":value}))
+                .collect::<Vec<_>>();
+            wait_rows(&recovered, &expected).await?;
+            anyhow::ensure!(
+                recovered
+                    .owners
+                    .iter()
+                    .all(|owner| owner.snapshot().bootstrap_complete),
+                "explicit reconstruction did not complete real consumer state"
+            );
+            Ok::<_, anyhow::Error>(())
         }
+        .await;
+        let cleanup = recovered.core.shutdown().await;
+        result?;
+        cleanup?;
     }
     Ok(())
 }
@@ -1268,82 +1183,4 @@ async fn paired_cancelled_initialization_current_thread_static_and_dynamic() -> 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn paired_cancelled_initialization_multi_thread_static_and_dynamic() -> Result<()> {
     incomplete_initialization(true).await
-}
-
-async fn enroll_and_remove_members() -> Result<()> {
-    for dynamic in [false, true] {
-        let plugins = plugins(dynamic)?;
-        let directory = tempfile::tempdir()?;
-        let path = directory.path().join("source.db");
-        let indexes = directory.path().join("indexes");
-        rusqlite::Connection::open(&path)?.execute_batch(
-            "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
-             INSERT INTO items VALUES(0,'snapshot');",
-        )?;
-        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
-        let mut expected = vec![json!({"id":0,"value":"snapshot"})];
-        for (round, names) in [
-            vec!["first", "second"],
-            vec!["first", "second", "third"],
-            vec!["second", "third"],
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut options = Options::new(true);
-            options.names = names;
-            let port = port()?;
-            let opened = graph_with_options(&plugins, &path, &indexes, port, options).await?;
-            let result = async {
-                opened.core.start().await?;
-                tokio::time::timeout(
-                    DEADLINE,
-                    opened
-                        .core
-                        .component_by_name(
-                            &drasi_core_types::ComponentName::try_new("source")
-                                .expect("fixture component name"),
-                        )?
-                        .wait_started(),
-                )
-                .await
-                .with_context(|| {
-                    format!(
-                        "membership source did not start (dynamic={dynamic}, round={round}): {:?}",
-                        opened
-                            .core
-                            .computation_control()
-                            .map(|control| control.observed())
-                    )
-                })??;
-                wait_rows(&opened, &expected).await?;
-                let row = json!({"id":round + 1,"value":format!("round-{round}")});
-                client
-                    .post(format!("http://127.0.0.1:{port}/api/tables/items"))
-                    .json(&row)
-                    .send()
-                    .await?
-                    .error_for_status()?;
-                expected.push(row);
-                wait_rows(&opened, &expected).await?;
-                Ok::<_, anyhow::Error>(())
-            }
-            .await;
-            let cleanup = opened.core.shutdown().await;
-            result?;
-            cleanup?;
-            drop(opened);
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn paired_membership_current_thread_static_and_dynamic() -> Result<()> {
-    enroll_and_remove_members().await
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn paired_membership_multi_thread_static_and_dynamic() -> Result<()> {
-    enroll_and_remove_members().await
 }

@@ -12,7 +12,6 @@ the [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 |---|---|---|
 | `drasi.sqlite/file-bootstrap` | Independent read-only file snapshot | None |
 | `drasi.sqlite/coordinated-bootstrap` | Source-owned persistent single-query snapshot | Actual query plus source coordinator |
-| `drasi.sqlite/shared-bootstrap` | Source-owned persistent member snapshot | Actual member plus shared source coordinator |
 
 ```sh
 cargo build -p drasi-bootstrap-sqlite --features dynamic-plugin
@@ -116,19 +115,16 @@ remain quiescent until initialization completes.
 ## Source-paired snapshots
 
 Use `drasi.sqlite/coordinated-bootstrap` with
-`drasi.sqlite/replay-transactions`, or `drasi.sqlite/shared-bootstrap` with
-`drasi.sqlite/shared-transactions`. Set `coordinatedSnapshot: true` in the
+`drasi.sqlite/replay-transactions`. Set `coordinatedSnapshot: true` in the
 source configuration. Paired factories take no configuration (`{}`): the
 source owns its path, tables, keys and stream.
 
 The source declares its coordination protocol
-(`drasi.sqlite/coordinated-snapshot` or `drasi.sqlite/shared-snapshot`) and
-requires it; the paired factory declares the same protocol. The graph refuses
+(`drasi.sqlite/coordinated-snapshot`) and requires it; the paired factory declares the same protocol. The graph refuses
 the provider's edge to any other source, and refuses an unpaired provider on a
 coordinated source, when the edge binds. Connected to the source's `bootstrap`
 input, the paired provider node uses the coordinator the source created from
-its actual factory, immutable settings and single owner or complete consumer
-group. Each query snapshots only the captured tables whose label it declares. The node binds
+its actual factory, immutable settings and single owner. Each query snapshots only the captured tables whose label it declares. The node binds
 each query's actual progress under `source_progress`.
 Each query bootstraps through the source's `snapshot` output.
 The source and query also retain their normal progress bindings. Actual owner
@@ -140,22 +136,22 @@ bootstrap library checks the typed pairing (source, protocol, query, labels),
 then opens that handle; it never reads the source's configuration or plugin
 identity. It neither duplicates the engine nor starts a forwarding
 worker. Existing bounded snapshot queues, journal positions, query-owned intent
-and atomic completion state are reused. Live admission waits for all required
-snapshots; snapshots and live work cannot overlap.
+and atomic completion state are reused. Live admission waits for the required
+snapshot; snapshots and live work cannot overlap.
 
 Stopped providers may be superseded while an old handle is retained, but the
 retired handle cannot affect its replacement. The SDK owns export-instance leases
 and validates a replacement before retiring the old export; family construction
 does not retire it early. Cancelled or failed cleanup retains actual worker
 ownership. Resource retirement is permanent. Incomplete loading
-requires explicit recovery; completed/missing state and unsafe membership changes
-are not silently repaired.
+requires explicit recovery; completed or missing state is not silently
+repaired.
 
 The source's `initSql` also runs on the snapshot connection, so tables it
 creates exist before the snapshot reads them.
 
 See the [source binding](../../sources/sqlite/README.md#host-bindings)
-for `single`/`shared` configurations and the source's
+for the replay configuration and the source's
 [recovery contract](../../sources/sqlite/DESIGN.md#ordering-checkpoints-and-recovery)
 for recovery limits. There is no public DrasiLib SQL API, SQL service across the
 ABI, or cold undrained-persistent-pipe reconstruction guarantee.

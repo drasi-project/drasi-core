@@ -3,15 +3,15 @@
 
 //! The shared SQLite engine driven through the source's Rust handle: identity,
 //! transaction isolation, the authorizer, bounds, deadlines and worker
-//! fencing. Coordinated snapshots are in `consumer_snapshot_tests`.
+//! fencing.
 
 use super::*;
 use drasi_contracts::{
     lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
     workers::WorkerCleanupError,
-    ComponentId, ConsumerProgressProvider, ConsumerProgressSnapshot, ConsumerProgressUpdates,
-    OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot, SourceProgressUpdates,
-    SourceProgressView, SourceTransactionCodec, SourceTransactionLimits, StreamId,
+    ComponentId, OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot,
+    SourceProgressUpdates, SourceProgressView, SourceTransactionCodec, SourceTransactionLimits,
+    StreamId,
 };
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::{
@@ -63,63 +63,6 @@ impl SourceProgressProvider for Owner {
     }
     fn subscribe(&self) -> Result<Box<dyn SourceProgressUpdates>> {
         Ok(Box::new(self.state.subscribe()))
-    }
-}
-
-/// A fixed consumer set observing its members' progress.
-pub(crate) struct Group {
-    graph: String,
-    producer: ComponentId,
-    members: Vec<SourceProgressView>,
-}
-
-impl Group {
-    pub(crate) fn view(
-        graph: &str,
-        producer: ComponentId,
-        members: Vec<SourceProgressView>,
-    ) -> drasi_contracts::ConsumerProgressView {
-        drasi_contracts::ConsumerProgressView::new(Arc::new(Self {
-            graph: graph.into(),
-            producer,
-            members,
-        }))
-    }
-}
-
-struct GroupUpdates(Vec<SourceProgressView>);
-
-fn observe(members: &[SourceProgressView]) -> Result<ConsumerProgressSnapshot> {
-    Ok(ConsumerProgressSnapshot {
-        consumers: members
-            .iter()
-            .map(|member| Ok((member.component_id().clone(), member.snapshot()?)))
-            .collect::<Result<_>>()?,
-    })
-}
-
-#[async_trait::async_trait]
-impl ConsumerProgressUpdates for GroupUpdates {
-    fn snapshot(&mut self) -> Result<ConsumerProgressSnapshot> {
-        observe(&self.0)
-    }
-    async fn changed(&mut self) -> Result<()> {
-        std::future::pending().await
-    }
-}
-
-impl ConsumerProgressProvider for Group {
-    fn graph_id(&self) -> &str {
-        &self.graph
-    }
-    fn producer_id(&self) -> &ComponentId {
-        &self.producer
-    }
-    fn snapshot(&self) -> Result<ConsumerProgressSnapshot> {
-        observe(&self.members)
-    }
-    fn subscribe(&self) -> Result<Box<dyn ConsumerProgressUpdates>> {
-        Ok(Box::new(GroupUpdates(self.members.clone())))
     }
 }
 
@@ -257,7 +200,7 @@ async fn worker_schema_multi_thread() -> Result<()> {
 }
 
 #[test]
-fn shared_cursor_order_validates_journal_epochs_and_logical_positions() -> Result<()> {
+fn cursor_order_validates_journal_epochs_and_logical_positions() -> Result<()> {
     let source = ComponentId::try_new("70e337a1-4f44-5f7b-b47e-7452e3c9c2ed")?;
     let policy = journal::position_policy(&source)?;
     let epoch = uuid::Uuid::new_v4();

@@ -3,7 +3,7 @@
 `drasi-source-sqlite` is a ComputationGraph source (ABI
 0.1.0) that owns a SQLite connection. Writes arrive through its REST API (or a
 Rust `SqliteHandle` when the crate is linked), run under an authorizer and are
-captured in the same transaction. Four factories, each at implementation and
+captured in the same transaction. Three factories, each at implementation and
 configuration version `1`:
 
 | Factory | Output | Recovery |
@@ -11,7 +11,6 @@ configuration version `1`:
 | `drasi.sqlite/changes` | Graph changes per commit | Volatile |
 | `drasi.sqlite/transactions` | Complete source transactions | Volatile |
 | `drasi.sqlite/replay-transactions` | Complete transactions from a source-owned journal | One persistent query |
-| `drasi.sqlite/shared-transactions` | The same journal for a fixed consumer set | Fixed persistent consumers |
 
 ```sh
 cargo build -p drasi-source-sqlite --features dynamic-plugin
@@ -38,19 +37,17 @@ address needs `authToken` (a secret) or `allowUnauthenticated: true`.
 ## Host bindings
 
 `PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)` and
-the built dynamic library expose the same four factories; match them by
+the built dynamic library expose the same three factories; match them by
 implementation identity. `changes` and `transactions` take no progress
 resource. `replay-transactions` requires the query's actual
-`QuerySourceProgressResource` at the Checkpoint slot `source_progress`;
-`shared-transactions` requires the actual `ConsumerProgressSet` at
-`consumer_progress`. Construction validates configuration only: it opens no
-database and starts no worker.
+`QuerySourceProgressResource` at the Checkpoint slot `source_progress`.
+Construction validates configuration only: it opens no database and starts no
+worker.
 
 For coordinated initialization set `coordinatedSnapshot: true`. Keep the
-source's ordinary `source_progress` or `consumer_progress` binding and add one
-paired bootstrap provider node from
-[`drasi-bootstrap-sqlite`](../../bootstrappers/sqlite)
-(`drasi.sqlite/coordinated-bootstrap` or `drasi.sqlite/shared-bootstrap`).
+source's `source_progress` binding and add one paired bootstrap provider node
+from [`drasi-bootstrap-sqlite`](../../bootstrappers/sqlite)
+(`drasi.sqlite/coordinated-bootstrap`).
 Bind each query's actual progress under the provider's `source_progress` slot
 and connect its `snapshot` output to the source's `bootstrap` input. The source
 creates its own coordinator from its actual progress owners; there is no

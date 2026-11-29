@@ -3,7 +3,7 @@
 
 //! Factory configuration: one flat camelCase object per component.
 //!
-//! The database, capture, limit and REST fields are shared by the four
+//! The database, capture, limit and REST fields are shared by the three
 //! factories. Each factory adds its mode fields at the same level: `stream`
 //! for all of them, and `coordinatedSnapshot`, `maxJournalTransactions` and
 //! `maxJournalBytes` for the two journal (replay) factories. Fields that do
@@ -46,7 +46,7 @@ pub const MAX_CAPACITY: usize = 1 << 20;
 pub const MAX_CONNECTIONS: usize = 65_536;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 
-/// Which of the four factories a configuration belongs to.
+/// Which of the three factories a configuration belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// `drasi.sqlite/changes`: one graph-change envelope per committed
@@ -57,15 +57,12 @@ pub enum Mode {
     /// `drasi.sqlite/replay-transactions`: complete transactions recorded in a
     /// source-owned journal, replayed from the query's committed cursor.
     Replay,
-    /// `drasi.sqlite/shared-transactions`: the journal shared by a fixed set
-    /// of consumers.
-    Shared,
 }
 
 impl Mode {
     /// Whether the mode owns journal tables in the database file.
     pub fn journal(self) -> bool {
-        matches!(self, Self::Replay | Self::Shared)
+        matches!(self, Self::Replay)
     }
 
     pub fn output(self) -> SqliteOutput {
@@ -337,13 +334,12 @@ impl SourceConfig {
     /// enables it. Unlike [`Self::from_value`], an in-memory database without
     /// `initSql` is allowed: a Rust caller creates tables through
     /// [`crate::SqliteSource::handle`].
-    pub fn from_engine(stream: &StreamId, engine: &SqliteConfig, shared: bool) -> Result<Self> {
-        let mode = match (engine.output, &engine.replay, shared) {
-            (SqliteOutput::Changes, None, false) => Mode::Changes,
-            (SqliteOutput::Transactions, None, false) => Mode::Transactions,
-            (SqliteOutput::Transactions, Some(_), false) => Mode::Replay,
-            (SqliteOutput::Transactions, Some(_), true) => Mode::Shared,
-            _ => anyhow::bail!("SQLite output, replay and consumer settings do not name a mode"),
+    pub fn from_engine(stream: &StreamId, engine: &SqliteConfig) -> Result<Self> {
+        let mode = match (engine.output, &engine.replay) {
+            (SqliteOutput::Changes, None) => Mode::Changes,
+            (SqliteOutput::Transactions, None) => Mode::Transactions,
+            (SqliteOutput::Transactions, Some(_)) => Mode::Replay,
+            _ => anyhow::bail!("SQLite output and replay settings do not name a mode"),
         };
         let mut settings: Settings = serde_json::from_value(json!({}))?;
         settings.path = engine.path.clone();
@@ -591,7 +587,7 @@ pub fn options(mode: Mode) -> Vec<ConfigOption> {
         boolean("sqlApi", "Enable POST /api/sql, which runs parameterized SQL through the source's connection and authorizer. Requires restApi and authToken."),
     ];
     if mode.journal() {
-        options.push(boolean(COORDINATED, "Initialize each query from a snapshot taken by the paired drasi.sqlite coordinated (or shared) bootstrap provider, before live writes are admitted. Required when the tables already contain rows."));
+        options.push(boolean(COORDINATED, "Initialize each query from a snapshot taken by the paired drasi.sqlite coordinated bootstrap provider, before live writes are admitted. Required when the tables already contain rows."));
         options.push(integer(JOURNAL_TRANSACTIONS, "Largest number of committed transactions retained in the journal until every consumer has handled them. Writes fail while it is full.", DEFAULT_MAX_JOURNAL_TRANSACTIONS as u64, 1));
         options.push(integer(
             JOURNAL_BYTES,
@@ -612,12 +608,7 @@ pub fn definition(mode: Mode) -> ConfigDefinition {
 mod tests {
     use super::*;
 
-    const ALL: [Mode; 4] = [
-        Mode::Changes,
-        Mode::Transactions,
-        Mode::Replay,
-        Mode::Shared,
-    ];
+    const ALL: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 
     fn minimal() -> Value {
         json!({"stream": "sqlite/out", "path": "app.db", "tables": ["items"]})

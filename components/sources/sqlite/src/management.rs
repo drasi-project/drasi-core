@@ -253,12 +253,7 @@ mod tests {
             ("maxConnections", json!(4), Some(Stop)),
             ("pageSize", json!(10), Some(Stop)),
         ];
-        for mode in [
-            Mode::Changes,
-            Mode::Transactions,
-            Mode::Replay,
-            Mode::Shared,
-        ] {
+        for mode in [Mode::Changes, Mode::Transactions, Mode::Replay] {
             for (field, value, expected) in &common {
                 if *field == "tlsClientCaPem" {
                     // Needs a certificate and key, so the proposal is invalid.
@@ -319,14 +314,12 @@ mod tests {
             ("maxJournalBytes", json!(1024), None),
             ("coordinatedSnapshot", json!(true), None),
         ];
-        for mode in [Mode::Replay, Mode::Shared] {
-            for (field, value, expected) in &journal {
-                assert_eq!(
-                    assess_change(mode, field, value.clone()),
-                    *expected,
-                    "{mode:?} {field} = {value}"
-                );
-            }
+        for (field, value, expected) in &journal {
+            assert_eq!(
+                assess_change(Mode::Replay, field, value.clone()),
+                *expected,
+                "{field} = {value}"
+            );
         }
         let same = SourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
         assert_eq!(

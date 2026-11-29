@@ -14,9 +14,9 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
     lifecycle::{LifecycleError, LifecycleErrorKind},
-    ComponentDescriptor, ComponentId, ConsumerProgressView, GraphChangeCodec, InputPositionPolicy,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressView,
-    SourceSchemaReader, SourceTransactionCodec, StreamId,
+    ComponentDescriptor, ComponentId, GraphChangeCodec, OutputEnvelope, PipeRequirements,
+    PortDescriptor, PortDirection, PortId, SourceProgressView, SourceSchemaReader,
+    SourceTransactionCodec, StreamId,
 };
 use drasi_core_types::interface::StorageDurability;
 use drasi_plugin_sdk::lifecycle::{
@@ -25,8 +25,8 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, ControlSender, HostConsumerProgress, HostSourceProgress, PluginComponent,
-    PluginManagement, PluginSource, UpdateRequest,
+    ApplyUpdateRequest, ControlSender, HostSourceProgress, PluginComponent, PluginManagement,
+    PluginSource, UpdateRequest,
 };
 use drasi_sqlite_common::{
     execution::{
@@ -47,15 +47,11 @@ use tokio::sync::{mpsc, RwLock};
 pub(crate) enum Progress {
     None,
     Single(SourceProgressView),
-    Shared {
-        reader: ConsumerProgressView,
-        members: Arc<[ComponentId]>,
-    },
 }
 
 /// A SQLite source that owns its database connection.
 ///
-/// The four factories construct it from a flat configuration. A Rust host
+/// The three factories construct it from a flat configuration. A Rust host
 /// that links this crate can also construct it directly and use
 /// [`Self::handle`] for SQL; a loaded plugin offers only the REST API.
 pub struct SqliteSource {
@@ -67,7 +63,6 @@ pub struct SqliteSource {
     runtime: SqliteRuntime,
     sequence: Arc<AtomicU64>,
     progress: Progress,
-    policy: Option<Arc<InputPositionPolicy>>,
     coordinator: Option<crate::coordinator::SourceBinding>,
     tokens: Tokens,
     control: ControlSender,
@@ -80,7 +75,7 @@ impl SqliteSource {
             config.replay.is_none(),
             "SQLite replay requires its actual progress binding"
         );
-        let source = SourceConfig::from_engine(&stream, &config, false)?;
+        let source = SourceConfig::from_engine(&stream, &config)?;
         Self::build(id, source, Progress::None)
     }
 
@@ -92,39 +87,8 @@ impl SqliteSource {
         progress: HostSourceProgress,
     ) -> Result<Self> {
         Self::validate_replay(&config)?;
-        let source = SourceConfig::from_engine(&stream, &config, false)?;
+        let source = SourceConfig::from_engine(&stream, &config)?;
         Self::build(id, source, Progress::Single(progress.reader()))
-    }
-
-    /// A journal source shared by a fixed set of persistent consumers.
-    pub fn new_replayable_with_consumers(
-        id: ComponentId,
-        stream: StreamId,
-        config: SqliteConfig,
-        progress: HostConsumerProgress,
-    ) -> Result<Self> {
-        Self::validate_replay(&config)?;
-        let source = SourceConfig::from_engine(&stream, &config, true)?;
-        Self::with_consumers(id, source, progress)
-    }
-
-    pub(crate) fn with_consumers(
-        id: ComponentId,
-        config: SourceConfig,
-        progress: HostConsumerProgress,
-    ) -> Result<Self> {
-        anyhow::ensure!(
-            progress.reader().producer_id() == &id,
-            "SQLite consumer progress belongs to another source"
-        );
-        Self::build(
-            id,
-            config,
-            Progress::Shared {
-                reader: progress.reader(),
-                members: progress.consumer_ids().to_vec().into(),
-            },
-        )
     }
 
     fn validate_replay(config: &SqliteConfig) -> Result<()> {
@@ -149,9 +113,6 @@ impl SqliteSource {
         let mut runtime = SqliteRuntime::new(commands.clone(), engine.timeout());
         // Drain finishes the request that holds an open transaction.
         runtime.drain_open_transactions(true);
-        let policy = matches!(progress, Progress::Shared { .. })
-            .then(|| journal::position_policy(&id))
-            .transpose()?;
         let tokens = Tokens::default();
         tokens.replace(&config)?;
         Ok(Self {
@@ -162,7 +123,6 @@ impl SqliteSource {
             commands,
             runtime,
             progress,
-            policy,
             sequence: Arc::new(AtomicU64::new(0)),
             coordinator: None,
             tokens,
@@ -242,18 +202,10 @@ impl SqliteSource {
         self.ensure_coordinator()?;
         let prepared = match &self.progress {
             Progress::None => None,
-            Progress::Single(reader) => {
-                Some(progress::prepare_single(reader.clone(), &self.stream, &self.sequence).await?)
-            }
-            Progress::Shared { reader, members } => Some(
-                progress::prepare_group(
-                    reader.clone(),
-                    Some(members),
-                    &self.stream,
-                    &self.sequence,
-                )
-                .await?,
-            ),
+            Progress::Single(reader) => Some((
+                reader.clone(),
+                progress::prepare(reader, &self.stream, &self.sequence).await?,
+            )),
         };
         let mut lease = None;
         let progress = match prepared {
@@ -316,19 +268,6 @@ impl PluginComponent for SqliteSource {
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         self.config.to_value()
-    }
-    fn consumer_progress_reader(&self) -> Option<ConsumerProgressView> {
-        match &self.progress {
-            Progress::Shared { reader, .. } => Some(reader.clone()),
-            _ => None,
-        }
-    }
-    fn consumer_replay_retention(&self) -> Option<StorageDurability> {
-        matches!(self.progress, Progress::Shared { .. })
-            .then_some(StorageDurability::LOCAL_PROCESS_RESTART)
-    }
-    fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
-        self.policy.clone()
     }
     /// Validates the configuration and that a database file's directory
     /// exists. Opens no connection and binds no listener.
@@ -436,7 +375,7 @@ impl PluginComponent for SqliteSource {
         Ok(())
     }
     /// Under `Erase`, a journal factory drops this source's
-    /// `__drasi_native_{outbox,consumers,bootstrap,state}_v1` tables in one
+    /// `__drasi_journal_{outbox,bootstrap,state}_v1` tables in one
     /// transaction; user tables are never touched. A missing file or journal,
     /// or a journal owned by another source, is success. A locked database is
     /// a retryable failure that changed nothing. Volatile factories own no
@@ -549,7 +488,7 @@ impl PluginSource for SqliteSource {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         match &self.progress {
             Progress::Single(progress) => Some(progress.clone()),
-            _ => None,
+            Progress::None => None,
         }
     }
     fn replay_retention(&self) -> Option<(StorageDurability, ComponentId)> {

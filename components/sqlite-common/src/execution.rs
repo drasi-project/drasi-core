@@ -12,7 +12,6 @@ use std::{
     time::Duration,
 };
 
-pub mod consumer_snapshot;
 pub mod error;
 pub mod handle;
 pub mod identity;
@@ -27,28 +26,16 @@ pub use error::{SqlitePaused, SqliteStopping};
 pub use handle::{SqliteHandle, SqliteTransactionHandle};
 pub type SqliteRow = serde_json::Map<String, serde_json::Value>;
 
-/// The coordination protocol of a single-owner replay source and its paired
+/// The coordination protocol of a replay source and its paired
 /// `drasi.sqlite/coordinated-bootstrap` providers.
 pub const COORDINATED_PROTOCOL: &str = "drasi.sqlite/coordinated-snapshot";
 
-/// The coordination protocol of a shared (consumer group) source and its
-/// paired `drasi.sqlite/shared-bootstrap` providers.
-pub const SHARED_PROTOCOL: &str = "drasi.sqlite/shared-snapshot";
-
-/// Version of both coordination protocols.
+/// Version of the coordination protocol.
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// The coordination protocol of a journal source (`shared` selects the
-/// consumer-group protocol).
-pub fn coordination_protocol(shared: bool) -> drasi_contracts::BootstrapProtocol {
-    drasi_contracts::BootstrapProtocol::new(
-        if shared {
-            SHARED_PROTOCOL
-        } else {
-            COORDINATED_PROTOCOL
-        },
-        PROTOCOL_VERSION,
-    )
+/// The coordination protocol of a journal source.
+pub fn coordination_protocol() -> drasi_contracts::BootstrapProtocol {
+    drasi_contracts::BootstrapProtocol::new(COORDINATED_PROTOCOL, PROTOCOL_VERSION)
 }
 
 /// The element identities a source or file snapshot produces for `tables`
@@ -77,8 +64,6 @@ pub enum SqliteProgress {
     None,
     /// The journal replays from one query's cursor (`source_progress`).
     Single,
-    /// The journal replays for a fixed consumer group (`consumer_progress`).
-    Group,
 }
 
 /// The description a SQLite source declares. Outputs carry only source replay progress. A
@@ -93,18 +78,14 @@ pub fn description(
         ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
         ProgressPersistence,
     };
-    let dependency = match progress {
-        SqliteProgress::None => {
-            return ComponentDescription::new(ProgressPersistence::Volatile)
-                .with_outputs(descriptor, OutputDescription::UNTRACKED)
-        }
-        SqliteProgress::Single => "source_progress",
-        SqliteProgress::Group => "consumer_progress",
-    };
+    if progress == SqliteProgress::None {
+        return ComponentDescription::new(ProgressPersistence::Volatile)
+            .with_outputs(descriptor, OutputDescription::UNTRACKED);
+    }
     ComponentDescription::new(ProgressPersistence::Durable)
         .with_outputs(descriptor, OutputDescription::UNTRACKED)
         .with_dependency(
-            dependency,
+            "source_progress",
             DependencyRequirement {
                 durability: DurabilityRequirement::Durable,
             },
@@ -140,7 +121,7 @@ pub struct SqliteConfig {
     pub table_keys: Vec<crate::TableKeyConfig>,
     pub output: SqliteOutput,
     /// Opt-in source-owned transaction journal. Requires a file and actual
-    /// persistent consumer progress, supplied to a replayable constructor.
+    /// persistent query progress, supplied to a replayable constructor.
     pub replay: Option<SqliteReplayConfig>,
     pub transactions: SourceTransactionLimits,
     pub max_sql_bytes: NonZeroUsize,

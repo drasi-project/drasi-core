@@ -9,11 +9,10 @@
 //!   source whose bootstrap input it is connected to (that source's namespace
 //!   and stream) and declares its element identities, which the graph
 //!   compares with the source's when the edge binds.
-//! - `drasi.sqlite/coordinated-bootstrap` and `drasi.sqlite/shared-bootstrap`
-//!   pair with a `drasi.sqlite/replay-transactions` or
-//!   `drasi.sqlite/shared-transactions` source configured with
+//! - `drasi.sqlite/coordinated-bootstrap` pairs with a
+//!   `drasi.sqlite/replay-transactions` source configured with
 //!   `coordinatedSnapshot: true`; the source's coordinator takes the snapshot
-//!   with the source's own settings before it admits live writes. They take no
+//!   with the source's own settings before it admits live writes. It takes no
 //!   configuration.
 //!
 //! Every provider reads only the tables whose label a query declares.
@@ -38,9 +37,7 @@ use std::{
     sync::Arc,
 };
 
-pub use coordinated::{
-    coordinated_factory, shared_factory, COORDINATED_BOOTSTRAP, SHARED_BOOTSTRAP,
-};
+pub use coordinated::{coordinated_factory, COORDINATED_BOOTSTRAP};
 pub use drasi_plugin_sdk::QuiescentBootstrapProvider;
 pub use drasi_sqlite_common::TableKeyConfig;
 pub use snapshot::{SqliteBootstrapConfig, SqliteBootstrapProvider};
@@ -201,7 +198,6 @@ pub fn plugin() -> Result<PluginDefinition> {
         vec![
             Arc::new(FileBootstrapFactory),
             Arc::new(coordinated_factory()),
-            Arc::new(shared_factory()),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -433,23 +429,20 @@ mod tests {
     }
 
     #[test]
-    fn coordinated_factories_take_no_configuration_and_require_their_protocol() -> Result<()> {
-        for (factory, shared) in [(coordinated_factory(), false), (shared_factory(), true)] {
-            let metadata = factory.metadata();
-            assert_eq!(
-                metadata.pairing,
-                Some(drasi_sqlite_common::execution::coordination_protocol(
-                    shared
-                ))
-            );
-            assert!(metadata.source_progress);
-            assert!(metadata.configuration.fields.is_empty());
-            let description = factory.describe(&json!({}))?;
-            metadata.validate_description(&description)?;
-            assert!(factory
-                .describe(&json!({"source": SOURCE_ID, "stream": "source/out"}))
-                .is_err());
-        }
+    fn coordinated_factory_takes_no_configuration_and_requires_its_protocol() -> Result<()> {
+        let factory = coordinated_factory();
+        let metadata = factory.metadata();
+        assert_eq!(
+            metadata.pairing,
+            Some(drasi_sqlite_common::execution::coordination_protocol())
+        );
+        assert!(metadata.source_progress);
+        assert!(metadata.configuration.fields.is_empty());
+        let description = factory.describe(&json!({}))?;
+        metadata.validate_description(&description)?;
+        assert!(factory
+            .describe(&json!({"source": SOURCE_ID, "stream": "source/out"}))
+            .is_err());
         Ok(())
     }
 }

@@ -22,15 +22,15 @@ utilities, not the query runtime, evaluator or the plugin SDK. The optional
 
 The crate supplies the existing bounded SQL
 handle, isolated transaction command lanes, capture worker, source transaction
-journal and per-consumer progress handling. `execution::runtime::SqliteRuntime`
+journal and single-query progress handling. `execution::runtime::SqliteRuntime`
 owns the database worker and retains caller-supplied ownership leases through
 actual worker completion. The host-linked source and independent source
 use this implementation rather than separate journals or execution engines.
 
-The coordinated snapshot engines retain the same query-owned initialization
-state, real source positions and shared snapshot/live exclusion. Their bounded
-readers are independent of an async-stream or plugin ABI. Host bindings retain
-the actual owner/set guard; moving implementation code does not replace that
+The coordinated snapshot engine retains the same query-owned initialization
+state, real source positions and snapshot/live exclusion. Its bounded reader
+is independent of an async-stream or plugin ABI. Host bindings retain the
+actual owner guard; moving implementation code does not replace that
 ownership evidence.
 
 The existing callback-based `SqliteHandle::transaction` uses a reserved rollback

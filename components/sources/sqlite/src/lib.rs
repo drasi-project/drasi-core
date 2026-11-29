@@ -6,7 +6,7 @@
 //! The source owns its database connection: writes arrive through its REST
 //! API (or, for a Rust host that links this crate, through
 //! [`SqliteSource::handle`]), run under an authorizer, and are captured by
-//! SQLite's pre-update hook in the same transaction. Four factories select
+//! SQLite's pre-update hook in the same transaction. Three factories select
 //! the output and recovery model:
 //!
 //! - `drasi.sqlite/changes`: one graph-change envelope per commit; volatile.
@@ -14,8 +14,6 @@
 //! - `drasi.sqlite/replay-transactions`: complete transactions in a
 //!   source-owned journal in the database file, replayed from the query's
 //!   persistent cursor; optionally initialized by a coordinated snapshot.
-//! - `drasi.sqlite/shared-transactions`: the journal shared by a fixed set
-//!   of persistent consumers.
 //!
 //! The source pauses at transaction boundaries, stops with Drain or Abort
 //! within the host's deadline, supports managed updates, and drops its
@@ -54,14 +52,8 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const SQLITE_CHANGES: &str = "drasi.sqlite/changes";
 pub const SQLITE_TRANSACTIONS: &str = "drasi.sqlite/transactions";
 pub const SQLITE_REPLAY: &str = "drasi.sqlite/replay-transactions";
-pub const SQLITE_SHARED: &str = "drasi.sqlite/shared-transactions";
 
-const MODES: [Mode; 4] = [
-    Mode::Changes,
-    Mode::Transactions,
-    Mode::Replay,
-    Mode::Shared,
-];
+const MODES: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 
 struct SqliteFactory(Mode);
 
@@ -82,7 +74,6 @@ fn implementation(mode: Mode) -> &'static str {
         Mode::Changes => SQLITE_CHANGES,
         Mode::Transactions => SQLITE_TRANSACTIONS,
         Mode::Replay => SQLITE_REPLAY,
-        Mode::Shared => SQLITE_SHARED,
     }
 }
 
@@ -106,8 +97,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             // Outputs carry source replay progress, not a producer identity of their
             // own (Host admission, when bound, publishes under its durable identity).
             services: HostServices {
-                source_progress: matches!(mode, Mode::Replay),
-                consumer_progress: matches!(mode, Mode::Shared),
+                source_progress: mode.journal(),
                 bootstrap_coordination: mode.journal(),
                 ..HostServices::default()
             },
@@ -126,7 +116,6 @@ pub fn describe(
     drasi_sqlite_common::execution::description(
         match mode {
             Mode::Replay => SqliteProgress::Single,
-            Mode::Shared => SqliteProgress::Group,
             Mode::Changes | Mode::Transactions => SqliteProgress::None,
         },
         descriptor,
@@ -157,9 +146,7 @@ pub fn describe_configuration(
     );
     Ok(if config.mode.journal() && config.coordinated_snapshot {
         description.with_coordination(drasi_plugin_sdk::BootstrapCoordination {
-            protocol: drasi_sqlite_common::execution::coordination_protocol(
-                config.mode == Mode::Shared,
-            ),
+            protocol: drasi_sqlite_common::execution::coordination_protocol(),
             required: true,
         })
     } else {
@@ -215,7 +202,6 @@ impl SourceBootstrapCoordination for SqliteFactory {
             matches!(
                 (self.0, &progress),
                 (Mode::Replay, SourceBootstrapProgress::Single(_))
-                    | (Mode::Shared, SourceBootstrapProgress::Shared { .. })
             ),
             "SQLite coordinator progress mode does not match its source factory"
         );
@@ -247,7 +233,7 @@ impl Factory for SqliteFactory {
             .then_some(self as &dyn SourceBootstrapCoordination)
     }
     /// Each mode receives the progress its declaration binds: none for the
-    /// volatile modes, one owner for replay and the consumer group for shared.
+    /// volatile modes and one owner for replay.
     fn create(
         &self,
         request: &CreateRequest,
@@ -277,20 +263,6 @@ impl Factory for SqliteFactory {
                     component::Progress::Single(progress.reader()),
                 )?
             }
-            Mode::Shared => {
-                let progress = services.consumer_progress.context(
-                    "SQLite journal factories require persistent source progress from the host",
-                )?;
-                anyhow::ensure!(
-                    !config.coordinated_snapshot,
-                    "SQLite coordinated source requires its actual coordinator resource"
-                );
-                anyhow::ensure!(
-                    self.graph(request)? == progress.reader().graph_id(),
-                    "SQLite consumer group belongs to another graph"
-                );
-                SqliteSource::with_consumers(request.id.clone(), config, progress)?
-            }
         };
         Ok(Component::Source(Box::new(source.with_control(control))).into())
     }
@@ -299,8 +271,6 @@ impl Factory for SqliteFactory {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_computation_plugin!(plugin());
 
-#[cfg(test)]
-mod consumer_snapshot_tests;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]

@@ -20,23 +20,22 @@ resolved by the Host.
 | `drasi.sqlite/changes` | `stream` |
 | `drasi.sqlite/transactions` | `stream` |
 | `drasi.sqlite/replay-transactions` | `stream`, `coordinatedSnapshot`, `maxJournalTransactions`, `maxJournalBytes` |
-| `drasi.sqlite/shared-transactions` | `stream`, `coordinatedSnapshot`, `maxJournalTransactions`, `maxJournalBytes` |
 
-The journal factories need the Host's progress binding
-(`source_progress` for replay, `consumer_progress` for shared) and a `path`.
+The journal factory needs the Host's progress binding (`source_progress`)
+and a `path`.
 
 | Field | Type | Default | Range | Update |
 |---|---|---|---|---|
 | `stream` | string, required | — | stream identifier | unsupported |
 | `coordinatedSnapshot` | boolean | `false` | — | unsupported |
 
-With `coordinatedSnapshot: true` a journal factory declares, and requires, the coordination protocol of its paired provider (`drasi.sqlite/coordinated-snapshot` or `drasi.sqlite/shared-snapshot`). Every factory also declares its element identities (selected tables and keys), which a connected file snapshot must equal.
+With `coordinatedSnapshot: true` a journal factory declares, and requires, the coordination protocol of its paired provider (`drasi.sqlite/coordinated-snapshot`). Every factory also declares its element identities (selected tables and keys), which a connected file snapshot must equal.
 | `maxJournalTransactions` | integer | `10000` | ≥ 1 | restart, increase only |
 | `maxJournalBytes` | integer | `268435456` (256 MiB) | ≥ 1 | restart, increase only |
 
 `coordinatedSnapshot: true` initializes each query from a snapshot taken by
-the paired provider (`drasi.sqlite/coordinated-bootstrap` for replay,
-`drasi.sqlite/shared-bootstrap` for shared) before live writes are admitted.
+the paired provider (`drasi.sqlite/coordinated-bootstrap`) before live writes
+are admitted.
 It is required when the selected tables already contain rows: a journal
 source refuses to adopt existing rows silently.
 
@@ -169,10 +168,6 @@ Coordinated replay for one persistent query (pair with
 }
 ```
 
-Shared journal for a fixed set of queries: the same fields on
-`drasi.sqlite/shared-transactions`, with `drasi.sqlite/shared-bootstrap`
-providers when `coordinatedSnapshot` is true.
-
 ## Prerequisites
 
 - SQLite is bundled; no system library is needed.
@@ -200,8 +195,8 @@ a coordinated source are unsupported.
 
 ## Removal and erase
 
-Removing a journal source with erase drops exactly its four
-`__drasi_native_*_v1` tables in one transaction; user tables and the file
+Removing a journal source with erase drops exactly its three
+`__drasi_journal_*_v1` tables in one transaction; user tables and the file
 stay. Erase is idempotent (a missing file or journal is success) and leaves a
 journal that belongs to another source untouched. If the database is locked,
 erase fails retryably and changes nothing. Volatile sources own nothing; their

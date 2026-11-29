@@ -82,7 +82,6 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
             "drasi.sqlite/coordinated-bootstrap".to_owned(),
             (true, true),
         ),
-        ("drasi.sqlite/shared-bootstrap".to_owned(), (true, true)),
     ]);
     let inventory = |factory: &Arc<computation::PluginBootstrapFactory>| {
         let metadata = factory.metadata();

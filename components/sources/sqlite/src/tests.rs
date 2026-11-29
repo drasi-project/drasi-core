@@ -153,20 +153,10 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
         let descriptor = SqliteSource::describe(id.clone(), mode.output())?;
         assert_eq!(descriptor.ports(), metadata.ports.as_slice());
     }
-    assert!(
-        SqliteFactory(Mode::Replay)
-            .metadata()
-            .capabilities
-            .services
-            .source_progress
-    );
-    assert!(
-        SqliteFactory(Mode::Shared)
-            .metadata()
-            .capabilities
-            .services
-            .consumer_progress
-    );
+    for mode in MODES {
+        let services = SqliteFactory(mode).metadata().capabilities.services;
+        assert_eq!(services.source_progress, mode == Mode::Replay, "{mode:?}");
+    }
     Ok(())
 }
 
@@ -174,20 +164,18 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
 fn journal_factories_refuse_standalone_construction_and_memory_paths() {
     let directory = tempfile::tempdir().expect("directory");
     let path = directory.path().join("app.db");
-    for mode in [Mode::Replay, Mode::Shared] {
-        let request = drasi_plugin_sdk::testing::create_request(
-            &factory(mode),
-            &ComponentId::try_new(SOURCE_ID).expect("id"),
-            json!({"stream": "sqlite/out", "path": path}),
-        );
-        assert!(factory(mode)
-            .create(
-                &request,
-                ControlSender::default(),
-                drasi_plugin_sdk::ServiceBindings::none()
-            )
-            .is_err());
-    }
+    let request = drasi_plugin_sdk::testing::create_request(
+        &factory(Mode::Replay),
+        &ComponentId::try_new(SOURCE_ID).expect("id"),
+        json!({"stream": "sqlite/out", "path": path}),
+    );
+    assert!(factory(Mode::Replay)
+        .create(
+            &request,
+            ControlSender::default(),
+            drasi_plugin_sdk::ServiceBindings::none()
+        )
+        .is_err());
     let memory = drasi_plugin_sdk::testing::create_request(
         &factory(Mode::Changes),
         &ComponentId::try_new(SOURCE_ID).expect("id"),

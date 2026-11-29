@@ -4,8 +4,7 @@
 use super::{
     error::{SqlitePaused, SqliteStopping},
     handle::{Command, TransactionCommand},
-    journal::{GroupHandover, Handover},
-    progress::{Observed, Reader as ProgressReader},
+    journal::Handover,
     SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteParam, SqliteRow,
 };
 use crate::{row_element as element, value_to_json as json, TableSchema as Table};
@@ -14,7 +13,7 @@ use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use drasi_contracts::pause::{PauseGate, PauseState};
 use drasi_contracts::{
-    ChangeEnvelope, ComponentId, ConsumerProgressView, GraphChangeCodec, OutputEnvelope, PortId,
+    ChangeEnvelope, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
     PreparedSourceTransaction, SourceProgressSnapshot, SourceProgressView,
     SourceTransactionBuilder, SourceTransactionLimits, StreamId,
 };
@@ -859,7 +858,7 @@ impl Database {
             .transpose()
     }
 
-    fn feedback(&mut self, snapshot: &Observed) -> Result<()> {
+    fn feedback(&mut self, snapshot: &SourceProgressSnapshot) -> Result<()> {
         let Some(journal) = self.journal.as_mut() else {
             return Ok(());
         };
@@ -1065,10 +1064,7 @@ pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
             &database.config,
             work.source.clone(),
             &work.stream,
-            (
-                &ProgressReader::Single(work.owner.clone()),
-                &Observed::Single(work.progress.clone()),
-            ),
+            (&work.owner, work.progress.as_ref()),
             schema,
             Some(work.handover.epoch),
         )
@@ -1083,7 +1079,6 @@ pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
         &work.stream,
         &work.outputs,
         &mut work.shutdown,
-        None,
         work.labels.as_ref(),
     )? {
         return Ok(None);
@@ -1092,26 +1087,14 @@ pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
     Ok(Some(work.handover))
 }
 
-fn validate_snapshot_owner(owner: &SourceProgressSnapshot, generation: u64) -> Result<()> {
-    anyhow::ensure!(
-        owner.recovered && owner.failure.is_none() && owner.reset_generation == generation,
-        "SQLite snapshot consumer is failed, reset or not recovered"
-    );
-    Ok(())
-}
-
 fn snapshot_rows(
     database: &Database,
     source: &ComponentId,
     stream: &StreamId,
     outputs: &mpsc::Sender<ChangeEnvelope>,
     shutdown: &mut watch::Receiver<bool>,
-    progress: Option<(&SourceProgressView, u64)>,
     labels: Option<&drasi_contracts::BootstrapLabels>,
 ) -> Result<bool> {
-    let mut progress = progress
-        .map(|(owner, generation)| Ok::<_, anyhow::Error>((owner.subscribe()?, generation)))
-        .transpose()?;
     let deadline = database.begin()?;
     let (tables, timestamp) = {
         let capture = database
@@ -1152,30 +1135,20 @@ fn snapshot_rows(
                     .context("SQLite snapshot ordinal exhausted")?;
                 let change =
                     GraphChangeCodec::encode_change(change, stream.clone(), ordinal, None)?;
-                let sent =
-                    runtime.block_on(async {
-                        tokio::time::timeout_at(deadline, async {
-                        loop {
-                            if let Some((progress, generation)) = &mut progress {
-                                validate_snapshot_owner(progress.snapshot()?.as_ref(), *generation)?;
-                            }
-                            tokio::select! {
-                                biased;
-                                _ = shutdown.wait_for(|stopped| *stopped) => return Ok::<_, anyhow::Error>(false),
-                                result = async {
-                                    match &mut progress {
-                                        Some((progress, _)) => progress.changed().await,
-                                        None => std::future::pending().await,
-                                    }
-                                } => { result?; },
-                                permit = outputs.reserve() => {
-                                    permit.context("SQLite snapshot receiver closed")?.send(change);
-                                    return Ok(true);
-                                },
-                            }
+                let sent = runtime.block_on(async {
+                    tokio::time::timeout_at(deadline, async {
+                        tokio::select! {
+                            biased;
+                            _ = shutdown.wait_for(|stopped| *stopped) => Ok::<_, anyhow::Error>(false),
+                            permit = outputs.reserve() => {
+                                permit.context("SQLite snapshot receiver closed")?.send(change);
+                                Ok(true)
+                            },
                         }
-                    }).await.context("SQLite snapshot deadline exceeded")?
-                    })?;
+                    })
+                    .await
+                    .context("SQLite snapshot deadline exceeded")?
+                })?;
                 if !sent {
                     return Ok(std::ops::ControlFlow::Break(()));
                 }
@@ -1189,106 +1162,7 @@ fn snapshot_rows(
     }
     database.check_capture()?;
     database.rollback()?;
-    if let Some((progress, generation)) = &mut progress {
-        validate_snapshot_owner(progress.snapshot()?.as_ref(), *generation)?;
-    }
     Ok(!*shutdown.borrow())
-}
-
-pub struct GroupSnapshotWork {
-    pub source: ComponentId,
-    pub stream: StreamId,
-    pub config: SqliteConfig,
-    pub options: SqliteConnectionOptions,
-    pub consumers: ConsumerProgressView,
-    pub member: SourceProgressView,
-    pub generation: u64,
-    pub previous: Option<GroupHandover>,
-    pub prepared: oneshot::Sender<GroupHandover>,
-    pub proceed: oneshot::Receiver<()>,
-    pub outputs: mpsc::Sender<ChangeEnvelope>,
-    pub shutdown: watch::Receiver<bool>,
-    /// The member query's declared labels (see [`SnapshotWork::labels`]).
-    pub labels: Option<drasi_contracts::BootstrapLabels>,
-}
-
-pub fn group_snapshot(mut work: GroupSnapshotWork) -> Result<Option<GroupHandover>> {
-    let database = Database::open(
-        work.config,
-        &work.options,
-        work.source.clone(),
-        work.shutdown.clone(),
-    )?;
-    if *work.shutdown.borrow() {
-        return Ok(None);
-    }
-    validate_snapshot_owner(work.member.snapshot()?.as_ref(), work.generation)?;
-    let binding = super::journal::group_binding(
-        &database.config,
-        &work.source,
-        &work.stream,
-        &work.consumers,
-        true,
-    )?;
-    let mut handover = database.internal(|connection| {
-        super::journal::plan_group_snapshot(
-            connection,
-            &binding,
-            work.member.component_id(),
-            work.previous.as_ref(),
-        )
-    })?;
-    if work.prepared.send(handover.clone()).is_err() {
-        return Ok(None);
-    }
-    let proceed = tokio::runtime::Handle::current().block_on(async {
-        tokio::select! {
-            biased;
-            _ = work.shutdown.wait_for(|stopped| *stopped) => false,
-            result = &mut work.proceed => result.is_ok(),
-        }
-    });
-    if !proceed {
-        return Ok(None);
-    }
-    validate_snapshot_owner(work.member.snapshot()?.as_ref(), work.generation)?;
-    let schema = database.identity.encode()?;
-    let observed = Observed::Group(work.consumers.snapshot()?);
-    let journal = database.internal(|connection| {
-        let journal = super::journal::Journal::open_mode(
-            connection,
-            &database.config,
-            work.source.clone(),
-            &work.stream,
-            (&ProgressReader::Group(work.consumers.clone()), &observed),
-            schema,
-            Some(handover.epoch),
-            true,
-        )?;
-        anyhow::ensure!(
-            journal.head == handover.sequence,
-            "SQLite snapshot boundary changed while recording initialization"
-        );
-        super::journal::enroll_group_snapshot(connection, &handover)?;
-        Ok(journal)
-    })?;
-    anyhow::ensure!(
-        journal.epoch == handover.epoch,
-        "SQLite snapshot journal epoch changed"
-    );
-    if !snapshot_rows(
-        &database,
-        &work.source,
-        &work.stream,
-        &work.outputs,
-        &mut work.shutdown,
-        Some((&work.member, work.generation)),
-        work.labels.as_ref(),
-    )? {
-        return Ok(None);
-    }
-    handover.completed = true;
-    Ok(Some(handover))
 }
 
 /// Lifecycle signals for the live worker.
@@ -1351,7 +1225,11 @@ pub fn run(
     outputs: mpsc::Sender<OutputEnvelope>,
     mut control: WorkerControl,
     ready: oneshot::Sender<()>,
-    progress: Option<(ProgressReader, Observed, Option<uuid::Uuid>)>,
+    progress: Option<(
+        SourceProgressView,
+        Arc<SourceProgressSnapshot>,
+        Option<uuid::Uuid>,
+    )>,
 ) -> Result<WorkerOutcome> {
     let mut updates = progress
         .as_ref()
@@ -1366,7 +1244,7 @@ pub fn run(
                 &database.config,
                 source,
                 &stream,
-                (&owner, &snapshot),
+                (&owner, snapshot.as_ref()),
                 schema,
                 bootstrap,
             )
@@ -1378,7 +1256,7 @@ pub fn run(
     let mut lost = 0usize;
     loop {
         if let Some(progress) = &mut updates {
-            database.feedback(&progress.snapshot()?)?;
+            database.feedback(progress.snapshot()?.as_ref())?;
         }
         // The loop top is always a transaction boundary: acknowledge Pause
         // and Resume here, so a paused worker never holds an open write.
@@ -1422,12 +1300,6 @@ pub fn run(
         let command = match wake {
             Wake::Stop | Wake::Command(None) => {
                 reject_queued(&mut commands);
-                if let Some(updates) = &mut updates {
-                    let snapshot = updates.snapshot()?;
-                    if matches!(&snapshot, Observed::Group(_)) && snapshot.ready() {
-                        database.feedback(&snapshot)?;
-                    }
-                }
                 let mut outcome = WorkerOutcome {
                     lost_volatile_transactions: lost,
                 };
@@ -1549,11 +1421,6 @@ pub fn run(
                 let mut output = None;
                 if matches!(result, Ok(true)) {
                     result = (|| {
-                        if let (Some(updates), Some(journal)) = (&mut updates, &database.journal) {
-                            if matches!(updates, super::progress::Updates::Group(_)) {
-                                journal.position(&updates.snapshot()?)?;
-                            }
-                        }
                         let sequence = if database.journal.is_some() {
                             0
                         } else {
