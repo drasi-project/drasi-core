@@ -140,11 +140,18 @@ fn bootstrap_provider(
         object.insert("stream".into(), json!(stream("items")));
     }
     let plugin = computation::PluginLibrary::from_definition(drasi_source_mssql::plugin()?)?;
+    // A coordinator reads its source's own port view; it serves the query
+    // with the query's own progress.
+    let view = Arc::new(QuerySourceProgress::port_view(
+        scope.graph_id.as_str(),
+        id("items"),
+        None,
+    )?);
     let coordinator = plugin.factories()[0].create_source_bootstrap(
         id("items"),
         source,
         scope.clone(),
-        computation::PluginSourceBootstrapProgress::Single(owner.clone()),
+        computation::PluginSourceBootstrapProgress::Single(view),
     )?;
     bootstrap.create_paired_query_provider(query, json!({}), scope, owner, coordinator, None)
 }
@@ -342,7 +349,7 @@ async fn wait_rows(result: &QueryRows, expected: Value) -> Result<()> {
 async fn exercise(dynamic: bool) -> Result<()> {
     let mut db = Database::new().await?;
     let plugins = plugins(dynamic)?;
-    // The source's single progress owner is its only query.
+    // The query's own progress; the source reads its own port view.
     let owner = Arc::new(QuerySourceProgress::new(
         ComponentBatch::GRAPH_ID,
         id("all"),
@@ -378,9 +385,6 @@ async fn exercise(dynamic: bool) -> Result<()> {
     let results = [result_reader(&query)?];
     let source_factory = plugins[0].factories()[0].clone();
     let (mut source, secrets) = source_specification(&source_factory, &db.settings())?;
-    source
-        .dependencies
-        .insert("source_progress".into(), vec![resource("progress")]);
     let (sink, _sink_state) = create_sink(
         &plugins[2].factories()[0],
         id("effect"),
@@ -395,8 +399,8 @@ async fn exercise(dynamic: bool) -> Result<()> {
     )
     .await?;
     let mut builder = ComponentBatch::builder();
-    for (name, role, handle) in [
-        (
+    {
+        let (name, role, handle) = (
             "settings",
             ResourceRole::SecretStore,
             ResourceHandle::new(
@@ -405,17 +409,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
                     secrets.clone(),
                 )))),
             ),
-        ),
-        (
-            "progress",
-            ResourceRole::Checkpoint,
-            ResourceHandle::new(
-                ResourceRole::Checkpoint,
-                Arc::new(QuerySourceProgressResource(owner.clone())),
-            )
-            .with_capabilities(ResourceCapabilities::VOLATILE),
-        ),
-    ] {
+        );
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource(name),
@@ -562,12 +556,12 @@ fn static_flat_configuration_with_one_secret() -> Result<()> {
 fn dynamic_flat_configuration_with_one_secret() -> Result<()> {
     flat_configuration(true)
 }
-/// Without a database: the source binds its single subscriber's progress as
-/// `source_progress`, paired with that subscriber's coordinated bootstrap.
-/// The graph accepts the wiring, and the source follows its owner: when the
-/// subscriber's bootstrap cannot reach the (unresolvable) server, the source
-/// fails with the owner's failure, not a topology refusal.
-async fn single_owner_graph(dynamic: bool) -> Result<()> {
+/// Without a database: the source reads its own port view, and its
+/// subscriber's coordinated bootstrap is served with the subscriber's
+/// progress. The graph accepts the wiring, and the source starts at once,
+/// never waiting for its subscriber: both fail on the (unresolvable) server
+/// themselves, not with a topology refusal.
+async fn subscribed_graph(dynamic: bool) -> Result<()> {
     let plugins = plugins(dynamic)?;
     let settings = json!({
         "host": "no-io.invalid", "database": "d", "user": "u", "password": "p",
@@ -603,29 +597,16 @@ async fn single_owner_graph(dynamic: bool) -> Result<()> {
     query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
     let source_factory = plugins[0].factories()[0].clone();
     let (mut source, secrets) = source_specification(&source_factory, &settings)?;
-    source
-        .dependencies
-        .insert("source_progress".into(), vec![resource("progress")]);
     let mut builder = ComponentBatch::builder();
-    for (name, role, handle) in [
-        (
+    {
+        let (name, role, handle) = (
             "settings",
             ResourceRole::SecretStore,
             ResourceHandle::new(
                 ResourceRole::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(secrets)))),
             ),
-        ),
-        (
-            "progress",
-            ResourceRole::Checkpoint,
-            ResourceHandle::new(
-                ResourceRole::Checkpoint,
-                Arc::new(QuerySourceProgressResource(owner)),
-            )
-            .with_capabilities(ResourceCapabilities::VOLATILE),
-        ),
-    ] {
+        );
         builder = builder
             .declare_resource(ResourceSpecification {
                 id: resource(name),
@@ -674,8 +655,8 @@ async fn single_owner_graph(dynamic: bool) -> Result<()> {
         ensure!(query.contains("connecting to SQL Server"), "{query}");
         let source = failure("items")?;
         ensure!(
-            source.contains("progress is fenced") && !source.contains("Topology"),
-            "the source did not follow its owner's progress: {source}"
+            source.contains("connecting to SQL Server") && !source.contains("Topology"),
+            "the source did not start on its own: {source}"
         );
         Ok::<_, anyhow::Error>(())
     }
@@ -686,12 +667,12 @@ async fn single_owner_graph(dynamic: bool) -> Result<()> {
     Ok(())
 }
 #[tokio::test]
-async fn static_single_owner_source_follows_its_subscriber_without_a_database() -> Result<()> {
-    single_owner_graph(false).await
+async fn static_subscribed_source_starts_at_once_without_a_database() -> Result<()> {
+    subscribed_graph(false).await
 }
 #[tokio::test]
-async fn dynamic_single_owner_source_follows_its_subscriber_without_a_database() -> Result<()> {
-    single_owner_graph(true).await
+async fn dynamic_subscribed_source_starts_at_once_without_a_database() -> Result<()> {
+    subscribed_graph(true).await
 }
 #[tokio::test]
 #[ignore = "requires an explicitly configured isolated SQL Server fixture"]

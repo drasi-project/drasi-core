@@ -175,18 +175,25 @@ impl Graph {
             "maxJournalTransactions": replay.max_transactions, "maxJournalBytes": replay.max_bytes,
             "coordinatedSnapshot": true, "restApi": true, "restPort": port
         });
+        // The source and its coordinator read the source's own port view,
+        // which the graph keeps (in memory) from the query's saved progress.
+        let view = Arc::new(QuerySourceProgress::port_view(
+            scope.graph_id.as_str(),
+            ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
+            None,
+        )?);
         let coordinator = source_factory.create_source_bootstrap(
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
             configuration.clone(),
             scope.clone(),
-            PluginSourceBootstrapProgress::Single(progress.clone()),
+            PluginSourceBootstrapProgress::Single(view.clone()),
         )?;
         let source = source_factory.create_component_with_source_bootstrap(
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
             configuration,
             scope.clone(),
             coordinator.clone(),
-            PluginSourceBootstrapProgress::Single(progress.clone()),
+            PluginSourceBootstrapProgress::Single(view),
         )?;
         let bootstrap_plugin = computation::load(sqlite::bootstrap_library())?;
         let bootstrap_factory = bootstrap_plugin

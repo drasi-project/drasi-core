@@ -89,6 +89,19 @@ impl SourceProgressView {
     pub fn component_id(&self) -> &ComponentId {
         self.0.component_id()
     }
+    /// Whether a bootstrap coordinator of `source`, created with this view,
+    /// may serve `subscriber` with `progress`. A source's own port view (its
+    /// identity is the source's) serves any subscriber of the same graph with
+    /// that subscriber's actual progress, which the host supplies; any other
+    /// view serves only its own owner, with this same view.
+    pub fn serves(&self, source: &ComponentId, subscriber: &ComponentId, progress: &Self) -> bool {
+        if self.component_id() == source {
+            progress.graph_id() == self.graph_id() && progress.component_id() == subscriber
+        } else {
+            self.component_id() == subscriber && self.same_owner(progress)
+        }
+    }
+
     pub fn same_owner(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
@@ -104,7 +117,9 @@ impl SourceProgressView {
     pub async fn wait_ready(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
         self.wait_for(|snapshot| snapshot.ready).await
     }
-    async fn wait_for(
+    /// Wait for the first snapshot that satisfies `predicate`. A failure ends
+    /// the wait with an error.
+    pub async fn wait_for(
         &self,
         predicate: impl Fn(&SourceProgressSnapshot) -> bool,
     ) -> anyhow::Result<Arc<SourceProgressSnapshot>> {

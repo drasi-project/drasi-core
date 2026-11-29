@@ -878,34 +878,9 @@ async fn transaction_graph(
     });
     let mut specification =
         factory.specification(id("source"), flat(&config, Some(port), false))?;
-    let resource = ResourceId::try_new("progress")?;
-    let handle = if mode == TransactionMode::Replay {
-        // The journal factory requires durable progress: the query's
-        // persistent indexes.
-        specification
-            .dependencies
-            .insert("source_progress".into(), vec![resource.clone()]);
-        Some(
-            ResourceHandle::new(
-                ResourceRole::Checkpoint,
-                Arc::new(QuerySourceProgressResource(owners[0].clone())),
-            )
-            .with_capabilities(ResourceCapabilities::DURABLE),
-        )
-    } else {
-        None
-    };
+    // The source's progress is its own port view, which the graph keeps from
+    // its queries' saved progress.
     let mut builder = ComponentBatch::builder();
-    if let Some(handle) = handle {
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: resource.clone(),
-                role: ResourceRole::Checkpoint,
-                ownership: ResourceOwnership::Borrowed,
-                binding: "actual-query-progress".into(),
-            })?
-            .provide_resource(resource, handle)?;
-    }
     builder = builder
         .component(
             drasi_lib::computation::v1::ComponentName::try_new("source")

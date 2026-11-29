@@ -1238,7 +1238,9 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         );
         source
     };
-    source.dependencies = BTreeMap::from([("source_progress".into(), vec![resource("progress")])]);
+    // The source's progress is its own port view, kept in memory: after a
+    // crash it starts once its query has recovered.
+    source.dependencies = BTreeMap::new();
 
     let provider = Arc::new(ProviderNode {
         node: PluginBootstrapNodeFactory::new(bootstrap.clone()),

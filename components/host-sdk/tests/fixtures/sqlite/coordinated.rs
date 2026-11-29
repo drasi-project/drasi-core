@@ -317,8 +317,8 @@ async fn graph_with_options(
         )?;
     }
     let mut source = factory.specification(id("source"), configuration)?;
-    source.dependencies =
-        BTreeMap::from([("source_progress".into(), vec![resource("first-progress")?])]);
+    // The source's progress is its own port view (in memory).
+    source.dependencies = BTreeMap::new();
     let superseded = Superseded::default();
     let provider = Arc::new(PairedProviderNode {
         node: PluginBootstrapNodeFactory::new(bootstrap.clone()),

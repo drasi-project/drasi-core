@@ -196,12 +196,17 @@ impl PluginComponentFactory {
                 )),
             );
         }
+        // The source's progress is its own port view, which the graph keeps
+        // from its subscribers. This optional binding names the index storage
+        // that keeps the view across a crash.
         if services.source_progress {
             descriptor.dependencies.insert(
                 Arc::from("source_progress"),
-                optional(ResourceRequirement::exactly_one::<
-                    QuerySourceProgressResource,
-                >(ResourceRole::Checkpoint)),
+                optional(
+                    ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                        ResourceRole::IndexBackend,
+                    ),
+                ),
             );
         }
         if services.consumer.is_none()
@@ -1496,22 +1501,25 @@ impl ComponentFactory for PluginComponentFactory {
             ComponentFactory::describe(self, &context).map_err(ComponentCreationError::terminal)?;
         let directive = context.update_directive().map(update_directive);
         let bound = |name: &str| context.specification.dependencies.contains_key(name);
-        let source_progress = if bound("source_progress") {
-            let owner = context
-                .resources::<QuerySourceProgressResource>("source_progress")
-                .map_err(ComponentCreationError::terminal)?
-                .into_iter()
-                .next()
-                .map(|resource| resource.0.clone());
-            if owner.as_ref().is_some_and(|owner| {
-                owner.graph_id() != context.graph_id.as_ref()
-                    || owner.component_id() == &context.component_id
-            }) {
-                return Err(ComponentCreationError::terminal(anyhow::anyhow!(
-                    "progress belongs to another graph or to the source itself"
-                )));
-            }
-            owner
+        let source_progress = if self.metadata.capabilities.services.source_progress {
+            let store = if bound("source_progress") {
+                context
+                    .resources::<QueryIndexProviderResource>("source_progress")
+                    .map_err(ComponentCreationError::terminal)?
+                    .into_iter()
+                    .next()
+                    .map(|resource| resource.0.clone())
+            } else {
+                None
+            };
+            Some(Arc::new(
+                QuerySourceProgress::port_view(
+                    context.graph_id.clone(),
+                    context.component_id.clone(),
+                    store,
+                )
+                .map_err(ComponentCreationError::terminal)?,
+            ))
         } else {
             None
         };

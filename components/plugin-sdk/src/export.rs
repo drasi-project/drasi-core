@@ -1611,9 +1611,8 @@ unsafe extern "C" fn create_component(
                     request
                         .scope
                         .as_ref()
-                        .is_some_and(|scope| scope.graph_id == reader.graph_id())
-                        && &request.id != reader.component_id(),
-                    "progress belongs to a different graph or to the source itself"
+                        .is_some_and(|scope| scope.graph_id == reader.graph_id()),
+                    "progress belongs to a different graph"
                 );
             }
             let admission = services.admission.is_some();

@@ -434,15 +434,18 @@ fn endpoint(component: &str, port: &str) -> Endpoint {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn recovery_graph_requires_the_actual_host_owner_not_matching_names() -> Result<()> {
+async fn recovery_graph_requires_the_sources_own_port_view_not_a_subscribers_progress() -> Result<()>
+{
     let factory = &sqlite_replay_factory()?;
     for substitute in [false, true] {
         let directory = tempfile::tempdir()?;
         let progress = owner();
+        // The source's progress is its own port view; its subscriber's
+        // progress (the old single-owner wiring) is refused by the graph.
         let bound = if substitute {
-            owner()
-        } else {
             progress.clone()
+        } else {
+            Arc::new(QuerySourceProgress::port_view(GRAPH, id(77), None)?)
         };
         let source = factory.construct(
             request(factory, sqlite_configuration(directory.path(), None)),
@@ -471,20 +474,20 @@ async fn recovery_graph_requires_the_actual_host_owner_not_matching_names() -> R
                 EdgeDefinition::new(endpoint("query", "out"), endpoint("sink", "in")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
-            .build()?;
+            .build();
+        if substitute {
+            let error = graph.err().context("a subscriber's progress is refused")?;
+            assert!(format!("{error:#}").contains("own port view"), "{error:#}");
+            assert!(!directory.path().join("source.db").exists());
+            continue;
+        }
+        let graph = graph?;
         let report = graph.recovery_report(&RecoveryRequirement {
             consumer: id(46),
             scope: RecoveryScope::Failure(FailureMode::ProcessRestart),
             guarantees: [RecoveryGuarantee::Replay].into(),
         })?;
-        assert_eq!(report.satisfied(), !substitute, "{report:?}");
-        assert_eq!(
-            report
-                .issues
-                .iter()
-                .any(|issue| issue.reason == RecoveryIncompatibility::MismatchedProgressResource),
-            substitute
-        );
+        assert!(report.satisfied(), "{report:?}");
         assert!(!directory.path().join("source.db").exists());
     }
     Ok(())
@@ -856,34 +859,42 @@ async fn recovery_negotiation_rejects_forged_pairing_and_activation_changes() ->
     Ok(())
 }
 
+/// In a graph, a source's progress is its own port view: the Host creates
+/// it, the plugin reads it (its identity is the source's), and stopping the
+/// graph revokes the plugin's reader. A subscriber's progress cannot be
+/// substituted for it through the `source_progress` binding, which names only
+/// the storage that keeps the view.
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial(graph_progress)]
-async fn recovery_graph_factory_resolves_typed_resources_and_revokes_after_shutdown() -> Result<()>
+async fn recovery_graph_source_reads_its_own_port_view_and_revokes_it_after_shutdown() -> Result<()>
 {
     let plugin = probe_plugin(true)?;
-    for graph_id in [GRAPH, "wrong-graph"] {
+    for substituted in [false, true] {
         let factory = plugin.factories()[0].clone();
         let mut specification =
             factory.specification(id(77), serde_json::json!({"mode":"retentionless"}))?;
         let resource = ResourceId::try_new("progress")?;
-        specification
-            .dependencies
-            .insert("source_progress".into(), vec![resource.clone()]);
-        let progress = owner();
-        let mut graph = ComputationGraph::builder(graph_id)
-            .declare_resource(ResourceSpecification {
-                id: resource.clone(),
-                role: ResourceRole::Checkpoint,
-                ownership: ResourceOwnership::Borrowed,
-                binding: "progress".into(),
-            })?
-            .provide_resource(
-                resource,
-                ResourceHandle::new(
-                    ResourceRole::Checkpoint,
-                    Arc::new(QuerySourceProgressResource(progress.clone())),
-                ),
-            )?
+        let mut builder = ComputationGraph::builder(GRAPH);
+        if substituted {
+            specification
+                .dependencies
+                .insert("source_progress".into(), vec![resource.clone()]);
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: resource.clone(),
+                    role: ResourceRole::Checkpoint,
+                    ownership: ResourceOwnership::Borrowed,
+                    binding: "progress".into(),
+                })?
+                .provide_resource(
+                    resource,
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(owner())),
+                    ),
+                )?;
+        }
+        let built = builder
             .component(ComponentName::try_new("source")?, specification, factory)
             .sink(
                 ComponentName::try_new("query")?,
@@ -894,42 +905,29 @@ async fn recovery_graph_factory_resolves_typed_resources_and_revokes_after_shutd
                 EdgeDefinition::new(endpoint("source", "out"), endpoint("query", "in")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
-            .build()?;
-        if graph_id == GRAPH {
+            .build();
+        if substituted {
+            // The binding names only the store that keeps the view; another
+            // component's progress cannot stand in for it.
+            assert!(built.is_err(), "a substituted progress is refused");
+            assert!(
+                captured().lock().unwrap().take().is_none(),
+                "a substituted progress never reaches the plugin"
+            );
+        } else {
+            let mut graph = built?;
             tokio::time::timeout(TIMEOUT, graph.start()?).await??;
             let captured = captured()
                 .lock()
                 .unwrap()
                 .take()
                 .context("factory did not receive the progress service")?;
+            let reader = captured.reader();
+            assert_eq!(reader.component_id(), &id(77), "the source's own view");
+            assert_eq!(reader.graph_id(), GRAPH);
+            assert!(reader.snapshot()?.recovered);
             drop(graph);
             assert!(captured.reader().snapshot().is_err());
-        } else {
-            let run = graph.start()?;
-            let control = run.control();
-            let (result, ()) = tokio::time::timeout(TIMEOUT, async {
-                tokio::join!(run, async {
-                    let report = control.startup_report().await.unwrap();
-                    assert_eq!(report.summary, OperationSummary::CompletedWithFailures);
-                    let observed = control.observed();
-                    let failure = observed.components[&id(77)].failure.as_ref().unwrap();
-                    assert_eq!(failure.disposition, FailureDisposition::Terminal);
-                    assert_eq!(failure.phase, FailurePhase::Creation);
-                    assert_eq!(control.state(), GraphState::Running);
-                    assert!(control
-                        .desired_snapshot()
-                        .nodes
-                        .iter()
-                        .any(|node| node.descriptor.id() == &id(77)));
-                    control.cancel();
-                })
-            })
-            .await?;
-            assert!(matches!(result, Err(GraphError::Cancelled)));
-            assert!(
-                captured().lock().unwrap().take().is_none(),
-                "foreign constructor must not receive wrong-scope progress"
-            );
         }
     }
     Ok(())

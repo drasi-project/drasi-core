@@ -55,10 +55,11 @@ unsafe extern "C" fn invalid_description(_: *mut c_void) -> abi::Reply {
 unsafe extern "C" fn open(
     context: *mut c_void,
     query: abi::BorrowedBytes,
+    progress: *const abi::recovery::SourceProgressV1,
     out: *mut abi::bootstrap::BootstrapHandle,
 ) -> abi::Status {
     let raw = unsafe { &*context.cast::<Counted>() }.raw;
-    unsafe { (*raw.vtable).open.unwrap()(raw.state, query, out) }
+    unsafe { (*raw.vtable).open.unwrap()(raw.state, query, progress, out) }
 }
 unsafe extern "C" fn stop(context: *mut c_void, out: *mut abi::OperationHandle) -> abi::Status {
     let raw = unsafe { &*context.cast::<Counted>() }.raw;

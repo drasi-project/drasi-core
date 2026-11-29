@@ -148,16 +148,9 @@ impl Harness {
             );
         let factory = plugin[0].factories()[0].clone();
         let (mut specification, secrets) = crate::source_specification(&factory, &settings)?;
-        specification
-            .dependencies
-            .insert("source_progress".into(), vec![resource("progress")]);
-        let durability = if indexes.is_volatile() {
-            ResourceCapabilities::VOLATILE
-        } else {
-            ResourceCapabilities::DURABLE
-        };
-        for (name, role, handle) in [
-            (
+        // The source reads its own port view, kept in memory.
+        {
+            let (name, role, handle) = (
                 "settings",
                 ResourceRole::SecretStore,
                 ResourceHandle::new(
@@ -166,17 +159,7 @@ impl Harness {
                         secrets.clone(),
                     )))),
                 ),
-            ),
-            (
-                "progress",
-                ResourceRole::Checkpoint,
-                ResourceHandle::new(
-                    ResourceRole::Checkpoint,
-                    Arc::new(QuerySourceProgressResource(owner.clone())),
-                )
-                .with_capabilities(durability),
-            ),
-        ] {
+            );
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: resource(name),

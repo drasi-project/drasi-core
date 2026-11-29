@@ -1247,25 +1247,36 @@ impl PluginComponentProxy {
         self.management = Some(extension);
         Ok(self)
     }
-    /// The subscriber whose progress this source's live position belongs to.
-    fn progress_owners(&self) -> Vec<Arc<QuerySourceProgress>> {
-        self.bindings
-            .progress
-            .iter()
-            .map(|progress| progress.owner.clone())
-            .collect()
-    }
-
-    /// Whether this is the source's very first start: no consumer has a saved
-    /// live position for it or a completed configured bootstrap. `None` while
-    /// a consumer has not recovered its progress, unless `wait` waits for it.
+    /// Whether this is the source's very first start: its progress records no
+    /// position for it and no completed configured bootstrap, and neither
+    /// does any subscriber of its port view. `None` while that cannot be
+    /// told yet, unless `wait` waits for the subscribers' saved progress. A
+    /// port view itself is recovered as soon as it is loaded.
     async fn fresh_start(&self, wait: bool) -> anyhow::Result<Option<bool>> {
-        let owners = self.progress_owners();
-        if owners.is_empty() {
+        let Some(progress) = &self.bindings.progress else {
             return Ok(None);
-        }
+        };
         let key = SourceProgressKey::Source(self.descriptor.id().clone());
-        let mut fresh = true;
+        let recorded = |snapshot: &SourceProgressSnapshot| {
+            snapshot.bootstrap_complete || snapshot.checkpoints.contains_key(&key)
+        };
+        let owner = &progress.owner;
+        let owners = if owner.is_port_view() {
+            let snapshot = owner.snapshot();
+            if !snapshot.recovered {
+                return Ok(None);
+            }
+            if recorded(&snapshot) {
+                return Ok(Some(false));
+            }
+            owner
+                .subscriber_ids()
+                .iter()
+                .filter_map(|id| owner.subscriber_progress(id))
+                .collect()
+        } else {
+            vec![owner.clone()]
+        };
         for owner in owners {
             let snapshot = if wait {
                 owner.wait_recovered().await?
@@ -1276,9 +1287,11 @@ impl PluginComponentProxy {
                 }
                 snapshot
             };
-            fresh &= !snapshot.bootstrap_complete && !snapshot.checkpoints.contains_key(&key);
+            if recorded(&snapshot) {
+                return Ok(Some(false));
+            }
         }
-        Ok(Some(fresh))
+        Ok(Some(true))
     }
 
     /// The lifecycle payload for one hook, bound to this object's identity.

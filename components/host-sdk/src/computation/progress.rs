@@ -234,11 +234,13 @@ mod tests {
     use futures_util::poll;
     use std::time::Duration;
 
+    /// A source's own port view, the progress a source binds.
     fn owner() -> Arc<QuerySourceProgress> {
         Arc::new(
-            QuerySourceProgress::new(
+            QuerySourceProgress::port_view(
                 "graph",
                 ComponentId::try_new("b707c759-5c24-5416-9d93-e82f2ae71302").unwrap(),
+                None,
             )
             .unwrap(),
         )

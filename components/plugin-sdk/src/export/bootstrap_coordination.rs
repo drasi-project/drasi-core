@@ -93,15 +93,29 @@ impl Coordinator {
         }
     }
 
-    fn member(&self, query: &ComponentId) -> Result<SourceProgressView, Failure> {
+    /// The progress a query's session reads. A coordinator created with its
+    /// source's own port view serves any subscriber with the subscriber's
+    /// actual progress, which the host passes when it opens the session.
+    unsafe fn member(
+        &self,
+        query: &ComponentId,
+        progress: *const abi::recovery::SourceProgressV1,
+    ) -> Result<SourceProgressView, Failure> {
         let SourceBootstrapProgress::Single(reader) = &self.progress;
         if reader.component_id() == query {
-            Ok(reader.clone())
-        } else {
-            Err(Failure::protocol(
-                "query is not the bootstrap coordinator owner",
-            ))
+            return Ok(reader.clone());
         }
+        if reader.component_id() == &self.request.id && !progress.is_null() {
+            let subscriber = unsafe { crate::HostSourceProgress::from_borrowed(progress) }
+                .map_err(Failure::from)?
+                .reader();
+            if subscriber.graph_id() == reader.graph_id() && subscriber.component_id() == query {
+                return Ok(subscriber);
+            }
+        }
+        Err(Failure::protocol(
+            "query is not a subscriber of the bootstrap coordinator's source",
+        ))
     }
 }
 
@@ -315,8 +329,8 @@ unsafe fn progress(
     );
     let reader = unsafe { crate::HostSourceProgress::from_borrowed(raw.single)? }.reader();
     anyhow::ensure!(
-        reader.graph_id() == scope.graph_id && reader.component_id() != &request.id,
-        "bootstrap owner belongs to another graph or the source itself"
+        reader.graph_id() == scope.graph_id,
+        "bootstrap progress belongs to another graph"
     );
     Ok(SourceBootstrapProgress::Single(reader))
 }
@@ -477,6 +491,7 @@ unsafe extern "C" fn describe(raw: *mut c_void) -> Reply {
 unsafe extern "C" fn open(
     raw: *mut c_void,
     query: BorrowedBytes,
+    progress: *const abi::recovery::SourceProgressV1,
     out: *mut abi::bootstrap::BootstrapHandle,
 ) -> Status {
     transport::status_boundary(|| {
@@ -485,7 +500,7 @@ unsafe extern "C" fn open(
         let crate::SourceBootstrapOpen { query, labels } =
             unsafe { crate::bootstrap_coordination::decode_open(query)? };
         let mut lifecycle = owner.active()?;
-        let reader = owner.member(&query)?;
+        let reader = unsafe { owner.member(&query, progress)? };
         if let Some(previous) = lifecycle.providers.get(&query) {
             if !previous.stopped.load(Ordering::Acquire) {
                 return Err(Failure::protocol(

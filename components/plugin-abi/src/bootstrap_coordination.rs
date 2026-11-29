@@ -69,9 +69,17 @@ pub struct BootstrapCoordinatorVTable {
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     pub describe: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
     /// Open one query's provider. The bytes are a MessagePack
-    /// `SourceBootstrapOpen`: the query and its declared labels.
+    /// `SourceBootstrapOpen`: the query and its declared labels. The progress
+    /// is the query's actual saved progress, borrowed for the call (retain it
+    /// to keep it); a coordinator created with its source's port view serves
+    /// each subscriber with this progress.
     pub open: Option<
-        unsafe extern "C" fn(*mut c_void, BorrowedBytes, *mut bootstrap::BootstrapHandle) -> Status,
+        unsafe extern "C" fn(
+            *mut c_void,
+            BorrowedBytes,
+            *const recovery::SourceProgressV1,
+            *mut bootstrap::BootstrapHandle,
+        ) -> Status,
     >,
     pub stop: Option<unsafe extern "C" fn(*mut c_void, *mut OperationHandle) -> Status>,
 }
