@@ -708,7 +708,7 @@ impl ContinuousQueryTransformer {
                         "bootstrap handover completion requires a checkpoint store"
                     );
                 }
-                let watermarks: Vec<_> = snapshot
+                let mut watermarks: Vec<_> = snapshot
                     .watermarks
                     .into_iter()
                     .map(|watermark| {
@@ -720,6 +720,27 @@ impl ContinuousQueryTransformer {
                         )
                     })
                     .collect();
+                // The handover covers each path through a stateless relay too:
+                // each path entry starts at it.
+                if let Some(progress) = &self.source_progress {
+                    let mut relayed = Vec::new();
+                    for (key, sequence, position, _) in &watermarks {
+                        for path in progress.relayed_keys(&progress_identity(key)?) {
+                            let drasi_contracts::SourceProgressKey::Path { producer, streams } =
+                                path
+                            else {
+                                continue;
+                            };
+                            relayed.push((
+                                drasi_core::interface::CheckpointKey::Path { producer, streams },
+                                *sequence,
+                                position.clone(),
+                                None,
+                            ));
+                        }
+                    }
+                    watermarks.extend(relayed);
+                }
                 if let Some(checkpoint) = query.resources().checkpoint_store() {
                     let sequence = self.results.snapshot()?.as_of_sequence;
                     let reset = self.read_reset_marker().await?;

@@ -99,6 +99,7 @@ fn addressed(
         resume: false,
         replay_after: None,
         labels: None,
+        catch_up_after: None,
     };
     Ok((
         reader,

@@ -131,6 +131,7 @@ impl sdk::Factory for SourceFactory {
                 sdk::BootstrapCoordination {
                     protocol: protocol(),
                     required: true,
+                    catch_up: false,
                 },
             ),
         )

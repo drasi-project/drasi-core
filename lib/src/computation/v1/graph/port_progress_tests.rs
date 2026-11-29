@@ -80,6 +80,7 @@ fn confirmed(
         policy,
         members,
         &BTreeMap::new(),
+        &[],
     )
     .expect("reduce")
     .checkpoints
@@ -225,11 +226,11 @@ fn reserved_numbers_rise_with_every_subscriber_and_never_fall() {
     // the floors compose in any order.
     let members = [MemberState::Recovering, MemberState::Excluded];
     for floors in [streams(&[("out", 40), ("other", 7)]), streams(&[("other", 7), ("out", 400)])] {
-        let next = reduce(&previous, None, &members, &floors).expect("reduce");
+        let next = reduce(&previous, None, &members, &floors, &[]).expect("reduce");
         let expected = floors[&stream("out")].max(100);
         assert_eq!(next.reserved[&stream("out")], expected);
         assert_eq!(next.reserved[&stream("other")], 7);
-        let again = reduce(&next, None, &members, &streams(&[("out", 1)])).expect("reduce");
+        let again = reduce(&next, None, &members, &streams(&[("out", 1)]), &[]).expect("reduce");
         assert_eq!(again.reserved, next.reserved, "a floor never lowers");
     }
 }
@@ -1054,9 +1055,11 @@ async fn a_stopped_producer_resumes_from_the_same_view() {
     let (result, ()) = tokio::join!(run, async {
         ready(&second, None);
         eventually("the producer to start", || log.starts() == 1).await;
+        // The second subscriber saves its position before the first one
+        // passes it, so the view never confirms past it.
+        ready(&second, Some(at(2, 2)));
         log.append(4);
         eventually("the first subscriber", || first.count() == 4).await;
-        ready(&second, Some(at(2, 2)));
         eventually("the view", || view_at(&view) == Some(2)).await;
         stop(&control, SOURCE).await;
         loop {
@@ -1123,3 +1126,6 @@ both_flavors!(
     a_transformer_keeps_a_port_view_ordered_by_its_own_numbering,
     a_stopped_producer_resumes_from_the_same_view,
 );
+
+#[path = "catch_up_tests.rs"]
+mod catch_up;

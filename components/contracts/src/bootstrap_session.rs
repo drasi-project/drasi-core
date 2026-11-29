@@ -9,6 +9,11 @@
 //! tagged `bootstrap/record`, then the provider's handover or the output
 //! reader's committed cut. On an output replay request the reply carries the
 //! original retained envelopes and their head, or a typed recovery failure.
+//! On a catch-up request ([`SourceCatchUp`]) a returning subscriber asks a
+//! source's paired provider for the source's changes after its saved
+//! position; they arrive as replay records, never as a snapshot, and the
+//! session completes with the source watermark they reach or a typed
+//! [`CatchUpFailure`].
 //! Every frame names its session so abandoned replies cannot satisfy a new read.
 
 use bytes::Bytes;
@@ -29,6 +34,7 @@ pub const BOOTSTRAP_STATE: &str = "bootstrap/state";
 const OUTPUT_REPLAY: &str = "bootstrap/output-replay";
 const OUTPUT_COMPLETE: &str = "bootstrap/output-complete";
 const REPLAY_FAILED: &str = "bootstrap/replay-failed";
+const CATCH_UP_FAILED: &str = "bootstrap/catch-up-failed";
 
 /// The conventional bootstrap input port of a source or bootstrapping
 /// transformer: where its upstream provider (or a source relay) connects.
@@ -122,6 +128,75 @@ pub struct BootstrapRequest {
     pub replay_after: Option<Box<OutputCursor>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<BootstrapLabels>,
+    /// A returning persistent subscriber's catch-up request: every change of
+    /// `source` after the subscriber's saved checkpoint, from the source's
+    /// own history. `state` may carry the saved provider handover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up_after: Option<Box<SourceCatchUp>>,
+}
+
+/// The position after which a returning subscriber catches up with a source.
+///
+/// A provider that answers it replays the source's changes after the
+/// checkpoint as `bootstrap/output-replay` records, in the source's ordering,
+/// and completes with the source watermark it read up to (the handover). It
+/// never sends a snapshot. A provider that cannot answer fails the session
+/// with [`CatchUpFailure::Unsupported`]; one whose history no longer reaches
+/// the checkpoint fails with [`CatchUpFailure::PositionUnavailable`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SourceCatchUp {
+    pub source: ComponentId,
+    /// The subscriber's saved logical sequence for `source`.
+    pub sequence: u64,
+    /// The subscriber's saved source position, in the source's own format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<Bytes>,
+}
+
+impl SourceCatchUp {
+    pub fn new(
+        source: ComponentId,
+        checkpoint: &drasi_core_types::interface::SourceCheckpoint,
+    ) -> Self {
+        Self {
+            source,
+            sequence: checkpoint.sequence,
+            position: checkpoint.source_position.clone(),
+        }
+    }
+
+    /// The saved checkpoint this request catches up after.
+    pub fn checkpoint(&self) -> drasi_core_types::interface::SourceCheckpoint {
+        drasi_core_types::interface::SourceCheckpoint::new(self.sequence, self.position.clone())
+    }
+
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.position
+                .as_ref()
+                .is_none_or(|position| position.len() <= crate::MAX_SOURCE_POSITION_BYTES),
+            "catch-up position exceeds {} bytes",
+            crate::MAX_SOURCE_POSITION_BYTES
+        );
+        Ok(())
+    }
+}
+
+/// Why a catch-up session failed. Only these are typed: every other failure
+/// of a catch-up session is an ordinary bootstrap failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(rename_all = "camelCase")]
+pub enum CatchUpFailure {
+    /// The provider does not answer catch-up requests. The subscriber resumes
+    /// as before and relies on its producer re-reading its live stream.
+    #[error("the bootstrap provider does not answer catch-up requests")]
+    Unsupported,
+    /// The source no longer retains the changes after the subscriber's
+    /// position. Only that subscriber resets or fails, as its recovery
+    /// policy says.
+    #[error("the source no longer retains the changes after the subscriber's position")]
+    PositionUnavailable,
 }
 
 impl BootstrapRequest {
@@ -130,6 +205,14 @@ impl BootstrapRequest {
             !self.resume || (self.persistent && self.state.is_some()),
             "a resumed bootstrap session requires a persistent consumer and its saved state"
         );
+        if let Some(after) = &self.catch_up_after {
+            after.validate()?;
+            anyhow::ensure!(
+                self.persistent && !self.resume && self.replay_after.is_none(),
+                "a catch-up request requires a persistent subscriber and excludes resume and \
+                 output replay"
+            );
+        }
         if let Some(after) = &self.replay_after {
             after.producer().validate()?;
             anyhow::ensure!(
@@ -257,6 +340,8 @@ pub enum BootstrapSessionEvent {
     Failed {
         reason: String,
     },
+    /// A typed catch-up failure; see [`CatchUpFailure`].
+    CatchUpFailed(CatchUpFailure),
 }
 
 /// Only loss of history or a different epoch can authorize a recovery reset.
@@ -365,7 +450,9 @@ impl BootstrapMarker {
                 requested.validate()?;
                 current.validate()
             }
-            BootstrapSessionEvent::Replay { .. } | BootstrapSessionEvent::ReplayFailed(_) => Ok(()),
+            BootstrapSessionEvent::Replay { .. }
+            | BootstrapSessionEvent::ReplayFailed(_)
+            | BootstrapSessionEvent::CatchUpFailed(_) => Ok(()),
             BootstrapSessionEvent::State { state } => validate_state(Some(state)),
             BootstrapSessionEvent::Complete { watermarks, state } => {
                 anyhow::ensure!(
@@ -408,6 +495,10 @@ impl BootstrapMarker {
             BootstrapSessionEvent::ReplayFailed(error) => (
                 REPLAY_FAILED,
                 Bytes::from(rmp_serde::to_vec_named(&(self.session, error))?),
+            ),
+            BootstrapSessionEvent::CatchUpFailed(failure) => (
+                CATCH_UP_FAILED,
+                Bytes::from(rmp_serde::to_vec_named(&(self.session, failure))?),
             ),
             BootstrapSessionEvent::State { state } => (
                 BOOTSTRAP_STATE,
@@ -460,6 +551,10 @@ impl BootstrapMarker {
             REPLAY_FAILED => {
                 let (session, error) = rmp_serde::from_slice(control.payload())?;
                 Self::new(session, BootstrapSessionEvent::ReplayFailed(error))
+            }
+            CATCH_UP_FAILED => {
+                let (session, failure) = rmp_serde::from_slice(control.payload())?;
+                Self::new(session, BootstrapSessionEvent::CatchUpFailed(failure))
             }
             BOOTSTRAP_STATE => {
                 anyhow::ensure!(
@@ -734,6 +829,7 @@ mod tests {
             resume: false,
             replay_after: None,
             labels: None,
+            catch_up_after: None,
         };
         assert!(request.validate().is_err());
         let unrelated = ControlMessage::try_new("checkpoint", Bytes::new())?;
@@ -756,10 +852,81 @@ mod tests {
             resume: true,
             replay_after: None,
             labels: Some(BootstrapLabels::new(["Person"], ["KNOWS"])?),
+            catch_up_after: None,
         };
         request.validate()?;
         let decoded: BootstrapRequest = serde_json::from_slice(&serde_json::to_vec(&request)?)?;
         assert_eq!(decoded, request);
+        Ok(())
+    }
+
+    #[test]
+    fn a_catch_up_request_is_persistent_and_exclusive_with_resume_and_output_replay(
+    ) -> anyhow::Result<()> {
+        let source = ComponentId::try_new("00000000-0000-4000-8000-000000000001")?;
+        let checkpoint = drasi_core_types::interface::SourceCheckpoint::new(
+            7,
+            Some(Bytes::from_static(b"position")),
+        );
+        let request = BootstrapRequest {
+            session: BootstrapSessionId::new(),
+            consumer: ComponentId::try_new("00000000-0000-4000-8000-000000000002")?,
+            input_port: PortId::try_new("bootstrap")?,
+            output_port: PortId::try_new("snapshot")?,
+            persistent: true,
+            state: Some(Bytes::from_static(b"handover")),
+            origin: None,
+            resume: false,
+            replay_after: None,
+            labels: None,
+            catch_up_after: Some(Box::new(SourceCatchUp::new(source.clone(), &checkpoint))),
+        };
+        request.validate()?;
+        assert_eq!(
+            request
+                .catch_up_after
+                .as_ref()
+                .map(|after| after.checkpoint()),
+            Some(checkpoint)
+        );
+        let decoded: BootstrapRequest = serde_json::from_slice(&serde_json::to_vec(&request)?)?;
+        assert_eq!(decoded, request);
+        for invalid in [
+            BootstrapRequest {
+                persistent: false,
+                state: None,
+                ..request.clone()
+            },
+            BootstrapRequest {
+                resume: true,
+                ..request.clone()
+            },
+            BootstrapRequest {
+                catch_up_after: Some(Box::new(SourceCatchUp {
+                    source,
+                    sequence: 1,
+                    position: Some(Bytes::from(vec![0; crate::MAX_SOURCE_POSITION_BYTES + 1])),
+                })),
+                ..request.clone()
+            },
+        ] {
+            assert!(invalid.validate().is_err(), "{invalid:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn catch_up_failures_stay_typed_across_the_edge() -> anyhow::Result<()> {
+        let session = BootstrapSessionId::new();
+        for failure in [
+            CatchUpFailure::Unsupported,
+            CatchUpFailure::PositionUnavailable,
+        ] {
+            let marker =
+                BootstrapMarker::new(session, BootstrapSessionEvent::CatchUpFailed(failure));
+            let envelope = marker.envelope(stream(), 3, schema())?;
+            assert_eq!(BootstrapMarker::of(&envelope)?, Some(marker));
+        }
         Ok(())
     }
 

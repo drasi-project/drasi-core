@@ -63,6 +63,12 @@ pub(crate) fn progress_identity(
         drasi_core::interface::CheckpointKey::Stream(stream) => {
             Ok(SourceProgressKey::Stream(stream.clone()))
         }
+        drasi_core::interface::CheckpointKey::Path { producer, streams } => {
+            Ok(SourceProgressKey::Path {
+                producer: producer.clone(),
+                streams: streams.clone(),
+            })
+        }
         _ => anyhow::bail!("metadata is not an input progress checkpoint"),
     }
 }

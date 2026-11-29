@@ -171,7 +171,10 @@ impl Sender {
         let mut forward = true;
         // Take ownership BEFORE asynchronous I/O. Dropping a partially written
         // append or a blocked seal discards the session, not just its last row.
-        let failure = matches!(event, Event::Failed { .. } | Event::ReplayFailed(_));
+        let failure = matches!(
+            event,
+            Event::Failed { .. } | Event::ReplayFailed(_) | Event::CatchUpFailed(_)
+        );
         let next = match event {
             Event::Begin => {
                 if self
@@ -188,7 +191,7 @@ impl Sender {
                     _work: self.control.work.clone(),
                 })
             }
-            Event::Failed { .. } | Event::ReplayFailed(_) => {
+            Event::Failed { .. } | Event::ReplayFailed(_) | Event::CatchUpFailed(_) => {
                 // A stopped provider can fail before Begin, or after a write
                 // was interrupted. Such a failure cannot retire a newer read.
                 self.control.session().take_if(|s| s.id == session);

@@ -461,6 +461,10 @@ impl Progress {
         let key = match key {
             SourceProgressKey::Source(id) => CheckpointKey::Source(id.clone()),
             SourceProgressKey::Stream(stream) => CheckpointKey::Stream(stream.clone()),
+            SourceProgressKey::Path { producer, streams } => CheckpointKey::Path {
+                producer: producer.clone(),
+                streams: streams.clone(),
+            },
         };
         Ok(key.associated(format!("{PREFIX}{}", serde_json::to_string(&self.port)?)))
     }
@@ -672,7 +676,7 @@ impl Draft {
         let duplicate = progress.is_duplicate(saved.as_ref(), None, Some(&reader))?;
         let source_id = match progress.identity() {
             SourceProgressKey::Source(source) => Some(source.clone()),
-            SourceProgressKey::Stream(_) => None,
+            SourceProgressKey::Stream(_) | SourceProgressKey::Path { .. } => None,
         };
         Ok((
             progress,
@@ -843,6 +847,10 @@ impl Draft {
             let input = match identity.as_ref() {
                 CheckpointKey::Source(id) => SourceProgressKey::Source(id.clone()),
                 CheckpointKey::Stream(stream) => SourceProgressKey::Stream(stream.clone()),
+                CheckpointKey::Path { producer, streams } => SourceProgressKey::Path {
+                    producer: producer.clone(),
+                    streams: streams.clone(),
+                },
                 _ => anyhow::bail!("stored input progress has an invalid identity domain"),
             };
             anyhow::ensure!(
@@ -912,14 +920,22 @@ impl Draft {
             snapshot.recovered && snapshot.failure.is_none(),
             "input progress has not recovered or is fenced"
         );
-        Self::insert(&mut snapshot, key.clone(), checkpoint.clone())?;
-        self.checkpoint_store(resources)?
-            .stage_checkpoint(
-                &self.key(&key)?,
-                checkpoint.sequence,
-                checkpoint.source_position.as_ref(),
-            )
-            .await?;
+        // A bootstrap watermark covers each path through a stateless relay
+        // too: each path entry starts at it.
+        let mut keys = vec![key.clone()];
+        if transport.is_none() {
+            keys.extend(self.epoch.publication.reader().relayed_keys(&key));
+        }
+        for key in keys {
+            Self::insert(&mut snapshot, key.clone(), checkpoint.clone())?;
+            self.checkpoint_store(resources)?
+                .stage_checkpoint(
+                    &self.key(&key)?,
+                    checkpoint.sequence,
+                    checkpoint.source_position.as_ref(),
+                )
+                .await?;
+        }
         *self
             .state
             .lock()

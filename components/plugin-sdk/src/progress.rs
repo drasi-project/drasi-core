@@ -47,6 +47,10 @@ impl ProgressIdentity {
 pub(crate) enum Key {
     Source(ComponentId),
     Stream(StreamId),
+    Path {
+        producer: ComponentId,
+        streams: Vec<StreamId>,
+    },
 }
 
 impl From<&SourceProgressKey> for Key {
@@ -54,6 +58,10 @@ impl From<&SourceProgressKey> for Key {
         match key {
             SourceProgressKey::Source(source) => Self::Source(source.clone()),
             SourceProgressKey::Stream(stream) => Self::Stream(stream.clone()),
+            SourceProgressKey::Path { producer, streams } => Self::Path {
+                producer: producer.clone(),
+                streams: streams.clone(),
+            },
         }
     }
 }
@@ -63,7 +71,27 @@ impl Key {
         Ok(match self {
             Self::Source(source) => SourceProgressKey::Source(source),
             Self::Stream(stream) => SourceProgressKey::Stream(stream),
+            Self::Path { producer, streams } => {
+                anyhow::ensure!(
+                    streams.len() > 1,
+                    "a path key names the streams of a relayed path"
+                );
+                SourceProgressKey::Path { producer, streams }
+            }
         })
+    }
+}
+
+/// The bytes a key's names take in a progress frame.
+fn key_bytes(key: &SourceProgressKey) -> usize {
+    match key {
+        SourceProgressKey::Source(source) => source.as_str().len(),
+        SourceProgressKey::Stream(stream) => stream.as_str().len(),
+        SourceProgressKey::Path { producer, streams } => streams
+            .iter()
+            .fold(producer.as_str().len(), |bytes, stream| {
+                bytes.saturating_add(stream.as_str().len())
+            }),
     }
 }
 
@@ -85,6 +113,8 @@ struct Snapshot {
     bootstrap_complete: bool,
     persistent: bool,
     reset_generation: u64,
+    #[serde(default)]
+    reread_generation: u64,
     checkpoints: Vec<Checkpoint>,
     transport_sequences: Vec<(StreamId, u64)>,
     failure: Option<String>,
@@ -107,12 +137,8 @@ pub fn encode_snapshot(snapshot: &SourceProgressSnapshot) -> anyhow::Result<Vec<
     // enforces the exact serialized-byte limit, including field overhead.
     let mut bytes = snapshot.failure.as_ref().map_or(0, |failure| failure.len());
     for (key, checkpoint) in &snapshot.checkpoints {
-        let key = match key {
-            SourceProgressKey::Source(source) => source.as_str(),
-            SourceProgressKey::Stream(stream) => stream.as_str(),
-        };
         bytes = bytes
-            .checked_add(key.len())
+            .checked_add(key_bytes(key))
             .and_then(|bytes| {
                 bytes.checked_add(checkpoint.source_position.as_ref().map_or(0, |p| p.len()))
             })
@@ -139,6 +165,7 @@ pub fn encode_snapshot(snapshot: &SourceProgressSnapshot) -> anyhow::Result<Vec<
         bootstrap_complete: snapshot.bootstrap_complete,
         persistent: snapshot.persistent,
         reset_generation: snapshot.reset_generation,
+        reread_generation: snapshot.reread_generation,
         checkpoints: snapshot
             .checkpoints
             .iter()
@@ -202,6 +229,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> anyhow::Result<Arc<SourceProgressSnapsho
         bootstrap_complete: snapshot.bootstrap_complete,
         persistent: snapshot.persistent,
         reset_generation: snapshot.reset_generation,
+        reread_generation: snapshot.reread_generation,
         checkpoints,
         transport_sequences,
         failure: snapshot.failure.map(Into::into),
@@ -333,6 +361,7 @@ mod tests {
             bootstrap_complete: true,
             persistent: true,
             reset_generation: u64::MAX,
+            reread_generation: 3,
             checkpoints: BTreeMap::from([
                 (
                     SourceProgressKey::Source(
@@ -364,6 +393,7 @@ mod tests {
         assert!(decoded.ready && decoded.admitting && decoded.recovered);
         assert!(decoded.bootstrap_complete && decoded.persistent);
         assert_eq!(decoded.reset_generation, u64::MAX);
+        assert_eq!(decoded.reread_generation, 3);
         assert_eq!(decoded.failure.as_deref(), Some("fenced"));
         assert_eq!(decoded.checkpoints, original.checkpoints);
         assert_eq!(decoded.transport_sequences, original.transport_sequences);
@@ -444,6 +474,7 @@ mod tests {
             bootstrap_complete: false,
             persistent: false,
             reset_generation: 0,
+            reread_generation: 0,
             checkpoints: vec![],
             transport_sequences: snapshot.transport_sequences.into_iter().collect(),
             failure: None,

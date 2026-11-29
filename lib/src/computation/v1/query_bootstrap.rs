@@ -218,6 +218,28 @@ pub trait ComputationBootstrapProvider: Send + Sync {
     ) -> anyhow::Result<ComputationBootstrapSnapshot> {
         self.snapshot_with_state(state.as_ref()).await
     }
+    /// Whether this provider answers a catch-up request: a returning
+    /// subscriber's missed changes from the source's own history. A provider
+    /// that does not is never prepared for one; the session fails with
+    /// [`drasi_contracts::CatchUpFailure::Unsupported`].
+    fn catches_up(&self) -> bool {
+        false
+    }
+    /// Open the source's changes after `after`, up to the history head the
+    /// provider reads now, which its watermarks (or
+    /// [`Self::complete_snapshot`]) report as the handover. The records are
+    /// the source's own changes with their positions, in the source's order;
+    /// they reach the subscriber as input replay, never as a snapshot. A
+    /// provider whose history no longer reaches `after` returns
+    /// [`BootstrapPreparation::ResetRequired`] from preparation or fails with
+    /// [`drasi_contracts::CatchUpFailure::PositionUnavailable`].
+    async fn open_catch_up(
+        &self,
+        _after: &drasi_contracts::SourceCatchUp,
+        _state: Arc<dyn BootstrapState>,
+    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+        Err(drasi_contracts::CatchUpFailure::Unsupported.into())
+    }
     /// Boundaries that become available only after the snapshot stream closes.
     async fn complete_snapshot(&self) -> anyhow::Result<Vec<BootstrapWatermark>> {
         Ok(Vec::new())

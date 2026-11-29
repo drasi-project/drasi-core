@@ -1304,7 +1304,12 @@ mod query_row_provenance {
             graph.start()?.await?;
             assert_eq!(received.lock().expect("rows").len(), 1);
             let state = owner.snapshot();
-            let checkpoint = &state.checkpoints[&SourceProgressKey::Source(source.clone())];
+            // The source's original position, under the sink's entry for its
+            // path through the relay.
+            let checkpoint = &state.checkpoints[&SourceProgressKey::Path {
+                producer: source.clone(),
+                streams: vec![stream("source"), stream("relay")],
+            }];
             assert_eq!(checkpoint.sequence, 1);
             assert_eq!(
                 checkpoint.source_position.as_deref(),

@@ -369,8 +369,24 @@ impl GraphInputProgress {
                         self.position = origin.source_position().cloned();
                         self.key = super::query::progress_key(stream, None);
                     }
+                    SourceProgressKey::Path { .. } => {
+                        anyhow::bail!("an ordering rule is keyed by its source or stream")
+                    }
                 }
                 self.identity = policy.key().clone();
+            }
+            // A path through stateless relays keeps its own entry, holding the
+            // origin's positions: it advances at its own rate, independently
+            // of the origin's direct edge and of any other path.
+            if boundary.path.len() > 1 {
+                self.identity = SourceProgressKey::Path {
+                    producer: boundary.origin.clone(),
+                    streams: boundary.path.clone(),
+                };
+                self.key = drasi_core::interface::CheckpointKey::Path {
+                    producer: boundary.origin.clone(),
+                    streams: boundary.path.clone(),
+                };
             }
         }
         self.transport_sequence = Some(input.system().sequence());
@@ -571,7 +587,9 @@ pub(super) fn transport_identity(
     );
     match identity {
         SourceProgressKey::Stream(stream) => Ok(stream),
-        SourceProgressKey::Source(_) => anyhow::bail!("input transport checkpoint is not a stream"),
+        SourceProgressKey::Source(_) | SourceProgressKey::Path { .. } => {
+            anyhow::bail!("input transport checkpoint is not a stream")
+        }
     }
 }
 

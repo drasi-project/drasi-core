@@ -11,6 +11,25 @@ use tokio::sync::watch;
 pub enum SourceProgressKey {
     Source(ComponentId),
     Stream(StreamId),
+    /// One input path through stateless relays: `producer`'s positions as
+    /// they reach the subscriber along `streams`, from the producer's output
+    /// to the subscriber's input. A subscriber reached by a producer on
+    /// several paths keeps one entry per path, so each path advances at its
+    /// own rate; the producer's direct edge keeps the rule's own key.
+    Path {
+        producer: ComponentId,
+        streams: Vec<StreamId>,
+    },
+}
+
+impl SourceProgressKey {
+    /// The producer whose positions a path entry keeps.
+    pub fn path_producer(&self) -> Option<&ComponentId> {
+        match self {
+            Self::Path { producer, .. } => Some(producer),
+            _ => None,
+        }
+    }
 }
 
 /// A read-only view of an owning query or durable middleware's committed input
@@ -30,6 +49,11 @@ pub struct SourceProgressSnapshot {
     pub bootstrap_complete: bool,
     pub persistent: bool,
     pub reset_generation: u64,
+    /// For a producer's port view: increases each time the graph asks the
+    /// producer to re-read its live stream from `checkpoints`, for a
+    /// returning subscriber. A producer that declares it re-reads does so
+    /// whenever this increases; any other reader ignores it.
+    pub reread_generation: u64,
     pub checkpoints: BTreeMap<SourceProgressKey, SourceCheckpoint>,
     /// Consumed transport positions are not source resume cursors. Replayed
     /// logical input can advance these without advancing `checkpoints`.

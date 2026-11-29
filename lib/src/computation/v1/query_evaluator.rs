@@ -581,6 +581,7 @@ impl ContinuousQueryTransformer {
             bootstrap_complete: self.bootstrap_complete.load(Ordering::Acquire),
             persistent,
             reset_generation: self.results.snapshot()?.generation,
+            reread_generation: 0,
             checkpoints,
             transport_sequences,
             failure: None,

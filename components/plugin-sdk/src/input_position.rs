@@ -54,6 +54,9 @@ pub fn encode_key(key: &SourceProgressKey) -> anyhow::Result<Vec<u8>> {
     let name = match key {
         SourceProgressKey::Source(source) => source.as_str(),
         SourceProgressKey::Stream(stream) => stream.as_str(),
+        SourceProgressKey::Path { .. } => {
+            anyhow::bail!("an ordering rule is keyed by its source or stream, not by a path")
+        }
     };
     anyhow::ensure!(
         name.len() <= MAX_DECLARATION_BYTES,

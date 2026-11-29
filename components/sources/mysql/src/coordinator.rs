@@ -43,6 +43,7 @@ pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
     protocol(config.mode).map(|protocol| BootstrapCoordination {
         protocol,
         required: true,
+        catch_up: false,
     })
 }
 

@@ -957,9 +957,19 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
                     })
             })
             .await;
+            // Behind the relay, the source's positions are kept under the
+            // query's own entry for that path.
+            let key = if relay {
+                SourceProgressKey::Path {
+                    producer: id("source"),
+                    streams: vec![stream("source/out"), stream("relay/out")],
+                }
+            } else {
+                SourceProgressKey::Source(source_identity())
+            };
             for owner in &checkpoints {
                 let state = owner.snapshot();
-                let checkpoint = &state.checkpoints[&SourceProgressKey::Source(source_identity())];
+                let checkpoint = &state.checkpoints[&key];
                 assert_eq!(checkpoint.sequence, if positions { 103 } else { 30 });
                 assert_eq!(
                     checkpoint.source_position.as_deref(),

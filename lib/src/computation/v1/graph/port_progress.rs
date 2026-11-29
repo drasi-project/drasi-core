@@ -31,10 +31,23 @@
 //! - Before a change numbered above the reserved floor is sent, the floor is
 //!   moved [`RESERVATION`] above it and saved. After a crash, the producer
 //!   numbers its changes above everything it sent before.
+//! - A re-read request pins the view. A returning subscriber whose edges
+//!   skipped changes, of a producer that re-reads its live stream and has no
+//!   paired provider answering catch-up requests, waits on those edges for
+//!   the re-read. Once the subscriber has recovered, the confirmed position
+//!   moves back to the older of its saved position and the last change its
+//!   edges delivered (the only time it moves backward), and the view's
+//!   `reread_generation` increases. The producer re-reads from there; every edge drops what it
+//!   already delivered, so siblings see no repeats. The pin is released when
+//!   the waiting edges have received the re-read, or when the subscriber
+//!   stops. Several pins take the oldest position.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, PoisonError,
+    },
     time::Duration,
 };
 
@@ -43,7 +56,7 @@ use drasi_core::interface::SourceCheckpoint;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Notify};
 
-use super::{ComputationGraph, GraphResult};
+use super::{edge_delivery::EdgeDelivery, ComputationGraph, GraphResult};
 use crate::computation::v1::{
     producer_progress::GraphInputProgress, ChangeEnvelope, ComponentId, ComponentRole,
     ComponentState, InputPositionPolicy, OutputEnvelope, PortId, QuerySourceProgress,
@@ -185,22 +198,73 @@ pub(super) fn is_after(
     }
 }
 
+/// A member's saved position for `key` of `producer`: for the rule's key,
+/// the oldest of its entry for the producer's direct edge and its entry for
+/// each path through stateless relays, each of which keeps the producer's
+/// positions and advances at its own rate.
+pub(super) fn oldest_entry(
+    policy: Option<&InputPositionPolicy>,
+    producer: &ComponentId,
+    key: &SourceProgressKey,
+    checkpoints: &BTreeMap<SourceProgressKey, SourceCheckpoint>,
+) -> Option<SourceCheckpoint> {
+    let mut oldest = checkpoints.get(key).cloned();
+    if policy.is_some_and(|policy| policy.key() == key) {
+        for (path, saved) in checkpoints {
+            if path.path_producer() != Some(producer) {
+                continue;
+            }
+            let older = match &oldest {
+                Some(current) => is_after(policy, current, saved).unwrap_or(true),
+                None => true,
+            };
+            if older {
+                oldest = Some(saved.clone());
+            }
+        }
+    }
+    oldest
+}
+
 /// The next record of a view from its members. `floors` are the highest
-/// numbers any member reported for each stream, whatever its state.
+/// numbers any member reported for each stream, whatever its state. `pins`
+/// are re-read requests: positions the confirmed position moves back to.
 pub(super) fn reduce(
     previous: &Recorded,
     policy: Option<&InputPositionPolicy>,
     members: &[MemberState],
     floors: &BTreeMap<StreamId, u64>,
+    pins: &[SourceCheckpoint],
 ) -> anyhow::Result<Recorded> {
     let mut next = previous.clone();
     for (stream, floor) in floors {
         let reserved = next.reserved.entry(stream.clone()).or_default();
         *reserved = (*reserved).max(*floor);
     }
-    if members.contains(&MemberState::Recovering) {
-        return Ok(next);
+    if !members.contains(&MemberState::Recovering) {
+        confirm(previous, policy, members, &mut next)?;
     }
+    if let Some(policy) = policy {
+        for pin in pins {
+            let key = policy.key();
+            let behind = match next.checkpoints.get(key) {
+                Some(current) => is_after(Some(policy), current, pin)?,
+                None => true,
+            };
+            if behind {
+                next.checkpoints.insert(key.clone(), pin.clone());
+            }
+        }
+    }
+    Ok(next)
+}
+
+fn confirm(
+    previous: &Recorded,
+    policy: Option<&InputPositionPolicy>,
+    members: &[MemberState],
+    next: &mut Recorded,
+) -> anyhow::Result<()> {
     let mut oldest: BTreeMap<&SourceProgressKey, &SourceCheckpoint> = BTreeMap::new();
     for member in members {
         let MemberState::Active {
@@ -229,7 +293,65 @@ pub(super) fn reduce(
             next.checkpoints.insert(key.clone(), oldest.clone());
         }
     }
-    Ok(next)
+    Ok(())
+}
+
+/// A re-read the graph asked a producer for, on behalf of a returning
+/// subscriber or a stateless relay whose edges skipped changes.
+struct Pin {
+    /// The edges waiting for the re-read.
+    edges: Vec<Arc<EdgeDelivery>>,
+    /// The subscribers whose saved positions bound the re-read.
+    owners: Vec<Arc<QuerySourceProgress>>,
+    /// The last position each waiting edge delivered, if any.
+    delivered: Vec<Option<Bytes>>,
+    /// Where the producer re-reads after, once every owner has recovered.
+    target: Option<SourceCheckpoint>,
+}
+
+impl Pin {
+    fn abandon(&self) {
+        for edge in &self.edges {
+            edge.abandon_reread();
+        }
+    }
+
+    /// Settle the target once every owner has recovered: the oldest of their
+    /// saved positions and the edges' last deliveries. `None` while an owner
+    /// is still recovering; `Some(None)` when there is nothing to re-read
+    /// after.
+    fn settle(
+        &self,
+        producer: &ComponentId,
+        policy: &InputPositionPolicy,
+    ) -> Option<Option<SourceCheckpoint>> {
+        let mut oldest: Option<SourceCheckpoint> = None;
+        let mut older = |candidate: SourceCheckpoint| {
+            let replace = match &oldest {
+                Some(current) => is_after(Some(policy), current, &candidate).unwrap_or(false),
+                None => true,
+            };
+            if replace {
+                oldest = Some(candidate);
+            }
+        };
+        for owner in &self.owners {
+            let snapshot = owner.snapshot();
+            if !snapshot.ready && snapshot.failure.is_none() {
+                return None;
+            }
+            if let Some(saved) =
+                oldest_entry(Some(policy), producer, policy.key(), &snapshot.checkpoints)
+                    .filter(|saved| saved.source_position.is_some())
+            {
+                older(saved);
+            }
+        }
+        for delivered in self.delivered.iter().flatten() {
+            older(SourceCheckpoint::new(0, Some(delivered.clone())));
+        }
+        Some(oldest)
+    }
 }
 
 /// A durable pipe's member: the last change it stored.
@@ -303,6 +425,16 @@ struct Inner {
     reserved: Mutex<BTreeMap<StreamId, u64>>,
     /// The newest position sent on each port, with its logical number.
     sent: Mutex<BTreeMap<PortId, SourceCheckpoint>>,
+    /// Re-read requests, by the component whose edges wait for them.
+    pins: Mutex<BTreeMap<ComponentId, Pin>>,
+    pins_changed: Notify,
+    /// How many re-reads the producer was asked for (`reread_generation`).
+    rereads: AtomicU64,
+    /// A copy of the recorded confirmed position, read by `observe`.
+    confirmed: Mutex<Option<SourceCheckpoint>>,
+    /// Where each subscriber's relay path stood when it appeared without an
+    /// entry: the view holds there until the path saves its first position.
+    path_starts: Mutex<BTreeMap<(ComponentId, Vec<StreamId>), Option<SourceCheckpoint>>>,
     shutdown: watch::Sender<bool>,
     /// Holds each save between persisting and publishing, for crash tests.
     #[cfg(test)]
@@ -367,6 +499,11 @@ impl PortView {
                 }),
                 reserved: Mutex::new(BTreeMap::new()),
                 sent: Mutex::new(BTreeMap::new()),
+                pins: Mutex::new(BTreeMap::new()),
+                pins_changed: Notify::new(),
+                rereads: AtomicU64::new(0),
+                confirmed: Mutex::new(None),
+                path_starts: Mutex::new(BTreeMap::new()),
                 shutdown: watch::channel(false).0,
                 #[cfg(test)]
                 hold: Mutex::new(None),
@@ -489,6 +626,39 @@ impl PortView {
         Ok(())
     }
 
+    /// Ask the producer to re-read for `switched`, whose `edges` wait for
+    /// it. Without an ordering rule there is nothing to re-read after.
+    pub(super) fn request_reread(
+        &self,
+        switched: ComponentId,
+        edges: Vec<(Arc<EdgeDelivery>, Option<Bytes>)>,
+        owners: Vec<Arc<QuerySourceProgress>>,
+    ) {
+        let (edges, delivered): (Vec<_>, Vec<_>) = edges.into_iter().unzip();
+        let pin = Pin {
+            edges,
+            owners,
+            delivered,
+            target: None,
+        };
+        if self.inner.policy.is_none() {
+            pin.abandon();
+            return;
+        }
+        if let Some(previous) = self.inner.pins().insert(switched, pin) {
+            previous.abandon();
+        }
+        self.inner.pins_changed.notify_one();
+    }
+
+    /// Release the re-read requested for `switched`, which stopped.
+    pub(super) fn release_reread(&self, switched: &ComponentId) {
+        if let Some(pin) = self.inner.pins().remove(switched) {
+            pin.abandon();
+            self.inner.pins_changed.notify_one();
+        }
+    }
+
     /// A new activation of the producer may send its positions again.
     pub(super) fn restart(&self) {
         self.inner
@@ -500,6 +670,46 @@ impl PortView {
 }
 
 impl Inner {
+    fn pins(&self) -> std::sync::MutexGuard<'_, BTreeMap<ComponentId, Pin>> {
+        self.pins.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Settle new pins, release those whose edges received the re-read, and
+    /// return the positions the view is pinned at. Settling a pin asks the
+    /// producer for a re-read.
+    fn pinned_targets(&self) -> Vec<SourceCheckpoint> {
+        let Some(policy) = &self.policy else {
+            return Vec::new();
+        };
+        let mut requested = false;
+        let mut pins = self.pins();
+        pins.retain(|switched, pin| {
+            if pin.target.is_none() {
+                match pin.settle(&self.producer, policy) {
+                    None => return true,
+                    Some(None) => {
+                        log::warn!(
+                            "{switched} has no position {} can re-read after",
+                            self.producer
+                        );
+                        pin.abandon();
+                        return false;
+                    }
+                    Some(target) => {
+                        pin.target = target;
+                        requested = true;
+                    }
+                }
+                return true;
+            }
+            pin.edges.iter().any(|edge| edge.is_awaiting())
+        });
+        if requested {
+            self.rereads.fetch_add(1, Ordering::AcqRel);
+        }
+        pins.values().filter_map(|pin| pin.target.clone()).collect()
+    }
+
     fn snapshot(&self, saved: &Saved) -> SourceProgressSnapshot {
         let recorded = &saved.recorded;
         // The reserved floor is the logical floor too, under the stream's key,
@@ -519,6 +729,7 @@ impl Inner {
             bootstrap_complete: recorded.bootstrap_complete,
             persistent: saved.persistent,
             reset_generation: 0,
+            reread_generation: self.rereads.load(Ordering::Acquire),
             checkpoints,
             transport_sequences: recorded.reserved.clone(),
             failure: None,
@@ -528,6 +739,13 @@ impl Inner {
     fn publish(&self, saved: &Saved) {
         *self.reserved.lock().unwrap_or_else(PoisonError::into_inner) =
             saved.recorded.reserved.clone();
+        if let Some(policy) = &self.policy {
+            *self
+                .confirmed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) =
+                saved.recorded.checkpoints.get(policy.key()).cloned();
+        }
         self.view.publish(self.snapshot(saved));
     }
 
@@ -614,15 +832,61 @@ impl Inner {
             .keys()
             .cloned()
             .collect();
-        for member in members.subscribers.values() {
-            let snapshot = member.progress.snapshot();
+        let mut starts = self
+            .path_starts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let confirmed = self
+            .confirmed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut seen = BTreeSet::new();
+        for (id, member) in &members.subscribers {
+            let mut snapshot = member.progress.snapshot();
+            // A relay path that has saved nothing yet holds the view where
+            // it stood when the path appeared, so a crash cannot release
+            // changes still on their way through the relay.
+            for streams in member.progress.relayed_paths(&self.producer) {
+                let key = SourceProgressKey::Path {
+                    producer: self.producer.clone(),
+                    streams: streams.clone(),
+                };
+                let start = (id.clone(), streams);
+                seen.insert(start.clone());
+                if snapshot.checkpoints.contains_key(&key) {
+                    starts.remove(&start);
+                    continue;
+                }
+                let held = starts.entry(start).or_insert(None);
+                if held.is_none() {
+                    *held = confirmed.clone().or_else(|| {
+                        self.policy
+                            .as_ref()
+                            .and_then(|policy| snapshot.checkpoints.get(policy.key()).cloned())
+                    });
+                }
+                if let Some(held) = held.clone() {
+                    Arc::make_mut(&mut snapshot).checkpoints.insert(key, held);
+                }
+            }
             for (stream, sequence) in &snapshot.transport_sequences {
                 floor(stream, *sequence);
             }
             let checkpoints: BTreeMap<_, _> = self
                 .keys
                 .iter()
-                .filter_map(|key| Some((key.clone(), snapshot.checkpoints.get(key)?.clone())))
+                .filter_map(|key| {
+                    Some((
+                        key.clone(),
+                        oldest_entry(
+                            self.policy.as_deref(),
+                            &self.producer,
+                            key,
+                            &snapshot.checkpoints,
+                        )?,
+                    ))
+                })
                 .collect();
             for checkpoint in checkpoints.values() {
                 for stream in &streams {
@@ -640,6 +904,7 @@ impl Inner {
                 MemberState::Recovering
             });
         }
+        starts.retain(|start, _| seen.contains(start));
         for journal in members.journals.values() {
             states.push(journal.state(&self.keys));
         }
@@ -648,8 +913,17 @@ impl Inner {
 
     async fn apply(&self, members: &Members) -> anyhow::Result<bool> {
         let (states, floors) = self.observe(members);
+        let requested = self.rereads.load(Ordering::Acquire);
+        let pins = self.pinned_targets();
+        let requested = self.rereads.load(Ordering::Acquire) != requested;
         let mut saved = self.saved.lock().await;
-        let next = match reduce(&saved.recorded, self.policy.as_deref(), &states, &floors) {
+        let next = match reduce(
+            &saved.recorded,
+            self.policy.as_deref(),
+            &states,
+            &floors,
+            &pins,
+        ) {
             Ok(next) => next,
             // Positions the rule cannot order leave the view where it is.
             Err(error) => {
@@ -665,8 +939,8 @@ impl Inner {
         // progress recovered, or stopped.
         let settled = !saved.settled && !states.contains(&MemberState::Recovering);
         if next == saved.recorded {
-            if settled {
-                saved.settled = true;
+            if settled || requested {
+                saved.settled |= settled;
                 self.publish(&saved);
             }
             return Ok(false);
@@ -693,6 +967,9 @@ impl Inner {
             let journals = self.journals_changed.notified();
             tokio::pin!(journals);
             journals.as_mut().enable();
+            let pins = self.pins_changed.notified();
+            tokio::pin!(pins);
+            pins.as_mut().enable();
             match self.apply(&current).await {
                 Ok(true) => {
                     tokio::select! {
@@ -723,13 +1000,16 @@ impl Inner {
                 result = members.changed() => if result.is_err() { return },
                 () = changed => {}
                 () = &mut journals => {}
+                () = &mut pins => {}
             }
         }
     }
 }
 
 impl ComputationGraph {
-    fn port_views(&self) -> std::sync::MutexGuard<'_, BTreeMap<ComponentId, Arc<PortView>>> {
+    pub(super) fn port_views(
+        &self,
+    ) -> std::sync::MutexGuard<'_, BTreeMap<ComponentId, Arc<PortView>>> {
         self.port_views
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -798,6 +1078,76 @@ impl ComputationGraph {
             port.set_members(members);
         }
         Ok(())
+    }
+
+    /// The saved progress of the subscribers `from` reaches, directly or
+    /// through stateless relays.
+    pub(super) fn subscriber_owners(
+        &self,
+        from: &ComponentId,
+    ) -> GraphResult<Vec<Arc<QuerySourceProgress>>> {
+        let mut found = BTreeMap::new();
+        self.port_members(from, false, &mut BTreeSet::new(), &mut found)?;
+        Ok(found.into_values().map(|member| member.progress).collect())
+    }
+
+    /// Whether `subscriber` catches up with `producer` from history: its data
+    /// binding carries a bootstrap lane from the producer, and the producer's coordination offer
+    /// says its paired providers answer catch-up requests, and a provider
+    /// paired through that offer serves the producer's bootstrap input.
+    pub(super) fn catches_up(
+        &self,
+        producer: &ComponentId,
+        subscriber: &ComponentId,
+    ) -> GraphResult<bool> {
+        let description =
+            |id: &ComponentId| -> GraphResult<Option<super::super::ComponentDescription>> {
+                match self.ids.get(id) {
+                    Some(&index) => self.components[index].description(),
+                    None => Ok(None),
+                }
+            };
+        let Some(offer) = description(producer)?
+            .and_then(|description| description.coordination)
+            .filter(|offer| offer.catch_up)
+        else {
+            return Ok(false);
+        };
+        let bootstraps = self.edges.values().any(|edge| {
+            &edge.definition.from.component == producer
+                && &edge.definition.to.component == subscriber
+                && super::state_lane::StateLane::for_edge(&self.snapshot, edge).is_some()
+        });
+        if !bootstraps {
+            return Ok(false);
+        }
+        for edge in self.edges.values() {
+            if &edge.definition.to.component != producer
+                || !self.snapshot.is_bootstrap_relationship(&edge.definition)
+            {
+                continue;
+            }
+            if description(&edge.definition.from.component)?.is_some_and(|provider| {
+                provider
+                    .bootstrap_output(&edge.definition.from.port)
+                    .pairing
+                    == Some(offer.protocol.clone())
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `producer` re-reads its live stream when its port view moves
+    /// backward, as it declares.
+    pub(super) fn rereads(&self, producer: &ComponentId) -> GraphResult<bool> {
+        let Some(&index) = self.ids.get(producer) else {
+            return Ok(false);
+        };
+        Ok(self.components[index]
+            .description()?
+            .is_some_and(|description| description.rereads))
     }
 
     /// Register a durable edge of a producer with a port view.

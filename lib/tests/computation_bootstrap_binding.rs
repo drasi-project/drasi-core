@@ -352,6 +352,7 @@ fn offer(name: &str, required: bool) -> Option<BootstrapCoordination> {
     Some(BootstrapCoordination {
         protocol: protocol(name),
         required,
+        catch_up: false,
     })
 }
 

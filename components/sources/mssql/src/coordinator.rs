@@ -36,6 +36,7 @@ pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
         .map(|_| BootstrapCoordination {
             protocol: coordination::protocol(),
             required: false,
+            catch_up: false,
         })
 }
 

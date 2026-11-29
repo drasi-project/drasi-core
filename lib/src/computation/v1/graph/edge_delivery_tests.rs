@@ -265,6 +265,107 @@ fn receiving_removes_the_marker_and_reports_a_gap_as_a_required_reset() {
 
 // Graph scenarios with the replayable source.
 
+#[test]
+fn an_edge_waiting_for_a_reread_skips_new_changes_until_the_reread_arrives() {
+    let policy = policy();
+    let mut switches = Switches::default();
+    let subscriber = id(9);
+    let edge = Arc::new(EdgeDelivery::new());
+    switches.install(1, &subscriber, edge.clone());
+    assert_eq!(offer(&edge, &policy, 1, 3), Some(None));
+    assert!(
+        edge.await_reread().is_none(),
+        "an edge that is on waits for nothing"
+    );
+    switches.set(&subscriber, false);
+    assert!(
+        edge.await_reread().is_none(),
+        "nothing skipped, nothing to wait for"
+    );
+    for (sequence, at) in [(2, 4), (3, 5)] {
+        assert_eq!(offer(&edge, &policy, sequence, at), None);
+    }
+    assert_eq!(
+        edge.await_reread(),
+        Some(Some(position(3))),
+        "the last delivery"
+    );
+    switches.set(&subscriber, true);
+    assert!(edge.is_awaiting());
+    // New changes are skipped while the re-read has not arrived.
+    assert_eq!(offer(&edge, &policy, 4, 6), None);
+    assert_eq!(offer(&edge, &policy, 5, 7), None);
+    // The re-read from the subscriber's position delivers everything,
+    // including what it already had: its own progress drops that.
+    assert_eq!(offer(&edge, &policy, 6, 3), Some(None));
+    assert!(!edge.is_awaiting());
+    for (sequence, at) in [(7, 4), (8, 5), (9, 6), (10, 7), (11, 8)] {
+        assert_eq!(offer(&edge, &policy, sequence, at), Some(None));
+    }
+
+    // A re-read that cannot go back far enough is a gap.
+    switches.set(&subscriber, false);
+    assert_eq!(offer(&edge, &policy, 12, 9), None);
+    assert_eq!(offer(&edge, &policy, 13, 10), None);
+    assert!(edge.await_reread().is_some());
+    switches.set(&subscriber, true);
+    assert_eq!(offer(&edge, &policy, 14, 11), None);
+    assert_eq!(offer(&edge, &policy, 15, 10), Some(Some(10)));
+    // Waiting ends when nothing will be re-read; the next change decides.
+    switches.set(&subscriber, false);
+    assert_eq!(offer(&edge, &policy, 16, 12), None);
+    assert!(edge.await_reread().is_some());
+    switches.set(&subscriber, true);
+    edge.abandon_reread();
+    assert_eq!(offer(&edge, &policy, 17, 13), Some(Some(12)));
+}
+
+#[test]
+fn a_stateless_relay_passes_a_start_marker_on_to_its_outputs() {
+    let policy = policy();
+    let input = EdgeDelivery::new();
+    let output = Arc::new(EdgeDelivery::new());
+    input.bind_forward(vec![output.clone()]);
+    let marked = Delivery::new(
+        mark(&envelope(1, Some(6)), position(5)).expect("marker"),
+        None,
+    );
+    // The relay keeps no progress: the marker is removed from its input...
+    input.switch(false);
+    assert_eq!(offer(&input, &policy, 1, 5), None);
+    let delivery = input.receive(marked).expect("no relay progress");
+    assert!(delivery.envelope().system().control().is_none());
+    // ...and its next output, which has no ordering rule of its own, carries
+    // it to the relay's subscriber, checked against the origin's rule.
+    let derived = envelope(1, Some(6));
+    let Admission::Send { marker, start } = output.admit(None, &derived) else {
+        panic!("the relay's output is sent")
+    };
+    assert_eq!(marker, Some(position(5)));
+    assert!(!start);
+    assert!(matches!(
+        output.admit(None, &derived),
+        Admission::Send { marker: None, .. }
+    ));
+    let progress = Arc::new(QuerySourceProgress::new(GRAPH, id(9)).expect("progress"));
+    progress.confirm(
+        SourceProgressKey::Stream(stream("source/out")),
+        drasi_core::interface::SourceCheckpoint::new(4, Some(position(4))),
+    );
+    output.bind_subscriber(Some(progress));
+    let error = output
+        .receive(Delivery::new(
+            mark(&derived, position(5)).expect("marker"),
+            None,
+        ))
+        .err()
+        .expect("the relay's subscriber missed position 5");
+    assert!(matches!(
+        error.downcast_ref::<drasi_contracts::QueryRecoveryError>(),
+        Some(drasi_contracts::QueryRecoveryError::SourceResetRequired)
+    ));
+}
+
 const SOURCE: u128 = 0x5301;
 const FIRST: u128 = 0x5302;
 const SECOND: u128 = 0x5303;
@@ -707,9 +808,14 @@ async fn a_re_emitted_range_is_dropped_at_every_edge() {
         for received in [&first, &second, &relayed] {
             assert_eq!(received.positions(), positions(1..=last));
         }
-        // The relayed subscriber's progress is keyed by the source's ordering
-        // rule, bound through the stateless relay when its edges were installed.
-        let saved = progress.snapshot().checkpoints[&SourceProgressKey::Source(id(SOURCE))].clone();
+        // The relayed subscriber keeps the source's positions under its own
+        // path entry, bound through the stateless relay when its edges were
+        // installed.
+        let path = SourceProgressKey::Path {
+            producer: id(SOURCE),
+            streams: vec![stream("source/out"), stream("relay/out")],
+        };
+        let saved = progress.snapshot().checkpoints[&path].clone();
         assert_eq!(saved.source_position, Some(position(last)));
         control.cancel();
     });
@@ -813,83 +919,6 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
 /// from the changes received directly: they would be dropped as repeats.
 /// Only that subscriber's second path fails: the producer, the relay, the
 /// subscriber's direct path and a sibling keep running.
-async fn a_subscriber_on_two_paths_from_a_ruled_producer_is_refused_alone() {
-    const DIAMOND: u128 = 0x5306;
-    let log = Arc::new(ReplayLog::default());
-    let sibling = Received::default();
-    let direct = Received::default();
-    let progress = Arc::new(QuerySourceProgress::new(GRAPH, id(DIAMOND)).expect("progress"));
-    let mut graph = builder(&log)
-        .transformer(
-            name("relay"),
-            Box::new(Relay::new(RELAY, "relay/out", None)),
-        )
-        .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-        .sink(
-            name("diamond"),
-            Box::new(Collect::new(DIAMOND, &direct, Some(&progress))),
-        )
-        .sink(
-            name("second"),
-            Box::new(Collect::new(SECOND, &sibling, None)),
-        )
-        .connect(edge(SOURCE, DIAMOND), bounded())
-        .connect(edge(SOURCE, RELAY), bounded())
-        .connect(edge(SOURCE, SECOND), bounded())
-        .build()
-        .expect("graph");
-    let run = graph.start().expect("run");
-    let control = run.control();
-    let (result, ()) = tokio::join!(run, async {
-        eventually("the producer to start", || log.starts() == 1).await;
-        log.append(2);
-        eventually("the sibling", || sibling.count() == 2).await;
-        eventually("the direct path", || direct.count() == 2).await;
-        // The second path, through the relay, is refused. It is optional, so
-        // its failure holds neither endpoint (a required edge that fails to
-        // bind holds both, for any reason).
-        let optional = crate::computation::v1::RelationshipPolicy {
-            required_for_creation: false,
-            required_for_binding: false,
-            ..Default::default()
-        };
-        let refused = loop {
-            match control
-                .connect(edge(RELAY, DIAMOND), bounded(), optional.clone())
-                .await
-            {
-                Err(GraphError::StaleGeneration | GraphError::OperationInProgress) => {
-                    tokio::task::yield_now().await
-                }
-                Err(error) => break format!("{error:?}"),
-                Ok(_) => {
-                    let mut failure = None;
-                    eventually("the second path to be refused", || {
-                        failure = control
-                            .observed()
-                            .relationships
-                            .get(&edge(RELAY, DIAMOND))
-                            .and_then(|relationship| relationship.failure.clone())
-                            .map(|failure| format!("{:?}", failure.cause));
-                        failure.is_some()
-                    })
-                    .await;
-                    break failure.expect("refusal");
-                }
-            }
-        };
-        assert!(refused.contains("more than one path"), "{refused}");
-        let last = log.append(3);
-        eventually("the sibling", || sibling.count() == 5).await;
-        assert_eq!(sibling.positions(), positions(1..=last));
-        eventually("the direct path", || direct.count() == 5).await;
-        assert_eq!(direct.positions(), positions(1..=last));
-        assert_eq!(log.starts(), 1, "the producer was not restarted");
-        control.cancel();
-    });
-    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
-}
-
 macro_rules! both_flavors {
     ($($name:ident),* $(,)?) => {$(
         mod $name {
@@ -915,5 +944,4 @@ both_flavors!(
     a_restarted_subscriber_is_told_what_it_missed,
     a_re_emitted_range_is_dropped_at_every_edge,
     a_subscriber_added_after_its_producer_started_gets_the_ordering_rule,
-    a_subscriber_on_two_paths_from_a_ruled_producer_is_refused_alone,
 );

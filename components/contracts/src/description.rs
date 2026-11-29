@@ -321,6 +321,11 @@ pub struct BootstrapCoordination {
     /// Only a provider paired through `protocol` may be connected (the
     /// source admits no live data before its coordinated snapshot).
     pub required: bool,
+    /// The providers paired through `protocol` answer catch-up requests: a
+    /// returning subscriber's missed changes, replayed from the source's own
+    /// history ([`crate::SourceCatchUp`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catch_up: bool,
 }
 
 /// Durability a resource declares about itself.
@@ -403,6 +408,12 @@ pub struct ComponentDescription {
     /// declare an identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub element_identity: Option<ElementIdentity>,
+    /// The producer re-reads its live stream from its port view's confirmed
+    /// position whenever the graph moves that position backward, so a
+    /// returning subscriber can catch up when no paired provider answers
+    /// catch-up requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rereads: bool,
 }
 
 impl ComponentDescription {
@@ -420,6 +431,7 @@ impl ComponentDescription {
             dependencies: BTreeMap::new(),
             coordination: None,
             element_identity: None,
+            rereads: false,
         }
     }
 
@@ -485,6 +497,13 @@ impl ComponentDescription {
     /// Declare the source's coordination offer.
     pub fn with_coordination(mut self, coordination: BootstrapCoordination) -> Self {
         self.coordination = Some(coordination);
+        self
+    }
+
+    /// Declare that the producer re-reads its live stream when its port view
+    /// moves backward (see [`Self::rereads`]).
+    pub fn with_rereads(mut self) -> Self {
+        self.rereads = true;
         self
     }
 
@@ -1074,6 +1093,7 @@ mod tests {
         let offer = |name: &str, required| BootstrapCoordination {
             protocol: protocol(name),
             required,
+            catch_up: false,
         };
         let relay = Some(BootstrapInputDescription::SOURCE_RELAY);
         let paired = provider(Some(protocol("drasi.test/coordinated")), Durable);

@@ -51,7 +51,7 @@ pub async fn source_checkpoints(
                     "fixture has duplicate source checkpoint owners"
                 );
             }
-            CheckpointKey::Stream(_) => {}
+            CheckpointKey::Stream(_) | CheckpointKey::Path { .. } => {}
             _ => anyhow::bail!("input checkpoint has an invalid identity domain"),
         }
     }

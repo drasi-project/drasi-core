@@ -25,7 +25,7 @@
 use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_core::interface::{FailureSurvival, StorageDurability};
+use drasi_core::interface::{FailureSurvival, SourceCheckpoint, StorageDurability};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -39,10 +39,21 @@ use std::{
 
 pub use drasi_contracts::{
     BootstrapLabels, BootstrapMarker, BootstrapReplayError, BootstrapRequest,
-    BootstrapSessionEvent, BootstrapSessionId, BOOTSTRAP_BEGIN, BOOTSTRAP_COMPLETE,
-    BOOTSTRAP_FAILED, BOOTSTRAP_RECORD, BOOTSTRAP_REQUEST, MAX_BOOTSTRAP_FAILURE_REASON_BYTES,
-    MAX_BOOTSTRAP_SESSION_WATERMARKS,
+    BootstrapSessionEvent, BootstrapSessionId, CatchUpFailure, SourceCatchUp, BOOTSTRAP_BEGIN,
+    BOOTSTRAP_COMPLETE, BOOTSTRAP_FAILED, BOOTSTRAP_RECORD, BOOTSTRAP_REQUEST,
+    MAX_BOOTSTRAP_FAILURE_REASON_BYTES, MAX_BOOTSTRAP_SESSION_WATERMARKS,
 };
+
+/// A source's answer to a catch-up request its paired provider cannot serve:
+/// `Ok(true)` when it can re-read its live stream from after the subscriber's
+/// position (the graph then asks it to, through its port view), `Ok(false)`
+/// when that position is no longer retained.
+pub type RereadCheck = Arc<dyn Fn(&SourceCatchUp) -> anyhow::Result<bool> + Send + Sync>;
+
+/// Whether `error` is the typed catch-up failure `failure`.
+pub fn is_catch_up_failure(error: &anyhow::Error, failure: CatchUpFailure) -> bool {
+    error.downcast_ref::<CatchUpFailure>() == Some(&failure)
+}
 
 /// Bootstrap output port of a [`BootstrapProviderComponent`].
 pub const BOOTSTRAP_PROVIDER_OUTPUT_PORT: &str = "snapshot";
@@ -252,6 +263,18 @@ impl BootstrapReply {
             .await
     }
 
+    /// Send one of the source's own changes as input replay, for a
+    /// catch-up request.
+    pub async fn replay(&mut self, record: &ChangeEnvelope) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.finished,
+            "bootstrap session {} already finished",
+            self.session
+        );
+        self.send(BootstrapMarker::tag_replay(self.session, record)?)
+            .await
+    }
+
     fn state_sink(&self) -> ReplyStateSink {
         ReplyStateSink {
             session: self.session,
@@ -303,7 +326,17 @@ impl BootstrapReply {
             Err(error) => error,
         };
         if !self.finished {
-            if let Err(send) = self.fail(format!("{error:#}")).await {
+            let report = match error.downcast_ref::<CatchUpFailure>() {
+                Some(failure) => {
+                    let report = self
+                        .marker(BootstrapSessionEvent::CatchUpFailed(*failure))
+                        .await;
+                    self.finished = true;
+                    report
+                }
+                None => self.fail(format!("{error:#}")).await,
+            };
+            if let Err(send) = report {
                 log::debug!("Could not report bootstrap session failure: {send:#}");
             }
         }
@@ -415,7 +448,7 @@ impl BootstrapSessionReader {
         state: Option<Bytes>,
         origin: Option<ComponentId>,
     ) -> anyhow::Result<()> {
-        self.send(control, persistent, state, origin, false, None)
+        self.send(control, persistent, state, origin, false, None, None)
             .await
     }
 
@@ -428,7 +461,22 @@ impl BootstrapSessionReader {
         state: Bytes,
         origin: Option<ComponentId>,
     ) -> anyhow::Result<()> {
-        self.send(control, true, Some(state), origin, true, None)
+        self.send(control, true, Some(state), origin, true, None, None)
+            .await
+    }
+
+    /// Ask the producer for the source's changes after `after`, for a
+    /// returning persistent subscriber. They arrive as
+    /// [`BootstrapSessionItem::Replay`]; the session completes with the
+    /// handover watermark or fails with a typed [`CatchUpFailure`].
+    pub async fn catch_up(
+        &self,
+        control: &ComponentControl,
+        after: SourceCatchUp,
+        state: Option<Bytes>,
+        origin: Option<ComponentId>,
+    ) -> anyhow::Result<()> {
+        self.send(control, true, state, origin, false, None, Some(after))
             .await
     }
 
@@ -438,7 +486,7 @@ impl BootstrapSessionReader {
         after: &OutputCursor,
         replay: &mut Vec<ChangeEnvelope>,
     ) -> anyhow::Result<()> {
-        self.send(control, true, None, None, false, Some(after.clone()))
+        self.send(control, true, None, None, false, Some(after.clone()), None)
             .await?;
         let mut sequence = after.sequence();
         loop {
@@ -467,6 +515,7 @@ impl BootstrapSessionReader {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send(
         &self,
         control: &ComponentControl,
@@ -475,6 +524,7 @@ impl BootstrapSessionReader {
         origin: Option<ComponentId>,
         resume: bool,
         replay_after: Option<OutputCursor>,
+        catch_up_after: Option<SourceCatchUp>,
     ) -> anyhow::Result<()> {
         let binding = self
             .binding
@@ -491,6 +541,7 @@ impl BootstrapSessionReader {
             resume,
             replay_after: replay_after.map(Box::new),
             labels: self.labels.clone(),
+            catch_up_after: catch_up_after.map(Box::new),
         };
         request.validate()?;
         let mut attempts = 0;
@@ -598,6 +649,13 @@ impl BootstrapSessionReader {
                         self.edge.producer.component
                     );
                 }
+                BootstrapSessionEvent::CatchUpFailed(failure) => {
+                    self.done = true;
+                    return Err(anyhow::Error::new(failure).context(format!(
+                        "catch-up from {} failed",
+                        self.edge.producer.component
+                    )));
+                }
             }
         }
     }
@@ -671,6 +729,9 @@ async fn stream_provider(
         request.replay_after.is_none(),
         "a bootstrap provider cannot replay query output"
     );
+    if let Some(after) = request.catch_up_after.as_deref() {
+        return stream_catch_up(reply, request, after, provider).await;
+    }
     let mut state = SessionState::new(request, reply.state_sink());
     if request.resume {
         // Restore the handover for a consumer that already has its snapshot.
@@ -718,6 +779,42 @@ async fn stream_provider(
         }
     } else {
         None
+    };
+    Ok((watermarks, completion))
+}
+
+/// Answer a catch-up request: the source's changes after the subscriber's
+/// position as input replay, then the handover the provider read up to.
+async fn stream_catch_up(
+    reply: &mut BootstrapReply,
+    request: &BootstrapRequest,
+    after: &SourceCatchUp,
+    provider: &dyn ComputationBootstrapProvider,
+) -> anyhow::Result<(Vec<BootstrapWatermark>, Option<Bytes>)> {
+    if !provider.catches_up() {
+        return Err(CatchUpFailure::Unsupported.into());
+    }
+    let state = SessionState::new(request, reply.state_sink());
+    match provider.prepare_with_state(&state).await? {
+        BootstrapPreparation::Ready => {}
+        BootstrapPreparation::ResetRequired => {
+            return Err(CatchUpFailure::PositionUnavailable.into())
+        }
+        preparation => {
+            anyhow::bail!("bootstrap provider cannot catch up this subscriber ({preparation:?})")
+        }
+    }
+    let state = Arc::new(state);
+    let mut read = provider.open_catch_up(after, state.clone()).await?;
+    while let Some(record) = read.changes.next().await {
+        reply.replay(&record?).await?;
+    }
+    let mut watermarks = std::mem::take(&mut read.watermarks);
+    drop(read);
+    watermarks.extend(provider.complete_snapshot().await?);
+    let completion = match provider.completion_state()? {
+        Some(state) => Some(state),
+        None => state.written.lock().await.take(),
     };
     Ok((watermarks, completion))
 }
@@ -803,6 +900,9 @@ pub async fn serve_output_snapshot(
             !request.resume,
             "query output requires an applied replay cursor, not provider state"
         );
+        if request.catch_up_after.is_some() {
+            return Err(CatchUpFailure::Unsupported.into());
+        }
         let head = if let Some(after) = request.replay_after.as_deref() {
             let replay =
                 replay.ok_or_else(|| anyhow::anyhow!("output does not provide retained replay"))?;
@@ -868,6 +968,11 @@ impl BootstrapReply {
                     BootstrapReplayError::from_read(error.downcast_ref::<OutputReadError>()?, after)
                 })
                 .map(BootstrapSessionEvent::ReplayFailed)
+                .or_else(|| {
+                    error
+                        .downcast_ref::<CatchUpFailure>()
+                        .map(|failure| BootstrapSessionEvent::CatchUpFailed(*failure))
+                })
                 .unwrap_or_else(|| BootstrapSessionEvent::Failed {
                     reason: failure_reason(format!("{error:#}")),
                 });
@@ -1233,8 +1338,9 @@ impl PipeBootstrapProvider {
         let mut changed = false;
         for edge in edges {
             let endpoint = edge.producer.clone();
-            let mut reader = BootstrapSessionReader::new(self.ports.clone(), edge);
-            let bytes = match &saved[&endpoint] {
+            let local = edge.local;
+            let mut reader = BootstrapSessionReader::new(self.ports.clone(), edge.clone());
+            let saved_state = match &saved[&endpoint] {
                 Handover::Output { producer } => {
                     let progress = self
                         .progress
@@ -1258,8 +1364,37 @@ impl PipeBootstrapProvider {
                     reader.replay_after(&self.control, &after, replay).await?;
                     continue;
                 }
-                Handover::Provider(None) => continue,
-                Handover::Provider(Some(bytes)) => bytes.clone(),
+                Handover::Provider(state) => state.clone(),
+            };
+            if let Some(after) = self.catch_up_point(&endpoint, local) {
+                match self
+                    .catch_up(&mut reader, state, saved, &endpoint, after, replay)
+                    .await
+                {
+                    Ok(next) => {
+                        changed |= next;
+                        continue;
+                    }
+                    // The producer can only resume this subscriber as before.
+                    Err(error) if is_catch_up_failure(&error, CatchUpFailure::Unsupported) => {
+                        reader = BootstrapSessionReader::new(self.ports.clone(), edge);
+                    }
+                    // History is gone: only this subscriber resets or fails.
+                    Err(error)
+                        if is_catch_up_failure(&error, CatchUpFailure::PositionUnavailable) =>
+                    {
+                        log::warn!(
+                            "Subscriber {} cannot catch up with {}: {error:#}",
+                            self.component,
+                            endpoint.component
+                        );
+                        return Ok(BootstrapPreparation::ResetRequired);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            let Some(bytes) = saved_state else {
+                continue;
             };
             reader.resume(&self.control, bytes.clone(), None).await?;
             loop {
@@ -1284,11 +1419,120 @@ impl PipeBootstrapProvider {
         Ok(BootstrapPreparation::Ready)
     }
 
+    /// The saved position a returning subscriber catches up after: its
+    /// committed checkpoint for the source on the other end of a relayed
+    /// bootstrap edge.
+    fn catch_up_point(&self, endpoint: &OutputEndpoint, local: bool) -> Option<SourceCatchUp> {
+        if local {
+            return None;
+        }
+        let progress = self.progress.as_ref()?.snapshot();
+        progress
+            .checkpoints
+            .get(&SourceProgressKey::Source(endpoint.component.clone()))
+            .map(|checkpoint| SourceCatchUp::new(endpoint.component.clone(), checkpoint))
+    }
+
+    /// Read one catch-up session into `replay`. Each record must come after
+    /// the previous one (and the saved position) by the source's ordering
+    /// rule, or without one by its numbering; the handover may not be before
+    /// the last record. Returns whether the saved provider state changed.
+    async fn catch_up(
+        &self,
+        reader: &mut BootstrapSessionReader,
+        state: &dyn BootstrapState,
+        saved: &mut Handovers,
+        endpoint: &OutputEndpoint,
+        after: SourceCatchUp,
+        replay: &mut Vec<ChangeEnvelope>,
+    ) -> anyhow::Result<bool> {
+        let saved_state = match saved.get(endpoint) {
+            Some(Handover::Provider(state)) => state.clone(),
+            _ => None,
+        };
+        let policy = self
+            .progress
+            .as_ref()
+            .and_then(|progress| progress.input_policy(&endpoint.component));
+        let key = SourceProgressKey::Source(endpoint.component.clone());
+        let mut last = after.checkpoint();
+        reader
+            .catch_up(&self.control, after, saved_state.clone(), None)
+            .await?;
+        let mut caught_up = Vec::new();
+        loop {
+            match reader.next().await? {
+                BootstrapSessionItem::Replay(record) => {
+                    let progress =
+                        super::producer_progress::GraphInputProgress::from_envelope(&record)?;
+                    anyhow::ensure!(
+                        progress.identity == key,
+                        "catch-up from {} replayed another source's change",
+                        endpoint.component
+                    );
+                    let at = SourceCheckpoint::new(progress.sequence, progress.position.clone());
+                    anyhow::ensure!(
+                        is_after(policy.as_deref(), &at, &last)?,
+                        "catch-up from {} is not in the source's order",
+                        endpoint.component
+                    );
+                    last = at;
+                    caught_up.push(record);
+                }
+                BootstrapSessionItem::State(intent) => {
+                    retain_intent(state, saved, endpoint, intent).await?;
+                }
+                BootstrapSessionItem::Complete {
+                    watermarks,
+                    state: next,
+                } => {
+                    for watermark in watermarks.iter().filter(|watermark| {
+                        watermark.source_id.as_ref() == Some(&endpoint.component)
+                    }) {
+                        let handover =
+                            SourceCheckpoint::new(watermark.sequence, watermark.position.clone());
+                        anyhow::ensure!(
+                            !is_after(policy.as_deref(), &last, &handover)?,
+                            "catch-up from {} replayed past its handover",
+                            endpoint.component
+                        );
+                    }
+                    replay.append(&mut caught_up);
+                    let changed = next
+                        .as_ref()
+                        .is_some_and(|next| saved_state.as_ref() != Some(next));
+                    if let Some(next) = next.filter(|_| changed) {
+                        saved.insert(endpoint.clone(), Handover::Provider(Some(next)));
+                    }
+                    return Ok(changed);
+                }
+                _ => anyhow::bail!("a catch-up reply carried a snapshot"),
+            }
+        }
+    }
+
     fn collected(&self) -> anyhow::Result<Arc<Mutex<Collected>>> {
         lock(&self.prepared)
             .as_ref()
             .map(|prepared| prepared.collected.clone())
             .ok_or_else(|| anyhow::anyhow!("graph bootstrap was not prepared"))
+    }
+}
+
+/// Whether `event` is after `handled`: by the source's ordering rule when
+/// both have positions, otherwise by its numbering.
+fn is_after(
+    policy: Option<&InputPositionPolicy>,
+    event: &SourceCheckpoint,
+    handled: &SourceCheckpoint,
+) -> anyhow::Result<bool> {
+    match (
+        policy,
+        event.source_position.as_deref(),
+        handled.source_position.as_deref(),
+    ) {
+        (Some(policy), Some(event), Some(handled)) => policy.is_after(event, handled),
+        _ => Ok(event.sequence > handled.sequence),
     }
 }
 
@@ -1766,6 +2010,7 @@ impl IndependentStateProvider for ProviderServer {
                 resume: false,
                 replay_after: None,
                 labels: None,
+                catch_up_after: None,
             };
             let provider = (self.factory)(&request).map_err(OutputReadError::Failed)?;
             let scan = ProviderScan {
@@ -2114,6 +2359,8 @@ pub struct BootstrapRelay {
     active: tokio::sync::watch::Sender<bool>,
     /// Whether a relayed session completed during this activation.
     boundary_reached: Mutex<bool>,
+    /// The source's own answer to a catch-up its provider cannot serve.
+    reread: Mutex<Option<RereadCheck>>,
 }
 
 impl BootstrapRelay {
@@ -2124,7 +2371,75 @@ impl BootstrapRelay {
             released: tokio::sync::watch::channel(true).0,
             active: tokio::sync::watch::channel(true).0,
             boundary_reached: Mutex::new(false),
+            reread: Mutex::new(None),
         })
+    }
+
+    /// Answer catch-up requests the provider cannot serve with the source's
+    /// own re-read of its live stream: the session completes without records
+    /// when `check` finds the subscriber's position still retained, and fails
+    /// with [`CatchUpFailure::PositionUnavailable`] when it does not. The
+    /// graph moves the source's port view back to that position, which asks
+    /// the source to re-read; a source binds this only if it declares that it
+    /// re-reads ([`super::ComponentDescription::rereads`]).
+    pub fn bind_reread(&self, check: RereadCheck) {
+        *lock(&self.reread) = Some(check);
+    }
+
+    /// Serve a catch-up request: from the provider's history when it answers
+    /// one, otherwise through the source's own re-read.
+    async fn catch_up(
+        &self,
+        control: &ComponentControl,
+        request: &BootstrapRequest,
+        after: &SourceCatchUp,
+        ports: &BootstrapPorts,
+        reply: &mut BootstrapReply,
+    ) -> anyhow::Result<(Vec<BootstrapWatermark>, Option<Bytes>)> {
+        let inputs = ports.inputs();
+        anyhow::ensure!(
+            inputs.len() <= 1,
+            "a source has at most one bootstrap provider"
+        );
+        anyhow::ensure!(
+            &after.source == control.id(),
+            "a catch-up request names source {}, not {}",
+            after.source,
+            control.id()
+        );
+        if let Some(edge) = inputs.into_iter().next() {
+            let mut upstream = BootstrapSessionReader::new(ports.clone(), edge)
+                .with_labels(request.labels.clone());
+            upstream
+                .catch_up(
+                    control,
+                    after.clone(),
+                    request.state.clone(),
+                    Some(request.origin().clone()),
+                )
+                .await?;
+            loop {
+                match upstream.next().await {
+                    Ok(BootstrapSessionItem::Replay(record)) => reply.replay(&record).await?,
+                    Ok(BootstrapSessionItem::State(intent)) => {
+                        reply.state(intent.state().clone()).await?;
+                        intent.acknowledge()?;
+                    }
+                    Ok(BootstrapSessionItem::Complete { watermarks, state }) => {
+                        return Ok((watermarks, state))
+                    }
+                    Ok(_) => anyhow::bail!("a catch-up reply carried a snapshot"),
+                    Err(error) if is_catch_up_failure(&error, CatchUpFailure::Unsupported) => break,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        let check = lock(&self.reread).clone();
+        match check {
+            Some(check) if check(after)? => Ok((Vec::new(), None)),
+            Some(_) => Err(CatchUpFailure::PositionUnavailable.into()),
+            None => Err(CatchUpFailure::Unsupported.into()),
+        }
     }
 
     /// Start a new activation: nothing is held and no boundary is reached.
@@ -2206,6 +2521,11 @@ impl BootstrapRelay {
                 request.replay_after.is_none(),
                 "a source handover cannot replay query output"
             );
+            if let Some(after) = request.catch_up_after.as_deref() {
+                return self
+                    .catch_up(control, request, after, &ports, &mut reply)
+                    .await;
+            }
             let inputs = ports.inputs();
             anyhow::ensure!(
                 inputs.len() <= 1,
@@ -2366,6 +2686,7 @@ mod tests {
             resume: false,
             replay_after: None,
             labels: None,
+            catch_up_after: None,
         };
         node.server.state.send_replace(ProviderState::Running);
         let mut callback = Box::pin(node.server.serve(&request));
@@ -2559,6 +2880,7 @@ mod tests {
                 resume: false,
                 replay_after: Some(Box::new(after.clone())),
                 labels: None,
+                catch_up_after: None,
             };
             let (sent, received) = tokio::join!(server.serve(&request), reader.next());
             assert!(sent.is_err());

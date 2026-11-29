@@ -184,6 +184,13 @@ impl OutputPartition {
 pub enum CheckpointKey {
     Source(ComponentId),
     Stream(StreamId),
+    /// One input path through stateless relays: `producer`'s positions as
+    /// they reach the owner along `streams`, from the producer's output to
+    /// the owner's input. Each path has its own cursor.
+    Path {
+        producer: ComponentId,
+        streams: Vec<StreamId>,
+    },
     Metadata(String),
     Associated {
         checkpoint: Box<CheckpointKey>,
@@ -197,7 +204,7 @@ pub enum CheckpointKey {
 
 impl CheckpointKey {
     pub fn is_progress(&self) -> bool {
-        matches!(self, Self::Source(_) | Self::Stream(_))
+        matches!(self, Self::Source(_) | Self::Stream(_) | Self::Path { .. })
     }
 
     pub fn associated(&self, name: impl Into<String>) -> Self {

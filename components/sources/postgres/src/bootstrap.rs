@@ -33,6 +33,7 @@ pub fn offer(mode: Mode, coordinated_snapshot: bool) -> Option<BootstrapCoordina
     coordinated_snapshot.then(|| BootstrapCoordination {
         protocol: protocol(mode),
         required: true,
+        catch_up: false,
     })
 }
 

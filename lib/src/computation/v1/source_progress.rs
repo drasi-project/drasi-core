@@ -137,6 +137,10 @@ pub(super) struct InputBoundary {
     pub policy: Option<Arc<super::InputPositionPolicy>>,
     pub system: Arc<super::SystemMetadata>,
     pub distinct_ancestor: bool,
+    /// The producer that originates the input's positions.
+    pub origin: ComponentId,
+    /// The streams from that producer's output to this owner's input.
+    pub path: Vec<StreamId>,
 }
 
 struct VolatileWriter {
@@ -144,7 +148,7 @@ struct VolatileWriter {
     active: bool,
 }
 
-fn position_origin(
+pub(super) fn position_origin(
     input: &super::ChangeEnvelope,
     path: &[StreamId],
 ) -> Option<(Arc<super::SystemMetadata>, bool)> {
@@ -461,6 +465,65 @@ impl QuerySourceProgress {
         Ok(())
     }
 
+    /// The paths through stateless relays on which `producer`'s positions
+    /// reach this owner, each kept under its own
+    /// [`SourceProgressKey::Path`] entry.
+    pub(super) fn relayed_paths(&self, producer: &ComponentId) -> Vec<Vec<StreamId>> {
+        self.input_positions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(producer)
+            .map(|binding| {
+                binding
+                    .paths
+                    .iter()
+                    .filter(|path| path.len() > 1)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The path entries that share the positions saved under `key`: one per
+    /// path through stateless relays of the producer whose ordering rule is
+    /// keyed by `key`. A bootstrap handover for `key` covers each of them, so
+    /// an owner saves its watermark under every one.
+    pub fn relayed_keys(&self, key: &SourceProgressKey) -> Vec<SourceProgressKey> {
+        self.input_positions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(_, binding)| {
+                binding
+                    .policy
+                    .as_ref()
+                    .is_some_and(|policy| policy.key() == key)
+            })
+            .flat_map(|(producer, binding)| {
+                binding
+                    .paths
+                    .iter()
+                    .filter(|path| path.len() > 1)
+                    .map(|path| SourceProgressKey::Path {
+                        producer: producer.clone(),
+                        streams: path.clone(),
+                    })
+            })
+            .collect()
+    }
+
+    /// The ordering rule bound for `producer`'s positions, if any.
+    pub(super) fn input_policy(
+        &self,
+        producer: &ComponentId,
+    ) -> Option<Arc<super::InputPositionPolicy>> {
+        self.input_positions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(producer)
+            .and_then(|binding| binding.policy.clone())
+    }
+
     pub(super) fn input_binding(
         &self,
         input: &super::ChangeEnvelope,
@@ -474,7 +537,7 @@ impl QuerySourceProgress {
             .read()
             .map_err(|_| anyhow::anyhow!("input position bindings are poisoned"))?;
         let mut selected = None;
-        for binding in bindings.values() {
+        for (origin, binding) in bindings.iter() {
             for path in &binding.paths {
                 if let Some((system, distinct_ancestor)) = position_origin(input, path) {
                     anyhow::ensure!(
@@ -486,6 +549,8 @@ impl QuerySourceProgress {
                         policy: binding.policy.clone(),
                         system,
                         distinct_ancestor,
+                        origin: origin.clone(),
+                        path: path.clone(),
                     });
                 }
             }
@@ -1195,6 +1260,7 @@ mod tests {
                 bootstrap_complete: true,
                 persistent: true,
                 reset_generation: 7,
+                reread_generation: 0,
                 checkpoints: BTreeMap::from([
                     (
                         SourceProgressKey::Source(

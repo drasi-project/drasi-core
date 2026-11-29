@@ -3356,6 +3356,10 @@ fn install_pipe(
     }
     super::position_binding::bind_edge(graph, &edge.definition)?;
     if let Some(delivery) = &outgoing.delivery {
+        delivery.bind_route(super::position_binding::relay_route(
+            graph,
+            &edge.definition,
+        )?);
         graph.install_edge_delivery(index, &edge.definition.to.component, delivery.clone());
     }
     graph.refresh_port_views()?;
