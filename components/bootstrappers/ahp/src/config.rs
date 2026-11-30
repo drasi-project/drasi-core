@@ -16,7 +16,8 @@
 
 use anyhow::Result;
 use drasi_ahp_common::sync::{
-    DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_PAGE_SIZE, DEFAULT_REQUEST_TIMEOUT_MS,
+    DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_EVENT_BUFFER_CAPACITY, DEFAULT_PAGE_SIZE,
+    DEFAULT_REQUEST_TIMEOUT_MS,
 };
 use drasi_ahp_common::{AhpClientConfig, ResourceToken, SessionFilter};
 use serde::{Deserialize, Serialize};
@@ -92,6 +93,8 @@ impl AhpBootstrapConfig {
             page_size: self.page_size,
             connect_timeout_ms: self.connect_timeout_ms,
             request_timeout_ms: self.request_timeout_ms,
+            // Unused: bootstrap discards live events.
+            event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
         }
     }
 

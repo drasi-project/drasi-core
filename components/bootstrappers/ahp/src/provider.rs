@@ -139,7 +139,7 @@ impl BootstrapProvider for AhpBootstrapProvider {
         event_tx: BootstrapEventSender,
         _settings: Option<&drasi_lib::config::SourceSubscriptionSettings>,
     ) -> Result<BootstrapResult> {
-        let session = AhpSession::open(self.config.client_config(&context.source_id))
+        let session = AhpSession::open_snapshot(self.config.client_config(&context.source_id))
             .await
             .context("AHP bootstrap could not load a snapshot")?;
         let mut projection = GraphProjection::new();

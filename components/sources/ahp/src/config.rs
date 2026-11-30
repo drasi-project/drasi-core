@@ -16,7 +16,8 @@
 
 use anyhow::{anyhow, Result};
 use drasi_ahp_common::sync::{
-    DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_PAGE_SIZE, DEFAULT_REQUEST_TIMEOUT_MS,
+    DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_EVENT_BUFFER_CAPACITY, DEFAULT_PAGE_SIZE,
+    DEFAULT_REQUEST_TIMEOUT_MS,
 };
 use drasi_ahp_common::{AhpClientConfig, ResourceToken, SessionFilter};
 use serde::{Deserialize, Serialize};
@@ -70,8 +71,13 @@ pub struct AhpSourceConfig {
     /// How long `start()` waits for the initial snapshot, in milliseconds.
     /// While it waits, that snapshot is a silent baseline (queries get initial
     /// data from the bootstrap provider). If the wait elapses, or is `0`, the
-    /// first snapshot is emitted as inserts instead. Default 15000.
+    /// first snapshot is emitted as inserts once a query subscribes.
+    /// Default 15000.
     pub startup_sync_timeout_ms: u64,
+    /// Maximum number of AHP events buffered before they are applied. When
+    /// exceeded, the source reconnects and resynchronises instead of
+    /// dropping events. Default 10000.
+    pub event_buffer_capacity: usize,
 }
 
 impl Default for AhpSourceConfig {
@@ -92,6 +98,7 @@ impl Default for AhpSourceConfig {
             reconnect_initial_delay_ms: DEFAULT_RECONNECT_INITIAL_DELAY_MS,
             reconnect_max_delay_ms: DEFAULT_RECONNECT_MAX_DELAY_MS,
             startup_sync_timeout_ms: DEFAULT_STARTUP_SYNC_TIMEOUT_MS,
+            event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
         }
     }
 }
@@ -116,6 +123,7 @@ impl AhpSourceConfig {
             page_size: self.page_size,
             connect_timeout_ms: self.connect_timeout_ms,
             request_timeout_ms: self.request_timeout_ms,
+            event_buffer_capacity: self.event_buffer_capacity,
         }
     }
 

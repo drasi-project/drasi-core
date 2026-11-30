@@ -25,6 +25,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ahp::reducers::{apply_action_to_automation, apply_action_to_root, apply_action_to_session};
 use ahp_types::actions::{ActionEnvelope, StateAction};
@@ -65,6 +66,8 @@ struct HostState {
     connections: HashMap<u64, Connection>,
     next_connection: u64,
     bearer_token: Option<String>,
+    subscribe_failure: Option<i32>,
+    subscribe_delay: Duration,
 }
 
 impl HostState {
@@ -232,6 +235,8 @@ impl MockAhpHost {
             connections: HashMap::new(),
             next_connection: 1,
             bearer_token: None,
+            subscribe_failure: None,
+            subscribe_delay: Duration::ZERO,
         }));
         let accept_state = state.clone();
         let accept_task = tokio::spawn(async move {
@@ -262,6 +267,18 @@ impl MockAhpHost {
     /// Advertise the automations capability and serve `ahp-automations://`.
     pub fn enable_automations(&self, catalogue: AutomationState) {
         lock(&self.state).automations = Some(catalogue);
+    }
+
+    /// Make `subscribe` to session channels fail with this JSON-RPC error
+    /// code (`None` restores normal behaviour).
+    pub fn fail_session_subscribes(&self, code: Option<i32>) {
+        lock(&self.state).subscribe_failure = code;
+    }
+
+    /// Delay every `subscribe` response by `delay` (other requests are
+    /// answered immediately).
+    pub fn delay_subscribes(&self, delay: Duration) {
+        lock(&self.state).subscribe_delay = delay;
     }
 
     /// Number of open client connections.
@@ -455,9 +472,22 @@ async fn serve_connection(
             };
             match message {
                 JsonRpcMessage::Request(request) => {
+                    let delay = if request.method == "subscribe" {
+                        lock(&reader_state).subscribe_delay
+                    } else {
+                        Duration::ZERO
+                    };
                     let response = handle_request(&reader_state, id, request);
                     if let Ok(text) = serde_json::to_string(&response) {
-                        let _ = tx.send(Message::Text(text));
+                        if delay.is_zero() {
+                            let _ = tx.send(Message::Text(text));
+                        } else {
+                            let tx = tx.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(delay).await;
+                                let _ = tx.send(Message::Text(text));
+                            });
+                        }
                     }
                 }
                 JsonRpcMessage::Notification(n) if n.method == "unsubscribe" => {
@@ -576,9 +606,17 @@ fn handle_method(
         }
         "subscribe" => {
             let params: SubscribeParams = serde_json::from_value(params).map_err(invalid)?;
-            let snapshot = host
-                .snapshot(&params.channel)
-                .ok_or_else(|| (-32002, format!("unknown channel '{}'", params.channel)))?;
+            if let Some(code) = host.subscribe_failure {
+                if params.channel.starts_with("ahp-session:") {
+                    return Err((code, "injected subscribe failure".to_string()));
+                }
+            }
+            let snapshot = host.snapshot(&params.channel).ok_or_else(|| {
+                (
+                    ahp_types::errors::ahp_error_codes::SESSION_NOT_FOUND,
+                    format!("unknown channel '{}'", params.channel),
+                )
+            })?;
             if let Some(c) = host.connections.get_mut(&connection) {
                 c.subscriptions.insert(params.channel);
             }
