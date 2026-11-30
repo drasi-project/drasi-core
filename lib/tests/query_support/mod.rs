@@ -6,6 +6,8 @@
 
 #![allow(dead_code)]
 
+pub mod plugin_query;
+
 use std::sync::{Arc, OnceLock};
 
 use drasi_core::computation::ComputationIndexProvider;

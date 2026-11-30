@@ -13,6 +13,9 @@
 // limitations under the License.
 
 mod computation_support;
+#[path = "support/mod.rs"]
+mod fixture_support;
+use fixture_support::lifecycle_contexts;
 #[path = "query_support/mod.rs"]
 mod query_support;
 
@@ -680,46 +683,4 @@ async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_p
     });
     assert!(matches!(result, Err(GraphError::Cancelled)));
     graph.dispose().await.unwrap();
-}
-
-#[allow(dead_code)]
-mod lifecycle_contexts {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-        PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
-
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-
-    pub fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
-    }
-
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
-    }
-
-    pub fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-
-    pub fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-
-    pub fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("shutdown preserves state")
-    }
-
-    pub fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("removal may erase state")
-    }
 }

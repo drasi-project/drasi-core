@@ -3,6 +3,9 @@
 
 #![allow(dead_code)]
 
+pub mod graph_run;
+pub mod lifecycle_contexts;
+
 use drasi_lib::{
     computation::v1::{
         ComponentBatchBuilder, ComponentFactory, ComponentSpecification, ComputationGraphBuilder,
