@@ -128,7 +128,9 @@ impl Reaction for AhpReaction {
             config: self.config.clone(),
             host: AhpHost::new(host_settings(&self.base.id, &self.config)),
             handlebars: build_handlebars(),
+            live: HashMap::new(),
             cache: HashMap::new(),
+            confirmed: Default::default(),
         }));
         let shutdown_rx = self.base.create_shutdown_channel().await;
         let policy = self.default_recovery_policy();

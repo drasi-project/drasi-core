@@ -14,7 +14,7 @@
 
 //! Per-diff processing: correlation, templating, and AHP dispatch.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ahp::ahp_types::common::JsonObject;
 use ahp::ahp_types::state::PendingMessageKind;
@@ -30,11 +30,11 @@ use drasi_lib::reactions::common::{QueryConfig, TemplateSpec};
 
 use crate::activation::{length_prefixed, next_action, Action, Activation, Operation, ResultKey};
 use crate::config::{AhpReactionConfig, FollowUpKind, OnDelete};
-use crate::host::{AhpHost, OutboundMessage};
+use crate::host::{AhpHost, FollowUpOutcome, OutboundMessage};
 
 const STATE_KEY_PREFIX: &str = "activation";
 const META_KEY: &str = "drasi";
-const MAX_ACTIVATION_CACHE: usize = 10_000;
+pub(crate) const MAX_ACTIVATION_CACHE: usize = 10_000;
 /// Attempts per diff before the recovery policy applies. Every operation is
 /// idempotent (deterministic ids), so retrying is safe.
 const MAX_ATTEMPTS: u32 = 3;
@@ -121,7 +121,15 @@ pub(crate) struct Processor {
     pub config: AhpReactionConfig,
     pub host: AhpHost,
     pub handlebars: Handlebars<'static>,
+    /// Authoritative correlations when no state store is configured. Never
+    /// evicted: dropping an entry would orphan live AHP work.
+    pub live: HashMap<String, Activation>,
+    /// Bounded read cache in front of a configured state store.
     pub cache: HashMap<String, Option<Activation>>,
+    /// Work ids whose host side effect was acknowledged during the current
+    /// diff but whose correlation has not been persisted yet. Lets an
+    /// in-process retry persist without re-dispatching.
+    pub confirmed: HashSet<String>,
 }
 
 impl Processor {
@@ -133,10 +141,14 @@ impl Processor {
                 continue;
             };
             let diff_index = u32::try_from(index).unwrap_or(u32::MAX);
+            self.confirmed.clear();
             let mut attempt = 1;
             loop {
                 match self.process_diff(query_result, &payload, diff_index).await {
-                    Ok(()) => break,
+                    Ok(()) => {
+                        self.confirmed.clear();
+                        break;
+                    }
                     Err(error) if attempt < MAX_ATTEMPTS => {
                         warn!(
                             "[{}] Attempt {attempt}/{MAX_ATTEMPTS} failed for query '{}' seq {}; retrying: {error:#}",
@@ -239,16 +251,26 @@ impl Processor {
                 .await?;
             }
             Action::FollowUp { session, chat } => {
-                let message = self.render_message(query_result, payload, &result_key);
+                let message = self.render_message(query_result, payload, &result_key, &work_id);
                 let kind = match self.config.follow_up_kind {
                     FollowUpKind::Queued => PendingMessageKind::Queued,
                     FollowUpKind::Steering => PendingMessageKind::Steering,
                 };
-                let delivered = self
-                    .host
-                    .set_pending_message(&chat, &work_id, kind, message)
-                    .await?;
-                if delivered {
+                let outcome = if self.confirmed.contains(&work_id) {
+                    FollowUpOutcome::Sent
+                } else {
+                    self.host
+                        .set_pending_message(&chat, &work_id, kind, message)
+                        .await?
+                };
+                if outcome != FollowUpOutcome::Sent {
+                    debug!(
+                        "[{}] Follow-up '{work_id}' on '{chat}': {outcome:?}",
+                        self.reaction_id
+                    );
+                }
+                if outcome != FollowUpOutcome::ChatGone {
+                    self.confirmed.insert(work_id.clone());
                     let updated = Activation::Session {
                         session,
                         chat,
@@ -301,7 +323,7 @@ impl Processor {
         let session_uri = format!("ahp-session:/{work_id}");
         let title = self.render_title(query_result, payload, result_key);
         let chat = self.host.create_session(&session_uri, title).await?;
-        let message = self.render_message(query_result, payload, result_key);
+        let message = self.render_message(query_result, payload, result_key, work_id);
         self.host.start_turn(&chat, work_id, message).await?;
         self.save(
             state_key,
@@ -325,18 +347,26 @@ impl Processor {
     ) -> anyhow::Result<()> {
         match existing {
             Activation::Session { session, chat, .. } => {
-                if let Some(message) = self.render_template_only(query_result, payload, result_key)
-                {
-                    let kind = match self.config.follow_up_kind {
-                        FollowUpKind::Queued => PendingMessageKind::Queued,
-                        FollowUpKind::Steering => PendingMessageKind::Steering,
-                    };
+                if self.config.on_delete != OnDelete::None {
+                    let owner = correlation_prefix(work_id);
                     self.host
-                        .set_pending_message(&chat, work_id, kind, message)
+                        .clear_reaction_work(&chat, owner, Some(work_id))
                         .await?;
                 }
-                if self.config.on_delete != OnDelete::None {
-                    self.host.cancel_active_turn(&chat).await?;
+                if self.config.on_delete != OnDelete::Dispose && !self.confirmed.contains(work_id) {
+                    if let Some(message) =
+                        self.render_template_only(query_result, payload, result_key, work_id)
+                    {
+                        self.host
+                            .set_pending_message(
+                                &chat,
+                                work_id,
+                                PendingMessageKind::Queued,
+                                message,
+                            )
+                            .await?;
+                        self.confirmed.insert(work_id.to_string());
+                    }
                 }
                 match self.config.on_delete {
                     OnDelete::Archive => self.host.archive_session(&session).await?,
@@ -373,11 +403,12 @@ impl Processor {
         query_result: &QueryResult,
         payload: &DiffPayload,
         result_key: &ResultKey,
+        work_id: &str,
     ) -> OutboundMessage {
         let text = self
             .render_configured(query_result, payload, result_key)
             .unwrap_or_else(|| default_text(query_result, payload, result_key));
-        self.outbound(query_result, payload, result_key, text)
+        self.outbound(query_result, payload, result_key, work_id, text)
     }
 
     /// Render only an explicitly configured template (used for `deleted`).
@@ -386,9 +417,10 @@ impl Processor {
         query_result: &QueryResult,
         payload: &DiffPayload,
         result_key: &ResultKey,
+        work_id: &str,
     ) -> Option<OutboundMessage> {
         let text = self.render_configured(query_result, payload, result_key)?;
-        Some(self.outbound(query_result, payload, result_key, text))
+        Some(self.outbound(query_result, payload, result_key, work_id, text))
     }
 
     fn render_configured(
@@ -440,33 +472,35 @@ impl Processor {
         query_result: &QueryResult,
         payload: &DiffPayload,
         result_key: &ResultKey,
+        work_id: &str,
         text: String,
     ) -> OutboundMessage {
+        let mut envelope = change_envelope(query_result, payload, result_key);
+        envelope["workId"] = json!(work_id);
         let mut meta = JsonObject::new();
-        meta.insert(
-            META_KEY.to_string(),
-            change_envelope(query_result, payload, result_key),
-        );
+        meta.insert(META_KEY.to_string(), envelope);
         OutboundMessage { text, meta }
     }
 
     async fn load(&mut self, state_key: &str) -> anyhow::Result<Option<Activation>> {
+        let Some(store) = self.base.state_store().await else {
+            return Ok(self.live.get(state_key).cloned());
+        };
         if let Some(cached) = self.cache.get(state_key) {
             return Ok(cached.clone());
         }
-        let activation =
-            match self.base.state_store().await {
-                Some(store) => match store.get(&self.base.id, state_key).await.map_err(|e| {
-                    anyhow::anyhow!("state store read failed for '{state_key}': {e}")
-                })? {
-                    Some(bytes) => Some(serde_json::from_slice(&bytes).with_context(|| {
-                        format!("failed decoding activation state '{state_key}'")
-                    })?),
-                    None => None,
-                },
-                None => None,
-            };
-        self.remember(state_key, activation.clone());
+        let activation = match store
+            .get(&self.base.id, state_key)
+            .await
+            .map_err(|e| anyhow::anyhow!("state store read failed for '{state_key}': {e}"))?
+        {
+            Some(bytes) => Some(
+                serde_json::from_slice(&bytes)
+                    .with_context(|| format!("failed decoding activation state '{state_key}'"))?,
+            ),
+            None => None,
+        };
+        self.cache_insert(state_key, activation.clone());
         Ok(activation)
     }
 
@@ -475,29 +509,36 @@ impl Processor {
         state_key: &str,
         activation: Option<Activation>,
     ) -> anyhow::Result<()> {
-        if let Some(store) = self.base.state_store().await {
-            match &activation {
-                Some(value) => {
-                    let bytes = serde_json::to_vec(value).context("failed encoding activation")?;
-                    store
-                        .set(&self.base.id, state_key, bytes)
-                        .await
-                        .map_err(|e| {
-                            anyhow::anyhow!("state store write failed for '{state_key}': {e}")
-                        })?;
-                }
-                None => {
-                    store.delete(&self.base.id, state_key).await.map_err(|e| {
-                        anyhow::anyhow!("state store delete failed for '{state_key}': {e}")
+        let Some(store) = self.base.state_store().await else {
+            match activation {
+                Some(value) => self.live.insert(state_key.to_string(), value),
+                None => self.live.remove(state_key),
+            };
+            return Ok(());
+        };
+        match &activation {
+            Some(value) => {
+                let bytes = serde_json::to_vec(value).context("failed encoding activation")?;
+                store
+                    .set(&self.base.id, state_key, bytes)
+                    .await
+                    .map_err(|e| {
+                        anyhow::anyhow!("state store write failed for '{state_key}': {e}")
                     })?;
-                }
+            }
+            None => {
+                store.delete(&self.base.id, state_key).await.map_err(|e| {
+                    anyhow::anyhow!("state store delete failed for '{state_key}': {e}")
+                })?;
             }
         }
-        self.remember(state_key, activation);
+        self.cache_insert(state_key, activation);
         Ok(())
     }
 
-    fn remember(&mut self, state_key: &str, activation: Option<Activation>) {
+    /// Bounded cache in front of the state store; safe to drop because every
+    /// entry can be re-read from the store.
+    fn cache_insert(&mut self, state_key: &str, activation: Option<Activation>) {
         if self.cache.len() >= MAX_ACTIVATION_CACHE && !self.cache.contains_key(state_key) {
             self.cache.clear();
         }
@@ -505,6 +546,13 @@ impl Processor {
     }
 }
 
+/// Prefix shared by every work id of one correlation (`drasi-<hash>-`).
+pub(crate) fn correlation_prefix(work_id: &str) -> &str {
+    match work_id.match_indices('-').nth(1) {
+        Some((index, _)) => &work_id[..=index],
+        None => work_id,
+    }
+}
 /// Route lookup: exact query id → last dotted segment → default template.
 pub(crate) fn resolve_query_config<'a>(
     query_id: &str,

@@ -21,7 +21,9 @@ use drasi_lib::channels::{ComponentStatus, QueryResult, ResultDiff};
 use drasi_lib::component_graph::ComponentGraph;
 use drasi_lib::context::ReactionRuntimeContext;
 use drasi_lib::reactions::common::{QueryConfig, TemplateSpec};
-use drasi_lib::{MemoryStateStoreProvider, Reaction};
+use drasi_lib::{
+    MemoryStateStoreProvider, Reaction, StateStoreError, StateStoreProvider, StateStoreResult,
+};
 use drasi_plugin_sdk::prelude::ReactionPluginDescriptor;
 use serde_json::{json, Value};
 
@@ -640,4 +642,446 @@ async fn descriptor_creates_reaction_and_preserves_raw_config() {
         .create_reaction("r3", vec!["q1".into()], &bad, true)
         .await
         .is_err());
+}
+
+// ── Review regressions ────────────────────────────────────────────────────
+
+/// Memory store that fails `set` for activation keys whose JSON `sequence`
+/// equals `fail_sequence`, `remaining` times (`usize::MAX` = always).
+struct FlakyStore {
+    inner: MemoryStateStoreProvider,
+    fail_sequence: u64,
+    remaining: std::sync::atomic::AtomicUsize,
+    failures: std::sync::atomic::AtomicUsize,
+}
+
+impl FlakyStore {
+    fn new(fail_sequence: u64, times: usize) -> Self {
+        Self {
+            inner: MemoryStateStoreProvider::new(),
+            fail_sequence,
+            remaining: std::sync::atomic::AtomicUsize::new(times),
+            failures: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn disarm(&self) {
+        self.remaining.store(0, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[async_trait::async_trait]
+impl StateStoreProvider for FlakyStore {
+    async fn get(&self, s: &str, k: &str) -> StateStoreResult<Option<Vec<u8>>> {
+        self.inner.get(s, k).await
+    }
+    async fn set(&self, s: &str, k: &str, v: Vec<u8>) -> StateStoreResult<()> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let matches = k.starts_with("activation:")
+            && serde_json::from_slice::<Value>(&v)
+                .ok()
+                .and_then(|j| j.get("sequence").and_then(Value::as_u64))
+                == Some(self.fail_sequence);
+        if matches
+            && self
+                .remaining
+                .fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+        {
+            self.failures.fetch_add(1, SeqCst);
+            return Err(StateStoreError::StorageError("injected failure".into()));
+        }
+        self.inner.set(s, k, v).await
+    }
+    async fn delete(&self, s: &str, k: &str) -> StateStoreResult<bool> {
+        self.inner.delete(s, k).await
+    }
+    async fn contains_key(&self, s: &str, k: &str) -> StateStoreResult<bool> {
+        self.inner.contains_key(s, k).await
+    }
+    async fn get_many(&self, s: &str, k: &[&str]) -> StateStoreResult<HashMap<String, Vec<u8>>> {
+        self.inner.get_many(s, k).await
+    }
+    async fn set_many(&self, s: &str, e: &[(&str, &[u8])]) -> StateStoreResult<()> {
+        self.inner.set_many(s, e).await
+    }
+    async fn delete_many(&self, s: &str, k: &[&str]) -> StateStoreResult<usize> {
+        self.inner.delete_many(s, k).await
+    }
+    async fn clear_store(&self, s: &str) -> StateStoreResult<usize> {
+        self.inner.clear_store(s).await
+    }
+    async fn list_keys(&self, s: &str) -> StateStoreResult<Vec<String>> {
+        self.inner.list_keys(s).await
+    }
+    async fn store_exists(&self, s: &str) -> StateStoreResult<bool> {
+        self.inner.store_exists(s).await
+    }
+    async fn key_count(&self, s: &str) -> StateStoreResult<usize> {
+        self.inner.key_count(s).await
+    }
+}
+
+async fn init_with(reaction: &AhpReaction, store: Arc<dyn StateStoreProvider>) {
+    let (graph, _rx) = ComponentGraph::new("ahp-test");
+    let context = ReactionRuntimeContext::new(
+        "ahp-test",
+        reaction.id(),
+        Some(store),
+        graph.update_sender(),
+        None,
+    );
+    reaction.initialize(context).await;
+}
+
+async fn stored_sequence(store: &FlakyStore) -> Option<u64> {
+    let keys = store.list_keys("incident-agent").await.expect("keys");
+    let key = keys.iter().find(|k| k.starts_with("activation:"))?;
+    let bytes = store.get("incident-agent", key).await.expect("get")?;
+    serde_json::from_slice::<Value>(&bytes)
+        .ok()?
+        .get("sequence")
+        .and_then(Value::as_u64)
+}
+
+fn is_reaction_turn(turn: &crate::mock_host::MockTurn) -> bool {
+    turn.id.starts_with("drasi-") || turn.meta.pointer("/drasi/workId").is_some()
+}
+
+#[tokio::test]
+async fn persistence_retry_does_not_redeliver_a_consumed_follow_up() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_millis(10))
+        .start()
+        .await
+        .expect("mock host");
+    let store = Arc::new(FlakyStore::new(2, 1));
+    let reaction = base_builder(&host).build().expect("build");
+    init_with(&reaction, store.clone()).await;
+    reaction.start().await.expect("start");
+
+    let row = json!({"id": "R1", "title": "first"});
+    reaction
+        .enqueue_query_result(add("incidents", 1, row.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| {
+        s.len() == 1 && s[0].turns.len() == 1 && s[0].turns[0].state == MockTurnState::Completed
+    })
+    .await
+    .expect("first turn completed");
+
+    reaction
+        .enqueue_query_result(update(
+            "incidents",
+            2,
+            row,
+            json!({"id": "R1", "title": "second"}),
+        ))
+        .await
+        .expect("enqueue");
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while stored_sequence(&store).await != Some(2) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "correlation never persisted"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Let any (wrong) re-delivery be consumed before asserting.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(store.failures.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let sessions = host.sessions();
+    assert_eq!(sessions[0].turns.len(), 2, "{:#?}", sessions[0].turns);
+    assert_eq!(sessions[0].pending.len(), 1);
+    assert_eq!(reaction.status().await, ComponentStatus::Running);
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn replay_after_failed_persistence_detects_consumed_follow_up_from_host_state() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_millis(10))
+        .start()
+        .await
+        .expect("mock host");
+    let store = Arc::new(FlakyStore::new(2, usize::MAX));
+    let row = json!({"id": "R2", "title": "first"});
+    let updated = json!({"id": "R2", "title": "second"});
+
+    let first = base_builder(&host).build().expect("build");
+    init_with(&first, store.clone()).await;
+    first.start().await.expect("start");
+    first
+        .enqueue_query_result(add("incidents", 1, row.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s.len() == 1 && s[0].turns.len() == 1)
+        .await
+        .expect("session");
+    first
+        .enqueue_query_result(update("incidents", 2, row.clone(), updated.clone()))
+        .await
+        .expect("enqueue");
+    // Every persistence attempt fails, so the strict policy stops the reaction
+    // after the follow-up was accepted (and consumed) by the host.
+    wait_status(&first, ComponentStatus::Error).await;
+    first.stop().await.expect("stop");
+    assert_eq!(stored_sequence(&store).await, Some(1));
+    host.wait_for_sessions(WAIT, |s| s[0].turns.len() == 2)
+        .await
+        .expect("follow-up consumed");
+
+    // A restarted reaction replays the unacknowledged UPDATE. Nothing in its
+    // memory knows about the earlier delivery; the chat state does.
+    store.disarm();
+    let restarted = base_builder(&host).build().expect("build");
+    init_with(&restarted, store.clone()).await;
+    restarted.start().await.expect("start");
+    restarted
+        .enqueue_query_result(update("incidents", 2, row, updated))
+        .await
+        .expect("enqueue");
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while stored_sequence(&store).await != Some(2) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "replay never persisted"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let sessions = host.sessions();
+    assert_eq!(sessions[0].turns.len(), 2, "{:#?}", sessions[0].turns);
+    assert_eq!(sessions[0].pending.len(), 1);
+    restarted.stop().await.expect("stop");
+}
+
+async fn delete_clears_reaction_work(kind: FollowUpKind, user_kind: &str) {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_secs(60))
+        .start()
+        .await
+        .expect("mock host");
+    let mut events = host.events();
+    let reaction = base_builder(&host)
+        .with_follow_up_kind(kind)
+        .build()
+        .expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+
+    let row = json!({"id": "D1", "title": "first"});
+    let updated = json!({"id": "D1", "title": "second"});
+    reaction
+        .enqueue_query_result(add("incidents", 1, row.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s.len() == 1 && s[0].turns.len() == 1)
+        .await
+        .expect("first turn");
+    reaction
+        .enqueue_query_result(update("incidents", 2, row, updated.clone()))
+        .await
+        .expect("enqueue");
+    let sessions = host
+        .wait_for_sessions(WAIT, |s| s[0].queued.len() == 1)
+        .await
+        .expect("follow-up pending");
+    let chat = sessions[0].chat.clone();
+    host.add_user_message(&chat, "user-1", user_kind, "please also check the logs");
+
+    reaction
+        .enqueue_query_result(delete("incidents", 3, updated))
+        .await
+        .expect("enqueue");
+    let sessions = host
+        .wait_for_sessions(WAIT, |s| s[0].turns[0].state == MockTurnState::Cancelled)
+        .await
+        .expect("reaction turn cancelled");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let session = host.sessions().remove(0);
+    drop(sessions);
+
+    assert!(
+        session.queued.iter().all(|p| !p.id.starts_with("drasi-")),
+        "reaction follow-up still pending: {:?}",
+        session.queued
+    );
+    assert!(
+        session
+            .turns
+            .iter()
+            .filter(|t| t.state == MockTurnState::Active)
+            .all(|t| !is_reaction_turn(t)),
+        "reaction turn still active: {:#?}",
+        session.turns
+    );
+    // The reaction follow-up was withdrawn, never promoted into a turn.
+    assert_eq!(
+        session.turns.iter().filter(|t| is_reaction_turn(t)).count(),
+        1,
+        "reaction follow-up became a turn: {:#?}",
+        session.turns
+    );
+    // The user's input survives: still pending (steering) or promoted into a
+    // turn of its own (queued), never removed by the reaction.
+    let user_pending = session.queued.iter().any(|p| p.id == "user-1");
+    let user_turn = session
+        .turns
+        .iter()
+        .any(|t| t.text == "please also check the logs");
+    assert!(user_pending || user_turn, "user input lost: {session:#?}");
+    while let Ok(event) = events.try_recv() {
+        if let crate::mock_host::MockHostEvent::PendingMessageRemoved { id, .. } = event {
+            assert_ne!(id, "user-1", "reaction removed user input");
+        }
+    }
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn delete_clears_queued_follow_ups_before_cancelling() {
+    delete_clears_reaction_work(FollowUpKind::Queued, "queued").await;
+}
+
+#[tokio::test]
+async fn delete_clears_steering_follow_ups_before_cancelling() {
+    delete_clears_reaction_work(FollowUpKind::Steering, "steering").await;
+}
+
+#[tokio::test]
+async fn delete_with_closing_template_sends_only_the_closing_turn_then_archives() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_secs(60))
+        .start()
+        .await
+        .expect("mock host");
+    let reaction = base_builder(&host)
+        .with_closing_template("{{before.id}} is resolved; wrap up.")
+        .with_on_delete(OnDelete::Archive)
+        .build()
+        .expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+
+    let row = json!({"id": "C1"});
+    reaction
+        .enqueue_query_result(add("incidents", 1, row.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s.len() == 1 && s[0].turns.len() == 1)
+        .await
+        .expect("first turn");
+    reaction
+        .enqueue_query_result(update("incidents", 2, row.clone(), row.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s[0].queued.len() == 1)
+        .await
+        .expect("follow-up pending");
+    reaction
+        .enqueue_query_result(delete("incidents", 3, row))
+        .await
+        .expect("enqueue");
+    let sessions = host
+        .wait_for_sessions(WAIT, |s| s[0].archived)
+        .await
+        .expect("archived");
+    let session = &sessions[0];
+    assert_eq!(session.turns.len(), 2, "{:#?}", session.turns);
+    assert_eq!(session.turns[0].state, MockTurnState::Cancelled);
+    assert_eq!(session.turns[1].text, "C1 is resolved; wrap up.");
+    assert!(session.queued.is_empty());
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn live_correlations_survive_many_misses_without_a_state_store() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_millis(10))
+        .start()
+        .await
+        .expect("mock host");
+    let reaction = base_builder(&host).build().expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+
+    let keep = json!({"id": "keep"});
+    reaction
+        .enqueue_query_result(add("incidents", 1, keep.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s.len() == 1 && s[0].turns.len() == 1)
+        .await
+        .expect("session");
+
+    let misses = (0..crate::process::MAX_ACTIVATION_CACHE + 10)
+        .map(|i| ResultDiff::Delete {
+            data: json!({"id": format!("gone-{i}")}),
+            row_signature: 0,
+        })
+        .collect();
+    reaction
+        .enqueue_query_result(result("incidents", 2, misses))
+        .await
+        .expect("enqueue");
+    reaction
+        .enqueue_query_result(update("incidents", 3, keep.clone(), keep.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s[0].turns.len() == 2)
+        .await
+        .expect("follow-up on the same session");
+    reaction
+        .enqueue_query_result(delete("incidents", 4, keep))
+        .await
+        .expect("enqueue");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let sessions = host.sessions();
+    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn activation_cache_is_bounded_only_when_store_backed() {
+    let misses: Vec<ResultDiff> = (0..crate::process::MAX_ACTIVATION_CACHE + 10)
+        .map(|i| ResultDiff::Delete {
+            data: json!({"id": format!("gone-{i}")}),
+            row_signature: 0,
+        })
+        .collect();
+    for with_store in [true, false] {
+        let reaction = AhpReaction::builder("r")
+            .with_query("incidents")
+            .with_endpoint("ws://127.0.0.1:9")
+            .with_result_key_fields(["id"])
+            .build()
+            .expect("build");
+        let store = with_store.then(|| Arc::new(MemoryStateStoreProvider::new()));
+        init(&reaction, store).await;
+        let mut processor = crate::process::Processor {
+            reaction_id: "r".into(),
+            base: reaction.base.clone_shared(),
+            config: reaction.config.clone(),
+            host: crate::host::AhpHost::new(crate::process::host_settings("r", &reaction.config)),
+            handlebars: crate::process::build_handlebars(),
+            live: HashMap::new(),
+            cache: HashMap::new(),
+            confirmed: Default::default(),
+        };
+        processor
+            .process(&result("incidents", 1, misses.clone()))
+            .await
+            .expect("process");
+        assert!(processor.live.is_empty());
+        if with_store {
+            assert!(processor.cache.len() <= crate::process::MAX_ACTIVATION_CACHE);
+        } else {
+            assert!(
+                processor.cache.is_empty(),
+                "misses must not be cached without a store"
+            );
+        }
+    }
 }
