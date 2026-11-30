@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
-use drasi_plugin_sdk::{PluginComponent, PluginSource};
+use drasi_plugin_sdk::PluginSource;
 use proto::source::{self, source_service_client::SourceServiceClient};
 use serde_json::{json, Value};
 use std::time::Duration;

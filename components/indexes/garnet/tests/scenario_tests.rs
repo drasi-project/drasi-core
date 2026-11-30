@@ -27,7 +27,6 @@ use drasi_core::{
     query::QueryBuilder,
 };
 use shared_tests::QueryTestConfig;
-use uuid::Uuid;
 
 use drasi_index_garnet::{
     element_index::GarnetElementIndex, future_queue::GarnetFutureQueue,
@@ -471,7 +470,6 @@ mod linear_regression {
 mod index {
     use super::GarnetQueryConfig;
     use drasi_core::interface::FutureQueue;
-    use uuid::Uuid;
 
     #[tokio::test]
     async fn future_queue_push_always() {
@@ -605,7 +603,6 @@ mod session {
     };
     use futures::StreamExt;
     use ordered_float::OrderedFloat;
-    use uuid::Uuid;
 
     #[allow(clippy::unwrap_used)]
     #[tokio::test]
@@ -1772,7 +1769,7 @@ mod source_update_upsert {
 
 mod checkpoint_tests {
     use super::*;
-    use drasi_core::interface::{AccumulatorIndex, CheckpointStore, SessionControl};
+    use drasi_core::interface::{AccumulatorIndex, SessionControl};
     use drasi_index_garnet::checkpoint::GarnetCheckpointStore;
 
     #[allow(clippy::unwrap_used)]

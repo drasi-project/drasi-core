@@ -104,11 +104,6 @@ impl Engine {
         self
     }
 
-    /// Whether the projection state is persisted.
-    pub fn is_persistent(&self) -> bool {
-        self.persistence.is_some()
-    }
-
     /// Replaces the in-memory state with the committed one. A no-op without
     /// persistence.
     pub async fn restore(&self) -> anyhow::Result<()> {
@@ -138,6 +133,7 @@ impl Engine {
     }
 
     /// Exclusive access to the state, for inspection.
+    #[cfg(test)]
     pub async fn state(&self) -> tokio::sync::MutexGuard<'_, ProjectionState> {
         self.state.lock().await
     }

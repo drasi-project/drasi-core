@@ -7,8 +7,7 @@ use crate::{
     HttpDeliveryConfig, HttpDeliveryFactory,
 };
 use drasi_contracts::{
-    DeliveryBatch, DeliveryHandler, DeliveryScope, EnvelopeCodec, GraphProducerIdentity,
-    GraphProducerProgress,
+    DeliveryBatch, DeliveryScope, EnvelopeCodec, GraphProducerIdentity, GraphProducerProgress,
 };
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_request, update_request};

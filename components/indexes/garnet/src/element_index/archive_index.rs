@@ -20,7 +20,7 @@ use drasi_core::{
     models::{Element, ElementReference, ElementTimestamp, TimestampBound, TimestampRange},
 };
 use prost::Message;
-use redis::{aio::MultiplexedConnection, cmd, AsyncCommands};
+use redis::{cmd, AsyncCommands};
 
 use crate::{
     session_state::BufferReadResult,

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{BootstrapLabels, StreamId};
+use drasi_contracts::{BootstrapLabels, ComponentId, StreamId};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };

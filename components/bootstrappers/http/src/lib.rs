@@ -6,7 +6,7 @@ pub(crate) mod snapshot;
 mod tests;
 
 use anyhow::{Context, Result};
-use drasi_contracts::{ComponentId, GraphChangeCodec, ImplementationIdentity};
+use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,

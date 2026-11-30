@@ -325,10 +325,6 @@ impl WriteBuffer {
         self.keys.insert(key, KeyState::Deleted);
     }
 
-    pub fn is_deleted(&self, key: &str) -> bool {
-        matches!(self.keys.get(key), Some(KeyState::Deleted))
-    }
-
     /// Drain the buffer into a Redis pipeline for atomic execution.
     ///
     /// For keys that went through `Deleted` → new state within a single session,

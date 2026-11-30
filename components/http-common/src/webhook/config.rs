@@ -160,7 +160,7 @@ impl WebhookConfig {
                 .map_err(|e| anyhow::anyhow!("Validation error in route[{idx}]: {e}"))?;
         }
         if let Some(cors) = self.cors.as_ref().filter(|cors| cors.enabled) {
-            super::cors::build_cors_layer(cors)?;
+            let _ = super::cors::build_cors_layer(cors)?;
         }
         Ok(())
     }

@@ -156,9 +156,7 @@ fn context_to_json(context: &impl Serialize) -> Result<JsonValue> {
 #[cfg(all(test, feature = "webhook"))]
 mod webhook_tests {
     use super::*;
-    use crate::webhook::config::{
-        ElementTemplate, ElementType, OperationType, TimestampFormat, WebhookMapping,
-    };
+    use crate::webhook::config::{ElementTemplate, ElementType, OperationType, WebhookMapping};
     use drasi_core_types::models::{Element, ElementValue, SourceChange};
 
     fn create_test_context() -> WebhookContext {

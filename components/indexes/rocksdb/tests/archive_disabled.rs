@@ -17,7 +17,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use drasi_core::interface::{ElementArchiveIndex, IndexBackendPlugin, IndexError};
+use drasi_core::interface::{IndexBackendPlugin, IndexError};
 use drasi_core::models::{ElementReference, TimestampBound, TimestampRange};
 use drasi_index_rocksdb::RocksDbIndexProvider;
 

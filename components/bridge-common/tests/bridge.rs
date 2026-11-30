@@ -20,7 +20,7 @@ use std::{
 use anyhow::Result;
 use bytes::Bytes;
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationIndexes},
+    computation::ComputationIndexProvider,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,

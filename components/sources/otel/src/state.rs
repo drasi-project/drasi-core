@@ -271,16 +271,19 @@ impl ProjectionState {
     }
 
     /// Number of live elements.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.seen.len()
     }
 
     /// Whether no element is live.
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.seen.is_empty()
     }
 
     /// Whether `id` is live.
+    #[cfg(test)]
     pub fn contains(&self, id: &str) -> bool {
         self.seen.contains_key(id)
     }

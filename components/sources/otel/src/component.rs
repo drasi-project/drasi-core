@@ -59,17 +59,6 @@ impl OtelSource {
             engine,
         })
     }
-
-    /// The bound listener addresses, in `protocols` order, while running.
-    #[cfg(test)]
-    pub fn local_addresses(&self) -> Vec<std::net::SocketAddr> {
-        self.runtime.local_addresses()
-    }
-
-    #[cfg(test)]
-    pub fn engine(&self) -> &Arc<Engine> {
-        &self.engine
-    }
 }
 
 /// Classifies each configuration change by the weakest safe boundary.

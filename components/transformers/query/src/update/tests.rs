@@ -2,12 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{ComponentId, ComponentUpdateData, InputEnvelope, OutputFollowLimits};
-use drasi_core::models::{
-    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
-};
+use drasi_contracts::{ComponentId, ComponentUpdateData};
 use serde_json::json;
-use std::time::Duration;
 
 /// The v3 planner view of the factory assessment: unsupported is an error.
 trait PlanUpdate {
@@ -38,30 +34,6 @@ fn request(
         inputs: Vec::new(),
         activation_credentials_bound: false,
         update_directive: None,
-    })
-}
-
-fn change(sequence: u64) -> anyhow::Result<InputEnvelope> {
-    let mut properties = ElementPropertyMap::new();
-    properties.insert("value", ElementValue::Integer(i64::try_from(sequence)?));
-    Ok(InputEnvelope {
-        execution_context: Default::default(),
-        port: PortId::try_new("in")?,
-        envelope: GraphChangeCodec::encode_change(
-            SourceChange::Insert {
-                element: Element::Node {
-                    metadata: ElementMetadata {
-                        reference: ElementReference::new("inventory", &sequence.to_string()),
-                        labels: Arc::from([Arc::from("Item")]),
-                        effective_from: sequence,
-                    },
-                    properties,
-                },
-            },
-            StreamId::try_new("inventory/out")?,
-            sequence,
-            None,
-        )?,
     })
 }
 

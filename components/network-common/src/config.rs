@@ -4,8 +4,6 @@
 //! Protocol-independent settings and validation shared by network components.
 
 use anyhow::{ensure, Result};
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
-use drasi_contracts::ComponentId;
 #[cfg(feature = "ingress")]
 use drasi_contracts::StreamId;
 use serde::{Deserialize, Serialize};

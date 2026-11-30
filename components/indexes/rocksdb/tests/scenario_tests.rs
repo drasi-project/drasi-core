@@ -411,7 +411,6 @@ mod index {
     use super::RocksDbQueryConfig;
     use drasi_core::interface::FutureQueue;
     use serial_test::serial;
-    use uuid::Uuid;
 
     #[tokio::test]
     #[serial]
@@ -615,7 +614,7 @@ mod session {
             .await
             .unwrap();
 
-        session_control.rollback();
+        session_control.rollback().unwrap();
 
         // Verify nothing persisted (reads require a session)
         session_control.begin().await.unwrap();

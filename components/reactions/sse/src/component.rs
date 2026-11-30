@@ -326,6 +326,7 @@ impl Activation {
 pub(crate) struct Running {
     pub(crate) activation: Arc<Activation>,
     pub(crate) server: RwLock<Option<JoinHandle<Result<()>>>>,
+    #[cfg(test)]
     pub(crate) address: SocketAddr,
 }
 
@@ -368,6 +369,7 @@ impl SseSink {
     }
 
     /// The bound listener address while started.
+    #[cfg(test)]
     pub(crate) fn local_address(&self) -> Option<SocketAddr> {
         self.running.as_ref().map(|running| running.address)
     }
@@ -460,6 +462,7 @@ impl PluginComponent for SseSink {
         let running = self.running.insert(Running {
             activation,
             server: RwLock::new(None),
+            #[cfg(test)]
             address,
         });
         let stopped = cancel.clone();

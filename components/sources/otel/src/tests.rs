@@ -19,7 +19,7 @@ use drasi_contracts::{ComponentId, GraphChangeCodec};
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
-use drasi_plugin_sdk::{PluginComponent, PluginSource};
+use drasi_plugin_sdk::PluginSource;
 use prost::Message;
 use serde_json::{json, Value};
 use std::io::Write;

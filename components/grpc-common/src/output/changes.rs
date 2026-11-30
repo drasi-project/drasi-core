@@ -20,9 +20,8 @@
 
 use std::collections::HashMap;
 
-use anyhow::{Context, Result};
-use drasi_contracts::{ChangeNotification, ChangeRoute, GraphChangeKind, GraphElementKind};
-use drasi_reaction_common::OperationType;
+use anyhow::Result;
+use drasi_contracts::{ChangeNotification, GraphChangeKind, GraphElementKind};
 use prost::Message;
 use serde_json::Value;
 
