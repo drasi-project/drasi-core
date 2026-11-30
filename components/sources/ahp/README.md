@@ -61,7 +61,7 @@ convenience string: `error`, `input-needed`, `in-progress`, `idle`, or
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `url` | — (required) | WebSocket URL of the host (`ws://` or `wss://`) |
+| `url` | — (required) | WebSocket URL of the host (`ws://` or `wss://`). A query string such as the `?tkn=` connection token printed by `code agent host` is kept and redacted from logs and status; an endpoint without a path is requested at `/` |
 | `bearerToken` | none | Sent as `Authorization: Bearer <token>` on the upgrade request. A 401/403 is fatal. |
 | `clientId` | `drasi-<source id>` | `initialize` client ID |
 | `resourceTokens` | `[]` | `{ "resource", "token" }` pairs pushed with the AHP `authenticate` command for agents that declare `protectedResources` |
@@ -179,4 +179,5 @@ cargo test -p drasi-source-ahp
 ```
 
 See [`examples/lib/ahp-getting-started`](../../../examples/lib/ahp-getting-started)
-for a runnable demo.
+for a runnable demo, and [`examples/lib/ahp-vscode-agents`](../../../examples/lib/ahp-vscode-agents)
+for one against a VS Code agent host (`code agent host`).

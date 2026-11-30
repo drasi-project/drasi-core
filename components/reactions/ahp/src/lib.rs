@@ -63,7 +63,7 @@ use drasi_lib::reactions::common::{QueryConfig, TemplateSpec};
 use drasi_lib::recovery::ReactionRecoveryPolicy;
 
 pub use activation::{next_action, Action, Activation, Operation, ResultKey};
-pub use config::{AhpMode, AhpReactionConfig, FollowUpKind, OnDelete};
+pub use config::{AhpMode, AhpReactionConfig, FollowUpKind, OnDelete, ResourceToken};
 pub use reaction::AhpReaction;
 
 /// Builder for [`AhpReaction`]. `endpoint` and `resultKeyFields` are required.
@@ -121,6 +121,20 @@ impl AhpReactionBuilder {
     /// Protected resource the token is pushed for via `authenticate`.
     pub fn with_auth_resource(mut self, resource: impl Into<String>) -> Self {
         self.config.auth_resource = Some(resource.into());
+        self
+    }
+
+    /// Push `token` for `resource` with the AHP `authenticate` command after
+    /// connecting. Repeat for each protected resource the agent advertises.
+    pub fn with_resource_token(
+        mut self,
+        resource: impl Into<String>,
+        token: impl Into<String>,
+    ) -> Self {
+        self.config.resource_tokens.push(ResourceToken {
+            resource: resource.into(),
+            token: token.into(),
+        });
         self
     }
 

@@ -119,7 +119,9 @@ impl Reaction for AhpReaction {
             .await;
         info!(
             "[{}] AHP reaction starting - endpoint: {}, mode: {:?}",
-            self.base.id, self.config.endpoint, self.config.mode
+            self.base.id,
+            crate::transport::redact_url(&self.config.endpoint),
+            self.config.mode
         );
 
         let processor = Arc::new(Mutex::new(Processor {

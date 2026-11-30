@@ -45,7 +45,8 @@ pub const AUTOMATIONS_CHANNEL: &str = "ahp-automations://";
 pub(crate) struct HostSettings {
     pub endpoint: String,
     pub token: Option<String>,
-    pub auth_resource: Option<String>,
+    /// `(resource, token)` pairs pushed with `authenticate` after `initialize`.
+    pub resource_tokens: Vec<(String, String)>,
     pub client_id: String,
     pub timeout: Duration,
     pub ready_timeout: Duration,
@@ -139,22 +140,19 @@ impl AhpHost {
         result
     }
 
-    /// Create `session_uri` (idempotently), wait for it to become ready,
-    /// optionally set its title, and return the chat to send turns to.
-    pub async fn create_session(
-        &mut self,
-        session_uri: &str,
-        title: Option<String>,
-    ) -> anyhow::Result<String> {
-        let result = self.create_session_inner(session_uri, title).await;
+    /// Create `session_uri` (idempotently), wait until it can take a turn,
+    /// and return the chat to send turns to.
+    ///
+    /// Hosts that create a session only when its first message arrives (the
+    /// VS Code agent host) report a default chat while the session is still
+    /// `creating` and never become `ready` on their own; the turn is then
+    /// started on that chat straight away.
+    pub async fn create_session(&mut self, session_uri: &str) -> anyhow::Result<String> {
+        let result = self.create_session_inner(session_uri).await;
         self.guarded(result).await
     }
 
-    async fn create_session_inner(
-        &mut self,
-        session_uri: &str,
-        title: Option<String>,
-    ) -> anyhow::Result<String> {
+    async fn create_session_inner(&mut self, session_uri: &str) -> anyhow::Result<String> {
         let client = self.client().await?;
         let params = CreateSessionParams {
             channel: session_uri.to_string(),
@@ -166,17 +164,31 @@ impl AhpHost {
             active_client: None,
             progress_token: None,
         };
-        match call::<_, Value>(&client, &self.settings, "createSession", params).await {
-            Ok(_) => {}
-            Err(ClientError::Rpc(e)) if e.code == ahp_error_codes::SESSION_ALREADY_EXISTS => {
-                debug!("AHP session '{session_uri}' already exists; reusing it");
-            }
-            Err(e) => return Err(rpc_error(e)).context("AHP createSession failed"),
-        }
+        let create_error =
+            match call::<_, Value>(&client, &self.settings, "createSession", params).await {
+                Ok(_) => None,
+                Err(ClientError::Rpc(e)) if e.code == ahp_error_codes::SESSION_ALREADY_EXISTS => {
+                    debug!("AHP session '{session_uri}' already exists; reusing it");
+                    None
+                }
+                // Not every host reports a repeated create as SessionAlreadyExists
+                // (VS Code answers with a storage conflict); reuse the session if
+                // it exists, otherwise this is the error to report.
+                Err(e) => Some(e),
+            };
 
-        let (mut sub, snapshot) = subscribe(&client, session_uri)
-            .await?
-            .ok_or_else(|| anyhow!("AHP session '{session_uri}' was not found after creation"))?;
+        let Some((mut sub, snapshot)) = subscribe(&client, session_uri).await? else {
+            return match create_error {
+                Some(e) => Err(rpc_error(e)).context("AHP createSession failed"),
+                None => bail!("AHP session '{session_uri}' was not found after creation"),
+            };
+        };
+        if let Some(e) = create_error {
+            debug!(
+                "AHP createSession for existing '{session_uri}' failed ({}); reusing it",
+                rpc_error(e)
+            );
+        }
         let mut lifecycle = snapshot
             .pointer("/state/lifecycle")
             .and_then(Value::as_str)
@@ -185,7 +197,7 @@ impl AhpHost {
         let mut default_chat = default_chat_from_state(snapshot.get("state"));
 
         let deadline = tokio::time::Instant::now() + self.settings.ready_timeout;
-        while lifecycle != "ready" {
+        while lifecycle != "ready" && !(lifecycle == "creating" && default_chat.is_some()) {
             if lifecycle == "failed" {
                 let _ = client.unsubscribe(session_uri.to_string()).await;
                 bail!("AHP session '{session_uri}' failed to initialize");
@@ -244,24 +256,40 @@ impl AhpHost {
                 chat
             }
         };
-
-        if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
-            let action = StateAction::SessionTitleChanged(SessionTitleChangedAction { title });
-            if let Some(reason) = dispatch_acked(
-                &client,
-                &self.settings.client_id,
-                &mut sub,
-                session_uri,
-                action,
-                self.settings.timeout,
-            )
-            .await?
-            {
-                warn!("AHP host rejected session title for '{session_uri}': {reason}");
-            }
-        }
         let _ = client.unsubscribe(session_uri.to_string()).await;
         Ok(chat)
+    }
+
+    /// Set the session title. Best effort: a failure or rejection is logged,
+    /// since the work itself has already started. Hosts may later replace the
+    /// title with one of their own.
+    pub async fn set_title(&mut self, session_uri: &str, title: String) {
+        let result = self.set_title_inner(session_uri, title).await;
+        if let Err(error) = self.guarded(result).await {
+            warn!("Could not set AHP session title for '{session_uri}': {error:#}");
+        }
+    }
+
+    async fn set_title_inner(&mut self, session_uri: &str, title: String) -> anyhow::Result<()> {
+        let client = self.client().await?;
+        let Some((mut sub, _)) = subscribe(&client, session_uri).await? else {
+            return Ok(());
+        };
+        let action = StateAction::SessionTitleChanged(SessionTitleChangedAction { title });
+        let rejection = dispatch_acked(
+            &client,
+            &self.settings.client_id,
+            &mut sub,
+            session_uri,
+            action,
+            self.settings.timeout,
+        )
+        .await;
+        let _ = client.unsubscribe(session_uri.to_string()).await;
+        if let Some(reason) = rejection? {
+            warn!("AHP host rejected session title for '{session_uri}': {reason}");
+        }
+        Ok(())
     }
 
     /// Start turn `turn_id` on `chat_uri` unless that turn already exists.
@@ -575,24 +603,23 @@ impl AhpHost {
 }
 
 async fn authenticate(client: &Client, settings: &HostSettings) -> anyhow::Result<()> {
-    let (Some(resource), Some(token)) = (&settings.auth_resource, &settings.token) else {
-        return Ok(());
-    };
-    let params = AuthenticateParams {
-        channel: ROOT_RESOURCE_URI.to_string(),
-        meta: None,
-        resource: resource.clone(),
-        token: token.clone(),
-        expires_in: None,
-        scopes: None,
-        target: None,
-        account_id: None,
-    };
-    client
-        .request::<_, Value>("authenticate", params)
-        .await
-        .map_err(rpc_error)
-        .context("AHP authenticate failed")?;
+    for (resource, token) in &settings.resource_tokens {
+        let params = AuthenticateParams {
+            channel: ROOT_RESOURCE_URI.to_string(),
+            meta: None,
+            resource: resource.clone(),
+            token: token.clone(),
+            expires_in: None,
+            scopes: None,
+            target: None,
+            account_id: None,
+        };
+        client
+            .request::<_, Value>("authenticate", params)
+            .await
+            .map_err(rpc_error)
+            .with_context(|| format!("AHP authenticate for '{resource}' failed"))?;
+    }
     Ok(())
 }
 
@@ -609,7 +636,7 @@ where
 {
     match client.request(method, params.clone()).await {
         Err(ClientError::Rpc(e))
-            if e.code == ahp_error_codes::AUTH_REQUIRED && settings.auth_resource.is_some() =>
+            if e.code == ahp_error_codes::AUTH_REQUIRED && !settings.resource_tokens.is_empty() =>
         {
             authenticate(client, settings)
                 .await

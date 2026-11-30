@@ -12,7 +12,7 @@ It connects to the host over JSON-RPC 2.0 on WebSocket using the
 
 | Query change | AHP operation |
 |---|---|
-| `ADD` | `createSession` on a deterministic `ahp-session:/drasi-…` URI, wait for `session/ready`, optionally set the title (`session/titleChanged`), then start a turn on the session's default chat with `chat/turnStarted` and the rendered `added` message. |
+| `ADD` | `createSession` on a deterministic `ahp-session:/drasi-…` URI, wait for `session/ready`, then start a turn on the session's default chat with `chat/turnStarted` and the rendered `added` message, then optionally set the title (`session/titleChanged`, best effort). Hosts that create a session only when its first message arrives (the VS Code agent host) report a default chat while still `creating`; the turn is then started without waiting for `session/ready`. If `createSession` fails but the session already exists (a retry or replay), it is reused. |
 | `UPDATE` | `chat/pendingMessageSet` on the correlated chat with the rendered `updated` message (`followUpKind`: `queued` starts a new turn when the current one finishes; `steering` is injected into the active turn). If the chat no longer exists, a new session is started. An `UPDATE` with no correlated session starts one. |
 | `DELETE` | Unless `onDelete` is `none`, the reaction first withdraws every pending message it created for this row (`chat/pendingMessageRemoved`, queued and steering), then cancels the active turn only if the reaction started it (`chat/turnCancelled`), re-reading the chat until no reaction work remains. Pending input and turns from other clients are left alone. If a `deleted` template is configured (and `onDelete` is not `dispose`), it is then sent as a **queued** closing message, which starts a wrap-up turn. Finally `archive` dispatches `session/isArchivedChanged` and `dispose` calls `disposeSession`. The correlation is forgotten. |
 
@@ -35,6 +35,8 @@ kind: ahp
 endpoint: wss://agent-host.example.com/ahp   # ws:// or wss://, required
 token: ${AHP_TOKEN}                          # optional bearer token
 authResource: https://agent-host.example.com # push token via `authenticate`
+resourceTokens:                              # more `authenticate` tokens, one per resource
+  - { resource: https://api.github.com, token: ${GITHUB_TOKEN} }
 clientId: drasi-incident-agents              # default: drasi-reaction-<id>
 timeoutMs: 10000                             # request + action-ack timeout
 sessionReadyTimeoutMs: 60000
@@ -60,8 +62,13 @@ recoveryPolicy: strict                       # strict | auto_skip_gap
 ```
 
 - `endpoint` is trusted operator configuration; loopback/private addresses are allowed.
+  A query string is kept (for example the `?tkn=` connection token printed by
+  `code agent host`) and redacted from logs. An endpoint without a path is requested at `/`.
 - `token` is sent as `Authorization: Bearer` on the WebSocket handshake. With `authResource`
   it is also pushed with `authenticate` after `initialize`.
+- `resourceTokens` are pushed with `authenticate` after `initialize` and are never sent as a
+  header. Use them for agents that advertise `protectedResources` (the VS Code agent host's
+  agents need a GitHub token for `https://api.github.com` and `https://api.github.com/repos`).
 - Setting `automation` in the plugin DTO implies `mode: automation` unless `mode` is set.
 
 ### Templates
@@ -126,7 +133,9 @@ a production host.
 
 ## Example
 
-See [`examples/lib/ahp-incident-agents`](../../../examples/lib/ahp-incident-agents/README.md).
+See [`examples/lib/ahp-incident-agents`](../../../examples/lib/ahp-incident-agents/README.md)
+(mock host) and [`examples/lib/ahp-vscode-agents`](../../../examples/lib/ahp-vscode-agents/README.md)
+(VS Code agent host).
 
 ## Tests
 

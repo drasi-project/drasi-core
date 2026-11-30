@@ -106,8 +106,12 @@ impl AhpClientConfig {
             return Err(anyhow!("AHP url is required"));
         }
         if !(url.starts_with("ws://") || url.starts_with("wss://")) {
-            return Err(anyhow!("AHP url must use ws:// or wss:// (got '{url}')"));
+            return Err(anyhow!(
+                "AHP url must use ws:// or wss:// (got '{}')",
+                crate::client::redact_url(url)
+            ));
         }
+        crate::client::normalize_url(url)?;
         if self.client_id.trim().is_empty() {
             return Err(anyhow!("AHP clientId must not be empty"));
         }

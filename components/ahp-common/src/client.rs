@@ -156,6 +156,36 @@ fn ensure_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
+/// Parse an AHP endpoint, giving it an explicit `/` path when it has none.
+///
+/// `code agent host` prints endpoints such as `ws://localhost:1234?tkn=…`.
+/// Requested verbatim that becomes `GET ?tkn=… HTTP/1.1`, which hosts reject
+/// with `400 Bad Request`.
+pub fn normalize_url(url: &str) -> Result<url::Url> {
+    url::Url::parse(url.trim()).map_err(|e| anyhow!("invalid AHP URL '{}': {e}", redact_url(url)))
+}
+
+/// The endpoint without credentials or query string, for logs and status
+/// messages. Hosts such as `code agent host` carry their connection token in
+/// the query (`?tkn=…`).
+pub fn redact_url(url: &str) -> String {
+    match url::Url::parse(url.trim()) {
+        Ok(mut parsed) => {
+            let redacted = parsed.query().is_some();
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            let mut out = parsed.to_string();
+            if redacted {
+                out.push_str("?<redacted>");
+            }
+            out
+        }
+        Err(_) => "<invalid AHP URL>".to_string(),
+    }
+}
+
 impl AhpConnection {
     /// Open a WebSocket connection to an AHP host.
     ///
@@ -170,7 +200,11 @@ impl AhpConnection {
         delivery: EventDelivery,
     ) -> Result<(Self, ServerEvents)> {
         ensure_crypto_provider();
-        let mut request = url
+        let endpoint = normalize_url(url)?;
+        // Every message below shows the endpoint without its query string.
+        let url = redact_url(url);
+        let mut request = endpoint
+            .as_str()
             .into_client_request()
             .with_context(|| format!("invalid AHP URL '{url}'"))?;
         if let Some(token) = bearer_token {
@@ -433,4 +467,35 @@ fn handle_inbound(
 
 fn decode<T: DeserializeOwned>(value: Value) -> serde_json::Result<T> {
     serde_json::from_value(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_url_adds_root_path_before_query() {
+        // Format printed by `code agent host`.
+        let url = normalize_url("ws://localhost:48765?tkn=secret").expect("valid");
+        let request = url.as_str().into_client_request().expect("request");
+        assert_eq!(
+            request.uri().path_and_query().map(|p| p.as_str()),
+            Some("/?tkn=secret")
+        );
+        assert_eq!(
+            normalize_url(" wss://host/ahp ").expect("valid").as_str(),
+            "wss://host/ahp"
+        );
+        assert!(normalize_url("not a url").is_err());
+    }
+
+    #[test]
+    fn redact_url_hides_query_and_credentials() {
+        assert_eq!(
+            redact_url("ws://localhost:48765?tkn=secret"),
+            "ws://localhost:48765/?<redacted>"
+        );
+        assert_eq!(redact_url("wss://user:pw@host/ahp"), "wss://host/ahp");
+        assert_eq!(redact_url("not a url ?tkn=secret"), "<invalid AHP URL>");
+    }
 }

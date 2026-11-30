@@ -31,10 +31,18 @@ pub struct WsTransport {
 
 impl WsTransport {
     /// Connect to `url`, optionally sending `Authorization: Bearer <token>`.
+    ///
+    /// The endpoint is parsed first so a URL without a path, such as
+    /// `ws://localhost:1234?tkn=…` printed by `code agent host`, is requested
+    /// as `/?tkn=…` rather than the invalid `?tkn=…`.
     pub async fn connect(url: &str, bearer_token: Option<&str>) -> anyhow::Result<Self> {
-        let mut request = url
+        let shown = redact_url(url);
+        let endpoint = url::Url::parse(url.trim())
+            .with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
+        let mut request = endpoint
+            .as_str()
             .into_client_request()
-            .with_context(|| format!("invalid AHP endpoint '{url}'"))?;
+            .with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
         if let Some(token) = bearer_token {
             let value = HeaderValue::from_str(&format!("Bearer {token}"))
                 .context("token is not a valid header value")?;
@@ -42,8 +50,28 @@ impl WsTransport {
         }
         let (inner, _response) = connect_async(request)
             .await
-            .with_context(|| format!("failed connecting to AHP host at '{url}'"))?;
+            .with_context(|| format!("failed connecting to AHP host at '{shown}'"))?;
         Ok(Self { inner })
+    }
+}
+
+/// The endpoint without credentials or query string, for logs and errors.
+/// Hosts such as `code agent host` carry their connection token in the query.
+pub fn redact_url(url: &str) -> String {
+    match url::Url::parse(url.trim()) {
+        Ok(mut parsed) => {
+            let redacted = parsed.query().is_some();
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            let mut out = parsed.to_string();
+            if redacted {
+                out.push_str("?<redacted>");
+            }
+            out
+        }
+        Err(_) => "<invalid AHP endpoint>".to_string(),
     }
 }
 
@@ -79,5 +107,24 @@ impl Transport for WsTransport {
             .close(None)
             .await
             .map_err(|e| TransportError::Io(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn connects_to_endpoint_without_path_and_redacts_query() {
+        let host = crate::mock_host::MockAgentHost::start()
+            .await
+            .expect("mock host");
+        // `code agent host` prints endpoints as `ws://host:port?tkn=…`.
+        let url = format!("{}?tkn=secret", host.url());
+        WsTransport::connect(&url, None)
+            .await
+            .expect("connects with a root path");
+        assert_eq!(redact_url(&url), format!("{}/?<redacted>", host.url()));
+        assert_eq!(redact_url("wss://u:p@h/x?tkn=s"), "wss://h/x?<redacted>");
     }
 }

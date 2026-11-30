@@ -85,6 +85,18 @@ pub struct QueryConfigDto {
     pub deleted: Option<TemplateSpecDto>,
 }
 
+/// Token pushed to the host with the AHP `authenticate` command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+#[schema(as = reaction::ahp::ResourceToken)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ResourceTokenDto {
+    /// Protected resource identifier advertised by the agent.
+    pub resource: String,
+    /// Bearer token for the resource.
+    #[schema(value_type = ConfigValueString)]
+    pub token: ConfigValue<String>,
+}
+
 /// Plugin configuration for the AHP reaction.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = reaction::ahp::AhpReactionConfig)]
@@ -100,6 +112,10 @@ pub struct AhpReactionConfigDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<ConfigValueString>)]
     pub auth_resource: Option<ConfigValue<String>>,
+
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(value_type = Vec<reaction::ahp::ResourceToken>)]
+    pub resource_tokens: Vec<ResourceTokenDto>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<ConfigValueString>)]
@@ -190,6 +206,14 @@ impl From<&AhpReactionConfig> for AhpReactionConfigDto {
             endpoint: ConfigValue::Static(config.endpoint.clone()),
             token: config.token.clone().map(ConfigValue::Static),
             auth_resource: config.auth_resource.clone().map(ConfigValue::Static),
+            resource_tokens: config
+                .resource_tokens
+                .iter()
+                .map(|t| ResourceTokenDto {
+                    resource: t.resource.clone(),
+                    token: ConfigValue::Static(t.token.clone()),
+                })
+                .collect(),
             client_id: config.client_id.clone().map(ConfigValue::Static),
             timeout_ms: Some(ConfigValue::Static(config.timeout_ms)),
             session_ready_timeout_ms: Some(ConfigValue::Static(config.session_ready_timeout_ms)),
@@ -229,6 +253,7 @@ impl From<&AhpReactionConfig> for AhpReactionConfigDto {
 #[derive(OpenApi)]
 #[openapi(components(schemas(
     AhpReactionConfigDto,
+    ResourceTokenDto,
     AhpModeDto,
     FollowUpKindDto,
     OnDeleteDto,
@@ -269,13 +294,15 @@ impl ReactionPluginDescriptor for AhpReactionDescriptor {
 
     fn config_schema_json(&self) -> String {
         let api = AhpReactionSchemas::openapi();
-        let schemas = serde_json::to_value(
+        let mut schemas = serde_json::to_value(
             &api.components
                 .as_ref()
                 .expect("OpenAPI components missing")
                 .schemas,
         )
         .expect("failed to serialize config schema");
+        schemas["reaction.ahp.ResourceToken"]["properties"]["token"]["x-ui:widget"] =
+            serde_json::Value::String("password".to_string());
 
         drasi_plugin_sdk::schema_ui::SchemaUiAnnotator::new(
             schemas,
@@ -291,12 +318,13 @@ impl ReactionPluginDescriptor for AhpReactionDescriptor {
             f.group("Connection").order(2).widget("password")
         })
         .field("authResource", |f| f.group("Connection").order(3))
-        .field("clientId", |f| f.group("Connection").order(4))
+        .field("resourceTokens", |f| f.group("Connection").order(4))
+        .field("clientId", |f| f.group("Connection").order(5))
         .field("timeoutMs", |f| {
-            f.group("Connection").order(5).placeholder("10000")
+            f.group("Connection").order(6).placeholder("10000")
         })
         .field("sessionReadyTimeoutMs", |f| {
-            f.group("Connection").order(6).placeholder("60000")
+            f.group("Connection").order(7).placeholder("60000")
         })
         .field("mode", |f| f.group("Behavior").order(10))
         .field("resultKeyFields", |f| f.group("Behavior").order(11))
@@ -340,6 +368,10 @@ impl ReactionPluginDescriptor for AhpReactionDescriptor {
         }
         if let Some(v) = &dto.auth_resource {
             builder = builder.with_auth_resource(mapper.resolve_string(v).await?);
+        }
+        for t in &dto.resource_tokens {
+            builder = builder
+                .with_resource_token(t.resource.clone(), mapper.resolve_string(&t.token).await?);
         }
         if let Some(v) = &dto.client_id {
             builder = builder.with_client_id(mapper.resolve_string(v).await?);

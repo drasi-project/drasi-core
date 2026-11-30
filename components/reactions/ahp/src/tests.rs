@@ -557,6 +557,81 @@ async fn authenticates_with_configured_token() {
 }
 
 #[tokio::test]
+async fn sessions_created_by_their_first_turn() {
+    // Like the VS Code agent host: never `ready` before the first turn, and a
+    // repeated createSession conflicts instead of reporting SessionAlreadyExists.
+    let host = MockAgentHost::builder()
+        .with_ready_on_first_turn()
+        .with_turn_delay(Duration::from_millis(20))
+        .start()
+        .await
+        .expect("mock host");
+    let row = json!({"id": "V1"});
+
+    let first = base_builder(&host)
+        .with_session_ready_timeout_ms(1_000)
+        .with_title_template("Task {{after.id}}")
+        .build()
+        .expect("build");
+    init(&first, None).await;
+    first.start().await.expect("start");
+    first
+        .enqueue_query_result(add("incidents", 1, row.clone()))
+        .await
+        .expect("enqueue");
+    let sessions = host
+        .wait_for_sessions(WAIT, |s| {
+            s.len() == 1 && s[0].turns.len() == 1 && s[0].title.is_some()
+        })
+        .await
+        .expect("session started by its first turn");
+    assert_eq!(sessions[0].title.as_deref(), Some("Task V1"));
+    first.stop().await.expect("stop");
+
+    // A reaction without the correlation replays the ADD: the conflicting
+    // createSession is resolved by reusing the existing session.
+    let replay = base_builder(&host)
+        .with_session_ready_timeout_ms(1_000)
+        .build()
+        .expect("build");
+    init(&replay, None).await;
+    replay.start().await.expect("start");
+    replay
+        .enqueue_query_result(add("incidents", 1, row))
+        .await
+        .expect("enqueue");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(replay.status().await, ComponentStatus::Running);
+    replay.stop().await.expect("stop");
+    let sessions = host.sessions();
+    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    assert_eq!(sessions[0].turns.len(), 1);
+}
+
+#[tokio::test]
+async fn authenticates_with_resource_tokens() {
+    let host = MockAgentHost::builder()
+        .with_required_token("https://api.github.com", "gh-token")
+        .start()
+        .await
+        .expect("mock host");
+    let reaction = base_builder(&host)
+        .with_resource_token("https://api.github.com", "gh-token")
+        .build()
+        .expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+    reaction
+        .enqueue_query_result(add("incidents", 1, json!({"id": "R"})))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s.len() == 1)
+        .await
+        .expect("session");
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
 async fn rows_without_result_key_and_noops_are_skipped() {
     let host = MockAgentHost::start().await.expect("mock host");
     let reaction = base_builder(&host).build().expect("build");
@@ -606,6 +681,7 @@ async fn descriptor_creates_reaction_and_preserves_raw_config() {
     let config = json!({
         "endpoint": "ws://localhost:9",
         "token": "abc",
+        "resourceTokens": [{"resource": "https://api.github.com", "token": "gh"}],
         "resultKeyFields": ["id"],
         "titleTemplate": "{{after.id}}",
         "defaultTemplate": {"added": {"template": "hi {{after.id}}"}},
@@ -625,6 +701,10 @@ async fn descriptor_creates_reaction_and_preserves_raw_config() {
     );
     let props = reaction.properties();
     assert_eq!(props["token"], json!("abc"));
+    assert_eq!(
+        props["resourceTokens"],
+        json!([{"resource": "https://api.github.com", "token": "gh"}])
+    );
     assert_eq!(props["onDelete"], json!("dispose"));
 
     let automation = json!({

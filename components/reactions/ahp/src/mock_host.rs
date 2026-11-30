@@ -160,6 +160,9 @@ struct State {
     ready: HashSet<String>,
     runs: HashMap<String, MockRun>,
     run_order: Vec<String>,
+    /// Sessions become ready on their first turn (see
+    /// [`MockAgentHostBuilder::with_ready_on_first_turn`]).
+    ready_on_first_turn: bool,
 }
 
 struct Inner {
@@ -176,6 +179,7 @@ struct Inner {
 pub struct MockAgentHostBuilder {
     turn_delay: Duration,
     ready_delay: Duration,
+    ready_on_first_turn: bool,
     auth: Option<(String, String)>,
     responder: Responder,
 }
@@ -185,6 +189,7 @@ impl Default for MockAgentHostBuilder {
         Self {
             turn_delay: Duration::from_millis(100),
             ready_delay: Duration::from_millis(10),
+            ready_on_first_turn: false,
             auth: None,
             responder: Arc::new(|text: &str| {
                 let first = text.lines().next().unwrap_or_default();
@@ -207,6 +212,15 @@ impl MockAgentHostBuilder {
         self
     }
 
+    /// Behave like the VS Code agent host: a new session stays `creating`
+    /// (with its default chat already listed) until its first turn starts,
+    /// and creating an existing session fails with a storage conflict
+    /// (`-32002`) rather than `SessionAlreadyExists`.
+    pub fn with_ready_on_first_turn(mut self) -> Self {
+        self.ready_on_first_turn = true;
+        self
+    }
+
     /// Produce the simulated agent's reply from a turn's message text.
     pub fn with_responder(mut self, f: impl Fn(&str) -> String + Send + Sync + 'static) -> Self {
         self.responder = Arc::new(f);
@@ -219,7 +233,10 @@ impl MockAgentHostBuilder {
         let addr = listener.local_addr()?;
         let (events, _) = broadcast::channel(1024);
         let inner = Arc::new(Inner {
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                ready_on_first_turn: self.ready_on_first_turn,
+                ..State::default()
+            }),
             seq: AtomicU64::new(1),
             turn_delay: self.turn_delay,
             ready_delay: self.ready_delay,
@@ -492,7 +509,11 @@ fn handle(inner: &Arc<Inner>, conn_id: u64, msg: Value) {
         }
         "createSession" => {
             if state.sessions.contains_key(&channel) {
-                Err((-32003, format!("session '{channel}' already exists")))
+                if state.ready_on_first_turn {
+                    Err((-32002, "Conflicting chat storage identity".to_string()))
+                } else {
+                    Err((-32003, format!("session '{channel}' already exists")))
+                }
             } else {
                 let chat = format!(
                     "ahp-chat:/{}-default",
@@ -526,6 +547,10 @@ fn handle(inner: &Arc<Inner>, conn_id: u64, msg: Value) {
                 let _ = inner.events.send(MockHostEvent::SessionCreated {
                     session: channel.clone(),
                 });
+                if state.ready_on_first_turn {
+                    reply(&state, conn_id, &id, Ok(Value::Null));
+                    return;
+                }
                 let inner = inner.clone();
                 let session = channel.clone();
                 tokio::spawn(async move {
@@ -647,7 +672,7 @@ fn snapshot(state: &State, channel: &str) -> Option<Value> {
             "lifecycle": if ready { "ready" } else { "creating" },
             "isArchived": session.archived,
         });
-        if ready {
+        if ready || state.ready_on_first_turn {
             snap["defaultChat"] = json!(session.chat);
             snap["chats"] = json!([{ "resource": session.chat }]);
         }
@@ -772,6 +797,18 @@ fn dispatch(inner: &Arc<Inner>, conn_id: u64, channel: &str, params: &Value) {
                 .unwrap_or(Value::Null);
             broadcast_action(inner, &state, channel, action, Some(origin));
             start_turn(inner, &mut state, channel, turn_id, text, meta);
+            let session = state.chats.get(channel).map(|c| c.session.clone());
+            if let Some(session) = session.filter(|s| !state.ready.contains(s)) {
+                // `with_ready_on_first_turn`: the first message creates the session.
+                state.ready.insert(session.clone());
+                broadcast_action(
+                    inner,
+                    &state,
+                    &session,
+                    json!({"type": "session/ready"}),
+                    None,
+                );
+            }
         }
         "chat/pendingMessageSet" => {
             if !state.chats.contains_key(channel) {

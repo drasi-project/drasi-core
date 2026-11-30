@@ -323,9 +323,12 @@ impl Processor {
     ) -> anyhow::Result<()> {
         let session_uri = format!("ahp-session:/{work_id}");
         let title = self.render_title(query_result, payload, result_key);
-        let chat = self.host.create_session(&session_uri, title).await?;
+        let chat = self.host.create_session(&session_uri).await?;
         let message = self.render_message(query_result, payload, result_key, work_id);
         self.host.start_turn(&chat, work_id, message).await?;
+        if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
+            self.host.set_title(&session_uri, title).await;
+        }
         self.save(
             state_key,
             Some(Activation::Session {
@@ -716,7 +719,18 @@ pub(crate) fn host_settings(
     crate::host::HostSettings {
         endpoint: config.endpoint.trim().to_string(),
         token: config.token.clone(),
-        auth_resource: config.auth_resource.clone(),
+        resource_tokens: config
+            .auth_resource
+            .iter()
+            .zip(config.token.iter())
+            .map(|(resource, token)| (resource.clone(), token.clone()))
+            .chain(
+                config
+                    .resource_tokens
+                    .iter()
+                    .map(|t| (t.resource.clone(), t.token.clone())),
+            )
+            .collect(),
         client_id: config
             .client_id
             .clone()

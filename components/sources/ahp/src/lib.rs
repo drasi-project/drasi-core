@@ -74,6 +74,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use drasi_ahp_common::client::redact_url;
 use drasi_ahp_common::model::now_ms;
 use drasi_ahp_common::{labels, relations, GraphProjection, ResourceToken};
 use drasi_lib::bootstrap::{BootstrapContext, BootstrapResult};
@@ -285,13 +286,16 @@ impl Source for AhpSource {
                 "AHP source '{source_id}' has not synchronised with {} after {wait:?}; \
                  continuing in the background (queries receive the initial data as inserts \
                  once it synchronises)",
-                self.config.url
+                redact_url(&self.config.url)
             ),
         }
         self.base
             .set_status(
                 ComponentStatus::Running,
-                Some(format!("Streaming from AHP host {}", self.config.url)),
+                Some(format!(
+                    "Streaming from AHP host {}",
+                    redact_url(&self.config.url)
+                )),
             )
             .await;
         Ok(())

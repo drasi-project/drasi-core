@@ -69,6 +69,16 @@ pub enum OnDelete {
     Dispose,
 }
 
+/// A token pushed to the host with the AHP `authenticate` command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ResourceToken {
+    /// Protected resource identifier from `AgentInfo.protectedResources[].resource`.
+    pub resource: String,
+    /// Bearer token for the resource.
+    pub token: String,
+}
+
 /// Configuration for the AHP reaction. Serialized keys are camelCase.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -83,6 +93,12 @@ pub struct AhpReactionConfig {
     /// Protected resource identifier the token is pushed for via `authenticate`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_resource: Option<String>,
+    /// Additional tokens pushed with the AHP `authenticate` command, one per
+    /// protected resource an agent advertises (for example the GitHub
+    /// resources required by the VS Code agent host). Unlike `token`, these
+    /// are never sent as a WebSocket header.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_tokens: Vec<ResourceToken>,
     /// Stable AHP `clientId`. Defaults to `drasi-reaction-<reaction id>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
@@ -138,6 +154,7 @@ impl Default for AhpReactionConfig {
             endpoint: "ws://localhost".to_string(),
             token: None,
             auth_resource: None,
+            resource_tokens: Vec::new(),
             client_id: None,
             timeout_ms: default_timeout_ms(),
             session_ready_timeout_ms: default_session_ready_timeout_ms(),
@@ -192,6 +209,13 @@ impl AhpReactionConfig {
         }
         if self.auth_resource.is_some() && self.token.is_none() {
             anyhow::bail!("`authResource` requires `token`");
+        }
+        if self
+            .resource_tokens
+            .iter()
+            .any(|t| t.resource.trim().is_empty() || t.token.is_empty())
+        {
+            anyhow::bail!("`resourceTokens` entries need a non-empty `resource` and `token`");
         }
         if let Some(client_id) = &self.client_id {
             if client_id.trim().is_empty() {
