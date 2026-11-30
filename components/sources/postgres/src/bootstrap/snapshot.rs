@@ -437,17 +437,6 @@ impl DurableBootstrapProvider for PostgresSnapshot {
             } else {
                 checkpoint(&progress, &self.source, handover.binding)?
             };
-            if handover.completed && position.is_none() && !progress.bootstrap_complete {
-                // The subscriber was reset. Its snapshot read from a
-                // temporary slot or handed over the source's main slot,
-                // which the source keeps: a new snapshot reads from a
-                // temporary slot and replaces nothing.
-                *self
-                    .handover
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? = None;
-                return Ok(BootstrapPreparation::Ready);
-            }
             anyhow::ensure!(
                 handover.completed == position.is_some(),
                 "PostgreSQL handover and committed owner position disagree; explicit recovery required"

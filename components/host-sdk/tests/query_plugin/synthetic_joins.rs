@@ -370,7 +370,7 @@ async fn synthetic_join_changed_settings_cannot_adopt_retained_state() -> Result
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn synthetic_join_auto_reset_preserves_completed_coordinator_ownership() -> Result<()> {
+async fn synthetic_join_auto_reset_takes_a_new_coordinated_snapshot() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         let directory = tempfile::tempdir()?;
         let database = directory.path().join("source.sqlite");
@@ -395,14 +395,14 @@ async fn synthetic_join_auto_reset_preserves_completed_coordinator_ownership() -
             vec!["orders".into(), "customers".into()],
         )
         .await?;
-        // A completed coordinated handover requires explicit retirement.
-        // Query reset must not bypass that contract by discarding ownership state.
+        // The reset clears the completed coordinated handover with the state
+        // it discards (only an unfinished intent outlives a reset), so the
+        // query takes a new coordinated snapshot.
         let started = graph.start().await;
         let snapshot = graph.snapshot().await;
         let stopped = graph.core.shutdown().await;
-        let error = started.expect_err("completed coordinated handover cannot be replaced");
-        assert!(format!("{error:#}").contains("explicit recovery required"));
-        assert!(snapshot.is_err());
+        started?;
+        snapshot?;
         stopped?;
         Ok::<_, anyhow::Error>(())
     })

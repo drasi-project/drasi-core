@@ -422,7 +422,13 @@ impl ContinuousQueryTransformer {
                 .await?;
         }
         let config = self.definition.configuration_bytes(&self.execution)?;
-        let bootstrap_state = QueryBootstrapState::new(query).read().await?;
+        // Only an unfinished bootstrap's intent outlives a reset; a completed
+        // handover belongs to the state the reset discards.
+        let bootstrap_state = if self.bootstrap_complete.load(Ordering::Acquire) {
+            None
+        } else {
+            QueryBootstrapState::new(query).read().await?
+        };
         query
             .resource_transaction(|| async {
                 crate::indexes::check_clear(

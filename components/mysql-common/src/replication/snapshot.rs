@@ -95,9 +95,6 @@ struct Handover {
     scope: [u8; 32],
     position: Option<Position>,
     completed: bool,
-    /// The subscriber's reset generation when the snapshot started.
-    #[serde(default)]
-    generation: u64,
 }
 
 struct Run {
@@ -342,14 +339,11 @@ impl MySqlSnapshot {
         if progress.persistent {
             state.durability().require(FailureMode::ProcessRestart)?;
         }
-        // A handover from before the subscriber's last reset belongs to the
-        // state that reset discarded; the subscriber starts a new snapshot.
         let handover = state
             .read()
             .await?
             .map(|bytes| serde_json::from_slice::<Handover>(&bytes))
-            .transpose()?
-            .filter(|value| value.generation >= progress.reset_generation);
+            .transpose()?;
         if let Some(value) = &handover {
             anyhow::ensure!(
                 value.version == 1
@@ -429,7 +423,6 @@ impl MySqlSnapshot {
             scope: self.scope()?,
             position: None,
             completed: false,
-            generation: self.progress.snapshot()?.reset_generation,
         };
         state
             .write(Bytes::from(serde_json::to_vec(&handover)?))

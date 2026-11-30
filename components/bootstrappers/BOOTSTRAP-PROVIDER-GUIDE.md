@@ -135,7 +135,7 @@ A durable provider implements every hook of `DurableBootstrapProvider`:
 
 | Hook | Contract |
 |---|---|
-| `prepare(state)` | Validate the query's progress and persisted handover state; return `Ready`, `RefreshVolatile` or `ResetRequired`. `state` is the query-owned bootstrap state when the query has one. |
+| `prepare(state)` | Validate the query's progress and persisted handover state; return `Ready`, `RefreshVolatile` or `ResetRequired`. `state` is the query-owned bootstrap state when the query has one. After a query reset it holds only an unfinished intent: the Host clears a completed handover with the state the reset discards, so a provider needs no reset-generation check of its own. |
 | `has_pending_snapshot` | Whether a prepared snapshot is needed even after a completed bootstrap. |
 | `snapshot(state)` | Persist handover intent before external initialization, then return the record stream and any watermarks known up front. |
 | `complete_snapshot` | Boundaries known only after the stream closed (the source watermark the source resumes from). |

@@ -227,7 +227,17 @@ async fn metadata(
         .await?
         .checked_add(1)
         .context("processing reset generation exhausted")?;
-    let bootstrap = if preserve_bootstrap {
+    // A reset keeps an unfinished bootstrap's intent, so its provider can
+    // clean up or replace what it started. A completed bootstrap's handover
+    // belongs to the state the reset discards: the new snapshot starts
+    // without it, for every provider.
+    let completed = store
+        .read_checkpoint(&CheckpointKey::Metadata(
+            drasi_contracts::BOOTSTRAP_COMPLETE_CHECKPOINT.into(),
+        ))
+        .await?
+        .is_some_and(|marker| marker.sequence == 1);
+    let bootstrap = if preserve_bootstrap && !completed {
         store
             .read_checkpoint(&CheckpointKey::Metadata(BOOTSTRAP_STATE_CHECKPOINT.into()))
             .await?

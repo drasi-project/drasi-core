@@ -85,7 +85,7 @@ fn subscriber(
     Ok((snapshot, state))
 }
 
-fn completed(snapshot: &MySqlSnapshot, generation: u64) -> Result<Handover> {
+fn completed(snapshot: &MySqlSnapshot) -> Result<Handover> {
     Ok(Handover {
         version: 1,
         scope: snapshot.scope()?,
@@ -98,7 +98,6 @@ fn completed(snapshot: &MySqlSnapshot, generation: u64) -> Result<Handover> {
             digest: [9; 32],
         }),
         completed: true,
-        generation,
     })
 }
 
@@ -122,17 +121,13 @@ async fn a_memory_subscriber_takes_a_snapshot_with_volatile_state() -> Result<()
 }
 
 #[tokio::test]
-async fn a_reset_subscriber_starts_a_new_snapshot_over_its_old_handover() -> Result<()> {
+async fn a_completed_handover_over_fresh_progress_is_refused() -> Result<()> {
+    // A reset clears a completed handover before the new snapshot (the host
+    // keeps only an unfinished intent), so a completed one over fresh
+    // progress never belongs to this subscriber.
     let (probe, _) = subscriber(true, 1, None)?;
-    let old = completed(&probe, 0)?;
-    let (reset, state) = subscriber(true, 1, Some(&old))?;
-    assert_eq!(
-        reset.prepare_with_state(&state).await?,
-        BootstrapPreparation::Ready
-    );
-    // Without a reset, completed handover state over fresh progress is
-    // still refused.
-    let (fresh, state) = subscriber(true, 0, Some(&old))?;
+    let old = completed(&probe)?;
+    let (fresh, state) = subscriber(true, 1, Some(&old))?;
     assert!(fresh.prepare_with_state(&state).await.is_err());
     Ok(())
 }

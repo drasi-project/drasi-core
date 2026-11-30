@@ -73,7 +73,7 @@ async fn volatile_processing_preserves_actual_indexes_without_claiming_atomicity
     binding.close().await?;
     binding.open().await?;
     let bootstrap = binding.bootstrap_state();
-    bootstrap.write(b"volatile-intent".to_vec().into()).await?;
+    bootstrap.write(b"volatile-handover".to_vec().into()).await?;
     service
         .run_output(|context| async move {
             let info = context.state_info().await?;
@@ -124,10 +124,8 @@ async fn volatile_processing_preserves_actual_indexes_without_claiming_atomicity
             Ok(())
         })
         .await?;
-    assert_eq!(
-        bootstrap.read().await?.as_deref(),
-        Some(b"volatile-intent".as_slice())
-    );
+    // The bootstrap had completed, so its handover went with the reset.
+    assert!(bootstrap.read().await?.is_none());
     binding.close().await?;
     Ok(())
 }
@@ -318,6 +316,51 @@ async fn indexed_processing_bootstrap_reset_is_atomic_and_preserves_intent() -> 
         })
         .await?;
     assert!(state.read().await?.is_none());
+    binding.close().await?;
+    Ok(())
+}
+
+/// A reset keeps an unfinished bootstrap's intent (above), but a completed
+/// bootstrap's handover belongs to the state the reset discards: the new
+/// snapshot starts without it, whatever its provider.
+#[tokio::test(flavor = "current_thread")]
+async fn a_reset_clears_a_completed_bootstrap_handover() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut binding = ProcessingBinding::new(
+        super::super::consumer_tests::provider(directory.path())?,
+        "plugin-consumer".into(),
+        ComponentId::try_new(super::PROCESSOR)?,
+    )
+    .with_committed_input_progress(Some(PortId::try_new("in")?))?;
+    binding.open().await?;
+    let state = binding.bootstrap_state();
+    state
+        .write(b"completed-provider-handover".to_vec().into())
+        .await?;
+    let service = unsafe { sdk::HostProcessing::from_borrowed(&binding.table())? };
+    service
+        .run(|context| async move {
+            context.stage_bootstrap_complete(true).await?;
+            context.recover_input_progress().await?;
+            context
+                .stage_input_checkpoint(&StreamId::try_new("source/out")?, 1, Some(b"source-one"))
+                .await?;
+            Ok(())
+        })
+        .await?;
+    assert!(state.read().await?.is_some());
+    service
+        .run(|context| async move {
+            assert_eq!(context.reset_state(true).await?, 1);
+            context.stage_bootstrap_complete(false).await?;
+            context.recover_input_progress().await?;
+            Ok(())
+        })
+        .await?;
+    assert!(
+        state.read().await?.is_none(),
+        "a reset clears a completed handover"
+    );
     binding.close().await?;
     Ok(())
 }

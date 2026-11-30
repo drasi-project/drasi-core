@@ -347,7 +347,7 @@ async fn non_atomic_reset_retains_intent_through_failure_and_completes_after_boo
     let (mut binding, service, _) = initialized(directory.path()).await?;
     binding
         .bootstrap_state()
-        .write(b"provider-intent".to_vec().into())
+        .write(b"provider-handover".to_vec().into())
         .await?;
     service
         .run(|context| async move {
@@ -402,10 +402,9 @@ async fn non_atomic_reset_retains_intent_through_failure_and_completes_after_boo
             Ok(())
         })
         .await?;
-    assert_eq!(
-        binding.bootstrap_state().read().await?.as_deref(),
-        Some(b"provider-intent".as_slice()),
-    );
+    // The bootstrap had completed before the reset, so its handover went
+    // with the reset; only an unfinished intent outlives one.
+    assert!(binding.bootstrap_state().read().await?.is_none());
     service
         .run(|context| async move {
             assert!(context

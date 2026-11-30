@@ -449,12 +449,6 @@ impl SqliteSnapshot {
             .map(|bytes| serde_json::from_slice::<Handover>(&bytes))
             .transpose()?;
         let source = SourceProgressKey::Source(self.source.clone());
-        // A subscriber its recovery policy reset subscribes again with a new
-        // snapshot at the journal head; its earlier one no longer applies.
-        let reset = progress.reset_generation > 0
-            && !progress.bootstrap_complete
-            && !progress.checkpoints.contains_key(&source);
-        let handover = handover.filter(|handover| !(reset && handover.completed));
         if let Some(handover) = &handover {
             anyhow::ensure!(
                 handover.version == 1 && handover.binding == self.binding()?,

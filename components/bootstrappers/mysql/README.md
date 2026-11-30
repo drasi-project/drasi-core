@@ -34,8 +34,9 @@ The source serves any number of queries, and each opens its own provider:
 - **Snapshot.** A query without a saved position takes its own coordinated
   snapshot, also while the source streams for other queries. A memory query
   (volatile progress) takes one at every start; a durable query keeps its
-  handover as durably as its progress. A handover saved before the query's
-  last reset is discarded, and the query takes a new snapshot. A query of a
+  handover as durably as its progress. A query's reset clears its completed
+  handover (only an unfinished one outlives it), so it takes a new
+  snapshot. A query of a
   source started from a position takes no snapshot: its session completes at
   once, and it starts with the live stream.
 - **Catch-up.** A returning durable query sends its saved position. The

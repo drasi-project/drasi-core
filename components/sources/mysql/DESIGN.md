@@ -180,7 +180,8 @@ source's port view from the positions they save. With `startFrom: snapshot`:
 - **History gone.** When the server no longer retains the saved cursor's
   file, the provider answers `ResetRequired`: only that query resets and
   takes a new snapshot (`recovery: auto_reset`) or fails (`strict`). A
-  handover saved before a reset is discarded by the new snapshot.
+  query's reset clears its completed handover (the Host keeps only an
+  unfinished intent), so the new snapshot starts fresh.
 - **Stopping.** A stopped or failed subscriber is excluded from the port
   view, so it holds back neither the source nor the server's binlog: the
   source never purges logs, and the server's own expiry decides how long a
