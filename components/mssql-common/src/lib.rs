@@ -16,17 +16,13 @@
 
 //! Shared SQL Server connection, mapping and command helpers.
 //!
-//! This crate contains configuration, connection, error, and type conversion
-//! types shared by SQL Server sources and bootstrap providers. The `sql`
+//! This crate contains the client connection, change-data-capture engine and
+//! type conversion shared by SQL Server sources and bootstrap providers. The `sql`
 //! feature also exposes stored-procedure rendering, routing and parameter
 //! binding. These use shared value types and contracts, not a query engine or
 //! component runtime. Select `native-tls` (default) or `rustls` for connections.
 
-pub mod config;
-pub mod connection;
 pub mod decoder;
-pub mod error;
-pub mod keys;
 pub mod lsn;
 pub mod types;
 
@@ -38,12 +34,5 @@ pub mod sql;
 pub mod cdc;
 
 // Re-export main types
-pub use config::{
-    validate_sql_identifier, AuthMode, EncryptionMode, MsSqlSourceConfig, StartPosition,
-    TableKeyConfig,
-};
-pub use connection::MsSqlConnection;
-pub use error::{ConnectionError, LsnError, MsSqlError, MsSqlErrorKind, PrimaryKeyError};
-pub use keys::PrimaryKeyCache;
 pub use lsn::Lsn;
 pub use types::{extract_column_value, value_to_string};

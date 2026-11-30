@@ -18,7 +18,7 @@
 //! [`PostgresValue::to_element_value`] so snapshot and live rows emit identical
 //! [`drasi_core_types::models::ElementValue`]s.
 //! The `replication` feature also shares protocol/transaction assembly, while
-//! `storedproc` shares parameter-only SQL rendering and destination delivery.
+//! `storedproc` shares typed parameter binding and destination delivery.
 
 #![allow(unexpected_cfgs)]
 

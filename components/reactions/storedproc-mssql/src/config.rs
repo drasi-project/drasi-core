@@ -4,8 +4,8 @@
 //! Configuration of `drasi.mssql/storedproc`: fields, published defaults and
 //! every check that does not need the graph's incoming edges.
 //!
-//! The sink owns this struct; it does not reuse the source's
-//! `MsSqlSourceConfig`. Unknown fields are rejected. `password` is the only
+//! The sink owns this struct; it does not reuse the source's settings
+//! (`CdcSettings`). Unknown fields are rejected. `password` is the only
 //! secret and never prints through `Debug`; serialization returns it because
 //! `configuration()` is the persistence hook.
 

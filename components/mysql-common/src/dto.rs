@@ -18,12 +18,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::SslMode;
-
-/// SSL mode DTO (mirrors [`SslMode`]).
-///
-/// Single source of truth for the `ssl_mode` config field shared by the MySQL
-/// source and bootstrap plugin descriptors.
+/// SSL mode of the MySQL replication connection (`MySqlTlsMode`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SslModeDto {
@@ -46,30 +41,6 @@ impl FromStr for SslModeDto {
             "require_verify_ca" | "requireverifyca" => Ok(SslModeDto::RequireVerifyCa),
             "require_verify_full" | "requireverifyfull" => Ok(SslModeDto::RequireVerifyFull),
             _ => Err(format!("Invalid SSL mode: {s}")),
-        }
-    }
-}
-
-impl From<SslModeDto> for SslMode {
-    fn from(dto: SslModeDto) -> Self {
-        match dto {
-            SslModeDto::Disabled => SslMode::Disabled,
-            SslModeDto::IfAvailable => SslMode::IfAvailable,
-            SslModeDto::Require => SslMode::Require,
-            SslModeDto::RequireVerifyCa => SslMode::RequireVerifyCa,
-            SslModeDto::RequireVerifyFull => SslMode::RequireVerifyFull,
-        }
-    }
-}
-
-impl From<&SslMode> for SslModeDto {
-    fn from(mode: &SslMode) -> Self {
-        match mode {
-            SslMode::Disabled => SslModeDto::Disabled,
-            SslMode::IfAvailable => SslModeDto::IfAvailable,
-            SslMode::Require => SslModeDto::Require,
-            SslMode::RequireVerifyCa => SslModeDto::RequireVerifyCa,
-            SslMode::RequireVerifyFull => SslModeDto::RequireVerifyFull,
         }
     }
 }
@@ -106,25 +77,5 @@ mod tests {
     fn from_str_rejects_unknown_values() {
         assert!("bogus".parse::<SslModeDto>().is_err());
         assert!("".parse::<SslModeDto>().is_err());
-    }
-
-    #[test]
-    fn default_matches_ssl_mode_default() {
-        assert_eq!(SslModeDto::default(), SslModeDto::IfAvailable);
-        assert_eq!(SslMode::from(SslModeDto::default()), SslMode::default());
-    }
-
-    #[test]
-    fn converts_between_dto_and_domain_type() {
-        for (dto, mode) in [
-            (SslModeDto::Disabled, SslMode::Disabled),
-            (SslModeDto::IfAvailable, SslMode::IfAvailable),
-            (SslModeDto::Require, SslMode::Require),
-            (SslModeDto::RequireVerifyCa, SslMode::RequireVerifyCa),
-            (SslModeDto::RequireVerifyFull, SslMode::RequireVerifyFull),
-        ] {
-            assert_eq!(SslMode::from(dto), mode);
-            assert_eq!(SslModeDto::from(&mode), dto);
-        }
     }
 }
