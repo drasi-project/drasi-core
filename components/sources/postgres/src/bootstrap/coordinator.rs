@@ -49,10 +49,6 @@ impl Coordinator {
             .scope
             .as_ref()
             .context("PostgreSQL coordination requires graph scope")?;
-        anyhow::ensure!(
-            super::offer(mode, config.coordinated_snapshot).is_some(),
-            "PostgreSQL {mode:?} source does not coordinate bootstrap without coordinatedSnapshot"
-        );
         let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
             owner.graph_id() == scope.graph_id,
@@ -183,6 +179,9 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.stream()?,
             self.config.settings.clone(),
         );
+        if !self.config.coordinated_snapshot {
+            return Ok(Arc::new(drasi_plugin_sdk::LiveStartProvider::new(progress)));
+        }
         let labels = labels.cloned();
         let snapshot = match self.mode {
             Mode::Transactions => PostgresSnapshot::new(source, stream, settings, progress)?,
@@ -223,6 +222,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.shared.clone(),
             self.source_view(),
             self.mode == Mode::Rows,
+            self.config.coordinated_snapshot,
             after.clone(),
         )?))
     }

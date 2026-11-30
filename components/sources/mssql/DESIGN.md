@@ -199,8 +199,8 @@ source and its other subscribers are not restarted, delayed or renumbered.
   fail because of it. Each capture instance's minimum LSN records the loss:
   a returning subscriber's catch-up checks it and answers `ResetRequired`
   for that subscriber alone.
-- **Returning.** With a `barrierTable` (the coordination offer), the offer
-  declares `catch_up`. A returning subscriber's paired provider is opened by
+- **Returning.** The coordination offer declares `catch_up`, with or without
+  a `barrierTable`. A returning subscriber's paired provider is opened by
   `open_catch_up` (`drasi_mssql_common::cdc::catch_up`): on **its own
   session**, it checks that the saved position `P` is still retained under
   the same binding, takes the head `H = sys.fn_cdc_get_max_lsn()`, and reads
@@ -214,11 +214,12 @@ source and its other subscribers are not restarted, delayed or renumbered.
   capture instance or key changed, `prepare` returns `ResetRequired`: only
   that subscriber resets or fails, as its recovery policy says. Cleanup that
   overtakes a catch-up mid-read fails that session; its retry resets.
-- Without a `barrierTable` there is no coordinator and no catch-up: a
-  returning subscriber that missed changes resets or fails at its first live
-  change. A committed-progress subscriber of a source with a `barrierTable`
-  must reach the paired `drasi.mssql/bootstrap` provider on its bootstrap
-  lane, or the graph refuses its edge (`CatchUpUnavailable`).
+- Without a `barrierTable` the coordinator cannot take a gap-free snapshot:
+  its provider starts a new subscriber with the live stream, without a
+  snapshot (`LiveStartProvider`), and catches it up the same way when it
+  returns. A committed-progress subscriber must reach the paired
+  `drasi.mssql/bootstrap` provider on its bootstrap lane, or the graph
+  refuses its edge (`CatchUpUnavailable`).
 - Catch-up replays every selected table's changes, as the live stream does;
   the subscriber ignores labels it does not read.
 

@@ -793,8 +793,11 @@ fn graph(
         .source(
             name("source"),
             Box::new(
+                // It re-reads its log for a returning subscriber, so its
+                // durable subscriber is accepted at bind.
                 ReplayableSource::new(id(SOURCE), stream("source/out"), log.clone())
-                    .with_port_view(view.clone()),
+                    .with_port_view(view.clone())
+                    .rereading(),
             ),
         )
         .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))

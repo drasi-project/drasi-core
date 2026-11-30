@@ -27,14 +27,15 @@ pub fn protocol(mode: Mode) -> BootstrapProtocol {
     })
 }
 
-/// The source's coordination offer, if any. A source offers it only with
-/// `coordinatedSnapshot: true`, and then requires it: it starts from the
-/// slot its paired provider hands over. Its paired providers also catch a
-/// returning subscriber up, from a temporary copy of that slot.
+/// The source's coordination offer. Its paired providers catch a returning
+/// subscriber up from a temporary copy of the source's slot. With
+/// `coordinatedSnapshot: true` the source also requires them: it starts
+/// from the slot its paired provider hands over. Without it, a new
+/// subscriber takes no snapshot and starts with the live stream.
 pub fn offer(mode: Mode, coordinated_snapshot: bool) -> Option<BootstrapCoordination> {
-    coordinated_snapshot.then(|| BootstrapCoordination {
+    Some(BootstrapCoordination {
         protocol: protocol(mode),
-        required: true,
+        required: coordinated_snapshot,
         catch_up: true,
     })
 }
@@ -44,9 +45,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sources_offer_coordination_only_when_configured() {
+    fn sources_offer_catch_up_and_require_their_provider_only_when_coordinated() {
         for mode in [Mode::Transactions, Mode::Rows] {
-            assert_eq!(offer(mode, false), None);
+            let live = offer(mode, false).expect("offered");
+            assert!(!live.required && live.catch_up, "a live start catches up");
             let offered = offer(mode, true).expect("offered");
             assert!(
                 offered.required,

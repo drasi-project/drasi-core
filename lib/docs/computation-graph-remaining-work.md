@@ -444,25 +444,17 @@ Every source kind serves any number of subscribers, each subscriber has its
 own pipe and saved position, and a returning persistent subscriber catches up
 through its bootstrap request. These gaps remain:
 
-1. **Bind-time check coverage.** The graph refuses a subscriber that saves
-   its progress only when its producer declares catch-up from history
-   without re-read and the subscriber's bootstrap lane does not reach the
-   paired provider. A producer with a port view that declares neither (a
-   PostgreSQL source without coordination, MySQL `startFrom: position`,
-   SQL Server without `barrierTable`, SQLite `replay-transactions` without
-   `coordinatedSnapshot`) is not checked, so a returning subscriber there
-   fails typed `SourceResetRequired` at its first live change instead of at
-   binding. A subscriber that reaches a history-only producer through a
-   stateless relay is not refused either; its relay path is caught up only
-   by a re-read. Two lane cases are imprecise: a volatile query with a
-   processing owner counts as saving progress and is refused without a
-   paired provider, and a subscriber that bootstraps from its own provider
-   is accepted once the source has a paired provider node.
-2. **A reset keeps the old provider state.** After an AutoReset the graph
-   bootstrap still passes the subscriber's old per-edge provider handover to
-   the new snapshot request. The MySQL and SQLite providers discard it
-   themselves; clearing it in DrasiLib on reset would cover every paired
-   provider.
+1. **Bind-time check through relays.** Every producer with a port view is
+   checked at bind, and every database source kind declares a way to catch a
+   returning subscriber up. A subscriber that reaches a history-only producer
+   through a stateless relay is still not refused; its relay path is caught
+   up only by a re-read.
+2. **Live starts take no snapshot.** A durable subscriber of a PostgreSQL
+   source without `coordinatedSnapshot`, a MySQL source with
+   `startFrom: position` or a SQL Server source without `barrierTable`
+   subscribes through the paired provider node to be caught up, and that
+   provider starts a new subscriber with the live stream, without a
+   snapshot.
 3. **Catch-up failures lose their type across the plugin snapshot stream.**
    History released between a catch-up's preparation and its read (a MySQL
    binlog purge, SQL Server CDC cleanup) fails the subscriber's start with an

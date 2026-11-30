@@ -195,6 +195,67 @@ impl Drop for LinkedBootstrapProvider {
     }
 }
 
+/// The paired provider a coordinator opens for a new subscriber when its
+/// source takes no snapshot: the subscriber starts with the live stream, so
+/// its session completes at once with nothing. A returning subscriber catches
+/// up through [`PluginSourceBootstrapCoordinator::open_catch_up`] instead.
+pub struct LiveStartProvider {
+    progress: SourceProgressView,
+}
+
+impl LiveStartProvider {
+    /// A live start for the subscriber `progress` belongs to.
+    pub fn new(progress: SourceProgressView) -> Self {
+        Self { progress }
+    }
+}
+
+#[async_trait]
+impl DurableBootstrapProvider for LiveStartProvider {
+    fn validate_query_scope(
+        &self,
+        _instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.progress.graph_id() == graph && self.progress.component_id() == query,
+            "live start belongs to another query"
+        );
+        Ok(())
+    }
+    fn recovery_reader(&self) -> Option<SourceProgressView> {
+        Some(self.progress.clone())
+    }
+    async fn prepare(
+        &self,
+        _state: Option<&dyn drasi_contracts::BootstrapState>,
+    ) -> anyhow::Result<drasi_contracts::BootstrapPreparation> {
+        Ok(drasi_contracts::BootstrapPreparation::Ready)
+    }
+    fn has_pending_snapshot(&self) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+    async fn snapshot(
+        &self,
+        _state: Option<&dyn drasi_contracts::BootstrapState>,
+    ) -> anyhow::Result<drasi_contracts::ComputationBootstrapSnapshot> {
+        Ok(drasi_contracts::ComputationBootstrapSnapshot {
+            changes: Box::pin(futures_util::stream::empty()),
+            watermarks: Vec::new(),
+        })
+    }
+    async fn complete_snapshot(&self) -> anyhow::Result<Vec<drasi_contracts::BootstrapWatermark>> {
+        Ok(Vec::new())
+    }
+    fn completion_state(&self) -> anyhow::Result<Option<bytes::Bytes>> {
+        Ok(None)
+    }
+    async fn stop(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
 pub(crate) unsafe fn decode_open(
     bytes: abi::BorrowedBytes,
 ) -> Result<crate::bootstrap::SourceBootstrapOpen, Failure> {

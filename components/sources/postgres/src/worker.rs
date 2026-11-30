@@ -171,9 +171,9 @@ impl Worker {
         if let Some(next) = next.filter(|next| *next > self.confirmed) {
             self.confirmed = next;
         }
-        // A coordinated source's returning subscribers each learn from a
-        // copy of the slot whether their history is still retained.
-        if snapshot.ready && snapshot.history_unheld && self.transactions.managed_slot.is_some() {
+        // Each returning subscriber learns from a copy of the slot whether
+        // its history is still retained.
+        if snapshot.ready && snapshot.history_unheld {
             self.release_stopped_history();
         }
         let io_deadline = Instant::now() + self.config.timeout();

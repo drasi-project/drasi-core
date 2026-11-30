@@ -975,6 +975,10 @@ impl ConfigurationResolver for Settings {
     }
 }
 
+/// Factory-created sources, with and without a coordinated snapshot,
+/// deliver whole groups to a durable query that subscribes through their
+/// paired provider node. A direct source has no coordinator to catch that
+/// query up when it returns, so the graph refuses the query at bind.
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual_graph_pipes(
@@ -995,10 +999,13 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
         // the factory-created source comes from the shipped plugin factory
         // and its flat configuration, paired with the bootstrap plugin's
         // provider opened by that factory's own coordinator.
+        // A factory-created source declares catch-up in either mode, so its
+        // durable query subscribes through the paired provider node; without
+        // a coordinated snapshot that provider starts it with the live stream.
+        // A direct source has no coordinator, so it cannot catch a returning
+        // durable query up: the graph refuses that query at bind, alone.
         let direct = if factory_created {
-            if coordinated_snapshot {
-                query = query.with_lane()?;
-            }
+            query = query.with_lane()?;
             None
         } else if coordinated_snapshot {
             let (source, bootstrap) = PostgresTransactionSource::coordinated(
@@ -1128,22 +1135,18 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                     specification,
                     factory,
                 );
-            if coordinated_snapshot {
-                let (specification, node, edge) = paired_node(
-                    drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
-                    &component_id(77),
-                )?;
-                graph
-                    .component(
-                        drasi_lib::computation::v1::ComponentName::try_new("provider")
-                            .expect("provider component name"),
-                        specification,
-                        node,
-                    )
-                    .connect(edge, Box::new(BoundedPipeConfig { capacity: 8 }))
-            } else {
-                graph
-            }
+            let (specification, node, edge) = paired_node(
+                drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
+                &component_id(77),
+            )?;
+            graph
+                .component(
+                    drasi_lib::computation::v1::ComponentName::try_new("provider")
+                        .expect("provider component name"),
+                    specification,
+                    node,
+                )
+                .connect(edge, Box::new(BoundedPipeConfig { capacity: 8 }))
         };
         let mut graph = graph
             .bind_stream(
@@ -1199,7 +1202,24 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             tokio::join!(run, async {
                 let exercise = async {
                     let report = control.start_components(GraphRevision(1), GraphSelection::All).await?;
-                    anyhow::ensure!(report.summary == OperationSummary::Completed, "graph startup: {report:?}");
+                    let failures = control.observed().components.iter().filter_map(|(id, node)| node.failure.clone().map(|failure| (id.clone(), failure))).collect::<Vec<_>>();
+                    if !factory_created {
+                        let [(refused, failure)] = failures.as_slice() else {
+                            anyhow::bail!("only the query is refused: {failures:?}");
+                        };
+                        anyhow::ensure!(
+                            *refused == component_id(46) && matches!(
+                                failure.cause.underlying(),
+                                GraphError::Incompatible { source: drasi_contracts::Incompatibility::CatchUpUnavailable, .. }
+                            ),
+                            "the direct source's durable query is refused at bind: {failures:?}"
+                        );
+                        return Ok(());
+                    }
+                    anyhow::ensure!(
+                        report.summary == OperationSummary::Completed,
+                        "graph startup ({coordinated_snapshot}): {report:?}: {failures:?}"
+                    );
                     database.client().batch_execute(
                         "BEGIN; INSERT INTO person VALUES (1, 'first'); UPDATE person SET name = 'last'; COMMIT;"
                     ).await?;

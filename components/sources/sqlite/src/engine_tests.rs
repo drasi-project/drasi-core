@@ -1044,3 +1044,109 @@ async fn cancelled_and_timed_out_stop_retains_a_submitted_commit() -> Result<()>
     source.stop(&stop_ctx()).await?;
     Ok(())
 }
+
+/// A journal source re-reads its journal for a returning subscriber: its
+/// re-read check answers whether the records after a position are still
+/// retained, without waiting for the worker, and a re-read request (the
+/// port view pinned back, `reread_generation` raised) resends the records
+/// after that position with their own numbers. While no worker runs the
+/// journal (the source is starting or stopped), the check reads the file.
+#[tokio::test(flavor = "current_thread")]
+async fn a_journal_source_re_reads_for_a_returning_subscriber() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("source.db");
+    rusqlite::Connection::open(&path)?
+        .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT NOT NULL)")?;
+    let mut settings = config(SqliteOutput::Transactions);
+    settings.path = Some(path);
+    settings.replay = Some(drasi_sqlite_common::execution::SqliteReplayConfig {
+        max_transactions: NonZeroUsize::new(16).unwrap(),
+        max_bytes: NonZeroUsize::new(1 << 16).unwrap(),
+        stopped_history_limit_bytes: None,
+    });
+    let ready = SourceProgressSnapshot {
+        ready: true,
+        admitting: true,
+        recovered: true,
+        persistent: true,
+        ..SourceProgressSnapshot::default()
+    };
+    let owner = Arc::new(Owner {
+        graph: "graph".into(),
+        id: ComponentId::try_new("3f79afd1-493c-5244-9192-130ea10d824f")?,
+        state: watch::channel(Arc::new(ready.clone())).0,
+    });
+    let stream = StreamId::try_new("changes")?;
+    let mut source = SqliteSource::build(
+        source_id(),
+        crate::config::SourceConfig::from_engine(&stream, &settings)?,
+        crate::component::Progress::Single(SourceProgressView::new(owner.clone())),
+    )?;
+    let check = PluginSource::reread_check(&source).context("journal re-read check")?;
+    source.start(&mut start_ctx()).await?;
+    let result = async {
+        let handle = source.handle();
+        let mut sent = Vec::new();
+        for value in 1..=3 {
+            handle
+                .execute(format!("INSERT INTO items VALUES({value},'v')"))
+                .await?;
+            let output = next(&mut source).await?;
+            let transaction =
+                SourceTransactionCodec::decode(&output.envelope, settings.transactions)?;
+            sent.push(journal::position_of(transaction.position())?);
+        }
+        let epoch = sent[0].0;
+        assert_eq!(sent, [(epoch, 1), (epoch, 2), (epoch, 3)]);
+        assert!(check.can_reread(&after(epoch, 0)?).await?);
+        assert!(!check.can_reread(&after(uuid::Uuid::new_v4(), 0)?).await?);
+        // A subscriber returns at 1: the view is pinned there and asks for
+        // a re-read. Record 1 is retired; 2 and 3 are sent again.
+        let mut pinned = ready.clone();
+        pinned.reread_generation = 1;
+        pinned.checkpoints.insert(
+            drasi_contracts::SourceProgressKey::Source(source_id()),
+            drasi_core_types::interface::SourceCheckpoint::new(
+                1,
+                Some(journal::identity(epoch, 1)?),
+            ),
+        );
+        owner.state.send_replace(Arc::new(pinned));
+        for expected in [2, 3] {
+            let output = next(&mut source).await?;
+            let transaction =
+                SourceTransactionCodec::decode(&output.envelope, settings.transactions)?;
+            assert_eq!(
+                journal::position_of(transaction.position())?,
+                (epoch, expected)
+            );
+        }
+        no_output(&mut source).await;
+        assert!(
+            !check.can_reread(&after(epoch, 0)?).await?,
+            "record 1 is retired"
+        );
+        assert!(check.can_reread(&after(epoch, 1)?).await?);
+        Ok::<_, anyhow::Error>(epoch)
+    }
+    .await;
+    source.stop(&stop_ctx()).await?;
+    let epoch = result?;
+    assert!(
+        check.can_reread(&after(epoch, 1)?).await?,
+        "read from the file"
+    );
+    assert!(!check.can_reread(&after(epoch, 0)?).await?);
+    assert!(!check.can_reread(&after(uuid::Uuid::new_v4(), 1)?).await?);
+    Ok(())
+}
+
+fn after(epoch: uuid::Uuid, sequence: u64) -> Result<drasi_contracts::SourceCatchUp> {
+    Ok(drasi_contracts::SourceCatchUp::new(
+        source_id(),
+        &drasi_core_types::interface::SourceCheckpoint::new(
+            sequence,
+            Some(journal::identity(epoch, sequence)?),
+        ),
+    ))
+}

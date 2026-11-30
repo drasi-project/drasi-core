@@ -68,6 +68,8 @@ pub struct SqliteSource {
     control: ControlSender,
     /// The journal mode's ordering rule over its journal positions.
     positions: Option<Arc<drasi_contracts::InputPositionPolicy>>,
+    /// The running journal's bounds, for the re-read check.
+    bounds: Arc<journal::JournalBounds>,
 }
 
 impl SqliteSource {
@@ -135,6 +137,7 @@ impl SqliteSource {
             coordinator: None,
             tokens,
             control: ControlSender::default(),
+            bounds: Arc::default(),
         })
     }
 
@@ -252,6 +255,7 @@ impl SqliteSource {
                     rest,
                     progress,
                     journal: self.coordinator.as_ref().map(|binding| binding.live()),
+                    bounds: self.config.mode.journal().then(|| self.bounds.clone()),
                 },
                 Arc::new((owner, lease)),
             )
@@ -497,8 +501,62 @@ impl PluginManagement for SqliteSource {
     }
 }
 
+/// Whether a journal source can still re-read its journal after a
+/// returning subscriber's position: the records after it are retained in
+/// the same journal. It reads the bounds the running worker publishes, so
+/// it never waits on the worker's processing. While the source starts and no
+/// worker runs the journal yet, it reads the file directly, and waits, up to
+/// the source's shutdown timeout, only while a starting worker holds the
+/// file's lock and has not published its bounds.
+struct RereadCheck {
+    bounds: Arc<journal::JournalBounds>,
+    path: Option<std::path::PathBuf>,
+    timeout: std::time::Duration,
+}
+
+#[async_trait]
+impl drasi_plugin_sdk::SourceRereadCheck for RereadCheck {
+    async fn can_reread(&self, after: &drasi_contracts::SourceCatchUp) -> Result<bool> {
+        let Some(position) = after.position.clone() else {
+            return Ok(false);
+        };
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        loop {
+            if let Some(retained) = self.bounds.retains(&position)? {
+                return Ok(retained);
+            }
+            if let Some(path) = self.path.clone() {
+                let position = position.clone();
+                if let Some(retained) =
+                    tokio::task::spawn_blocking(move || journal::file_retains(&path, &position))
+                        .await
+                        .context("SQLite re-read check reader failed")??
+                {
+                    return Ok(retained);
+                }
+            }
+            anyhow::ensure!(
+                tokio::time::Instant::now() < deadline,
+                "SQLite journal did not start in time to answer a re-read check"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+}
+
 #[async_trait]
 impl PluginSource for SqliteSource {
+    fn reread_check(&self) -> Option<Arc<dyn drasi_plugin_sdk::SourceRereadCheck>> {
+        self.config.mode.journal().then(|| {
+            Arc::new(RereadCheck {
+                bounds: self.bounds.clone(),
+                path: self.config.settings.path.clone(),
+                timeout: std::time::Duration::from_millis(
+                    self.config.settings.shutdown_timeout_ms.get(),
+                ),
+            }) as Arc<_>
+        })
+    }
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(self.runtime.source_schema_reader())
     }

@@ -2266,8 +2266,10 @@ struct GatedSource {
 }
 #[async_trait]
 impl ComputationComponent for GatedSource {
+    /// Declares that it re-reads, so the bind-time catch-up check accepts its
+    /// durable subscriber; it emits one change and is never asked to.
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+        drasi_lib::computation::v1::ComponentDescription::undeclared().with_rereads()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

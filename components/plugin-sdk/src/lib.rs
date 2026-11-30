@@ -71,9 +71,9 @@ pub use bootstrap::{
     PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource, SourceBootstrapOpen,
 };
 pub use bootstrap_coordination::{
-    CoordinatorDescription, LinkedBootstrapProvider, PluginSourceBootstrapCoordinator,
-    SourceBootstrapLiveProgress, SourceBootstrapMetadata, SourceBootstrapPairing,
-    SourceBootstrapProgress,
+    CoordinatorDescription, LinkedBootstrapProvider, LiveStartProvider,
+    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapMetadata,
+    SourceBootstrapPairing, SourceBootstrapProgress,
 };
 pub use bounded_bootstrap::BoundedBootstrapCuts;
 pub use component::{

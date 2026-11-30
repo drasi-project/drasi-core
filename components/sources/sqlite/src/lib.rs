@@ -101,6 +101,9 @@ fn metadata(mode: Mode) -> FactoryMetadata {
                 bootstrap_coordination: mode.journal(),
                 ..HostServices::default()
             },
+            // A journal source re-reads its journal for a returning
+            // subscriber that its paired provider cannot catch up.
+            reread_check: mode.journal(),
             ..Capabilities::default()
         },
     }
@@ -113,13 +116,18 @@ pub fn describe(
     descriptor: &drasi_contracts::ComponentDescriptor,
 ) -> drasi_plugin_sdk::ComponentDescription {
     use drasi_sqlite_common::execution::SqliteProgress;
-    drasi_sqlite_common::execution::description(
+    let description = drasi_sqlite_common::execution::description(
         match mode {
             Mode::Replay => SqliteProgress::Single,
             Mode::Changes | Mode::Transactions => SqliteProgress::None,
         },
         descriptor,
-    )
+    );
+    if mode.journal() {
+        description.with_rereads()
+    } else {
+        description
+    }
 }
 
 /// The declared description for one configuration: the progress

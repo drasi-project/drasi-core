@@ -34,7 +34,7 @@ it must be durable.
 With `coordinatedSnapshot: true` a journal factory declares, and requires, the coordination protocol of its paired provider (`drasi.sqlite/coordinated-snapshot`). Every factory also declares its element identities (selected tables and keys), which a connected file snapshot must equal.
 | `maxJournalTransactions` | integer | `10000` | ≥ 1 | restart, increase only |
 | `maxJournalBytes` | integer | `268435456` (256 MiB) | ≥ 1 | restart, increase only |
-| `stoppedHistoryLimitBytes` | integer | absent (up to `maxJournalBytes`) | ≥ 0. While every subscriber is stopped, the bytes of transactions a coordinated journal keeps; the oldest beyond it are retired, and a full journal retires its oldest instead of refusing a write. A subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). | restart |
+| `stoppedHistoryLimitBytes` | integer | absent (up to `maxJournalBytes`) | ≥ 0. While every subscriber is stopped, the bytes of transactions the journal keeps; the oldest beyond it are retired, and a full journal retires its oldest instead of refusing a write. A subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). | restart |
 
 `coordinatedSnapshot: true` initializes each query from a snapshot taken by
 the paired provider (`drasi.sqlite/coordinated-bootstrap`): the first one
@@ -43,7 +43,9 @@ source runs. A returning query catches up from the journal after its saved
 position; if the journal no longer holds it, only that query resets or fails,
 as its recovery policy says. See [DESIGN.md](DESIGN.md#subscribers).
 It is required when the selected tables already contain rows: a journal
-source refuses to adopt existing rows silently.
+source refuses to adopt existing rows silently. Without it, a returning query
+is caught up by a re-read of the journal from its saved position, or resets
+or fails alone when the journal no longer holds it.
 
 ## Database and capture
 

@@ -836,6 +836,7 @@ impl Database {
                 journal.head = appended.head;
                 journal.bytes = appended.bytes;
                 journal.retired = appended.retired;
+                journal.publish_bounds();
             }
             if let Some(schema) = schema {
                 journal.schema = schema;
@@ -860,9 +861,11 @@ impl Database {
             .transpose()
     }
 
-    fn feedback(&mut self, snapshot: &SourceProgressSnapshot, floor: Option<u64>) -> Result<()> {
+    /// Follows the port view; returns whether the live replay moved back
+    /// for a re-read.
+    fn feedback(&mut self, snapshot: &SourceProgressSnapshot, floor: Option<u64>) -> Result<bool> {
         let Some(journal) = self.journal.as_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         self.authorization
             .lock()
@@ -1234,7 +1237,18 @@ pub fn run(
         Coordination,
     )>,
     mut reads: Option<mpsc::UnboundedReceiver<JournalRead>>,
+    bounds: Option<Arc<super::journal::JournalBounds>>,
 ) -> Result<WorkerOutcome> {
+    /// Withdraws the published journal bounds when the worker ends.
+    struct Withdraw(Option<Arc<super::journal::JournalBounds>>);
+    impl Drop for Withdraw {
+        fn drop(&mut self) {
+            if let Some(bounds) = &self.0 {
+                bounds.clear();
+            }
+        }
+    }
+    let _withdraw = Withdraw(bounds.clone());
     let mut updates = progress
         .as_ref()
         .map(|(owner, _, _)| owner.subscribe())
@@ -1254,6 +1268,9 @@ pub fn run(
             )
         })?);
     }
+    if let (Some(journal), Some(bounds)) = (database.journal.as_mut(), bounds) {
+        journal.bind_bounds(bounds);
+    }
     let runtime = tokio::runtime::Handle::current();
     let _ = ready.send(());
     let mut pending = None;
@@ -1261,7 +1278,10 @@ pub fn run(
     let mut holds = Holds::default();
     loop {
         if let Some(progress) = &mut updates {
-            database.feedback(progress.snapshot()?.as_ref(), holds.floor())?;
+            // A re-read resends what was taken for output as well.
+            if database.feedback(progress.snapshot()?.as_ref(), holds.floor())? {
+                pending = None;
+            }
         }
         // The loop top is always a transaction boundary: acknowledge Pause
         // and Resume here, so a paused worker never holds an open write.

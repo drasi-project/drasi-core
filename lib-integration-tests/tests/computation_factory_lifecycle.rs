@@ -130,8 +130,11 @@ struct ItemLogSource {
 
 #[async_trait]
 impl ComputationComponent for ItemLogSource {
+    /// It can read its log again from any position, so the bind-time
+    /// catch-up check accepts its durable subscribers. Without an ordering
+    /// rule the graph never pins it back.
     fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+        drasi_lib::computation::v1::ComponentDescription::undeclared().with_rereads()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -251,7 +254,7 @@ impl ComponentFactory for ItemLogSourceFactory {
         &self,
         _context: &drasi_lib::computation::v1::ConstructionContext,
     ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared().with_rereads())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0

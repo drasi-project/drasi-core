@@ -48,7 +48,7 @@ snapshot.
 ### Stopped subscribers
 
 While every subscriber is stopped (the view sets `history_unheld`), nothing
-confirms the slot, so a coordinated source bounds the WAL it keeps itself:
+confirms the slot, so the source bounds the WAL it keeps itself:
 at most `stoppedHistoryLimitBytes` (1 GiB by default) behind the server's WAL
 end, as the last XLogData or keepalive reported it. Beyond it, feedback
 confirms the oldest WAL the worker has handled (commits at or below its
@@ -63,9 +63,6 @@ The slot's confirmed position records the release:
 - a reconnect in the same run, and a source started again while the port view
   is still behind the slot, resume replication at the release instead of
   failing.
-
-A source without `coordinatedSnapshot` does not release WAL while every
-subscriber is stopped.
 
 - **Transactions:** the cursor is the commit LSN plus the source binding.
   Logical sequence is the commit LSN.
@@ -94,6 +91,11 @@ walsender or changes another subscriber's changes or their order.
   its exact consistent point, with the main slot's binding, while the source
   streams. The pipe was switched on before, so the subscriber skips the
   queued changes its snapshot covers.
+- **Live starts.** Without `coordinatedSnapshot` the source starts on its
+  own slot (managed, or the configured one) and still offers catch-up,
+  without requiring its provider. A persistent subscriber bootstraps through
+  the paired provider node, which starts it with the live stream, without a
+  snapshot (`LiveStartProvider`), so the graph can catch it up later.
 - **Catch-up.** A returning persistent subscriber reads what it missed from
   a temporary copy of the main slot, up to the source's furthest emission,
   which the source shares with its coordinator's providers. Its last record

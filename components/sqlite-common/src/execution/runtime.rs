@@ -108,6 +108,9 @@ pub struct StartContext {
     /// The lane a coordinated journal source's subscribers read through
     /// while this activation runs.
     pub journal: Option<Arc<LiveJournal>>,
+    /// Where a journal source publishes its journal's bounds while it runs,
+    /// for its re-read check.
+    pub bounds: Option<Arc<super::journal::JournalBounds>>,
 }
 
 /// How a Stop ended.
@@ -308,6 +311,7 @@ impl SqliteRuntime {
                 ready,
                 context.progress,
                 read_receiver,
+                context.bounds,
             );
             if let Err(error) = &result {
                 log::error!("SQLite worker failed: {error:#}");
@@ -569,6 +573,7 @@ mod tests {
                 })),
                 progress: None,
                 journal: None,
+                bounds: None,
             })
         };
         let mut runtime = SqliteRuntime::new(Arc::new(RwLock::new(None)), Duration::from_secs(5));

@@ -171,6 +171,8 @@ struct Durable {
     /// Declares that it saves its rows and progress in one transaction, for
     /// recovery assertions.
     atomic: bool,
+    /// Edits its declared description.
+    declare: fn(&mut crate::computation::v1::ComponentDescription),
 }
 
 fn durable_descriptor(component: u128) -> ComponentDescriptor {
@@ -216,7 +218,13 @@ impl Durable {
             ports: None,
             control: None,
             atomic: false,
+            declare: |_| {},
         }
+    }
+
+    fn declaring(mut self, declare: fn(&mut crate::computation::v1::ComponentDescription)) -> Self {
+        self.declare = declare;
+        self
     }
 
     fn atomic(mut self) -> Self {
@@ -349,7 +357,9 @@ impl Durable {
 #[async_trait::async_trait]
 impl crate::computation::v1::ComputationComponent for Durable {
     fn description(&self) -> crate::computation::v1::ComponentDescription {
-        durable_description()
+        let mut description = durable_description();
+        (self.declare)(&mut description);
+        description
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1674,12 +1684,13 @@ async fn a_relay_that_derives_several_changes_from_one_passes_on_every_one() {
     }
 }
 
-/// A subscriber that commits its progress is refused at bind when its
-/// producer declares how it catches subscribers up but neither way reaches
-/// this subscriber: the producer answers only from history and the provider
-/// on its bootstrap input is not paired through its offer. A paired provider
-/// or a producer that re-reads accepts it, and a producer that declares
-/// neither is not checked yet.
+/// A subscriber that commits its progress is refused at bind when neither
+/// way of catching it up reaches it: the producer answers only from history
+/// and the provider on its bootstrap input is not paired through its offer,
+/// or the producer declares neither way. A paired provider or a producer
+/// that re-reads accepts it. A subscriber that declares its progress
+/// volatile never asks to be caught up, so it is accepted whatever the
+/// producer declares.
 #[tokio::test(flavor = "current_thread")]
 async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1688,23 +1699,37 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
         HistoryPaired,
         RereadUnpaired,
         UndeclaredUnpaired,
+        UndeclaredVolatileSubscriber,
     }
     for offer in [
         Offer::HistoryUnpaired,
         Offer::HistoryPaired,
         Offer::RereadUnpaired,
         Offer::UndeclaredUnpaired,
+        Offer::UndeclaredVolatileSubscriber,
     ] {
+        let undeclared = matches!(
+            offer,
+            Offer::UndeclaredUnpaired | Offer::UndeclaredVolatileSubscriber
+        );
+        let paired = offer == Offer::HistoryPaired;
+        let saved = Arc::new(Saved::default());
+        let mut durable = Durable::new(DURABLE, &saved, QueryRecoveryPolicy::Strict);
+        durable = match offer {
+            Offer::UndeclaredVolatileSubscriber => durable.declaring(|description| {
+                description.component.progress = drasi_contracts::ProgressPersistence::Volatile
+            }),
+            _ => durable,
+        };
         let log = Arc::new(ReplayLog::default());
         let view = Arc::new(QuerySourceProgress::port_view(GRAPH, id(SOURCE), None).expect("view"));
         let mut source = ReplayableSource::new(id(SOURCE), stream("source/out"), log.clone())
             .with_port_view(view)
-            .with_relay(offer != Offer::UndeclaredUnpaired);
+            .with_relay(!undeclared);
         if offer == Offer::RereadUnpaired {
             source = source.rereading();
         }
-        let pairing = (offer == Offer::HistoryPaired).then(replayable_source::protocol);
-        let saved = Arc::new(Saved::default());
+        let pairing = paired.then(replayable_source::protocol);
         let mut graph = ComputationGraph::builder(GRAPH)
             .source(name("source"), Box::new(source))
             .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
@@ -1727,10 +1752,7 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
                 ),
                 bootstrap_pipe(),
             )
-            .sink(
-                name("durable"),
-                Box::new(Durable::new(DURABLE, &saved, QueryRecoveryPolicy::Strict)),
-            )
+            .sink(name("durable"), Box::new(durable))
             .connect(edge(SOURCE, DURABLE), capacity_two())
             .build()
             .expect("graph");
@@ -1741,8 +1763,12 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
             let observed = control.observed();
             let binding = observed.relationships[&edge(SOURCE, DURABLE)].binding;
             let failure = observed.components[&id(DURABLE)].failure.as_ref();
-            if offer == Offer::HistoryUnpaired {
-                assert_eq!(binding, crate::computation::v1::BindingState::Failed);
+            if matches!(offer, Offer::HistoryUnpaired | Offer::UndeclaredUnpaired) {
+                assert_eq!(
+                    binding,
+                    crate::computation::v1::BindingState::Failed,
+                    "{offer:?}"
+                );
                 let failure = failure.expect("the subscriber's binding failure");
                 assert_eq!(failure.phase, crate::computation::v1::FailurePhase::Binding);
                 assert!(

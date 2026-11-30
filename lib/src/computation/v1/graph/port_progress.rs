@@ -1192,6 +1192,18 @@ impl ComputationGraph {
         Ok(false)
     }
 
+    /// Whether `subscriber` keeps its input progress across a restart: it
+    /// commits progress and does not declare it volatile. A volatile
+    /// subscriber takes a new snapshot when it returns, so it never asks
+    /// its producers to catch it up.
+    fn commits_progress(&self, subscriber: usize) -> GraphResult<bool> {
+        let component = &self.components[subscriber];
+        Ok(component.recovery_contract()?.committed_progress.is_some()
+            && component.description()?.is_none_or(|description| {
+                description.component.progress != drasi_contracts::ProgressPersistence::Volatile
+            }))
+    }
+
     /// The bind-time catch-up check for a data edge from `producer` to
     /// `subscriber`. A subscriber that commits its input progress can come
     /// back behind the producer's port view, and must then be caught up:
@@ -1199,11 +1211,11 @@ impl ComputationGraph {
     /// lane from the producer reaches a provider paired through the
     /// producer's coordination offer that answers catch-up from history.
     ///
-    /// The check is active only for a producer that declares one of these
-    /// (`ComponentDescription::rereads`, `BootstrapCoordination::catch_up`),
-    /// so a producer is never refused before it declares how it serves a
-    /// returning subscriber. A provider that is not constructed yet counts as
-    /// paired; its own edge is checked when it binds.
+    /// Every producer with a port view is checked: one that declares
+    /// neither (`ComponentDescription::rereads`,
+    /// `BootstrapCoordination::catch_up`) refuses such a subscriber. A
+    /// provider that is not constructed yet counts as paired; its own edge
+    /// is checked when it binds.
     pub(super) fn check_catch_up(
         &self,
         producer: &ComponentId,
@@ -1218,19 +1230,19 @@ impl ComputationGraph {
             .recovery_contract()?
             .replay_progress
             .is_some_and(|view| view.is_port_view() && view.component_id() == producer);
-        let commits = self.components[subscriber_index]
-            .recovery_contract()?
-            .committed_progress
-            .is_some();
+        let commits = self.commits_progress(subscriber_index)?;
         let Some(description) = self.components[producer_index].description()? else {
             return Ok(Ok(()));
         };
+        if !has_view || !commits || description.rereads {
+            return Ok(Ok(()));
+        }
         let Some(offer) = description
             .coordination
             .as_ref()
-            .filter(|offer| offer.catch_up && has_view && commits && !description.rereads)
+            .filter(|offer| offer.catch_up)
         else {
-            return Ok(Ok(()));
+            return Ok(Err(drasi_contracts::Incompatibility::CatchUpUnavailable));
         };
         let lane = self.edges.values().any(|edge| {
             &edge.definition.from.component == producer

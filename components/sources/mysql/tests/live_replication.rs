@@ -1226,6 +1226,10 @@ async fn oversized_transactions_never_publish_a_prefix_and_retry_after_limit_inc
     Ok(())
 }
 
+/// Factory-created sources, started from a snapshot or a position, deliver
+/// whole transactions to a durable query that subscribes through their
+/// paired provider node. A direct source has no coordinator to catch that
+/// query up when it returns, so the graph refuses the query at bind.
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Docker"]
 async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -> Result<()> {
@@ -1433,9 +1437,35 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                     let report = control
                         .start_components(GraphRevision(1), GraphSelection::All)
                         .await?;
+                    let failures = control
+                        .observed()
+                        .components
+                        .iter()
+                        .filter_map(|(id, node)| {
+                            node.failure.clone().map(|failure| (id.clone(), failure))
+                        })
+                        .collect::<Vec<_>>();
+                    if !factory_created {
+                        let [(refused, failure)] = failures.as_slice() else {
+                            anyhow::bail!("only the query is refused: {failures:?}");
+                        };
+                        anyhow::ensure!(
+                            *refused == query_id
+                                && matches!(
+                                    failure.cause.underlying(),
+                                    GraphError::Incompatible {
+                                        source:
+                                            drasi_contracts::Incompatibility::CatchUpUnavailable,
+                                        ..
+                                    }
+                                ),
+                            "the direct source's durable query is refused at bind: {failures:?}"
+                        );
+                        return Ok(());
+                    }
                     anyhow::ensure!(
                         report.summary == OperationSummary::Completed,
-                        "MySQL graph startup: {report:?}"
+                        "MySQL graph startup: {report:?}: {failures:?}"
                     );
                     database.admin.execute("BEGIN").await?;
                     database

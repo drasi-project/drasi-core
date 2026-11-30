@@ -2268,12 +2268,16 @@ catches up without changing what any other subscriber receives.
   same way.
 - **At bind.** A subscriber that commits its input progress is refused on its
   direct data edge (`Incompatibility::CatchUpUnavailable`, a terminal Binding
-  failure on that subscriber) when its producer has a port view and declares
-  catch-up from history only (`BootstrapCoordination::catch_up` without
-  `rereads`), but the subscriber's bootstrap lane does not reach a provider
-  paired through that offer. The check applies to producers that declare how
-  they serve a returning subscriber: a producer that re-reads accepts every
-  subscriber, and one that declares neither is not checked.
+  failure on that subscriber) when its producer has a port view and the
+  subscriber can use neither way: the producer declares neither `rereads` nor
+  `BootstrapCoordination::catch_up`, or it declares catch-up from history only
+  and the subscriber's bootstrap lane does not reach a provider paired through
+  that offer. The lane follows `StateLane::resolve`: a subscriber with a seed
+  of its own (`local_seed`, or a bootstrap provider on its own bootstrap
+  input) or one that declines initial state on the edge has none. A producer
+  that re-reads accepts every subscriber. A subscriber whose description
+  declares volatile progress takes a new snapshot when it returns, so it is
+  never refused.
 
 Replay and retention use each owner's physical coverage, including independently
 captured snapshots. Emission floors separately include the relevant logical and

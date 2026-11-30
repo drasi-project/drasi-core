@@ -120,15 +120,6 @@ fn resume_offset(position: &Position) -> u32 {
     }
 }
 
-/// The bootstrap of a new subscriber of a source that starts from a binlog
-/// position: it takes no snapshot and starts with the live stream.
-pub fn live_start() -> ComputationBootstrapSnapshot {
-    ComputationBootstrapSnapshot {
-        changes: Box::pin(futures_util::stream::empty()),
-        watermarks: Vec::new(),
-    }
-}
-
 impl MySqlCatchUp {
     /// `progress` is the returning subscriber's progress and `after` its
     /// saved checkpoint for `source`.

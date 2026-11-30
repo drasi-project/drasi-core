@@ -229,8 +229,10 @@ pub trait PluginSource: PluginComponent {
 /// only that subscriber's catch-up with `CatchUpFailure::PositionUnavailable`,
 /// so it resets or fails as its recovery policy says, at its start.
 ///
-/// The Host calls it while the source runs, independently of `next` and of
-/// lifecycle operations, so it must not wait on the source's processing.
+/// The Host calls it while the source starts or runs, independently of
+/// `next` and of lifecycle operations, so it must not wait on the source's
+/// processing. While the source is still starting, its live state may not
+/// exist yet; the check then answers from what the source has stored.
 #[async_trait]
 pub trait SourceRereadCheck: Send + Sync {
     /// Whether every change after `after` (the subscriber's saved position

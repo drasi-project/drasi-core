@@ -30,8 +30,7 @@ use drasi_contracts::{
     SourceProgressView, StreamId,
 };
 use drasi_mysql_common::replication::{
-    coordination, live_start, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource,
-    StartFrom,
+    coordination, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource, StartFrom,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
@@ -195,7 +194,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             "MySQL bootstrap requires the actual progress of a subscriber of the source"
         );
         if self.config.settings.start_from != StartFrom::Snapshot {
-            return Ok(Arc::new(LiveStart { progress }));
+            return Ok(Arc::new(drasi_plugin_sdk::LiveStartProvider::new(progress)));
         }
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
@@ -284,53 +283,6 @@ impl DurableBootstrapProvider for Provider {
     }
     async fn stop(&self) -> Result<()> {
         self.inner.stop().await
-    }
-}
-
-/// A new subscriber of a source that starts from a position: it takes no
-/// snapshot and starts with the live stream, so its session completes at
-/// once with nothing.
-struct LiveStart {
-    progress: SourceProgressView,
-}
-
-#[async_trait]
-impl DurableBootstrapProvider for LiveStart {
-    fn validate_query_scope(
-        &self,
-        _instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        anyhow::ensure!(
-            self.progress.graph_id() == graph && self.progress.component_id() == query,
-            "MySQL live start belongs to another query"
-        );
-        Ok(())
-    }
-    fn recovery_reader(&self) -> Option<SourceProgressView> {
-        Some(self.progress.clone())
-    }
-    async fn prepare(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
-        Ok(BootstrapPreparation::Ready)
-    }
-    fn has_pending_snapshot(&self) -> Result<bool> {
-        Ok(false)
-    }
-    async fn snapshot(
-        &self,
-        _state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
-        Ok(live_start())
-    }
-    async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {
-        Ok(Vec::new())
-    }
-    fn completion_state(&self) -> Result<Option<bytes::Bytes>> {
-        Ok(None)
-    }
-    async fn stop(&self) -> Result<()> {
-        Ok(())
     }
 }
 

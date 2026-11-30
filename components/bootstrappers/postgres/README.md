@@ -130,7 +130,7 @@ missing ownership state fail rather than silently resnapshotting.
 
 A persistent subscriber that returns behind the running source (it was
 stopped, failed, or recovers after a crash) asks for the changes after its
-saved position. The coordinated providers answer from a temporary copy of the
+saved position. The paired providers answer from a temporary copy of the
 source's main slot (`pg_copy_logical_replication_slot`), in their own
 replication session, so the live stream and the other subscribers are not
 delayed:
@@ -151,6 +151,10 @@ delayed:
   reserved floor.
 - The temporary copy ends with the session. Copying needs the `REPLICATION`
   attribute the source already uses.
+- A source without `coordinatedSnapshot` pairs the same provider without
+  requiring it: it copies the source's own slot (managed, or the configured
+  one) to catch a returning subscriber up, and starts a new subscriber with
+  the live stream, without a snapshot.
 
 Pre-migration completed positions without the managed-slot ownership field are
 not silently upgraded. They fail explicitly; this is not a state-transparent

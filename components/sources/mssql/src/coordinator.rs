@@ -36,20 +36,17 @@ use drasi_plugin_sdk::{
 };
 use std::sync::{Arc, Mutex};
 
-/// The source's coordination offer: a source with a barrier table can hand
-/// over gap-free to its paired providers, still accepts an unpaired
-/// snapshot, and catches returning subscribers up from CDC history through
-/// those providers.
-pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
-    config
-        .settings
-        .barrier_table
-        .as_ref()
-        .map(|_| BootstrapCoordination {
-            protocol: coordination::protocol(),
-            required: false,
-            catch_up: true,
-        })
+/// The source's coordination offer. Its paired providers catch returning
+/// subscribers up from CDC history. With a barrier table they also hand a
+/// new subscriber a gap-free snapshot; without one a new subscriber takes no
+/// snapshot and starts with the live stream. The source still accepts an
+/// unpaired snapshot.
+pub fn offer(_config: &SourceConfig) -> Option<BootstrapCoordination> {
+    Some(BootstrapCoordination {
+        protocol: coordination::protocol(),
+        required: false,
+        catch_up: true,
+    })
 }
 
 /// Adds the configured source's coordination offer to its description.
@@ -85,10 +82,6 @@ impl Coordinator {
             .scope
             .as_ref()
             .context("SQL Server coordination requires graph scope")?;
-        anyhow::ensure!(
-            offer(&config).is_some(),
-            "SQL Server source coordinates bootstrap only with a barrierTable"
-        );
         let SourceBootstrapProgress::Single(owner) = progress;
         anyhow::ensure!(
             owner.graph_id() == scope.graph_id,
@@ -202,6 +195,9 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQL Server bootstrap requires the actual progress of a subscriber of the source"
         );
+        if self.config.settings.barrier_table.is_none() {
+            return Ok(Arc::new(drasi_plugin_sdk::LiveStartProvider::new(progress)));
+        }
         let credentials = self.credential_source()?;
         let inner = SnapshotProvider::coordinated(
             self.request.id.clone(),
@@ -296,18 +292,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_source_that_owns_a_barrier_table_offers_coordination() -> Result<()> {
+    fn every_source_offers_catch_up_and_never_requires_its_provider() -> Result<()> {
         let value = serde_json::json!({
             "stream": "items/out", "host": "h", "database": "d", "user": "u", "password": "p",
             "tables": ["dbo.Items"]
         });
-        assert_eq!(offer(&SourceConfig::from_value(&value)?), None);
-        let mut barrier = value;
+        let mut barrier = value.clone();
         barrier["barrierTable"] = serde_json::json!("dbo.DrasiBarrier");
-        let offered = offer(&SourceConfig::from_value(&barrier)?).context("offered")?;
-        assert_eq!(offered.protocol, coordination::protocol());
-        assert!(!offered.required);
-        assert!(offered.catch_up, "returning subscribers catch up from CDC");
+        for value in [value, barrier] {
+            let offered = offer(&SourceConfig::from_value(&value)?).context("offered")?;
+            assert_eq!(offered.protocol, coordination::protocol());
+            assert!(!offered.required);
+            assert!(offered.catch_up, "returning subscribers catch up from CDC");
+        }
+        Ok(())
+    }
+
+    /// Without a barrier table a new subscriber's paired provider takes no
+    /// snapshot: its session completes at once with nothing.
+    #[tokio::test]
+    async fn without_a_barrier_a_new_subscriber_starts_with_the_live_stream() -> Result<()> {
+        let source = ComponentId::generate();
+        let mut request = drasi_plugin_sdk::testing::create_request(
+            &crate::MsSqlSourceFactory,
+            &source,
+            serde_json::json!({
+                "stream": "items/out", "host": "h", "database": "d", "user": "u",
+                "password": "p", "tables": ["dbo.Items"]
+            }),
+        );
+        request.scope = Some(drasi_plugin_sdk::Scope {
+            instance_id: "instance".into(),
+            graph_id: "graph".into(),
+            generation: 1,
+        });
+        let config = SourceConfig::from_value(&request.configuration)?;
+        let reader = |id: &ComponentId| SourceProgressView::new(Arc::new(Owner(id.clone())));
+        let coordinator = Coordinator::new(
+            &request,
+            config,
+            SourceBootstrapProgress::Single(reader(&source)),
+        )?;
+        let query = ComponentId::generate();
+        let provider = coordinator.open(&query, reader(&query), None)?;
+        provider.validate_query_scope("instance", "graph", &query)?;
+        assert!(matches!(
+            provider.prepare(None).await?,
+            BootstrapPreparation::Ready
+        ));
+        assert!(provider.snapshot(None).await?.watermarks.is_empty());
+        assert!(provider.complete_snapshot().await?.is_empty());
         Ok(())
     }
 

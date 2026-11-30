@@ -58,6 +58,79 @@ pub struct JournalRecord {
 /// The most records one catch-up page reads.
 pub const PAGE_RECORDS: usize = 32;
 
+/// The running journal's epoch and retired position, published by its
+/// worker so a returning subscriber can be told whether the journal can
+/// still be re-read from its position without waiting for the worker.
+#[derive(Default)]
+pub struct JournalBounds(std::sync::Mutex<Option<(Uuid, u64)>>);
+
+impl JournalBounds {
+    fn set(&self, epoch: Uuid, retired: u64) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((epoch, retired));
+    }
+
+    pub(super) fn clear(&self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    /// Whether every record after `position` (a journal position) is still
+    /// retained, so the journal can be re-read from there; `None` while no
+    /// worker runs the journal.
+    pub fn retains(&self, position: &[u8]) -> Result<Option<bool>> {
+        let (epoch, sequence) = position_of(position)?;
+        let bounds = *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(bounds.map(|(current, retired)| epoch == current && sequence >= retired))
+    }
+}
+
+/// Whether the journal in the file at `path` still retains every record
+/// after `position`, read directly while no worker owns the file. `None`
+/// while the file cannot be read (a starting worker holds its exclusive
+/// lock). A missing file or one without a journal retains nothing.
+pub fn file_retains(path: &std::path::Path, position: &[u8]) -> Result<Option<bool>> {
+    let (epoch, sequence) = position_of(position)?;
+    if !path.exists() {
+        return Ok(Some(false));
+    }
+    let read = || -> rusqlite::Result<Option<(String, u64)>> {
+        let connection = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        let journal: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_state_v1')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !journal {
+            return Ok(None);
+        }
+        connection
+            .query_row(
+                "SELECT epoch,retired FROM __drasi_journal_state_v1 WHERE singleton=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+    };
+    Ok(match read() {
+        Ok(None) => Some(false),
+        Ok(Some((current, retired))) => {
+            Some(Uuid::parse_str(&current)? == epoch && sequence >= retired)
+        }
+        Err(_) => None,
+    })
+}
+
 /// The journal after one appended record, applied once the write commits.
 pub struct Appended {
     pub head: u64,
@@ -267,6 +340,9 @@ pub(super) struct Journal {
     unheld: bool,
     /// The oldest record a catch-up still reads.
     floor: Option<u64>,
+    /// The re-reads the port view asked for so far.
+    rereads: u64,
+    bounds: Option<Arc<JournalBounds>>,
 }
 
 impl Journal {
@@ -428,28 +504,23 @@ impl Journal {
             generation: snapshot.reset_generation,
             limits,
             schema,
-            releases: coordination.coordinated(),
+            releases: true,
             unheld: false,
             floor: None,
+            rereads: snapshot.reread_generation,
+            bounds: None,
         };
         let resume = match (journal.position(snapshot)?, coordination) {
             (Some(position), _) if position > head => {
                 anyhow::bail!("SQLite consumer cursor is outside retained history")
             }
-            // Each subscriber of a coordinated journal catches up, or resets,
-            // on its own: one whose position is no longer retained never
-            // stops the source or its siblings.
-            (Some(position), Coordination::Live | Coordination::Snapshot(_)) => {
-                position.max(retired)
-            }
+            // Each subscriber catches up (coordinated) or is re-read, or
+            // resets, on its own: one whose position is no longer retained
+            // never stops the source or its siblings.
+            (Some(position), _) => position.max(retired),
             (None, Coordination::Live | Coordination::Snapshot(_)) => retired,
-            (Some(position), Coordination::None) => {
-                anyhow::ensure!(
-                    position >= retired,
-                    "SQLite consumer cursor is outside retained history"
-                );
-                position
-            }
+            // Without a snapshot, a source with no subscriber position would
+            // silently skip the history it already retired.
             (None, Coordination::None) => {
                 anyhow::ensure!(
                     retired == 0,
@@ -597,15 +668,36 @@ impl Journal {
     /// While every subscriber is stopped, the journal also keeps at most
     /// `stopped_history_limit_bytes` (or `max_bytes`) and retires its oldest
     /// records beyond it.
+    ///
+    /// When the port view asks for a re-read (`reread_generation`), the live
+    /// replay moves back to the view's confirmed position, which the view
+    /// pinned for a returning subscriber; returns whether it moved. Every
+    /// subscriber's pipe drops what it already received.
     pub fn feedback(
         &mut self,
         connection: &Connection,
         snapshot: &SourceProgressSnapshot,
         floor: Option<u64>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let confirmed = self.position(snapshot)?;
         self.unheld = snapshot.ready && snapshot.history_unheld;
         self.floor = floor;
+        let mut rewound = false;
+        if snapshot.reread_generation > self.rereads {
+            self.rereads = snapshot.reread_generation;
+            if let Some(position) = confirmed.filter(|position| *position < self.sent) {
+                anyhow::ensure!(
+                    position >= self.retired,
+                    "SQLite journal no longer retains the records after {position}"
+                );
+                log::info!(
+                    "SQLite source {} re-reads its journal after {position}",
+                    self.source
+                );
+                self.sent = position;
+                rewound = true;
+            }
+        }
         if let Some(confirmed) = confirmed {
             anyhow::ensure!(
                 confirmed <= self.head,
@@ -633,7 +725,21 @@ impl Journal {
                 self.bytes -= removed;
             }
         }
-        Ok(())
+        self.publish_bounds();
+        Ok(rewound)
+    }
+
+    /// Publish this journal's bounds to `bounds` from now on.
+    pub fn bind_bounds(&mut self, bounds: Arc<JournalBounds>) {
+        self.bounds = Some(bounds);
+        self.publish_bounds();
+    }
+
+    /// Publish the epoch and retired position after they may have moved.
+    pub fn publish_bounds(&self) {
+        if let Some(bounds) = &self.bounds {
+            bounds.set(self.epoch, self.retired);
+        }
     }
 
     /// Every record that may be released now, when not enough can be to

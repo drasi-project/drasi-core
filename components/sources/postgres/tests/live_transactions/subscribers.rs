@@ -539,12 +539,19 @@ fn source_specification(
     output: Output,
     database: &Database,
     tune: Tune,
+    coordinated: bool,
 ) -> Result<ComponentSpecification> {
-    let mut settings = coordinated_config(&database.config);
+    // Without a coordinated snapshot the source streams the fixture's own
+    // slot from its start position.
+    let mut settings = if coordinated {
+        coordinated_config(&database.config)
+    } else {
+        database.config.clone()
+    };
     tune(&mut settings);
     let mut fields = vec![
         ("stream", json!("changes")),
-        ("coordinatedSnapshot", json!(true)),
+        ("coordinatedSnapshot", json!(coordinated)),
     ];
     if output == Output::Rows {
         fields.push(("persistent", json!(true)));
@@ -596,7 +603,31 @@ impl Graph {
         subscribers: Vec<Subscriber>,
         tune: Tune,
     ) -> Result<Self> {
-        let graph = Self::build(output, database, directory, subscribers, tune).await?;
+        Self::open_with(output, database, directory, subscribers, tune, true).await
+    }
+
+    /// The graph around a source without a coordinated snapshot: its paired
+    /// provider starts a new subscriber with the live stream and catches a
+    /// returning one up.
+    pub async fn open_live_start(
+        output: Output,
+        database: &Database,
+        directory: &Path,
+        subscribers: Vec<Subscriber>,
+    ) -> Result<Self> {
+        Self::open_with(output, database, directory, subscribers, |_| {}, false).await
+    }
+
+    async fn open_with(
+        output: Output,
+        database: &Database,
+        directory: &Path,
+        subscribers: Vec<Subscriber>,
+        tune: Tune,
+        coordinated: bool,
+    ) -> Result<Self> {
+        let graph =
+            Self::build(output, database, directory, subscribers, tune, coordinated).await?;
         let inspector = graph.core.inspect_computation_graph()?;
         tokio::time::timeout(DEADLINE, graph.core.start())
             .await
@@ -615,6 +646,7 @@ impl Graph {
         directory: &Path,
         subscribers: Vec<Subscriber>,
         tune: Tune,
+        coordinated: bool,
     ) -> Result<Self> {
         let source = PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?;
         let factory = source
@@ -669,7 +701,7 @@ impl Graph {
             .component(name("provider"), provider_specification, provider)
             .component(
                 name("source"),
-                source_specification(&factory, output, database, tune)?,
+                source_specification(&factory, output, database, tune, coordinated)?,
                 factory,
             )
             .bind_stream(endpoint(&source_id(), "out"), StreamId::try_new("changes")?)
@@ -1280,6 +1312,98 @@ async fn catch_up(output: Output) -> Result<()> {
         }
         assert_eq!(walsender(&database, &slot).await?, Some(pid), "no source restart");
         assert_eq!(main_slot(&database).await?, slot);
+        assert_feedback_held(&database, &slot, &graph).await?;
+        Result::<()>::Ok(())
+    }
+    .await;
+    graph.shutdown().await?;
+    checked?;
+    database.shutdown().await
+}
+
+/// A source without a coordinated snapshot (the fixture's own slot and
+/// start position) declares catch-up too: durable subscribers subscribe
+/// through its paired provider node, which starts them with the live stream.
+/// A returning subscriber whose position the slot still retains catches up
+/// from a temporary copy of that slot, without a reset, without a source
+/// restart and without its siblings seeing anything again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn a_live_start_subscriber_catches_up_without_a_coordinated_snapshot() -> Result<()> {
+    for output in [Output::Rows, Output::Transactions] {
+        live_start_catch_up(output)
+            .await
+            .with_context(|| format!("{output:?}"))?;
+    }
+    Ok(())
+}
+
+async fn live_start_catch_up(output: Output) -> Result<()> {
+    // The subscribers take no snapshot: the table starts empty.
+    let database = Database::new().await?;
+    let directory = tempfile::tempdir()?;
+    let graph = Graph::open_live_start(
+        output,
+        &database,
+        directory.path(),
+        vec![
+            Subscriber::new(Spec::durable("slow").lane(512))?,
+            Subscriber::new(Spec::durable("strict"))?,
+            Subscriber::new(Spec::memory_of(output, "m"))?,
+        ],
+    )
+    .await?;
+    let checked = async {
+        let all = ["slow", "strict", "m"];
+        write(
+            &database,
+            "INSERT INTO person SELECT n, 'live-' || n FROM generate_series(1, 5) n",
+        )
+        .await?;
+        graph.converge(&database, &all).await?;
+        let slot = database.config.slot_name.clone().context("fixture slot")?;
+        let pid = walsender(&database, &slot).await?.context("streaming walsender")?;
+
+        graph.subscriber("slow").hold();
+        for n in 0..12 {
+            write(&database, &format!("UPDATE person SET name = 'held-{n}' WHERE id = 1")).await?;
+        }
+        let held = stalled(graph.subscriber("slow")).await?.context("held position")?;
+        graph.converge(&database, &["strict", "m"]).await?;
+
+        let before = graph.rows("strict").await?;
+        let delivered = graph.subscriber("strict").delivered().len();
+        graph.stop("strict").await?;
+        write(
+            &database,
+            "BEGIN; UPDATE person SET name = 'missed' WHERE id = 2; DELETE FROM person WHERE id = 3; \
+             INSERT INTO person VALUES (6, 'missed'); COMMIT;
+             UPDATE person SET name = 'missed again' WHERE id = 4;",
+        )
+        .await?;
+        graph.converge(&database, &["m"]).await?;
+        assert!(
+            confirmed(&database, &slot).await? <= held.feedback_lsn(),
+            "the held subscriber holds the slot's confirmation"
+        );
+        graph.start("strict").await?;
+        graph.converge(&database, &["strict", "m"]).await?;
+        let caught_up = graph.subscriber("strict").delivered();
+        assert_eq!(
+            replay("strict", &before, &caught_up[delivered..])?,
+            table(&database).await?,
+            "the missed changes arrived exactly once"
+        );
+        assert_contiguous("strict", &caught_up);
+        assert_eq!(graph.subscriber("strict").reset_generation(), 0, "no reset");
+        assert_eq!(walsender(&database, &slot).await?, Some(pid), "no source restart");
+
+        graph.subscriber("slow").release();
+        graph.converge(&database, &all).await?;
+        for label in ["slow", "strict", "m"] {
+            assert_contiguous(label, &graph.subscriber(label).delivered());
+        }
+        assert_eq!(walsender(&database, &slot).await?, Some(pid), "no source restart");
         assert_feedback_held(&database, &slot, &graph).await?;
         Result::<()>::Ok(())
     }

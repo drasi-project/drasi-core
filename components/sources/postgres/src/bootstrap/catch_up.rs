@@ -158,6 +158,9 @@ pub(crate) struct PostgresCatchUp {
     /// will resume.
     source_view: Option<SourceProgressView>,
     rows: bool,
+    /// Whether the source started from a coordinated snapshot: its
+    /// positions name its managed main slot.
+    coordinated: bool,
     request: SourceCatchUp,
     session: Mutex<Option<Session>>,
     watermark: Arc<Mutex<Option<BootstrapWatermark>>>,
@@ -174,10 +177,15 @@ impl PostgresCatchUp {
         shared: Arc<Shared>,
         source_view: Option<SourceProgressView>,
         rows: bool,
+        coordinated: bool,
         request: SourceCatchUp,
     ) -> Result<Self> {
         config.resolve(progress.graph_id(), &source)?;
-        config.validate_coordinated()?;
+        if coordinated {
+            config.validate_coordinated()?;
+        } else {
+            config.validate()?;
+        }
         anyhow::ensure!(
             request.source == source,
             "PostgreSQL catch-up request names another source"
@@ -191,6 +199,7 @@ impl PostgresCatchUp {
             shared,
             source_view,
             rows,
+            coordinated,
             request,
             session: Mutex::new(None),
             watermark: Arc::new(Mutex::new(None)),
@@ -253,19 +262,27 @@ impl PostgresCatchUp {
 
     async fn open(&self, after: &After, emitted: Emitted) -> Result<Option<Reader>> {
         let base = with_activation(&self.config, self.activation.as_ref());
-        let main = after
-            .slot()
-            .context("PostgreSQL catch-up requires a position on the source's managed slot")?
-            .to_owned();
-        validate_managed_slot(base.managed_prefix()?, &main)?;
-        let config = base.with_active_slot(main.clone(), 0);
+        // A coordinated source's positions name its managed main slot; any
+        // other source streams from its configured slot.
+        let (main, config) = if self.coordinated {
+            let main = after
+                .slot()
+                .context("PostgreSQL catch-up requires a position on the source's managed slot")?
+                .to_owned();
+            validate_managed_slot(base.managed_prefix()?, &main)?;
+            let config = base.with_active_slot(main.clone(), 0);
+            (main, config)
+        } else {
+            (base.slot_name().to_owned(), base.clone())
+        };
+        anyhow::ensure!(!main.is_empty(), "PostgreSQL catch-up has no slot to copy");
         let mut connection = connect(&config).await?;
         let (keys, binding) =
             source_binding(&mut connection, &config, &self.source, &self.stream).await?;
         ensure_binding(after.binding(), binding)?;
         let copy = format!(
             "{}_{}",
-            base.managed_prefix()?,
+            base.managed_prefix().unwrap_or("drasi_copy"),
             uuid::Uuid::new_v4().simple()
         );
         connection
@@ -320,7 +337,7 @@ impl PostgresCatchUp {
             keys,
             self.source.clone(),
             binding,
-            Some(main),
+            self.coordinated.then_some(main),
             decoder_resume(after.resume(), after.partial())?,
             !config.tables.is_empty(),
         );
@@ -394,6 +411,16 @@ impl DurableBootstrapProvider for PostgresCatchUp {
     /// after the subscriber's position. `ResetRequired` when the copy no
     /// longer retains that position.
     async fn prepare(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
+        // A subscriber that saved no position yet never received a change:
+        // nothing says where its missed changes begin.
+        if self.request.position.is_none() {
+            log::warn!(
+                "subscriber {} saved no PostgreSQL position for {}; it cannot catch up",
+                self.progress.component_id(),
+                self.source
+            );
+            return Ok(BootstrapPreparation::ResetRequired);
+        }
         let after = After::parse(self.rows, &self.request)?;
         let session = match self.emitted()? {
             Some(emitted) if after.behind(&emitted)? => {

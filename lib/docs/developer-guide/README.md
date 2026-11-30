@@ -4258,7 +4258,8 @@ retention](../../../components/sources/mssql/CONFIGURATION.md).
 **Check catch-up at binding.** A query that saves its progress must be able to
 catch up. When its source can neither replay its history to that query nor
 re-read its live stream, the graph refuses the query's edge with
-`CatchUpUnavailable` when it binds, instead of failing later. For a database
+`CatchUpUnavailable` when it binds, instead of failing later. A memory query
+takes a new snapshot when it returns, so it is never refused. For a database
 source, connect the paired provider to the source's `bootstrap` input and the
 source's `snapshot` output to the query, as in
 [Pair separately loaded SQLite components](#pair-separately-loaded-sqlite-components),

@@ -47,7 +47,7 @@ credentials then replace `user` and `password` for each activation.
 | `tables` | array of strings | `[]` | `table` (in `dbo`) or `schema.table`; bracket-quote other names (`[Sales Ops].[Order Lines]`). At most 256, no duplicates, not `barrierTable`. Empty selects every CDC-enabled table except `barrierTable`; a capture instance on a new table then stops the source with `SchemaChanged`. | | unsupported |
 | `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a primary key, or to override one. Columns nonempty, unique and captured. | | unsupported |
 | `startPosition` | string | `current` | Where a source whose progress owner has no committed cursor starts: `current` (the CDC maximum LSN at its first start) or `beginning` (each capture instance's oldest retained change). No effect once cursors exist. | | Restart |
-| `barrierTable` | string | none | Administrator-provisioned CDC table with a `token uniqueidentifier` column. When set, the source declares the `drasi.mssql/coordinated-changes` coordination protocol and its coordinator opens the paired `drasi.mssql/bootstrap` provider (which takes no configuration) with this table and the source's settings and credentials. Excluded from an all-tables selection; erasing removal deletes this source's leftover markers from it. | | unsupported |
+| `barrierTable` | string | none | Administrator-provisioned CDC table with a `token uniqueidentifier` column. When set, the paired `drasi.mssql/bootstrap` provider (which takes no configuration), opened by the source's coordinator with this table and the source's settings and credentials, gives a new subscriber a gap-free snapshot. Without it the same provider starts a new subscriber with the live stream, without a snapshot. Either way the source declares the `drasi.mssql/coordinated-changes` coordination protocol, without requiring the provider, and the provider catches a returning subscriber up from the CDC change tables. Excluded from an all-tables selection; erasing removal deletes this source's leftover markers from it. | | unsupported |
 | `pollIntervalMs` | integer | `1000` | 1..=3600000. Delay before polling again after a page with no change. | | InPlace |
 | `maxRows` | integer | `10000` | 1..=1000000. Page size: change groups read and changes emitted per poll. | | InPlace |
 | `maxBytes` | integer | `67108864` | 1024..=268435456. Record payload bytes per page (both images of an update count); one change must fit. | | InPlace |
@@ -166,8 +166,9 @@ and the host stops it.
   table with changes in the page, and a retention recheck. Raise `maxRows`
   for large backlogs.
 - **A stopped or restarting subscriber** neither holds nor fails the source,
-  and never holds CDC history. With `barrierTable`, a returning subscriber
-  catches up from the change tables on its own connection; if CDC cleanup
+  and never holds CDC history. A returning persistent subscriber, which
+  bootstraps through the paired provider node on the source's `bootstrap`
+  input, catches up from the change tables on its own connection; if CDC cleanup
   already removed changes after its saved position, only that subscriber
   resets or fails, as its recovery policy says.
 - **Schema discovery** describes the selected tables with the labels and

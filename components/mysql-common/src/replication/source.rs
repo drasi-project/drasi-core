@@ -60,7 +60,7 @@ use tokio::{
 };
 
 mod catch_up;
-pub use catch_up::{live_start, MySqlCatchUp};
+pub use catch_up::MySqlCatchUp;
 
 /// First reconnect backoff ceiling; doubles per attempt.
 const RECONNECT_BASE: Duration = Duration::from_millis(250);

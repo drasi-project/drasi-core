@@ -571,15 +571,22 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
         scope.clone(),
         Some(owner.clone()),
     )?;
+    // A durable query: a volatile one takes a new snapshot when it returns,
+    // so it is never refused.
+    let state = tempfile::tempdir()?;
     let mut direct = indexed_query_factory()?.create_component_with_processing_owner(
         id("direct"),
         json!({
             "query": "MATCH (n:Items) RETURN n.id AS id,n.value AS value",
-            "stream": stream("direct"), "outboxCapacity": 32,
-            "volatile": true, "bootstrap": true,
+            "stream": stream("direct"), "outboxCapacity": 32, "bootstrap": true,
         }),
         scope,
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(
+            drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                state.path(),
+                drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
+            ),
+        ),
         Some(owner),
     )?;
     direct.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;

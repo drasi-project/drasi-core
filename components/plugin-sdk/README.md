@@ -1774,6 +1774,12 @@ subscriber resets or fails, as its recovery policy says. The read must not
 delay the source's live stream or its other subscribers. The default
 implementation answers `CatchUpFailure::Unsupported`.
 
+A source that takes no snapshot for a new subscriber (it starts from a
+configured position) can still catch returning ones up: its offer does not
+require the provider (`required: false`), and `open` returns
+`LiveStartProvider`, whose session completes at once with nothing, so the
+subscriber starts with the live stream.
+
 The binding preserves source/configuration/instance/graph identity. A component
 generation may change while the coordinator resource remains valid, but a second
 source instance cannot acquire it until the old instance releases its ownership.

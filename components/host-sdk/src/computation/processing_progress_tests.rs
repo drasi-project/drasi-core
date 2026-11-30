@@ -73,7 +73,9 @@ async fn volatile_processing_preserves_actual_indexes_without_claiming_atomicity
     binding.close().await?;
     binding.open().await?;
     let bootstrap = binding.bootstrap_state();
-    bootstrap.write(b"volatile-handover".to_vec().into()).await?;
+    bootstrap
+        .write(b"volatile-handover".to_vec().into())
+        .await?;
     service
         .run_output(|context| async move {
             let info = context.state_info().await?;

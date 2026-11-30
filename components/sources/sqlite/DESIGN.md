@@ -207,8 +207,8 @@ the view, so it holds no history. The journal is bounded by
 writes fail while it is full.
 
 While every subscriber is stopped (the view sets `history_unheld`), the
-coordinated journal keeps history only up to its limit and never fails a
-write because of it:
+journal keeps history only up to its limit and never fails a write because
+of it:
 
 - it keeps at most `stoppedHistoryLimitBytes` of transactions (by default up
   to `maxJournalBytes`) and retires the oldest beyond it;
@@ -219,8 +219,7 @@ Only records the live replay has sent and no catch-up still reads are
 retired. The journal's retired position records the loss, and the source logs
 it: a returning subscriber whose position is before it gets `ResetRequired`
 from its catch-up, so only it takes a new snapshot (AutoReset) or fails
-(Strict), and a source started again resumes after it. A journal without
-`coordinatedSnapshot` keeps refusing writes while it is full.
+(Strict), and a source started again resumes after it.
 
 ### Subscribers
 
@@ -253,6 +252,19 @@ coordinator's is refused.
 - **Restart.** The source starts from the later of its port view's position
   and the oldest retained record. A subscriber behind that catches up or
   resets on its own; it never stops the source or its siblings.
+- **Re-read.** Every journal mode, with or without `coordinatedSnapshot`,
+  also declares `rereads` and the `reread_check` capability. A returning
+  subscriber without a paired provider asks the check first: the worker
+  publishes the journal's epoch and retired position (`JournalBounds`), and a
+  position in another epoch or before the retired one answers `false`, so
+  only that subscriber resets or fails. Until the worker publishes them (the
+  source is starting), the check reads the journal state from the file
+  directly, waiting only while the starting worker holds the file's lock,
+  up to `shutdownTimeoutMs`. When the
+  graph pins the view back (`reread_generation` increases), the worker
+  rewinds its send position to the view's confirmed position and sends the
+  retained records again; each edge drops what it already delivered by the
+  ordering rule.
 
 The exclusive file lock (see above) is why subscriber reads go through the
 live worker: no second connection can read the file while the source runs.

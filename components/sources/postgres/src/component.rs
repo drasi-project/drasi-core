@@ -378,13 +378,12 @@ impl PostgresTransactionSource {
         // The slot's confirmed position (or startLsn) is server-side state,
         // so a fresh single owner's origin is durable without a record.
         let initial = config.start_lsn()?.unwrap_or(confirmed);
-        let resume = if self.is_rows() {
-            row_resume
-                .as_ref()
-                .map_or(initial, |position| position.commit_lsn)
+        let viewed = if self.is_rows() {
+            row_resume.as_ref().map(|position| position.commit_lsn)
         } else {
-            checkpoint(&snapshot, self.descriptor.id(), binding)?.unwrap_or(initial)
+            checkpoint(&snapshot, self.descriptor.id(), binding)?
         };
+        let resume = viewed.unwrap_or(initial);
         let floor = row_resume
             .as_ref()
             .map_or(resume, |position| position.resume_floor());
@@ -394,7 +393,7 @@ impl PostgresTransactionSource {
         // learns its history is gone when its catch-up opens a copy of the
         // slot, so only that subscriber takes a new snapshot or fails.
         let (row_resume, resume, floor) =
-            if self.coordinated_snapshot && confirmed > floor && retained <= confirmed {
+            if viewed.is_some() && confirmed > floor && retained <= confirmed {
                 log::warn!(
                     "PostgreSQL source {}: the slot confirmed {} beyond the port view's {}; \
                      that history was released while every subscriber was stopped, and \

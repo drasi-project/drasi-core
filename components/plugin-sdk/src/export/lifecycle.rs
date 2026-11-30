@@ -321,8 +321,10 @@ impl StateAdministration {
                     return Err(Failure::failed("bootstrap requires successful activation"));
                 }
             }
+            // The source's relay serves returning subscribers from the start
+            // of an activation, so the check is also answered while starting.
             REREAD_CHECK => {
-                if state.activation != Activation::Started {
+                if !matches!(state.activation, Activation::Starting | Activation::Started) {
                     return Err(Failure::failed("a re-read check requires a running source"));
                 }
             }

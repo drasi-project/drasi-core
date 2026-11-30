@@ -92,11 +92,19 @@ A source whose only work is network admission refuses new input while paused
   `PluginSource::reread_check`: when a subscriber returns, its relay asks
   `can_reread(after)` first, and `false` resets or fails only that subscriber
   at its start, as its recovery policy says. The check runs independently of
-  `next`, so it must not wait on the source's processing. With neither way, a
-  returning subscriber that missed changes resets or fails at its first live
-  change. Once a source declares one way, a subscriber that commits its
-  progress and can use neither (history only, and no paired provider on its
-  bootstrap lane) is refused when its edge binds.
+  `next`, so it must not wait on the source's processing. It is also asked
+  while the source is starting (returning subscribers are served from the
+  start of an activation), before the source's live state exists; answer
+  from what the source has stored. A subscriber that
+  commits its progress (and does not declare it volatile) is refused when its
+  edge binds (`CatchUpUnavailable`) if it can use neither way: the source
+  declares neither, or it declares history only and the subscriber's
+  bootstrap lane does not reach a paired provider (the subscriber has a seed
+  of its own or declines initial state on that edge). Declare whichever way
+  the source can serve. A source that takes no snapshot for a new subscriber
+  can still catch returning ones up: its coordinator's `open` returns
+  `LiveStartProvider`, whose session completes at once with nothing, and the
+  offer does not require the provider (`required: false`).
 
 ## Management
 
