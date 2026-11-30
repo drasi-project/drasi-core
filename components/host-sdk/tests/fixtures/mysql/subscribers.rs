@@ -1106,6 +1106,111 @@ async fn history_gone(dynamic: bool) -> Result<()> {
     finish(graph, &mut database, proof).await
 }
 
+/// A sole subscriber's history is gone when the instance starts again: the
+/// binlog holding the source's recorded position and the subscriber's
+/// saved one is purged while the instance is down. The start never hangs:
+/// the source starts without a retained boundary and waits. An AutoReset
+/// subscriber resets at once and takes a new snapshot, from which the
+/// source streams; a Strict one fails, alone, and the source stays up.
+async fn sole_history_gone(dynamic: bool, subscriber: Subscriber) -> Result<()> {
+    let mut database = Database::new().await?;
+    database.initialize().await?;
+    let directory = tempfile::tempdir()?;
+    let layout = layout(&database, &directory, dynamic);
+    let container = layout.container.clone();
+    let label = subscriber.label.clone();
+    let auto = subscriber.recovery == "auto_reset";
+    let mut work = Workload::new();
+    let graph = build(&layout, std::slice::from_ref(&subscriber)).await?;
+    let proof = async {
+        graph.start().await?;
+        graph.converge(&[&label], &work).await?;
+        work.commit(&container, "k0").await?;
+        graph.converge(&[&label], &work).await?;
+        Result::<()>::Ok(())
+    }
+    .await;
+    let stopped = graph.core.shutdown().await.map_err(anyhow::Error::from);
+    drop(graph);
+    combine("MySQL sole subscriber before the purge", [proof, stopped])?;
+    sql(&container, "FLUSH BINARY LOGS").await?;
+    work.commit(&container, "k1").await?;
+    sql(&container, "FLUSH BINARY LOGS").await?;
+    let latest = sql(&container, "SHOW BINARY LOGS")
+        .await?
+        .lines()
+        .last()
+        .and_then(|line| line.split('\t').next())
+        .context("latest binlog")?
+        .to_owned();
+    sql(&container, &format!("PURGE BINARY LOGS TO '{latest}'")).await?;
+
+    let graph = build(&layout, std::slice::from_ref(&subscriber)).await?;
+    let proof = async {
+        let started = std::time::Instant::now();
+        let inspector = graph.core.inspect_computation_graph()?;
+        let start = tokio::time::timeout(Duration::from_secs(30), graph.core.start())
+            .await
+            .with_context(|| {
+                format!(
+                    "the instance start hung: {:?}",
+                    inspector.snapshot().observed
+                )
+            })?;
+        if auto {
+            start?;
+            graph.converge(&[&label], &work).await?;
+            anyhow::ensure!(
+                graph.reset_generation(&label)? == 1,
+                "{label} did not reset once"
+            );
+            // The source streams from the subscriber's new boundary.
+            work.commit(&container, "k2").await?;
+            graph.converge(&[&label], &work).await?;
+        } else {
+            let failed = tokio::time::timeout(DEADLINE, async {
+                loop {
+                    if graph.core.get_query_status_by_name(&name(&label)).await?
+                        == drasi_lib::ComponentStatus::Error
+                    {
+                        return Result::<()>::Ok(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await;
+            anyhow::ensure!(
+                matches!(failed, Ok(Ok(()))),
+                "{label} did not fail: {failed:?}"
+            );
+            anyhow::ensure!(graph.reset_generation(&label)? == 0, "{label} was reset");
+        }
+        let source = graph.core.component_by_id(&id("source"))?.observed()?;
+        anyhow::ensure!(source.failure.is_none(), "the source failed: {source:?}");
+        log::info!(
+            "{label}: the start returned and settled in {:?}",
+            started.elapsed()
+        );
+        Result::<()>::Ok(())
+    }
+    .await;
+    finish(graph, &mut database, proof).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
+async fn mysql_sole_subscriber_whose_history_is_gone_never_hangs_the_start_static_and_dynamic(
+) -> Result<()> {
+    for dynamic in [false, true] {
+        for subscriber in [durable("auto"), strict("strict")] {
+            sole_history_gone(dynamic, subscriber)
+                .await
+                .with_context(|| format!("dynamic={dynamic}"))?;
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Podman and three rebuilt MySQL libraries"]
 async fn mysql_subscribers_are_independent_current_thread_static_and_dynamic() -> Result<()> {

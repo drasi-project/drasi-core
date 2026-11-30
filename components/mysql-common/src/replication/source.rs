@@ -199,6 +199,9 @@ pub struct MySqlSource {
     schema: Arc<super::schema::Publication>,
     positional: bool,
     disposed: bool,
+    /// Started without replication: no running subscriber has a boundary
+    /// the source can stream from. `next` opens replication once one has.
+    parked: bool,
 }
 
 impl MySqlSource {
@@ -320,6 +323,7 @@ impl MySqlSource {
             schema: Arc::new(super::schema::Publication::default()),
             published_snapshot: false,
             positional: false,
+            parked: false,
         })
     }
 
@@ -940,9 +944,15 @@ impl MySqlSource {
                 let published = self.published_snapshot;
                 let snapshot = match &self.progress {
                     Some(progress) => {
+                        // Nobody may ever complete a snapshot when every
+                        // subscriber is stopped or failed: the start never
+                        // waits for that.
                         let snapshot = progress
                             .wait_for(|snapshot| {
-                                snapshot.ready && (!published || snapshot.bootstrap_complete)
+                                snapshot.ready
+                                    && (!published
+                                        || snapshot.bootstrap_complete
+                                        || snapshot.history_unheld)
                             })
                             .await?;
                         anyhow::ensure!(
@@ -956,13 +966,99 @@ impl MySqlSource {
                     }
                     None => None,
                 };
-                tokio::time::timeout(io, self.prepare(snapshot))
+                if published && snapshot.as_ref().is_some_and(|s| !s.bootstrap_complete) {
+                    return Ok(None);
+                }
+                match tokio::time::timeout(io, self.prepare(snapshot))
                     .await
                     .map_err(|_| anyhow::anyhow!("MySQL connection setup exceeded ioTimeoutMs"))?
+                {
+                    Ok(worker) => Ok(Some(worker)),
+                    Err(error) if self.parks_on(&error) => {
+                        log::warn!(
+                            "MySQL source {} cannot resume from its port view: {error:#}",
+                            self.descriptor.id()
+                        );
+                        Ok(None)
+                    }
+                    Err(error) => Err(error),
+                }
             },
         )
         .await;
-        let mut worker = opened?;
+        match opened? {
+            Some(worker) => self.launch(worker).await?,
+            None => {
+                // Its subscribers fail or reset on their own; the source
+                // streams once one of them has a retained boundary.
+                log::warn!(
+                    "MySQL source {} has no retained subscriber boundary; it starts and waits \
+                     for a subscriber's new snapshot",
+                    self.descriptor.id()
+                );
+                self.shutdown.send_replace(Shutdown::Running);
+                self.pause.resume();
+                self.parked = true;
+            }
+        }
+        self.report(SourceStatus::Ready);
+        Ok(())
+    }
+
+    /// Whether a start that cannot resume parks instead of failing: a source
+    /// started from coordinated snapshots whose view names history the
+    /// server no longer retains. Each subscriber resets or fails on its own.
+    fn parks_on(&self, error: &anyhow::Error) -> bool {
+        self.published_snapshot
+            && matches!(
+                drasi_contracts::source_failure(error),
+                Some(SourceFailure::PositionUnavailable(_))
+            )
+    }
+
+    /// Opens replication for a parked source once a subscriber's snapshot
+    /// gives its port view a retained boundary.
+    async fn unpark(&mut self) -> Result<()> {
+        let mut updates = self
+            .progress
+            .as_ref()
+            .context("a parked MySQL source has no port view")?
+            .subscribe()?;
+        loop {
+            let snapshot = updates.snapshot()?;
+            anyhow::ensure!(
+                snapshot.failure.is_none(),
+                "MySQL replay requires unfenced query progress"
+            );
+            if snapshot.ready
+                && snapshot.recovered
+                && snapshot.admitting
+                && snapshot.bootstrap_complete
+            {
+                match tokio::time::timeout(self.config.timeout(), self.prepare(Some(snapshot)))
+                    .await
+                    .map_err(|_| anyhow::anyhow!("MySQL connection setup exceeded ioTimeoutMs"))?
+                {
+                    Ok(worker) => {
+                        self.parked = false;
+                        log::info!(
+                            "MySQL source {} resumes from a subscriber's new boundary",
+                            self.descriptor.id()
+                        );
+                        return self.launch(worker).await;
+                    }
+                    Err(error) if self.parks_on(&error) => {
+                        log::debug!("MySQL source is still parked: {error:#}");
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            updates.changed().await?;
+        }
+    }
+
+    /// Spawns the replication worker of a started activation.
+    async fn launch(&mut self, mut worker: Worker) -> Result<()> {
         let (sender, receiver) = mpsc::channel(1);
         self.receiver = Some(receiver);
         self.shutdown.send_replace(Shutdown::Running);
@@ -1001,7 +1097,6 @@ impl MySqlSource {
             result
         })
         .await?;
-        self.report(SourceStatus::Ready);
         Ok(())
     }
 
@@ -1065,6 +1160,7 @@ impl MySqlSource {
             Err(error) => return Err(error.into()),
         }
         self.receiver = None;
+        self.parked = false;
         self.schema.clear()?;
         self.cleanup_required = false;
         Ok(())
@@ -1093,6 +1189,9 @@ impl MySqlSource {
         self.progress.clone()
     }
     pub async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
+        if self.parked {
+            self.unpark().await?;
+        }
         let receiver = self
             .receiver
             .as_mut()

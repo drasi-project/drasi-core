@@ -145,7 +145,13 @@ and releases the global lock before scanning through bounded server-side
 cursors. The boundary and its file-identity proof are committed by the query
 together with the snapshot. On its first start the source waits until a
 subscriber has a completed boundary (its port view records it), and admits
-live changes only after the retained boundary's file identity matches. FTWRL
+live changes only after the retained boundary's file identity matches. The
+start never waits for a boundary nobody can give: when every subscriber is
+stopped or failed and none has a completed snapshot, or the server no longer
+retains the view's position, the source starts without replication, and
+`next` opens it once a subscriber's new snapshot gives the view a retained
+boundary. Each subscriber resets (AutoReset) or fails (Strict) on its own.
+FTWRL
 is the only server-wide lock the source family takes, and only while the view
 is established.
 

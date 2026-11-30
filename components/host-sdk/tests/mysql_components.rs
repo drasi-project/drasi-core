@@ -788,10 +788,12 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
     }
     let recovered = tracked_graph(&database, &plugin_libraries, path.path()).await?;
     // The query's catch-up finds the changed history and fails the strict
-    // query alone. The source, with no subscriber position to resume from,
-    // waits for a new snapshot boundary, so the start need not return.
-    let _ = tokio::time::timeout(Duration::from_secs(20), recovered.core.start()).await;
+    // query. The source, with no subscriber position to resume from, starts
+    // without replication: the start never hangs. (Here the source's
+    // progress is the failed query's own, so it then fails too.)
+    let start = tokio::time::timeout(Duration::from_secs(30), recovered.core.start()).await;
     let proof = async {
+        anyhow::ensure!(start.is_ok(), "the instance start hung");
         let query = recovered.core.component_by_id(&id("left"))?;
         let failure = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
