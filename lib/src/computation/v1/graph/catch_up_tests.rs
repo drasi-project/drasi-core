@@ -1104,6 +1104,90 @@ async fn a_crash_during_catch_up_recovers_cleanly() {
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
+/// A subscriber stopped before a crash, whose producer's recorded position
+/// passed it while it was stopped, returns in the new process and is caught
+/// up by the producer re-reading: no change is lost although no edge of the
+/// new process skipped any.
+///
+/// Open (stage 8b): a re-read is requested only for edges that skipped
+/// changes in this process, so today the subscriber silently misses the
+/// changes between its saved position and the producer's recorded one.
+/// Producers that catch up from history are not affected.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "open: a re-reading producer does not catch up a subscriber that returns in a new process"]
+async fn a_subscriber_stopped_before_a_crash_catches_up_through_a_reread_after_it() {
+    let store = Arc::new(Kept::default());
+    let log = Arc::new(ReplayLog::default());
+    let saved = Arc::new(Saved::default());
+    {
+        let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store));
+        let sibling = Received::default();
+        let mut graph = fanout(
+            &source,
+            Answer::Reread,
+            &[(DURABLE, &saved)],
+            QueryRecoveryPolicy::Strict,
+            &sibling,
+            capacity_two,
+        );
+        let run = graph.start().expect("run");
+        let control = run.control();
+        let (result, ()) = tokio::join!(run, async {
+            running(&control).await;
+            log.append(3);
+            eventually("both subscribers", || {
+                saved.checkpoint(SOURCE) == Some(3) && sibling.count() == 3
+            })
+            .await;
+            stop(&control, DURABLE).await;
+            log.append(5);
+            eventually("the view to pass the stopped subscriber", || {
+                view_at(&source.view) == Some(8)
+            })
+            .await;
+            tokio::time::sleep(SAVE_INTERVAL * 5).await;
+            // The crash.
+            control.cancel();
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+    }
+    let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store));
+    let sibling = Received::default();
+    let mut graph = fanout(
+        &source,
+        Answer::Reread,
+        &[(DURABLE, &saved)],
+        QueryRecoveryPolicy::Strict,
+        &sibling,
+        capacity_two,
+    );
+    let run = graph.start().expect("run");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        running(&control).await;
+        let resumed = log.started_with().last().cloned().expect("resumed");
+        assert_eq!(view_position(&resumed), Some(8), "it resumed past it");
+        let last = log.append(1);
+        eventually("the returning subscriber to catch up", || {
+            saved.rows(SOURCE) == range(1..=last)
+        })
+        .await;
+        assert_eq!(saved.applied(SOURCE), range(1..=last), "exact, in order");
+        eventually("the sibling", || {
+            positions_of(&sibling).last() == Some(&last)
+        })
+        .await;
+        let received = positions_of(&sibling);
+        assert!(
+            received.windows(2).all(|pair| pair[0] < pair[1]),
+            "the sibling sees no repeats: {received:?}"
+        );
+        assert!(failure_of(&control, DURABLE).is_none());
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+}
+
 /// Rebuilds `multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_missing`
 /// (legacy `ordinary_…`): a subscriber of two sources that saved a change
 /// position for one and only the snapshot handover for the other catches up
@@ -1337,6 +1421,93 @@ async fn a_restarted_relay_passes_on_what_it_skipped() {
         });
         assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
     }
+}
+
+/// A subscriber behind a running stateless relay that was stopped alone is
+/// caught up by the source re-reading: the relay's input edge already
+/// delivered the changes it missed, so it passes the re-read on to the relay
+/// once, and every other subscriber of the source and of the relay still
+/// receives each change once.
+async fn a_subscriber_behind_a_running_relay_catches_up_through_a_reread() {
+    let source = SourceSetup::new(SOURCE, PROVIDER, None);
+    let log = source.log.clone();
+    let (relayed, beside, sibling) = (
+        Received::default(),
+        Received::default(),
+        Received::default(),
+    );
+    let mut graph = source
+        .add(ComputationGraph::builder(GRAPH), Answer::Reread)
+        .transformer(name("relay"), Box::new(Relay::new()))
+        .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
+        .sink(
+            name("relayed"),
+            Box::new(Collect::new(
+                RELAYED,
+                &relayed,
+                ComponentRecovery::default().with_volatile_input_progress(subscriber(RELAYED)),
+            )),
+        )
+        .sink(
+            name("beside"),
+            Box::new(Collect::new(
+                QUIET,
+                &beside,
+                ComponentRecovery::default().with_volatile_input_progress(subscriber(QUIET)),
+            )),
+        )
+        .sink(
+            name("sibling"),
+            Box::new(Collect::new(
+                SIBLING,
+                &sibling,
+                ComponentRecovery::default().with_volatile_input_progress(subscriber(SIBLING)),
+            )),
+        )
+        .connect(edge(SOURCE, RELAY), bounded())
+        .connect(edge(RELAY, RELAYED), bounded())
+        .connect(edge(RELAY, QUIET), bounded())
+        .connect(edge(SOURCE, SIBLING), bounded())
+        .build()
+        .expect("graph");
+    let run = graph.start().expect("run");
+    let control = run.control();
+    let (result, ()) = tokio::join!(run, async {
+        running(&control).await;
+        log.append(3);
+        eventually("every subscriber", || {
+            relayed.count() == 3 && beside.count() == 3 && sibling.count() == 3
+        })
+        .await;
+        stop(&control, RELAYED).await;
+        log.append(5);
+        eventually("the running subscribers", || {
+            beside.count() == 8 && sibling.count() == 8
+        })
+        .await;
+        start(&control, &[RELAYED]).await;
+        let last = log.append(1);
+        eventually("the returning subscriber to catch up", || {
+            relayed.count() as u64 == last
+        })
+        .await;
+        eventually("the running subscribers", || {
+            beside.count() as u64 == last && sibling.count() as u64 == last
+        })
+        .await;
+        tokio::time::sleep(SAVE_INTERVAL * 5).await;
+        assert_eq!(positions_of(&relayed), range(1..=last));
+        assert_eq!(positions_of(&beside), range(1..=last), "no repeats");
+        assert_eq!(positions_of(&sibling), range(1..=last), "no repeats");
+        assert_eq!(log.rewinds(), [3]);
+        assert_eq!(log.starts(), 1);
+        eventually("the view to follow its subscribers again", || {
+            view_at(&source.view) == Some(last)
+        })
+        .await;
+        control.cancel();
+    });
+    assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
 /// The entry a subscriber keeps for the source's path through the relay.
@@ -1885,9 +2056,13 @@ both_flavors!(
     multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_missing,
     a_replaced_subscriber_catches_up_from_its_saved_position,
     a_restarted_relay_passes_on_what_it_skipped,
+    a_subscriber_behind_a_running_relay_catches_up_through_a_reread,
     a_subscriber_on_two_paths_gets_every_change_once_on_each_at_its_own_pace,
     a_subscriber_on_two_paths_recovers_each_path_after_a_crash,
     a_subscriber_on_two_paths_catches_up_when_only_the_relay_was_stopped,
     a_subscriber_on_two_paths_meets_its_recovery_assertion_across_a_restart,
     a_relay_that_derives_several_changes_from_one_passes_on_every_one,
 );
+
+#[path = "subscription_property_tests.rs"]
+mod subscription_property;

@@ -142,6 +142,18 @@ impl ReplayLog {
         hold
     }
 
+    /// Stop holding catch-up answers and release any that are waiting.
+    pub(crate) fn release_catch_ups(&self) {
+        if let Some(hold) = self.state().hold.take() {
+            hold.add_permits(tokio::sync::Semaphore::MAX_PERMITS >> 1);
+        }
+    }
+
+    /// The position after which the source reads next.
+    pub(crate) fn cursor(&self) -> u64 {
+        self.state().cursor
+    }
+
     /// The number of changes so far.
     pub(crate) fn len(&self) -> u64 {
         self.state().len
