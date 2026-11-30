@@ -6,6 +6,13 @@
 //! opens each query's provider from the same request, so both use one
 //! identity, stream, server id, table selection, keys and retention; the
 //! provider's configuration repeats none of them.
+//!
+//! The source serves any number of subscribers. A late subscriber takes its
+//! own coordinated snapshot while the source streams. A returning subscriber
+//! that the source has passed catches up through a second, finite binlog
+//! reader from the position it saved ([`MySqlCatchUp`]), so the source and
+//! its other subscribers are never delayed; when the server no longer
+//! retains that position, only that subscriber resets or fails.
 
 use crate::{
     component::MySqlComponent,
@@ -17,11 +24,11 @@ use async_trait::async_trait;
 
 use drasi_contracts::{
     BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
-    BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot,
+    BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot, SourceCatchUp,
     SourceProgressView, StreamId,
 };
 use drasi_mysql_common::replication::{
-    coordination, ActivationCredentials, MySqlSnapshot, MySqlSource, StartFrom,
+    coordination, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource, StartFrom,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
@@ -35,7 +42,8 @@ pub fn protocol(mode: Mode) -> Option<BootstrapProtocol> {
 }
 
 /// The source's coordination offer: a tracked source starting from a
-/// snapshot requires its paired provider's boundary before it streams.
+/// snapshot requires its paired provider's boundary before it streams, and
+/// its paired providers answer catch-up requests from the binlog.
 pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
     if config.settings.start_from != StartFrom::Snapshot {
         return None;
@@ -43,7 +51,7 @@ pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
     protocol(config.mode).map(|protocol| BootstrapCoordination {
         protocol,
         required: true,
-        catch_up: false,
+        catch_up: true,
     })
 }
 
@@ -100,6 +108,16 @@ impl Coordinator {
             owner,
             activation: Arc::new(RwLock::new(None)),
         })
+    }
+
+    fn instance(&self) -> Result<String> {
+        Ok(self
+            .request
+            .scope
+            .as_ref()
+            .context("MySQL coordinator scope is missing")?
+            .instance_id
+            .clone())
     }
 
     fn validate_request(&self, request: &CreateRequest) -> Result<()> {
@@ -171,16 +189,39 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let engine = self.config.engine_config(&source)?;
         let inner = MySqlSnapshot::new(source, stream, engine, progress)?;
         Ok(Arc::new(Provider {
-            instance: self
-                .request
-                .scope
-                .as_ref()
-                .context("MySQL coordinator scope is missing")?
-                .instance_id
-                .clone(),
+            instance: self.instance()?,
             inner: inner
                 .with_labels(labels.cloned())
                 .with_activation(self.activation.clone()),
+        }))
+    }
+
+    fn catches_up(&self) -> bool {
+        true
+    }
+
+    /// A second, finite binlog reader from the position `query` saved; the
+    /// query's labels do not apply, because it replays whole transactions as
+    /// the source emitted them.
+    fn open_catch_up(
+        &self,
+        query: &ComponentId,
+        progress: SourceProgressView,
+        _labels: Option<&BootstrapLabels>,
+        after: &SourceCatchUp,
+    ) -> Result<Arc<dyn DurableBootstrapProvider>> {
+        anyhow::ensure!(
+            self.owner.serves(&self.request.id, query, &progress),
+            "MySQL catch-up requires the actual progress of a subscriber of the source"
+        );
+        let source = self.request.id.clone();
+        let stream = StreamId::try_new(self.config.stream.clone())?;
+        let engine = self.config.engine_config(&source)?;
+        let inner = MySqlCatchUp::new(source, stream, engine, progress, after.clone())?
+            .with_activation(self.activation.clone());
+        Ok(Arc::new(CatchUpProvider {
+            instance: self.instance()?,
+            inner,
         }))
     }
 
@@ -233,6 +274,48 @@ impl DurableBootstrapProvider for Provider {
     }
 }
 
+/// A returning query's catch-up from the binlog.
+struct CatchUpProvider {
+    instance: String,
+    inner: MySqlCatchUp,
+}
+
+#[async_trait]
+impl DurableBootstrapProvider for CatchUpProvider {
+    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+        anyhow::ensure!(
+            self.instance == instance,
+            "MySQL catch-up belongs to another instance"
+        );
+        self.inner.validate_query_scope(instance, graph, query)
+    }
+    fn recovery_reader(&self) -> Option<SourceProgressView> {
+        self.inner.recovery_reader()
+    }
+    async fn prepare(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
+        self.inner.prepare().await
+    }
+    fn has_pending_snapshot(&self) -> Result<bool> {
+        Ok(false)
+    }
+    async fn snapshot(
+        &self,
+        _state: Option<&dyn BootstrapState>,
+    ) -> Result<ComputationBootstrapSnapshot> {
+        self.inner.snapshot().await
+    }
+    async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {
+        self.inner.complete_snapshot()
+    }
+    /// The query's handover state from its snapshot stays as it is.
+    fn completion_state(&self) -> Result<Option<bytes::Bytes>> {
+        Ok(None)
+    }
+    async fn stop(&self) -> Result<()> {
+        self.inner.stop().await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,6 +336,10 @@ mod tests {
     fn snapshot_start_offers_and_requires_the_modes_protocol() -> Result<()> {
         let offered = offer(&config(Mode::Transactions, "snapshot")?).context("offered")?;
         assert!(offered.required);
+        assert!(
+            offered.catch_up,
+            "paired providers answer catch-up requests"
+        );
         assert_eq!(Some(offered.protocol), protocol(Mode::Transactions));
         assert_eq!(offer(&config(Mode::Transactions, "position")?), None);
         for mode in [

@@ -27,6 +27,9 @@ use tokio::{
     task::JoinHandle,
 };
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) async fn read_rows(
     connection: &mut Connection,
     config: &MySqlConfig,
@@ -92,6 +95,9 @@ struct Handover {
     scope: [u8; 32],
     position: Option<Position>,
     completed: bool,
+    /// The subscriber's reset generation when the snapshot started.
+    #[serde(default)]
+    generation: u64,
 }
 
 struct Run {
@@ -330,16 +336,20 @@ impl MySqlSnapshot {
             progress.recovered && progress.failure.is_none(),
             "MySQL snapshot requires recovered, unfenced query progress"
         );
-        state.durability().require(FailureMode::ProcessRestart)?;
-        anyhow::ensure!(
-            progress.recovered && progress.persistent && progress.failure.is_none(),
-            "MySQL snapshot requires recovered persistent query progress"
-        );
+        // The source resumes from its own port view, never from a
+        // subscriber's progress, so a memory subscriber may take a snapshot.
+        // A durable subscriber keeps its handover as durably as its progress.
+        if progress.persistent {
+            state.durability().require(FailureMode::ProcessRestart)?;
+        }
+        // A handover from before the subscriber's last reset belongs to the
+        // state that reset discarded; the subscriber starts a new snapshot.
         let handover = state
             .read()
             .await?
             .map(|bytes| serde_json::from_slice::<Handover>(&bytes))
-            .transpose()?;
+            .transpose()?
+            .filter(|value| value.generation >= progress.reset_generation);
         if let Some(value) = &handover {
             anyhow::ensure!(
                 value.version == 1
@@ -419,6 +429,7 @@ impl MySqlSnapshot {
             scope: self.scope()?,
             position: None,
             completed: false,
+            generation: self.progress.snapshot()?.reset_generation,
         };
         state
             .write(Bytes::from(serde_json::to_vec(&handover)?))

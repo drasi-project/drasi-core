@@ -59,6 +59,9 @@ use tokio::{
     time::Instant,
 };
 
+mod catch_up;
+pub use catch_up::MySqlCatchUp;
+
 /// First reconnect backoff ceiling; doubles per attempt.
 const RECONNECT_BASE: Duration = Duration::from_millis(250);
 /// Largest reconnect backoff ceiling.
@@ -551,6 +554,7 @@ impl MySqlSource {
                 sequence: &self.sequence,
                 positional: self.positional,
                 point: &start,
+                finite: false,
             },
             self.config.output == MySqlOutput::Changes,
         )
@@ -647,6 +651,10 @@ struct DecoderStart<'a> {
     sequence: &'a Arc<AtomicU64>,
     positional: bool,
     point: &'a StartPoint,
+    /// A finite reader of retained history: it registers no replica, so it
+    /// never replaces the live reader's dump thread, and the server ends the
+    /// stream at the end of its binlog.
+    finite: bool,
 }
 
 /// Reads one binlog event, mapping a binlog-dump refusal to its typed
@@ -658,6 +666,17 @@ async fn read_event(connection: &mut Connection) -> Result<Bytes> {
         .map_err(errors::classify_dump_error)
 }
 
+/// Whether `SHOW BINARY LOGS` lists `file` with at least `offset` bytes.
+fn retained(logs: &super::connection::Rows, file: &str, offset: u32) -> Result<bool> {
+    let mut retained = false;
+    for row in &logs.values {
+        if field(row, 0)? == file {
+            retained = u64::from(offset) <= field(row, 1)?.parse::<u64>()?;
+        }
+    }
+    Ok(retained)
+}
+
 /// Fails with a typed, permanent `PositionUnavailable` when `file` is not
 /// retained up to `offset`.
 fn ensure_retained(
@@ -666,13 +685,7 @@ fn ensure_retained(
     file: &str,
     offset: u32,
 ) -> Result<()> {
-    let mut retained = false;
-    for row in &logs.values {
-        if field(row, 0)? == file {
-            retained = u64::from(offset) <= field(row, 1)?.parse::<u64>()?;
-        }
-    }
-    if retained {
+    if retained(logs, file, offset)? {
         return Ok(());
     }
     let requested = serde_json::to_vec(&MySqlStartPosition::Position {
@@ -714,8 +727,13 @@ async fn open_decoder_with(
             digest,
             confirmed,
         } => {
+            let mode = if start.finite {
+                HistoryMode::Verify
+            } else {
+                HistoryMode::Live
+            };
             let (format, found) =
-                Binlog::boundary_identity(connection, config, file, *boundary, HistoryMode::Live)
+                Binlog::boundary_identity(connection, config, file, *boundary, mode)
                     .await
                     .map_err(errors::classify_dump_error)?;
             anyhow::ensure!(
@@ -725,6 +743,10 @@ async fn open_decoder_with(
             (file.clone(), *boundary, None, Some((format, *confirmed)))
         }
         StartPoint::Gtid(set) => {
+            anyhow::ensure!(
+                !start.finite,
+                "a finite MySQL reader starts at a file position"
+            );
             connection
                 .execute("SET @master_binlog_checksum='CRC32'")
                 .await?;
@@ -741,9 +763,13 @@ async fn open_decoder_with(
             connection
                 .execute("SET @master_binlog_checksum='CRC32'")
                 .await?;
-            connection
-                .start_binlog(config.connection.server_id.get(), file, *offset)
-                .await?;
+            if start.finite {
+                connection.start_binlog_history(file, *offset).await?;
+            } else {
+                connection
+                    .start_binlog(config.connection.server_id.get(), file, *offset)
+                    .await?;
+            }
             (file.clone(), *offset, anchor.clone(), None)
         }
     };
@@ -1471,6 +1497,7 @@ impl Worker {
                     sequence: &self.sequence,
                     positional: self.positional,
                     point: &point,
+                    finite: false,
                 },
                 row_semantics,
             )

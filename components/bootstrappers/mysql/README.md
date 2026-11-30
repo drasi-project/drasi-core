@@ -11,7 +11,7 @@ The owned connection layer supports `mysql_native_password` and
 
 | Factory | Query/source contract |
 |---|---|
-| `drasi.mysql/coordinated-bootstrap` | One persistent transaction-query owner |
+| `drasi.mysql/coordinated-bootstrap` | Each subscriber of a transaction source: its snapshot, or its catch-up |
 | `drasi.mysql/snapshot` | Query-scoped repeatable-read snapshot without a replication or handover claim |
 
 Every factory declares its bootstrap output, which the graph checks when the
@@ -27,6 +27,23 @@ tables, keys and retention, and connects with the source's current activation
 credentials; the graph refuses the provider on any other source, and refuses
 an unpaired provider on a coordinated source, when the edge binds. Each query
 loads only the selected tables whose label (the table name) it declares.
+
+The source serves any number of queries, and each opens its own provider:
+
+- **Snapshot.** A query without a saved position takes its own coordinated
+  snapshot, also while the source streams for other queries. A memory query
+  (volatile progress) takes one at every start; a durable query keeps its
+  handover as durably as its progress. A handover saved before the query's
+  last reset is discarded, and the query takes a new snapshot.
+- **Catch-up.** A returning durable query sends its saved position. The
+  provider opens a second, finite binlog reader there (it registers no
+  replica, so the source's own reader is untouched), reads up to the binlog
+  head it read when it started, and replays every committed transaction after
+  the saved position, exactly as the source emitted it. Its handover is the
+  last transaction it replayed. Labels do not apply: a query receives whole
+  transactions, as from the source. When the server no longer retains the
+  saved position, the provider answers `ResetRequired`, and only that query
+  resets (`auto_reset`) or fails (`strict`).
 
 The `snapshot` factory takes one flat camelCase object: the same shared
 settings as the MySQL source (see the source's

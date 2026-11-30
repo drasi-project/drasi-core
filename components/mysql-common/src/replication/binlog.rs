@@ -204,6 +204,11 @@ impl Binlog {
         self.resume.as_ref()
     }
 
+    /// The binlog file and offset the next event must start at.
+    pub fn position(&self) -> (&str, u32) {
+        (&self.file, self.offset)
+    }
+
     /// Whether no transaction is partially decoded.
     pub fn at_boundary(&self) -> bool {
         self.pending.is_none()

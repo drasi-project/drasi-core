@@ -8,13 +8,18 @@ configuration version `1`:
 |---|---|
 | `drasi.mysql/changes` | Untracked row changes |
 | `drasi.mysql/untracked-transactions` | Untracked whole transactions |
-| `drasi.mysql/transactions` | Whole transactions for one atomic persistent query |
+| `drasi.mysql/transactions` | Whole transactions for any number of subscribers |
 | `drasi.mysql/positional-changes` | Untracked `@N` rows (MySQL 5.7 / limited metadata) |
 
-Each factory declares its progress contract: `transactions` replays from its
-query's committed cursor and requires durable progress, which the graph
-checks when it binds the progress resource; the untracked factories declare
-volatile progress and resume at `startFrom` after a restart.
+Each factory declares its progress contract: `transactions` resumes from its
+own port view (the oldest position its running subscribers saved) and
+requires that view's storage to be durable, which the graph checks when it
+binds it; the untracked factories declare volatile progress and resume at
+`startFrom` after a restart. With `startFrom: snapshot`, queries subscribe and
+unsubscribe at any time: each takes its own coordinated snapshot, and a
+returning query that the source has passed catches up through a second binlog
+reader, so the other queries are never delayed (see
+[DESIGN.md](DESIGN.md#subscribers)).
 
 ```sh
 cargo build -p drasi-source-mysql --features dynamic-plugin
@@ -46,8 +51,9 @@ suite (`mysql_components`) with Podman, static and dynamic, on both Tokio
 flavours. The crate's own live suite (`tests/live_replication.rs`, Podman, ignored by
 default) drives the shared engine directly through test-only adapters (erase,
 pause across server timeouts, reconnect after a killed session, DDL policy,
-large transactions, extended types, process exits, coordinated snapshots and
-query-owned replay) and builds its graph cases from this plugin's factories:
+large transactions, extended types, process exits, coordinated snapshots,
+query-owned replay and catch-up readers) and builds its graph cases from this
+plugin's factories:
 
 ```sh
 cargo test --locked -p drasi-source-mysql --test live_replication -- --ignored --test-threads=1

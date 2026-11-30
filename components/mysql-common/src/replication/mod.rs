@@ -32,7 +32,7 @@ pub use crate::dto::SslModeDto as MySqlTlsMode;
 pub use connection::MySqlServerError;
 pub use settings::{MySqlSourceSettings, MySqlTableKey, StartFrom};
 pub use snapshot::MySqlSnapshot;
-pub use source::MySqlSource;
+pub use source::{MySqlCatchUp, MySqlSource};
 
 /// Where a source's replay progress is bound and whether it must survive a
 /// process restart, which decides its declared description.

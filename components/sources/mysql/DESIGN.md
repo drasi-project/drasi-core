@@ -116,7 +116,8 @@ capture, and is fenced after Dispose.
   so committed cursors follow binlog rotation and purging.
 
 The **binding** (format version 2) is a SHA-256 over the facts a cursor
-depends on: the scope (`mysql-replication-v2` plus the owning query),
+depends on: the scope (`mysql-replication-v2` plus the graph that keeps the
+source's progress and the source, never a subscriber),
 `@@server_uuid`, the database, the selected table set with each table's key
 columns and their declared types, the source, the stream and the configured
 start (`snapshot` without its lock timeout). Positional sources wrap it in
@@ -142,10 +143,55 @@ session, starts `START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY` on
 another, pins the selected tables' metadata locks, reads the binlog position
 and releases the global lock before scanning through bounded server-side
 cursors. The boundary and its file-identity proof are committed by the query
-together with the snapshot. The source then refuses to start until its
-owner has a completed boundary, and admits live changes only after the
-retained boundary's file identity matches. FTWRL is the only server-wide lock the source
-family takes, and only while the view is established.
+together with the snapshot. On its first start the source waits until a
+subscriber has a completed boundary (its port view records it), and admits
+live changes only after the retained boundary's file identity matches. FTWRL
+is the only server-wide lock the source family takes, and only while the view
+is established.
+
+## Subscribers
+
+A `transactions` source sends one stream of whole transactions; the graph
+copies each to every subscriber whose pipe is switched on, and keeps the
+source's port view from the positions they save. With `startFrom: snapshot`:
+
+- **Subscribing.** A query that has no saved position takes its own
+  coordinated snapshot, also while the source streams. Its pipe is switched
+  on when the snapshot starts, and it skips live transactions at or before
+  its boundary. The source and the other subscribers are not touched.
+- **Returning.** A durable query that returns behind the source sends its
+  saved cursor as a catch-up request (`BootstrapCoordination::catch_up`). Its
+  paired provider (`MySqlCatchUp`) opens a second, finite binlog reader at
+  that cursor: it registers no replica (server id 0, non-blocking dump), so
+  the source's own dump thread, its position and the other subscribers are
+  untouched. It checks the cursor's binding against the current catalog,
+  re-reads and compares the saved transaction (or re-hashes the snapshot
+  boundary's file identity), decodes with the live decoder and DDL policy, and
+  stops at the binlog head it read when it started. It replays every
+  committed transaction after the cursor, including the empty progress
+  records, exactly as the source emitted it; its handover is the last
+  transaction it replayed. Stop closes the reader at once.
+- **History gone.** When the server no longer retains the saved cursor's
+  file, the provider answers `ResetRequired`: only that query resets and
+  takes a new snapshot (`recovery: auto_reset`) or fails (`strict`). A
+  handover saved before a reset is discarded by the new snapshot.
+- **Stopping.** A stopped or failed subscriber is excluded from the port
+  view, so it holds back neither the source nor the server's binlog: the
+  source never purges logs, and the server's own expiry decides how long a
+  stopped query can stay away and still catch up.
+- **Memory queries.** A query with volatile progress takes a new snapshot at
+  every start, and its handover state may be volatile. The query plugin
+  refuses transaction limits on a volatile query, so it is configured without
+  them and still receives each transaction as one envelope.
+- **Unsubscribing.** Removing the query removes its pipe and its entry in the
+  port view.
+- **Crash.** With a durable view store, the source starts at once from its
+  recorded position after a crash, and each durable query catches up from its
+  own saved position when it recovers.
+
+A source with `startFrom: position` has no paired provider: a returning
+subscriber behind the source is not caught up, and fails typed at its first
+change.
 
 ## Positional profile
 
