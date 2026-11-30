@@ -61,6 +61,36 @@ snapshot.
   edge drops rows at or before the last position it delivered, so a re-read
   reaches no subscriber twice.
 
+### Several subscribers
+
+One activation serves any number of subscribers, which subscribe, stop,
+return and unsubscribe while it streams; none of these restarts the
+walsender or changes another subscriber's changes or their order.
+
+- **Snapshots.** Only a source's first coordinated snapshot creates the main
+  slot. A later subscriber's snapshot is exported from a temporary slot at
+  its exact consistent point, with the main slot's binding, while the source
+  streams. The pipe was switched on before, so the subscriber skips the
+  queued changes its snapshot covers.
+- **Catch-up.** A returning persistent subscriber reads what it missed from
+  a temporary copy of the main slot, up to the source's furthest emission,
+  which the source shares with its coordinator's providers. Its last record
+  carries the source's own number for that position; earlier ones are
+  numbered between its saved number and that one. When the main slot has
+  confirmed past its position, it resets or fails alone. See the
+  [bootstrap library](../../bootstrappers/postgres/README.md#catch-up-of-a-returning-subscriber).
+- **Feedback** follows the port view's confirmation only. That confirmation
+  can be beyond what this activation emitted: after a restart that resumed
+  from an older subscriber, a sibling's position saved before the restart
+  becomes the oldest once that subscriber leaves. Every active subscriber has
+  handled it, so it is sent; only its binding, and a number no higher than
+  any the source sent, are checked.
+- **Re-reads.** A reconnect resumes from the view's oldest position and keeps
+  the logical numbering: a row sent again is numbered above everything sent
+  before, and every edge drops what it already delivered. A slot that
+  already confirmed beyond a partial position's previous commit can still
+  resume it, as long as it has not passed that position's own commit.
+
 ### Progress records
 
 A progress record is an output without changes that consumers commit as this
@@ -115,8 +145,10 @@ delete and an insert; unchanged TOAST values are omitted (or taken from a
 Managed ownership derives a prefix from SHA-256 over the graph and component
 identifiers (`drasi_` + 24 hex digits). The live slot is the prefix plus `_`
 and 32 more hex digits; coordinated providers create `prefix_<uuid>` slots.
-Every slot this source owns therefore matches `^prefix_[0-9a-f]{32}$` in its
-database, and nothing else does. That makes erasure exact without persisted
+The first coordinated snapshot creates the source's main slot; later
+snapshots and catch-ups use temporary slots under the same prefix, which end
+with their session. Every slot this source owns therefore matches
+`^prefix_[0-9a-f]{32}$` in its database, and nothing else does. That makes erasure exact without persisted
 markers, and lets a later process, or the provider in another library,
 derive the same names.
 

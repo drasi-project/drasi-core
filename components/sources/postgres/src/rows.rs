@@ -80,16 +80,52 @@ struct Open {
     deadline: Instant,
 }
 
+/// Where a catch-up read stops: the live source's furthest emission and
+/// the number it carries.
+pub(crate) struct Bound {
+    position: RowPosition,
+    sequence: u64,
+    reached: bool,
+}
+
+impl Bound {
+    pub fn new(position: RowPosition, sequence: u64) -> Self {
+        Self {
+            position,
+            sequence,
+            reached: false,
+        }
+    }
+}
+
+/// Where a catch-up read places a position against its bound.
+enum Place {
+    /// Before the bound: numbered by the catch-up.
+    Below,
+    /// At the bound: numbered as the live source numbered it.
+    At(u64),
+    /// After the bound: left to the live stream.
+    Beyond,
+}
+
+const NUMBERING: &str =
+    "PostgreSQL catch-up needs more change numbers than the live source left below its position";
+
 pub(crate) struct RowEmission {
     stream: StreamId,
     resume: Option<RowPosition>,
     sequence: u64,
     previous_lsn: u64,
     transport: Arc<AtomicU64>,
-    admitted_sequence: u64,
-    admitted_lsn: u64,
     limits: SourceTransactionLimits,
     open: Option<Open>,
+    /// The live source's record of what it emitted, which catch-up reads
+    /// stop at.
+    live: Option<Arc<crate::live::Shared>>,
+    /// A catch-up read's bound; `None` for the live stream.
+    bound: Option<Bound>,
+    /// A catch-up read's last emitted position.
+    last: Option<RowPosition>,
 }
 
 impl RowEmission {
@@ -109,18 +145,54 @@ impl RowEmission {
                 .as_ref()
                 .map_or(0, |position| position.sequence)
                 .max(reserved),
-            admitted_sequence: resume.as_ref().map_or(0, |position| position.sequence),
-            admitted_lsn: resume
-                .as_ref()
-                .map_or(previous_lsn, |position| position.commit_lsn),
             resume,
             previous_lsn,
             transport,
             limits,
             open: None,
+            live: None,
+            bound: None,
+            last: None,
         }
     }
 
+    /// Record every emission in the live source's shared state.
+    pub fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
+        self.live = Some(live);
+        self
+    }
+
+    /// A catch-up read that stops at `bound`.
+    pub fn catching_up(mut self, bound: Bound) -> Self {
+        self.bound = Some(bound);
+        self
+    }
+
+    /// The last number used: every later row is numbered above it.
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    /// A catch-up read reached its bound: everything after it is the live
+    /// stream's.
+    pub fn reached(&self) -> bool {
+        self.bound.as_ref().is_some_and(|bound| bound.reached)
+    }
+
+    /// The last position a catch-up read emitted.
+    pub fn last(&self) -> Option<&RowPosition> {
+        self.last.as_ref()
+    }
+
+    /// The port view's confirmed position, as standby feedback.
+    ///
+    /// The view confirms the oldest position its active subscribers saved,
+    /// which can be beyond what this run has emitted: after a restart that
+    /// resumed from an older subscriber, a sibling's position saved before
+    /// the restart becomes the oldest once that subscriber leaves. Every
+    /// active subscriber has handled that position, so it is valid feedback.
+    /// Its binding is still checked, and its number cannot be above every
+    /// number the source sent: the view reserves numbers above all of them.
     pub fn confirmed(
         &self,
         progress: &SourceProgressSnapshot,
@@ -129,9 +201,8 @@ impl RowEmission {
         row_checkpoint(progress, &transaction.source, transaction.binding)?
             .map(|position| {
                 anyhow::ensure!(
-                    position.sequence <= self.admitted_sequence
-                        && position.commit_lsn <= self.admitted_lsn,
-                    "PostgreSQL row cursor moved beyond admitted rows"
+                    position.sequence <= self.sequence,
+                    "PostgreSQL row cursor is numbered above every change the source sent"
                 );
                 Ok(position.feedback_lsn())
             })
@@ -252,11 +323,11 @@ impl RowEmission {
             self.emit_row(change, Some(count), transaction, output)?;
         }
         if streamed || (count == 0 && idle) {
-            output.push_back(self.progress_record(
-                info.commit_lsn,
-                info.commit_timestamp,
-                transaction,
-            )?);
+            if let Some(record) =
+                self.progress_record(info.commit_lsn, info.commit_timestamp, transaction)?
+            {
+                output.push_back(record);
+            }
         }
         self.open = None;
         self.admit(info.commit_lsn);
@@ -274,9 +345,92 @@ impl RowEmission {
             self.open.is_none(),
             "PostgreSQL progress inside a transaction"
         );
-        let record = self.progress_record(lsn, timestamp, transaction)?;
+        let record = self
+            .progress_record(lsn, timestamp, transaction)?
+            .context("PostgreSQL progress record beyond a catch-up bound")?;
         self.admit(lsn);
         Ok(record)
+    }
+
+    /// The WAL is proven to hold nothing more up to the bound: a later
+    /// commit began, or a keepalive passed it. A catch-up read that has not
+    /// reached its bound ends with a progress record at the bound, numbered
+    /// as the live source numbered it, so the subscriber's position covers
+    /// every change the live stream sent before it switched on.
+    pub fn finish(
+        &mut self,
+        timestamp: DateTime<Utc>,
+        transaction: &Transactions,
+    ) -> Result<Option<OutputEnvelope>> {
+        let Some(bound) = self.bound.as_mut().filter(|bound| !bound.reached) else {
+            return Ok(None);
+        };
+        bound.reached = true;
+        anyhow::ensure!(
+            self.open.is_none(),
+            "PostgreSQL catch-up ended inside a transaction"
+        );
+        anyhow::ensure!(
+            bound.position.offset.is_none(),
+            "PostgreSQL catch-up passed a row the live source emitted without reading it"
+        );
+        anyhow::ensure!(bound.sequence > self.sequence, NUMBERING);
+        let (lsn, sequence) = (bound.position.commit_lsn, bound.sequence);
+        self.sequence = sequence;
+        let position = RowPosition::progress(
+            transaction.binding,
+            lsn,
+            sequence,
+            transaction.managed_slot.clone(),
+        );
+        self.encode(position, None, timestamp, transaction)
+            .map(Some)
+    }
+
+    /// Places `position` (numbered provisionally) against a catch-up bound.
+    fn place(&mut self, position: &RowPosition) -> Result<Place> {
+        let Some(bound) = self.bound.as_mut() else {
+            return Ok(Place::Below);
+        };
+        if bound.reached {
+            return Ok(Place::Beyond);
+        }
+        Ok(match compare_row_positions(position, &bound.position)? {
+            std::cmp::Ordering::Less => Place::Below,
+            std::cmp::Ordering::Equal => {
+                bound.reached = true;
+                Place::At(bound.sequence)
+            }
+            std::cmp::Ordering::Greater => {
+                bound.reached = true;
+                Place::Beyond
+            }
+        })
+    }
+
+    /// The number of a position placed against a catch-up bound: the
+    /// catch-up's own below it, the live source's at it. `None` after it.
+    fn number(
+        &mut self,
+        place: Place,
+        own: impl FnOnce(&mut Self) -> Result<u64>,
+    ) -> Result<Option<u64>> {
+        let sequence = match place {
+            Place::Beyond => return Ok(None),
+            Place::At(sequence) => {
+                anyhow::ensure!(sequence > self.sequence, NUMBERING);
+                self.sequence = sequence;
+                sequence
+            }
+            Place::Below => {
+                let sequence = own(self)?;
+                if let Some(bound) = &self.bound {
+                    anyhow::ensure!(sequence < bound.sequence, NUMBERING);
+                }
+                sequence
+            }
+        };
+        Ok(Some(sequence))
     }
 
     /// One sequence for a progress record, which has no separate transport
@@ -300,8 +454,6 @@ impl RowEmission {
 
     fn admit(&mut self, lsn: u64) {
         self.previous_lsn = self.previous_lsn.max(lsn);
-        self.admitted_sequence = self.admitted_sequence.max(self.sequence);
-        self.admitted_lsn = self.admitted_lsn.max(lsn);
         self.resume = None;
     }
 
@@ -310,15 +462,27 @@ impl RowEmission {
         lsn: u64,
         timestamp: DateTime<Utc>,
         transaction: &Transactions,
-    ) -> Result<OutputEnvelope> {
-        let sequence = self.record_sequence()?;
-        let position = RowPosition::progress(
+    ) -> Result<Option<OutputEnvelope>> {
+        let mut position = RowPosition::progress(
             transaction.binding,
             lsn,
-            sequence,
+            self.provisional()?,
             transaction.managed_slot.clone(),
         );
+        let place = self.place(&position)?;
+        let Some(sequence) = self.number(place, Self::record_sequence)? else {
+            return Ok(None);
+        };
+        position.sequence = sequence;
         self.encode(position, None, timestamp, transaction)
+            .map(Some)
+    }
+
+    /// A number for comparing a position before it is numbered.
+    fn provisional(&self) -> Result<u64> {
+        self.sequence
+            .checked_add(1)
+            .context("PostgreSQL row sequence exhausted")
     }
 
     /// Emits the next row of the open transaction, unless a partial cursor
@@ -341,21 +505,21 @@ impl RowEmission {
         }
         open.open_rows |= count.is_none();
         let (commit_lsn, timestamp) = (open.commit_lsn, open.timestamp);
-        let sequence = self.next_sequence()?;
-        let position = RowPosition {
+        let mut position = RowPosition {
             version: 1,
             binding: transaction.binding,
             commit_lsn,
             previous_lsn: self.previous_lsn,
             offset: Some(offset),
             count: count.unwrap_or(0),
-            sequence,
+            sequence: self.provisional()?,
             managed_slot: transaction.managed_slot.clone(),
         };
-        // An emitted row may be committed before its transaction completes
-        // (a streamed transaction), so it is admitted now.
-        self.admitted_sequence = self.admitted_sequence.max(sequence);
-        self.admitted_lsn = self.admitted_lsn.max(commit_lsn);
+        let place = self.place(&position)?;
+        let Some(sequence) = self.number(place, Self::next_sequence)? else {
+            return Ok(());
+        };
+        position.sequence = sequence;
         output.push_back(self.encode(position, Some(change), timestamp, transaction)?);
         Ok(())
     }
@@ -369,13 +533,19 @@ impl RowEmission {
     }
 
     fn encode(
-        &self,
+        &mut self,
         position: RowPosition,
         change: Option<SourceChange>,
         timestamp: DateTime<Utc>,
         transaction: &Transactions,
     ) -> Result<OutputEnvelope> {
         position.validate()?;
+        if let Some(live) = &self.live {
+            live.row(&position);
+        }
+        if self.bound.is_some() {
+            self.last = Some(position.clone());
+        }
         let stream = self.stream.clone();
         let bytes = serde_json::to_vec(&position)?;
         let envelope = match change {
@@ -420,12 +590,14 @@ impl RowEmission {
             + 1)
     }
 
-    pub fn admitted_lsn(&self) -> u64 {
-        self.admitted_lsn
-    }
-
+    /// Replays from `position`, keeping the logical numbering: a row sent
+    /// again is numbered above everything sent before, so a subscriber that
+    /// already handled it drops it by position and a faster one never sees a
+    /// number go backward.
     pub fn rewind(&mut self, position: Option<RowPosition>, previous_lsn: u64) {
-        self.sequence = position.as_ref().map_or(0, |position| position.sequence);
+        self.sequence = self
+            .sequence
+            .max(position.as_ref().map_or(0, |position| position.sequence));
         self.resume = position;
         self.previous_lsn = previous_lsn;
         self.open = None;

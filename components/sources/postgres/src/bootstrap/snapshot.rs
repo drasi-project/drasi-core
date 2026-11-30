@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::live::Shared;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -22,13 +23,13 @@ use drasi_contracts::{
 };
 use drasi_core_types::{interface::FailureMode, models::SourceChange};
 use drasi_plugin_sdk::DurableBootstrapProvider;
-use drasi_postgres_common::replication::rows::{row_checkpoint, RowPosition};
+use drasi_postgres_common::replication::rows::{row_checkpoint, row_position, RowPosition};
 use drasi_postgres_common::{
     connection::{format_lsn, parse_lsn},
     replication::{
-        checkpoint, connect, field, quote_literal, read_position, row_element, source_binding,
-        validate_managed_slot, validate_retention, Connection, Position, PostgresTransactionConfig,
-        TableKeys,
+        checkpoint, connect, field, quote_literal, read_position, row_element, slot_exists,
+        source_binding, validate_managed_slot, validate_retention, Connection, Position,
+        PostgresCdcError, PostgresTransactionConfig, TableKeys,
     },
     types::{ColumnInfo, PostgresValue, RelationInfo, ReplicaIdentity},
 };
@@ -69,6 +70,10 @@ struct Handover {
     completed: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     rows: bool,
+    /// The snapshot was exported from a temporary slot and hands over the
+    /// source's main slot (`slot`), which it never owned.
+    #[serde(default, skip_serializing_if = "is_false")]
+    temporary: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -78,6 +83,11 @@ fn is_false(value: &bool) -> bool {
 /// Query-owned durable state authorizes only this provider's UUID-suffixed slots,
 /// named under the paired source's own managed prefix. The committed watermark
 /// transfers the slot to that source. Created only by the source's coordinator.
+///
+/// Only the first snapshot creates the source's main slot. Once it exists, a
+/// subscriber's snapshot is exported from a temporary slot, while the source
+/// keeps streaming, and hands over the main slot at the temporary slot's
+/// consistent point: positions of every subscriber then name the one slot.
 pub struct PostgresSnapshot {
     source: ComponentId,
     stream: StreamId,
@@ -87,6 +97,11 @@ pub struct PostgresSnapshot {
     rows: bool,
     labels: Option<BootstrapLabels>,
     activation: Option<Activation>,
+    /// The main slot, shared with the source and the coordinator's other
+    /// providers.
+    shared: Arc<Shared>,
+    /// The source's own port view, whose positions name the main slot.
+    source_view: Option<SourceProgressView>,
 }
 
 impl PostgresSnapshot {
@@ -107,6 +122,32 @@ impl PostgresSnapshot {
             rows: false,
             labels: None,
             activation: None,
+            shared: Arc::default(),
+            source_view: None,
+        })
+    }
+
+    /// Share the main slot with the coordinator's source and providers.
+    pub(crate) fn with_shared(
+        mut self,
+        shared: Arc<Shared>,
+        source_view: Option<SourceProgressView>,
+    ) -> Self {
+        self.shared = shared;
+        self.source_view = source_view;
+        self
+    }
+
+    /// The main slot named by the source's own positions.
+    fn viewed_slot(&self) -> Result<Option<String>> {
+        let Some(view) = &self.source_view else {
+            return Ok(None);
+        };
+        let progress = view.snapshot()?;
+        Ok(if self.rows {
+            row_position(&progress, &self.source)?.and_then(|position| position.managed_slot)
+        } else {
+            read_position(&progress, &self.source)?.and_then(|position| position.managed_slot)
         })
     }
 
@@ -160,12 +201,34 @@ impl PostgresSnapshot {
         Ok(base.with_active_slot(handover.slot.clone(), handover.boundary.unwrap_or(0)))
     }
 
-    async fn begin(&self, state: &dyn BootstrapState) -> Result<ComputationBootstrapSnapshot> {
+    /// `state` is the subscriber's handover state; a memory subscriber has
+    /// none and reads only from a temporary slot.
+    async fn begin(
+        &self,
+        state: Option<&dyn BootstrapState>,
+    ) -> Result<ComputationBootstrapSnapshot> {
         let base = self.connection_config();
         let mut connection = connect(&base).await?;
-        if let Some(previous) = self.current()? {
+        // Held until the main slot exists, so only one first snapshot
+        // creates it. The provider node serves one session at a time, so no
+        // session waits here for another one.
+        let mut main = self.shared.main.lock().await;
+        let mut known = match main.clone() {
+            Some(slot) => Some(slot),
+            None => self.viewed_slot()?,
+        };
+        if let Some(slot) = &known {
+            validate_managed_slot(base.managed_prefix()?, slot)?;
+        }
+        let previous = self.current()?;
+        if let Some(previous) = &previous {
             anyhow::ensure!(!previous.completed, "completed PostgreSQL initialization requires explicit retirement, not automatic replacement");
-            let config = self.config_for(&base, &previous)?;
+        }
+        if let Some(previous) = previous
+            .as_ref()
+            .filter(|previous| !previous.temporary && known.as_ref() != Some(&previous.slot))
+        {
+            let config = self.config_for(&base, previous)?;
             let (_, binding) =
                 source_binding(&mut connection, &config, &self.source, &self.stream).await?;
             anyhow::ensure!(
@@ -194,30 +257,69 @@ impl PostgresSnapshot {
                 anyhow::ensure!(rows.is_empty(), "duplicate PostgreSQL slot identity");
             }
         }
-        let slot = format!(
-            "{}_{}",
-            base.managed_prefix()?,
-            uuid::Uuid::new_v4().simple()
-        );
+        // Before any position names the main slot (a new process whose view
+        // has not heard from its subscribers yet), the one persistent slot
+        // under the source's prefix is the main one: every other snapshot
+        // reads from a temporary slot.
+        if known.is_none() {
+            let owned = persistent_owned_slots(&mut connection, &base).await?;
+            known = match previous.filter(|previous| previous.temporary) {
+                Some(previous) if owned.contains(&previous.slot) => Some(previous.slot),
+                _ => match owned.as_slice() {
+                    [slot] => Some(slot.clone()),
+                    _ => None,
+                },
+            };
+        }
+        let fresh = || -> Result<String> {
+            Ok(format!(
+                "{}_{}",
+                base.managed_prefix()?,
+                uuid::Uuid::new_v4().simple()
+            ))
+        };
+        let (slot, temporary) = match known {
+            Some(slot) => {
+                if !slot_exists(&mut connection, &base, &slot).await? {
+                    return Err(PostgresCdcError::PositionUnavailable(format!(
+                        "the source's replication slot {slot} no longer exists"
+                    ))
+                    .into());
+                }
+                (slot, true)
+            }
+            // The first snapshot creates the main slot. A durable subscriber
+            // records it in its handover state; a memory subscriber leaves it
+            // to the source, which owns every slot under its prefix.
+            None => {
+                if let Some(state) = state {
+                    state.durability().require(FailureMode::ProcessRestart)?;
+                }
+                (fresh()?, false)
+            }
+        };
         let config = base.with_active_slot(slot.clone(), 0);
         let (keys, binding) =
             source_binding(&mut connection, &config, &self.source, &self.stream).await?;
         validate_snapshot_publication(&mut connection, &config).await?;
         let mut handover = Handover {
             version: 1,
-            slot,
+            slot: slot.clone(),
             binding,
             boundary: None,
             completed: false,
             rows: self.rows,
+            temporary,
         };
         // Live changes use PostgreSQL commit time. Sampling that same clock
         // before the snapshot boundary prevents host clock skew from making
         // subsequent WAL updates/deletes appear older than the initial rows.
         let timestamp = snapshot_timestamp(&mut connection, &config).await?;
-        state
-            .write(Bytes::from(serde_json::to_vec(&handover)?))
-            .await?;
+        if let Some(state) = state {
+            state
+                .write(Bytes::from(serde_json::to_vec(&handover)?))
+                .await?;
+        }
         *self
             .handover
             .lock()
@@ -225,8 +327,15 @@ impl PostgresSnapshot {
 
         // No further command may use this connection before the second session
         // imports the exported snapshot: another command invalidates its name.
+        // A temporary slot's consistent point is exact, and it is dropped
+        // with this session once the snapshot is imported.
+        let exported = if temporary { fresh()? } else { slot.clone() };
         let (boundary, snapshot) =
-            export_snapshot(&mut connection, &config, &handover.slot, false).await?;
+            export_snapshot(&mut connection, &config, &exported, temporary).await?;
+        if !temporary {
+            *main = Some(slot.clone());
+        }
+        drop(main);
         let mut reader = connect(&config).await?;
         reader.query_rows(
             format!("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET TRANSACTION SNAPSHOT '{snapshot}'"),
@@ -284,9 +393,29 @@ impl DurableBootstrapProvider for PostgresSnapshot {
     }
 
     async fn prepare(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
+        let progress = self.progress.snapshot()?;
+        if !progress.persistent {
+            // A memory subscriber keeps no handover: it snapshots from a
+            // temporary slot each time it starts.
+            anyhow::ensure!(
+                progress.recovered && progress.failure.is_none(),
+                "PostgreSQL snapshot requires its recovered subscriber"
+            );
+            *self
+                .handover
+                .lock()
+                .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? = None;
+            let present = progress
+                .checkpoints
+                .contains_key(&SourceProgressKey::Source(self.source.clone()));
+            return Ok(if present {
+                BootstrapPreparation::RefreshVolatile
+            } else {
+                BootstrapPreparation::Ready
+            });
+        }
         let state = state.context("PostgreSQL snapshot requires query-owned handover state")?;
         state.durability().require(FailureMode::ProcessRestart)?;
-        let progress = self.progress.snapshot()?;
         anyhow::ensure!(
             progress.recovered && progress.persistent && progress.failure.is_none(),
             "PostgreSQL handover requires recovered persistent owner progress"
@@ -308,6 +437,17 @@ impl DurableBootstrapProvider for PostgresSnapshot {
             } else {
                 checkpoint(&progress, &self.source, handover.binding)?
             };
+            if handover.completed && position.is_none() && !progress.bootstrap_complete {
+                // The subscriber was reset. Its snapshot read from a
+                // temporary slot or handed over the source's main slot,
+                // which the source keeps: a new snapshot reads from a
+                // temporary slot and replaces nothing.
+                *self
+                    .handover
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? = None;
+                return Ok(BootstrapPreparation::Ready);
+            }
             anyhow::ensure!(
                 handover.completed == position.is_some(),
                 "PostgreSQL handover and committed owner position disagree; explicit recovery required"
@@ -346,10 +486,17 @@ impl DurableBootstrapProvider for PostgresSnapshot {
         &self,
         state: Option<&dyn BootstrapState>,
     ) -> Result<ComputationBootstrapSnapshot> {
-        let state = state.context("PostgreSQL snapshot requires query-owned handover state")?;
-        tokio::time::timeout(self.config.timeout(), self.begin(state))
-            .await
-            .context("PostgreSQL snapshot initialization timed out")?
+        let persistent = self.progress.snapshot()?.persistent;
+        anyhow::ensure!(
+            state.is_some() || !persistent,
+            "PostgreSQL snapshot requires query-owned handover state"
+        );
+        tokio::time::timeout(
+            self.config.timeout(),
+            self.begin(state.filter(|_| persistent)),
+        )
+        .await
+        .context("PostgreSQL snapshot initialization timed out")?
     }
 
     async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {
@@ -399,6 +546,9 @@ impl DurableBootstrapProvider for PostgresSnapshot {
     }
 
     fn completion_state(&self) -> Result<Option<Bytes>> {
+        if !self.progress.snapshot()?.persistent {
+            return Ok(None);
+        }
         let handover = self.current()?.context("missing PostgreSQL handover")?;
         anyhow::ensure!(handover.completed, "PostgreSQL snapshot is incomplete");
         Ok(Some(Bytes::from(serde_json::to_vec(&handover)?)))
@@ -599,6 +749,32 @@ pub(super) async fn export_snapshot(
         "invalid PostgreSQL exported snapshot name"
     );
     Ok((boundary, snapshot))
+}
+
+/// The persistent slots under the source's managed prefix in this database.
+async fn persistent_owned_slots(
+    connection: &mut Connection,
+    config: &PostgresTransactionConfig,
+) -> Result<Vec<String>> {
+    let identity = config
+        .slot_identity()
+        .context("coordinated PostgreSQL snapshots require managed slot ownership")?;
+    let pattern = format!("{}_", identity.prefix);
+    let rows = connection
+        .query_rows(
+            format!(
+                "SELECT slot_name::text FROM pg_replication_slots WHERE database = current_database() \
+                 AND NOT temporary AND left(slot_name, {}) = {}",
+                pattern.len(),
+                quote_literal(&pattern)
+            ),
+            config.max_protocol_bytes,
+        )
+        .await?;
+    rows.iter()
+        .map(|row| field(row, 0))
+        .filter(|slot| slot.as_ref().map_or(true, |slot| identity.owns(slot)))
+        .collect()
 }
 
 fn quote(identifier: &str) -> String {

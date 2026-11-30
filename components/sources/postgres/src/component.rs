@@ -91,6 +91,9 @@ pub struct PostgresTransactionSource {
     idle_progress: Duration,
     /// The row mode's ordering rule; whole transactions declare none.
     positions: Option<Arc<drasi_contracts::InputPositionPolicy>>,
+    /// What the running worker emitted and the main slot, shared with the
+    /// paired providers of the coordinator that constructed this source.
+    shared: Arc<crate::live::Shared>,
 }
 
 impl PostgresTransactionSource {
@@ -143,7 +146,14 @@ impl PostgresTransactionSource {
             idle_progress: crate::worker::IDLE_PROGRESS,
             positions,
             config,
+            shared: Arc::default(),
         })
+    }
+
+    /// Share what the source emits with its coordinator's providers.
+    pub(crate) fn with_shared(mut self, shared: Arc<crate::live::Shared>) -> Self {
+        self.shared = shared;
+        self
     }
 
     /// Whole commits (`drasi/postgres-transactions`) with query-owned
@@ -373,10 +383,16 @@ impl PostgresTransactionSource {
         } else {
             checkpoint(&snapshot, self.descriptor.id(), binding)?.unwrap_or(initial)
         };
+        let floor = row_resume
+            .as_ref()
+            .map_or(resume, |position| position.resume_floor());
+        ensure_retained(retained, confirmed, resume, floor)?;
+        // Partial rows replayed from here report at least what the slot
+        // already confirmed, below their commit.
         let feedback = row_resume
             .as_ref()
-            .map_or(resume, |position| position.feedback_lsn());
-        ensure_retained(retained, confirmed, resume, feedback)?;
+            .map_or(resume, |position| position.feedback_lsn())
+            .max(confirmed.min(floor));
         start_streaming(&mut connection, &config, resume).await?;
         let partial = row_resume
             .as_ref()
@@ -391,35 +407,52 @@ impl PostgresTransactionSource {
             managed_slot,
             decoder_resume(resume, partial)?,
         );
+        if self.coordinated_snapshot {
+            let mut main = self.shared.main.lock().await;
+            if main.is_none() {
+                *main = Some(config.slot_name().to_owned());
+            }
+        }
+        let resumed = row_resume.clone();
         let emission = if self.is_rows() {
-            Emission::Rows(RowEmission::new(
-                self.stream.clone(),
-                row_resume,
-                snapshot
-                    .checkpoints
-                    .get(&drasi_contracts::SourceProgressKey::Stream(
-                        self.stream.clone(),
-                    ))
-                    .map_or(0, |reserved| reserved.sequence)
-                    .max(
-                        snapshot
-                            .transport_sequences
-                            .get(&self.stream)
-                            .copied()
-                            .unwrap_or(0),
-                    ),
-                feedback,
-                self.transport_sequence.clone(),
-                config.transactions(),
-            ))
+            Emission::Rows(
+                RowEmission::new(
+                    self.stream.clone(),
+                    row_resume,
+                    snapshot
+                        .checkpoints
+                        .get(&drasi_contracts::SourceProgressKey::Stream(
+                            self.stream.clone(),
+                        ))
+                        .map_or(0, |reserved| reserved.sequence)
+                        .max(
+                            snapshot
+                                .transport_sequences
+                                .get(&self.stream)
+                                .copied()
+                                .unwrap_or(0),
+                        ),
+                    feedback,
+                    self.transport_sequence.clone(),
+                    config.transactions(),
+                )
+                .with_live(self.shared.clone()),
+            )
         } else {
-            Emission::Whole(WholeEmission::new(
-                self.descriptor.id().clone(),
-                self.stream.clone(),
-                config.transactions(),
-                self.transport_sequence.clone(),
-            ))
+            Emission::Whole(
+                WholeEmission::new(
+                    self.descriptor.id().clone(),
+                    self.stream.clone(),
+                    config.transactions(),
+                    self.transport_sequence.clone(),
+                )
+                .with_live(self.shared.clone()),
+            )
         };
+        match &emission {
+            Emission::Rows(rows) => self.shared.start(resumed, resume, rows.sequence()),
+            Emission::Whole(_) => self.shared.start(None, resume, resume),
+        }
         let progress = WorkerProgress {
             updates: progress,
             generation: snapshot.reset_generation,
@@ -543,6 +576,7 @@ impl PostgresTransactionSource {
         }
         self.receiver = None;
         self.cleanup_required = false;
+        self.shared.stop();
         // The activation's credentials end with it.
         self.activate(None)
     }

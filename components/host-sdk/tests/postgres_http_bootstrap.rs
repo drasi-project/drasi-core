@@ -1,22 +1,35 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Run with `--ignored` after building the matching PostgreSQL bootstrap
-//! library. Podman creates a fresh database; no installed/demo database or
+//! Run with `--ignored` after building the matching PostgreSQL and HTTP
+//! libraries. Podman creates a fresh database; no installed/demo database or
 //! slot is used.
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_host_sdk::computation::{self, PluginLibrary};
+use axum::{routing::get, Json, Router};
+use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_host_sdk::computation::{self, PluginBootstrapNodeFactory, PluginLibrary};
+use drasi_index_rocksdb::{
+    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+};
 use drasi_lib::{computation::v1::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     io::Write,
-    path::PathBuf,
+    net::TcpListener as StdListener,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
     time::Duration,
+};
+use tokio::{
+    net::TcpListener,
+    sync::{oneshot, Notify, Semaphore},
 };
 
 const INSTANCE: &str = "postgres-http-composition";
@@ -25,8 +38,14 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Component IDs are UUIDs; each fixture name has a fixed one.
 fn id(value: &str) -> ComponentId {
     let number = match value {
+        "joined" => 1,
+        "joined-results" => 2,
+        "price-feed" => 3,
         "stocks" => 4,
         "snapshot" => 5,
+        "positions" => 6,
+        "positions-results" => 7,
+        "price-snapshot" => 8,
         other => panic!("missing fixture component ID for {other}"),
     };
     ComponentId::try_new(format!("00000000-0000-0000-0000-{number:012x}")).expect("test ID")
@@ -58,6 +77,8 @@ impl Database {
                 "POSTGRES_PASSWORD=isolated-composition-test",
                 "--label",
                 "drasi.qualification=postgres-http-composition",
+                "--name",
+                &format!("s6pg-http-{}", uuid::Uuid::new_v4().simple()),
                 "postgres:16-alpine",
                 "-c",
                 "wal_level=logical",
@@ -160,6 +181,16 @@ impl Database {
             "maxTransactionDurationMs":10000,"maxProtocolBytes":1048576,"ioTimeoutMs":10000,
             "feedbackIntervalMs":100,
         })
+    }
+    /// The settings of a coordinated source: a managed slot, created by its
+    /// first snapshot.
+    fn coordinated(&self, fields: Value) -> Value {
+        let mut settings = self.flat(fields);
+        let object = settings.as_object_mut().expect("settings object");
+        object.insert("slotOwnership".into(), json!("managed"));
+        object.remove("slotName");
+        object.remove("startLsn");
+        settings
     }
     /// The flat settings merged into `fields`.
     fn flat(&self, fields: Value) -> Value {
@@ -414,4 +445,510 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         stopped?;
     }
     database.remove()
+}
+
+fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
+    if !dynamic {
+        return [
+            drasi_source_postgres::plugin()?,
+            drasi_bootstrap_postgres::plugin()?,
+            drasi_source_http::plugin()?,
+            drasi_bootstrap_http::plugin()?,
+        ]
+        .into_iter()
+        .map(PluginLibrary::from_definition)
+        .collect();
+    }
+    [
+        "source_postgres",
+        "bootstrap_postgres",
+        "source_http",
+        "bootstrap_http",
+    ]
+    .into_iter()
+    .map(load_plugin)
+    .collect()
+}
+
+/// The query plugin's `QueryConfig` authoring factory, defined once so that
+/// the graph and the instance use the same factory.
+fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
+    static FACTORY: std::sync::OnceLock<Arc<dyn ComponentFactory>> = std::sync::OnceLock::new();
+    if let Some(factory) = FACTORY.get() {
+        return Ok(factory.clone());
+    }
+    let factory =
+        PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()?;
+    Ok(FACTORY.get_or_init(|| factory).clone())
+}
+
+fn rocksdb(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
+    Ok(Arc::new(RocksDbComputationProvider::new(
+        path,
+        RocksIndexOptions::new(
+            false,
+            false,
+            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+        ),
+    )))
+}
+
+fn factory<'a>(
+    library: &'a PluginLibrary,
+    name: &str,
+) -> Result<&'a Arc<computation::PluginComponentFactory>> {
+    library
+        .factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == name)
+        .with_context(|| format!("{name} factory"))
+}
+
+fn bootstrap_factory(
+    library: &PluginLibrary,
+    name: &str,
+) -> Result<Arc<PluginBootstrapNodeFactory>> {
+    Ok(Arc::new(PluginBootstrapNodeFactory::new(
+        library
+            .bootstrap_factories()
+            .iter()
+            .find(|factory| factory.metadata().implementation.name.as_ref() == name)
+            .with_context(|| format!("{name} bootstrap factory"))?
+            .clone(),
+    )))
+}
+
+/// Adds a query with its storage, progress, results outlet and edges.
+fn query(
+    builder: ComponentBatchBuilder,
+    label: &str,
+    text: &str,
+    joins: Value,
+    inputs: &[&str],
+    indexes: Arc<dyn ComputationIndexProvider>,
+    progress: Arc<QuerySourceProgress>,
+) -> Result<ComponentBatchBuilder> {
+    let capabilities = if indexes.is_volatile() {
+        ResourceCapabilities::VOLATILE
+    } else {
+        ResourceCapabilities::DURABLE
+    };
+    let mut builder = builder
+        .declare_resource(ResourceSpecification {
+            id: resource(&format!("{label}-indexes")),
+            role: ResourceRole::IndexBackend,
+            ownership: ResourceOwnership::Borrowed,
+            binding: format!("{label}-indexes").into(),
+        })?
+        .provide_resource(
+            resource(&format!("{label}-indexes")),
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
+        )?
+        .declare_resource(ResourceSpecification {
+            id: resource(&format!("{label}-progress")),
+            role: ResourceRole::Checkpoint,
+            ownership: ResourceOwnership::Borrowed,
+            binding: format!("{label}-progress").into(),
+        })?
+        .provide_resource(
+            resource(&format!("{label}-progress")),
+            ResourceHandle::new(
+                ResourceRole::Checkpoint,
+                Arc::new(QuerySourceProgressResource(progress)),
+            )
+            .with_capabilities(capabilities),
+        )?;
+    let mut specification = query_factory()?.specification_from_config(
+        id(label),
+        json!({
+            "query": text, "stream": stream(label), "outbox_capacity": 8,
+            "execution": {"joins": joins},
+        }),
+    )?;
+    specification.dependencies = BTreeMap::from([
+        (
+            "indexes".into(),
+            vec![resource(&format!("{label}-indexes"))],
+        ),
+        ("catalog".into(), vec![resource("catalog")]),
+        (
+            "source_progress".into(),
+            vec![resource(&format!("{label}-progress"))],
+        ),
+    ]);
+    let outlets = FactoryRegistry::standard()
+        .get(
+            &QueryResultsOutletFactory::default()
+                .descriptor()
+                .implementation,
+        )
+        .cloned()
+        .context("query results outlet factory")?;
+    let results = format!("{label}-results");
+    let outlet = ComponentSpecification {
+        descriptor: QueryResultsOutlet::new(
+            id(&results),
+            QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
+        )
+        .descriptor()
+        .clone(),
+        role: ComponentRole::Sink,
+        completion: Some(SinkCompletion::Handled),
+        implementation: outlets.descriptor().implementation.clone(),
+        configuration_version: 1,
+        configuration: BTreeMap::new(),
+        dependencies: BTreeMap::from([("catalog".into(), vec![resource("catalog")])]),
+    };
+    builder = builder
+        .component(
+            ComponentName::try_new(label)?,
+            specification,
+            query_factory()?,
+        )
+        .component(ComponentName::try_new(results.clone())?, outlet, outlets)
+        .bind_stream(endpoint(label, "out"), stream(label))
+        .connect(
+            EdgeDefinition::new(endpoint(label, "out"), endpoint(&results, "in")),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
+        );
+    for input in inputs {
+        builder = builder.connect(
+            EdgeDefinition::new(endpoint(input, "out"), endpoint(label, "in")),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
+        );
+    }
+    Ok(builder)
+}
+
+async fn query_rows(core: &DrasiLib, label: &str) -> Result<Vec<Value>> {
+    let mut rows = core
+        .get_query_results_by_name(&ComponentName::try_new(label)?)
+        .await?;
+    rows.sort_by_key(Value::to_string);
+    Ok(rows)
+}
+
+async fn wait_rows(core: &DrasiLib, label: &str, expected: Value) -> Result<()> {
+    let mut actual = None;
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let current = query_rows(core, label).await;
+            if current.as_ref().is_ok_and(|rows| json!(rows) == expected) {
+                return;
+            }
+            actual = Some(current);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("{label} did not reach {expected}: {actual:?}"))
+}
+
+/// A memory query joining a coordinated `drasi.postgres/changes` source with
+/// an HTTP source initializes from both paired providers: its PostgreSQL
+/// snapshot comes from a temporary slot while the source streams for a
+/// durable sibling, and includes a write committed while its HTTP snapshot
+/// is held. It then follows both live streams. Restarting it takes both
+/// snapshots again, without restarting the walsender or touching the
+/// sibling.
+async fn composition(dynamic: bool) -> Result<()> {
+    let mut database = Database::new()?;
+    database.wait_ready().await?;
+    database.sql(
+        "CREATE TABLE stocks(id INTEGER PRIMARY KEY, symbol TEXT, name TEXT);
+         INSERT INTO stocks VALUES (1, 'AAPL', 'before');
+         CREATE PUBLICATION composition FOR TABLE stocks WITH (publish = 'insert, update, delete');",
+    )?;
+    let libraries = libraries(dynamic)?;
+    let directory = tempfile::tempdir()?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let entered = Arc::new(Notify::new());
+    let gate = Arc::new(Semaphore::new(0));
+    let snapshots = Arc::new(AtomicUsize::new(0));
+    let (shutdown, stopped) = oneshot::channel();
+    let route = {
+        let (entered, gate, snapshots) = (entered.clone(), gate.clone(), snapshots.clone());
+        get(move || {
+            let (entered, gate, snapshots) = (entered.clone(), gate.clone(), snapshots.clone());
+            async move {
+                snapshots.fetch_add(1, Ordering::SeqCst);
+                entered.notify_one();
+                let _permit = gate.acquire().await.expect("test gate");
+                Json(json!({"items":[{"id":"price_AAPL","symbol":"AAPL","price":175.5}]}))
+            }
+        })
+    };
+    let http = tokio::spawn(async move {
+        axum::serve(listener, Router::new().route("/prices", route))
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .await
+    });
+    let result = async {
+        let positions = Arc::new(QuerySourceProgress::new(
+            ComponentBatch::GRAPH_ID,
+            id("positions"),
+        )?);
+        let joined = Arc::new(QuerySourceProgress::new(
+            ComponentBatch::GRAPH_ID,
+            id("joined"),
+        )?);
+        let postgres = factory(&libraries[0], drasi_source_postgres::POSTGRES_ROWS)?.clone();
+        let mut configuration = database.coordinated(json!({
+            "stream": stream("stocks"), "coordinatedSnapshot": true, "persistent": true,
+        }));
+        configuration
+            .as_object_mut()
+            .expect("settings object")
+            .remove("password");
+        let mut source = postgres.specification(id("stocks"), configuration)?;
+        source.configuration.insert(
+            "password".into(),
+            ConfigurationValue::Reference {
+                resource: resource("settings"),
+                key: "postgres".into(),
+                secret: true,
+            },
+        );
+        source.dependencies.insert(
+            drasi_source_postgres::PROGRESS_DEPENDENCY.into(),
+            vec![resource("view")],
+        );
+        let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_postgres::POSTGRES_ROW_BOOTSTRAP)?;
+        let price_port = StdListener::bind("127.0.0.1:0")?.local_addr()?.port();
+        let prices = factory(&libraries[2], drasi_source_http::HTTP_SOURCE)?.clone();
+        let price_snapshot = bootstrap_factory(&libraries[3], drasi_bootstrap_http::HTTP_BOOTSTRAP)?;
+        let mut builder = ComponentBatch::builder();
+        for (name, role, ownership, handle) in [
+            (
+                "settings",
+                ResourceRole::SecretStore,
+                ResourceOwnership::Borrowed,
+                ResourceHandle::new(
+                    ResourceRole::SecretStore,
+                    Arc::new(ConfigurationResolverResource(Arc::new(Settings(
+                        database.settings()["password"].clone(),
+                    )))),
+                ),
+            ),
+            (
+                "view",
+                ResourceRole::IndexBackend,
+                ResourceOwnership::Borrowed,
+                QueryIndexProviderResource::handle(
+                    ResourceRole::IndexBackend,
+                    rocksdb(&directory.path().join("view"))?,
+                ),
+            ),
+            (
+                "catalog",
+                ResourceRole::QueryCatalog,
+                ResourceOwnership::Graph,
+                ResourceHandle::new(
+                    ResourceRole::QueryCatalog,
+                    Arc::new(QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?),
+                ),
+            ),
+        ] {
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: resource(name),
+                    role,
+                    ownership,
+                    binding: name.into(),
+                })?
+                .provide_resource(resource(name), handle)?;
+        }
+        builder = builder
+            .component(ComponentName::try_new("stocks")?, source, postgres)
+            .component(
+                ComponentName::try_new("snapshot")?,
+                paired.specification_from_config(id("snapshot"), json!({}))?,
+                paired,
+            )
+            .component(
+                ComponentName::try_new("price-feed")?,
+                prices.specification(
+                    id("price-feed"),
+                    json!({"stream": stream("price-feed"), "host": "127.0.0.1", "port": price_port}),
+                )?,
+                prices,
+            )
+            .component(
+                ComponentName::try_new("price-snapshot")?,
+                price_snapshot.specification_from_config(id("price-snapshot"), json!({
+                    "outputCapacity": 1,
+                    "settings": {"endpoints": [{"url": format!("http://{address}/prices"),
+                        "response": {"itemsPath": "$.items", "mappings": [{"elementType": "node", "template": {
+                            "id": "{{item.id}}", "labels": ["stock_prices"],
+                            "properties": {"symbol": "{{item.symbol}}", "price": "{{item.price}}"}}}]}}],
+                        "maxRetries": 0, "timeoutSeconds": 20}
+                }))?,
+                price_snapshot,
+            )
+            .bind_stream(endpoint("stocks", "out"), stream("stocks"))
+            .bind_stream(endpoint("price-feed", "out"), stream("price-feed"))
+            .connect(
+                EdgeDefinition::new(endpoint("snapshot", "snapshot"), endpoint("stocks", "bootstrap")),
+                Box::new(BoundedPipeConfig { capacity: 8 }),
+            )
+            .connect(
+                EdgeDefinition::new(
+                    endpoint("price-snapshot", "snapshot"),
+                    endpoint("price-feed", "bootstrap"),
+                ),
+                Box::new(BoundedPipeConfig { capacity: 8 }),
+            );
+        builder = query(
+            builder,
+            "positions",
+            "MATCH (s:stocks) RETURN s.id AS id, s.name AS name",
+            json!([]),
+            &["stocks"],
+            rocksdb(&directory.path().join("positions"))?,
+            positions.clone(),
+        )?;
+        builder = query(
+            builder,
+            "joined",
+            "MATCH (s:stocks)-[:HAS_PRICE]->(p:stock_prices) RETURN s.name AS name, p.price AS price",
+            json!([{"id": "HAS_PRICE", "keys": [
+                {"label": "stocks", "property": "symbol"},
+                {"label": "stock_prices", "property": "symbol"}]}]),
+            &["stocks", "price-feed"],
+            Arc::new(InMemoryComputationProvider),
+            joined.clone(),
+        )?;
+        let core = DrasiLib::builder()
+            .with_id(INSTANCE)
+            .with_allow_external_component_ids(true)
+            .with_query_factory(query_factory()?)
+            .with_components(builder.build()?)
+            .build()
+            .await?;
+        let walsender = || {
+            database.sql(
+                "SELECT coalesce(string_agg(active_pid::text, ','), '') FROM pg_replication_slots \
+                 WHERE slot_name LIKE 'drasi\\_%' AND NOT temporary",
+            )
+        };
+        let proof = async {
+            let start = async {
+                core.start().await?;
+                core.component_by_name(&ComponentName::try_new("joined")?)?
+                    .wait_started()
+                    .await?;
+                Result::<()>::Ok(())
+            };
+            let concurrent = async {
+                entered.notified().await;
+                database.sql("UPDATE stocks SET name='during-snapshot' WHERE id=1")?;
+                anyhow::ensure!(
+                    !joined.snapshot().bootstrap_complete,
+                    "the composition completed early"
+                );
+                gate.add_permits(1);
+                Result::<()>::Ok(())
+            };
+            tokio::time::timeout(TIMEOUT, async { tokio::try_join!(start, concurrent) })
+                .await
+                .with_context(|| {
+                    format!(
+                        "composition startup: HTTP requests={}",
+                        snapshots.load(Ordering::SeqCst)
+                    )
+                })??;
+            wait_rows(&core, "joined", json!([{"name": "during-snapshot", "price": 175.5}])).await?;
+            wait_rows(&core, "positions", json!([{"id": 1, "name": "during-snapshot"}])).await?;
+            anyhow::ensure!(
+                joined.snapshot().bootstrap_complete && !joined.snapshot().persistent,
+                "wrong query completion or durability"
+            );
+            reqwest::Client::new()
+                .post(format!(
+                    "http://127.0.0.1:{price_port}/sources/{}/events",
+                    id("price-feed")
+                ))
+                .json(&json!({"operation": "update", "element": {"type": "node", "id": "price_AAPL",
+                    "labels": ["stock_prices"], "properties": {"symbol": "AAPL", "price": 200.0}}}))
+                .send()
+                .await?
+                .error_for_status()?;
+            wait_rows(&core, "joined", json!([{"name": "during-snapshot", "price": 200.0}])).await?;
+            database.sql(
+                "BEGIN; UPDATE stocks SET name='rolled-back' WHERE id=1; ROLLBACK;
+                 UPDATE stocks SET name='live' WHERE id=1;",
+            )?;
+            wait_rows(&core, "joined", json!([{"name": "live", "price": 200.0}])).await?;
+            wait_rows(&core, "positions", json!([{"id": 1, "name": "live"}])).await?;
+            let pid = walsender()?;
+            anyhow::ensure!(!pid.is_empty() && !pid.contains(','), "one streaming main slot: {pid}");
+
+            // Restart only the memory query: it takes both snapshots again.
+            let handle = core.component_by_name(&ComponentName::try_new("joined")?)?;
+            handle.stop().await?;
+            database.sql("UPDATE stocks SET name='offline' WHERE id=1")?;
+            gate.add_permits(1);
+            handle.start().await?;
+            wait_rows(&core, "joined", json!([{"name": "offline", "price": 175.5}])).await?;
+            wait_rows(&core, "positions", json!([{"id": 1, "name": "offline"}])).await?;
+            anyhow::ensure!(
+                snapshots.load(Ordering::SeqCst) == 2,
+                "price initialization was skipped or duplicated"
+            );
+            anyhow::ensure!(walsender()? == pid, "the walsender restarted");
+            anyhow::ensure!(
+                positions.snapshot().reset_generation == 0,
+                "the durable sibling was reset"
+            );
+            Result::<()>::Ok(())
+        }
+        .await;
+        let cleanup = core.shutdown().await.map_err(anyhow::Error::from);
+        match (proof, cleanup) {
+            (Err(primary), Err(cleanup)) => Err(drasi_lib::error::OperationFailures::new(
+                "composition proof and cleanup failed",
+                vec![primary, cleanup],
+            )
+            .into()),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+            _ => Ok(()),
+        }
+    }
+    .await;
+    gate.close();
+    let _ = shutdown.send(());
+    let http_cleanup = tokio::time::timeout(TIMEOUT, http)
+        .await
+        .context("HTTP fixture cleanup")??;
+    let database_cleanup = database.remove();
+    let failures: Vec<_> = [result, http_cleanup.map_err(Into::into), database_cleanup]
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(drasi_lib::error::OperationFailures::new("composition failed", failures).into())
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires Podman and rebuilt PostgreSQL/HTTP libraries"]
+async fn postgres_http_composition_current_thread_static_and_dynamic() -> Result<()> {
+    for dynamic in [false, true] {
+        composition(dynamic).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires Podman and rebuilt PostgreSQL/HTTP libraries"]
+async fn postgres_http_composition_multi_thread_static_and_dynamic() -> Result<()> {
+    for dynamic in [false, true] {
+        composition(dynamic).await?;
+    }
+    Ok(())
 }

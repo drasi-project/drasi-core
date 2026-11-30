@@ -175,6 +175,9 @@ async fn database(listener: TcpListener, state: &State) -> Result<()> {
             .await?;
         } else if sql.starts_with("SELECT 1 FROM pg_publication_tables") {
             response(&mut exporter, &[]).await?;
+        } else if sql.starts_with("SELECT slot_name::text FROM pg_replication_slots") {
+            // No main slot yet: this first snapshot creates it.
+            response(&mut exporter, &[]).await?;
         } else if sql
             == "SELECT floor(extract(epoch FROM pg_catalog.clock_timestamp()) * 1000)::bigint"
         {

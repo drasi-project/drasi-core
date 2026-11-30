@@ -53,11 +53,15 @@ mod recovery;
 mod snapshot;
 #[path = "live_transactions/storedproc.rs"]
 mod storedproc;
+#[path = "live_transactions/subscribers.rs"]
+mod subscribers;
 #[path = "live_transactions/tls.rs"]
 mod tls;
 
 struct Database {
-    container: ContainerAsync<GenericImage>,
+    /// The container this test owns; `None` when attached to another
+    /// process's database.
+    container: Option<ContainerAsync<GenericImage>>,
     client: Option<Client>,
     driver: RwLock<Option<tokio::task::JoinHandle<std::result::Result<(), tokio_postgres::Error>>>>,
     config: PostgresTransactionConfig,
@@ -73,9 +77,30 @@ impl Database {
             ))
             .with_env_var("POSTGRES_PASSWORD", "postgres")
             .with_cmd(["-c", "wal_level=logical", "-c", "wal_sender_timeout=1500"])
+            .with_container_name(format!("s6pg-live-{}", uuid::Uuid::new_v4().simple()))
             .start()
             .await?;
         Self::from_container(container).await
+    }
+
+    /// A client of the database another process created, with its settings.
+    async fn attach(config: PostgresTransactionConfig) -> Result<Self> {
+        let mut settings = tokio_postgres::Config::new();
+        settings
+            .host(&config.host)
+            .port(config.port)
+            .user(&config.user)
+            .password(&config.password)
+            .dbname(&config.database);
+        let (client, connection) = settings.connect(NoTls).await?;
+        let driver = RwLock::new(None);
+        spawn_owned_worker(&driver, connection).await?;
+        Ok(Self {
+            container: None,
+            client: Some(client),
+            driver,
+            config,
+        })
     }
 
     async fn from_container(container: ContainerAsync<GenericImage>) -> Result<Self> {
@@ -117,7 +142,7 @@ impl Database {
         config.io_timeout_ms = NonZeroU64::new(5000).expect("timeout");
         config.feedback_interval_ms = NonZeroU64::new(100).expect("heartbeat");
         Ok(Self {
-            container,
+            container: Some(container),
             client: Some(client),
             driver,
             config,
@@ -155,7 +180,9 @@ impl Database {
             WorkerCompletion::Completed(result) => result?,
             other => anyhow::bail!("database driver was not joined: {other:?}"),
         }
-        self.container.stop().await?;
+        if let Some(container) = &self.container {
+            container.stop().await?;
+        }
         Ok(())
     }
 }
@@ -298,6 +325,9 @@ pub(crate) struct PluginQuery {
     pub(crate) transactions: Option<SourceTransactionLimits>,
     pub(crate) progress: Option<Arc<QuerySourceProgress>>,
     pub(crate) bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    /// Bootstrap from the graph: the source's paired provider, through the
+    /// source, which also catches the query up when it returns.
+    pub(crate) lane: bool,
 }
 
 impl PluginQuery {
@@ -319,6 +349,7 @@ impl PluginQuery {
             transactions: None,
             progress: None,
             bootstrap: None,
+            lane: false,
         }
     }
 
@@ -356,7 +387,7 @@ impl PluginQuery {
             "stream": self.stream,
             "outboxCapacity": self.capacity,
             "volatile": provider.is_volatile(),
-            "bootstrap": self.bootstrap.is_some(),
+            "bootstrap": self.bootstrap.is_some() || self.lane,
             "recovery": match self.recovery {
                 QueryRecoveryPolicy::Strict => "strict",
                 QueryRecoveryPolicy::AutoReset => "auto_reset",
@@ -445,6 +476,11 @@ impl Query {
 
     pub(crate) fn with_recovery_scope(self, instance: &str) -> Result<Self> {
         self.reconfigure(|spec| spec.instance = instance.into())
+    }
+
+    /// Bootstrap through the graph from the source's paired provider.
+    pub(crate) fn with_lane(self) -> Result<Self> {
+        self.reconfigure(|spec| spec.lane = true)
     }
 
     /// The plugin component for a graph, which initializes and starts it.
@@ -894,6 +930,37 @@ fn endpoint(id: &ComponentId, port: &str) -> Endpoint {
     Endpoint::new(id.clone(), PortId::try_new(port).expect("port"))
 }
 
+/// The bootstrap plugin's paired provider node for a coordinated source,
+/// and its edge to `source`'s bootstrap input: the source's coordinator
+/// opens each subscriber's provider, so a returning subscriber catches up
+/// through it.
+fn paired_node(
+    implementation: &str,
+    source: &ComponentId,
+) -> Result<(
+    ComponentSpecification,
+    Arc<drasi_host_sdk::computation::PluginBootstrapNodeFactory>,
+    EdgeDefinition,
+)> {
+    let bootstrap = PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?;
+    let factory = bootstrap
+        .bootstrap_factories()
+        .iter()
+        .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
+        .context("paired bootstrap factory")?
+        .clone();
+    let node = Arc::new(drasi_host_sdk::computation::PluginBootstrapNodeFactory::new(factory));
+    let specification = node.specification_from_config(component_id(78), serde_json::json!({}))?;
+    Ok((
+        specification,
+        node,
+        EdgeDefinition::new(
+            endpoint(&component_id(78), "snapshot"),
+            endpoint(source, "bootstrap"),
+        ),
+    ))
+}
+
 struct Settings(serde_json::Value);
 
 #[async_trait::async_trait]
@@ -930,28 +997,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
         // provider opened by that factory's own coordinator.
         let direct = if factory_created {
             if coordinated_snapshot {
-                let bootstrap =
-                    PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?;
-                let bootstrap_factory = bootstrap
-                    .bootstrap_factories()
-                    .iter()
-                    .find(|factory| {
-                        factory.metadata().implementation.name.as_ref()
-                            == drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP
-                    })
-                    .context("paired transaction bootstrap factory")?;
-                query = query.with_bootstrap(paired_provider(
-                    bootstrap_factory,
-                    component_id(46),
-                    component_id(77).to_string(),
-                    &settings_value,
-                    drasi_plugin_sdk::Scope {
-                        instance_id: "plugin-postgres".into(),
-                        graph_id: "plugin-postgres".into(),
-                        generation: 1,
-                    },
-                    progress.clone(),
-                )?);
+                query = query.with_lane()?;
             }
             None
         } else if coordinated_snapshot {
@@ -1045,7 +1091,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             )?;
             assert!(factory.validate(&invalid).is_err());
             factory.validate(&specification)?;
-            graph
+            let graph = graph
                 .declare_resource(ResourceSpecification {
                     id: settings.clone(),
                     role: ResourceRole::SecretStore,
@@ -1081,7 +1127,23 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                         .expect("source component name"),
                     specification,
                     factory,
-                )
+                );
+            if coordinated_snapshot {
+                let (specification, node, edge) = paired_node(
+                    drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
+                    &component_id(77),
+                )?;
+                graph
+                    .component(
+                        drasi_lib::computation::v1::ComponentName::try_new("provider")
+                            .expect("provider component name"),
+                        specification,
+                        node,
+                    )
+                    .connect(edge, Box::new(BoundedPipeConfig { capacity: 8 }))
+            } else {
+                graph
+            }
         };
         let mut graph = graph
             .bind_stream(

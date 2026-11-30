@@ -34,7 +34,7 @@ credentials (username and password or token), which then replace `user` and
 | Field | Type | Default | Notes | Update |
 |---|---|---|---|---|
 | `stream` | string | required | Output stream identifier on every change. | unsupported |
-| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider, which creates and hands over a managed slot. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings. Requires managed slot ownership and no `startLsn`; row mode also requires `persistent`. | unsupported |
+| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider: the first one creates and hands over the managed main slot, later subscribers' snapshots use temporary slots while the source streams. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings; the provider also catches a returning subscriber up from a temporary copy of the main slot. A persistent subscriber must bootstrap through the source (the provider on the source's `bootstrap` input), or the graph refuses it at binding. Requires managed slot ownership and no `startLsn`; row mode also requires `persistent`. | unsupported |
 | `persistent` | boolean | `false` | Rows only. Committed rows survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | unsupported |
 
 The source's progress is its own port view, which the graph keeps from the

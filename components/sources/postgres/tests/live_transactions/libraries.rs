@@ -203,18 +203,14 @@ async fn open(
         ComponentBatch::GRAPH_ID,
         component_id(46),
     )?);
-    let bootstrap = paired_provider(
-        &plugins.bootstrap.bootstrap_factories()[0],
-        component_id(46),
-        component_id(77).to_string(),
-        &coordinated_config(&database.config),
-        scope(ComponentBatch::GRAPH_ID),
-        progress.clone(),
-    )?;
     let query = query(path.join("query").as_path(), progress.clone())
         .await?
         .with_recovery_scope(INSTANCE)?
-        .with_bootstrap(bootstrap);
+        .with_lane()?;
+    let (provider, node, pairing) = paired_node(
+        drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
+        &component_id(77),
+    )?;
     let results = query.results();
     let sink = sink(
         &plugins.sink,
@@ -288,6 +284,13 @@ async fn open(
             specification,
             factory,
         )
+        .component(
+            drasi_lib::computation::v1::ComponentName::try_new("provider")
+                .expect("provider component name"),
+            provider,
+            node,
+        )
+        .connect(pairing, Box::new(BoundedPipeConfig { capacity: 8 }))
         .transformer(
             drasi_lib::computation::v1::ComponentName::try_new("query")
                 .expect("query component name"),

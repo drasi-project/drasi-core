@@ -30,6 +30,9 @@ pub(crate) struct WholeEmission {
     transport: Arc<AtomicU64>,
     /// The open transaction's assembly and its change count.
     open: Option<(SourceTransactionBuilder, usize)>,
+    /// The live source's record of what it emitted, which catch-up reads
+    /// stop at.
+    live: Option<Arc<crate::live::Shared>>,
 }
 
 impl WholeEmission {
@@ -45,7 +48,14 @@ impl WholeEmission {
             limits,
             transport,
             open: None,
+            live: None,
         }
+    }
+
+    /// Record every emission in the live source's shared state.
+    pub fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
+        self.live = Some(live);
+        self
     }
 
     pub fn at_boundary(&self) -> bool {
@@ -144,6 +154,9 @@ impl WholeEmission {
             + 1;
         let envelope =
             transaction.into_replay_envelope(self.stream.clone(), lsn, transport, timestamp)?;
+        if let Some(live) = &self.live {
+            live.commit(lsn);
+        }
         Ok(OutputEnvelope {
             execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
             port: PortId::try_new("out")?,

@@ -95,23 +95,7 @@ async fn row_graph(
     }
     .create(indexes)?;
     if coordinated {
-        let factory = plugins
-            .bootstrap
-            .bootstrap_factories()
-            .iter()
-            .find(|factory| {
-                factory.metadata().implementation.name.as_ref()
-                    == drasi_bootstrap_postgres::POSTGRES_ROW_BOOTSTRAP
-            })
-            .context("row bootstrap factory")?;
-        query = query.with_bootstrap(paired_provider(
-            factory,
-            component_id(46),
-            component_id(77).to_string(),
-            &row_settings,
-            libraries::scope(ComponentBatch::GRAPH_ID),
-            progress.clone(),
-        )?);
+        query = query.with_lane()?;
     }
     let results = query.results();
     let (sink, received) = drasi_lib::application::ApplicationReaction::channel(
@@ -160,7 +144,22 @@ async fn row_graph(
         // The source's progress is its own port view.
         dependencies: BTreeMap::new(),
     };
-    let batch = ComponentBatch::builder()
+    let mut builder = ComponentBatch::builder();
+    if coordinated {
+        let (provider, node, pairing) = paired_node(
+            drasi_bootstrap_postgres::POSTGRES_ROW_BOOTSTRAP,
+            &component_id(77),
+        )?;
+        builder = builder
+            .component(
+                drasi_lib::computation::v1::ComponentName::try_new("provider")
+                    .expect("provider component name"),
+                provider,
+                node,
+            )
+            .connect(pairing, Box::new(BoundedPipeConfig { capacity: 8 }));
+    }
+    let batch = builder
         .declare_resource(ResourceSpecification {
             id: owner.clone(),
             role: ResourceRole::Checkpoint,
@@ -574,10 +573,15 @@ async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_parti
         let next = tokio::time::timeout(Duration::from_secs(5), source.next())
             .await??
             .context("reconnected row")?;
-        let logical = GraphChangeCodec::source_metadata(&next.envelope)?
-            .context("row metadata")?
-            .sequence
-            .context("logical sequence")?;
+        let metadata =
+            GraphChangeCodec::source_metadata(&next.envelope)?.context("row metadata")?;
+        let logical = metadata.sequence.context("logical sequence")?;
+        let replayed: RowPosition = serde_json::from_slice(
+            metadata
+                .source_position
+                .as_deref()
+                .context("replayed position")?,
+        )?;
         let output = query
             .transform(InputEnvelope {
                 execution_context: Default::default(),
@@ -585,19 +589,24 @@ async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_parti
                 envelope: next.envelope,
             })
             .await?;
-        if logical == 2 {
+        if replayed.offset == Some(1) {
             replayed_second = true;
+            // A reconnect keeps the numbering: a replayed row is numbered
+            // above everything sent before.
+            assert!(logical > 3, "replayed row numbered {logical}");
             assert!(
                 output.is_empty(),
                 "queued duplicate must not repeat the query effect"
             );
         }
         query.delivery_completed(&output).await?;
-        if replayed_second
-            && progress.snapshot().checkpoints[&SourceProgressKey::Source(component_id(77).clone())]
-                .sequence
-                == 3
-        {
+        let committed: RowPosition = serde_json::from_slice(
+            progress.snapshot().checkpoints[&SourceProgressKey::Source(component_id(77).clone())]
+                .source_position
+                .as_deref()
+                .context("committed position")?,
+        )?;
+        if replayed_second && committed.complete() {
             break;
         }
     }

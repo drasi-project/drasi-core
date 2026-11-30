@@ -1115,3 +1115,230 @@ fn policy_orders_validated_wal_positions_not_logical_counters() -> Result<()> {
     .is_err());
     Ok(())
 }
+
+fn checkpoint_of(output: &OutputEnvelope) -> Result<drasi_core_types::interface::SourceCheckpoint> {
+    let position = row_cursor(output)?;
+    Ok(drasi_core_types::interface::SourceCheckpoint::new(
+        position.sequence,
+        Some(serde_json::to_vec(&position)?.into()),
+    ))
+}
+
+fn viewing(checkpoint: drasi_core_types::interface::SourceCheckpoint) -> SourceProgressSnapshot {
+    let mut view = SourceProgressSnapshot {
+        ready: true,
+        recovered: true,
+        persistent: true,
+        ..Default::default()
+    };
+    view.checkpoints.insert(
+        SourceProgressKey::Source(ComponentId::try_new(SOURCE_ID).unwrap()),
+        checkpoint,
+    );
+    view
+}
+
+/// After a restart the source resumes from the oldest subscriber's position.
+/// A sibling's position saved before the restart becomes the view's
+/// confirmation once the oldest subscriber leaves, before this run has
+/// emitted that far again. Every active subscriber has handled it, so it is
+/// valid feedback: the source keeps streaming instead of failing. A position
+/// numbered above every number the source sent, or from another binding, is
+/// still refused.
+#[tokio::test]
+async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Result<()> {
+    let limits = limits(16);
+    let mut transaction = transactions();
+    let mut before = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let saved = feed_rows(&mut transaction, &mut before, &self::transaction(), false)?;
+    let (oldest, sibling) = (row_cursor(&saved[0])?, checkpoint_of(&saved[1])?);
+    let floor = sibling.sequence + (1 << 20);
+    let mut resumed = RowEmission::new(
+        stream(),
+        Some(oldest),
+        floor,
+        0,
+        Arc::new(AtomicU64::new(floor)),
+        limits,
+    );
+    let transaction = transactions();
+    assert_eq!(
+        resumed.confirmed(&viewing(sibling.clone()), &transaction)?,
+        Some(100),
+        "the sibling's complete commit, although this run emitted nothing yet"
+    );
+    let mut foreign: RowPosition =
+        serde_json::from_slice(sibling.source_position.as_deref().context("position")?)?;
+    foreign.binding = [9; 32];
+    let rebound = drasi_core_types::interface::SourceCheckpoint::new(
+        foreign.sequence,
+        Some(serde_json::to_vec(&foreign)?.into()),
+    );
+    assert!(resumed.confirmed(&viewing(rebound), &transaction).is_err());
+    let mut unsent: RowPosition =
+        serde_json::from_slice(sibling.source_position.as_deref().context("position")?)?;
+    unsent.sequence = floor + 1;
+    let unsent = drasi_core_types::interface::SourceCheckpoint::new(
+        unsent.sequence,
+        Some(serde_json::to_vec(&unsent)?.into()),
+    );
+    assert!(resumed.confirmed(&viewing(unsent), &transaction).is_err());
+
+    // The worker sends it as standby feedback and keeps running.
+    let emission = Emission::Rows(RowEmission::new(
+        stream(),
+        None,
+        floor,
+        0,
+        Arc::new(AtomicU64::new(floor)),
+        limits,
+    ));
+    let (progress, watch) = ready_progress();
+    let (mut worker, mut server) = scripted_worker(limits, emission, watch).await?;
+    worker.idle_progress = Duration::from_secs(3600);
+    let (sender, _receiver) = mpsc::channel(4);
+    let run = tokio::spawn(async move {
+        let result = worker.run(sender).await;
+        (worker, result)
+    });
+    progress.send_replace(Arc::new(viewing(sibling)));
+    let flushed = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            assert_eq!(server.read_u8().await?, b'd');
+            let length = server.read_u32().await? as usize;
+            let mut data = vec![0; length - 4];
+            server.read_exact(&mut data).await?;
+            if data[0] == b'r' {
+                let flush = u64::from_be_bytes(data[9..17].try_into()?);
+                if flush == 100 {
+                    return Result::<u64>::Ok(flush);
+                }
+            }
+        }
+    })
+    .await??;
+    assert_eq!(flushed, 100);
+    assert!(!run.is_finished(), "the source keeps streaming");
+    drop(server);
+    let (worker, result) = run.await?;
+    assert!(result.is_err(), "the scripted server closed");
+    assert_eq!(worker.confirmed, 100);
+    Ok(())
+}
+
+/// A reconnect or re-read replays from an older position but keeps the
+/// logical numbering: a row sent again is numbered above everything sent
+/// before, so no subscriber sees a number go backward.
+#[tokio::test]
+async fn a_rewound_stream_keeps_every_number_it_sent() -> Result<()> {
+    let limits = limits(16);
+    let mut transaction = transactions();
+    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let first = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
+    let numbers = first
+        .iter()
+        .map(|output| Ok(row_cursor(output)?.sequence))
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(numbers, [1, 2]);
+    rows.rewind(Some(row_cursor(&first[0])?), 0);
+    let mut transaction = transactions();
+    transaction.resume = 99;
+    let again = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
+    assert_eq!(again.len(), 1, "only the row after the rewound position");
+    let replayed = row_cursor(&again[0])?;
+    assert_eq!((replayed.offset, replayed.count), (Some(1), 2));
+    assert_eq!(replayed.sequence, 3, "above every number sent before");
+    Ok(())
+}
+
+/// A catch-up read numbers the changes it replays between the subscriber's
+/// saved number and the live source's number for its furthest emission. The
+/// change at that position carries the live number, a later one is left to
+/// the live stream, and a read that passes the position without a change
+/// there ends with a progress record carrying the live number.
+#[tokio::test]
+async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()> {
+    use crate::rows::Bound;
+    let limits = limits(16);
+    let mut live = transactions();
+    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let sent = feed_rows(&mut live, &mut rows, &self::transaction(), false)?;
+    let (first, second) = (row_cursor(&sent[0])?, row_cursor(&sent[1])?);
+    let after = RowPosition::progress([1; 32], 90, 7, None);
+    let catch_up = |bound: Bound| {
+        RowEmission::new(
+            stream(),
+            Some(after.clone()),
+            after.sequence,
+            90,
+            Arc::new(AtomicU64::new(after.sequence)),
+            limits,
+        )
+        .catching_up(bound)
+    };
+    let read = |rows: &mut RowEmission| -> Result<Vec<RowPosition>> {
+        let mut transaction = transactions();
+        transaction.resume = 90;
+        feed_rows(&mut transaction, rows, &self::transaction(), false)?
+            .iter()
+            .map(row_cursor)
+            .collect()
+    };
+
+    // The live source's furthest emission is the second row, numbered 50.
+    let mut at = catch_up(Bound::new(
+        RowPosition {
+            sequence: 50,
+            ..second.clone()
+        },
+        50,
+    ));
+    let emitted = read(&mut at)?;
+    assert_eq!(
+        emitted.iter().map(|row| row.sequence).collect::<Vec<_>>(),
+        [8, 50]
+    );
+    assert!(at.reached());
+    assert_eq!(at.last(), emitted.last());
+    assert!(at.finish(chrono::Utc::now(), &transactions())?.is_none());
+
+    // It is the first row: the second is the live stream's.
+    let mut before = catch_up(Bound::new(
+        RowPosition {
+            sequence: 40,
+            ..first.clone()
+        },
+        40,
+    ));
+    let emitted = read(&mut before)?;
+    assert_eq!(emitted.len(), 1);
+    assert_eq!((emitted[0].offset, emitted[0].sequence), (Some(0), 40));
+
+    // It is a later progress record: the read ends there.
+    let mut beyond = catch_up(Bound::new(
+        RowPosition::progress([1; 32], 0x200, 60, None),
+        60,
+    ));
+    assert_eq!(read(&mut beyond)?.len(), 2);
+    assert!(!beyond.reached());
+    let record = beyond
+        .finish(chrono::Utc::now(), &transactions())?
+        .context("a final progress record")?;
+    let record = row_cursor(&record)?;
+    assert_eq!(
+        (record.commit_lsn, record.offset, record.sequence),
+        (0x200, None, 60)
+    );
+    assert!(beyond.reached());
+
+    // The live source left too few numbers below its position.
+    let mut short = catch_up(Bound::new(
+        RowPosition {
+            sequence: 8,
+            ..second
+        },
+        8,
+    ));
+    assert!(read(&mut short).is_err());
+    Ok(())
+}

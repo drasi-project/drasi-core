@@ -6,15 +6,16 @@
 //! publication, table selection and managed-slot prefix; nothing is copied
 //! into the provider's configuration.
 
-use super::{snapshot::Activation, PostgresSnapshot};
+use super::{catch_up::PostgresCatchUp, snapshot::Activation, PostgresSnapshot};
 use crate::{
     component::PostgresTransactionSource,
     config::{Mode, SourceConfig},
+    live::Shared,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
-    BootstrapLabels, BootstrapProtocol, ComponentId, SourceProgressView, StreamId,
+    BootstrapLabels, BootstrapProtocol, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
@@ -30,6 +31,9 @@ pub(crate) struct Coordinator {
     owner: SourceProgressView,
     /// The constructed source's activation settings, once constructed.
     activation: Mutex<Option<Activation>>,
+    /// The constructed source's furthest emission and main slot, which its
+    /// providers read.
+    shared: Arc<Shared>,
 }
 
 impl Coordinator {
@@ -60,7 +64,22 @@ impl Coordinator {
             config,
             owner,
             activation: Mutex::new(None),
+            shared: Arc::default(),
         })
+    }
+
+    /// The source's own port view, when the coordinator was created with
+    /// it: the positions its subscribers saved name the main slot.
+    fn source_view(&self) -> Option<SourceProgressView> {
+        (self.owner.component_id() == &self.request.id).then(|| self.owner.clone())
+    }
+
+    fn activation(&self) -> Result<Option<Activation>> {
+        Ok(self
+            .activation
+            .lock()
+            .map_err(|_| anyhow::anyhow!("PostgreSQL coordinator activation poisoned"))?
+            .clone())
     }
 
     fn validate_request(&self, request: &CreateRequest) -> Result<()> {
@@ -119,6 +138,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
                     reader,
                     self.config.coordinated_snapshot,
                 )?
+                .with_shared(self.shared.clone())
             }
             (Mode::Rows, SourceBootstrapLiveProgress::Single(reader)) => {
                 anyhow::ensure!(
@@ -133,6 +153,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
                     self.config.coordinated_snapshot,
                     self.config.persistent,
                 )?
+                .with_shared(self.shared.clone())
             }
         };
         *self
@@ -156,29 +177,54 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         // The provider connects with the constructed source's activation
         // credentials (sessions are relayed only while the source is active),
         // or with the source's configured login before it is constructed.
-        let activation = self
-            .activation
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL coordinator activation poisoned"))?
-            .clone();
+        let activation = self.activation()?;
         let (source, stream, settings) = (
             self.request.id.clone(),
             self.stream()?,
             self.config.settings.clone(),
         );
         let labels = labels.cloned();
-        Ok(match self.mode {
-            Mode::Transactions => Arc::new(
-                PostgresSnapshot::new(source, stream, settings, progress)?
-                    .with_labels(labels)
-                    .with_activation(activation.clone()),
-            ),
-            Mode::Rows => Arc::new(
-                PostgresSnapshot::rows(source, stream, settings, progress)?
-                    .with_labels(labels)
-                    .with_activation(activation.clone()),
-            ),
-        })
+        let snapshot = match self.mode {
+            Mode::Transactions => PostgresSnapshot::new(source, stream, settings, progress)?,
+            Mode::Rows => PostgresSnapshot::rows(source, stream, settings, progress)?,
+        };
+        Ok(Arc::new(
+            snapshot
+                .with_labels(labels)
+                .with_activation(activation)
+                .with_shared(self.shared.clone(), self.source_view()),
+        ))
+    }
+
+    fn catches_up(&self) -> bool {
+        true
+    }
+
+    /// Reads the changes the subscriber missed from a temporary copy of the
+    /// source's slot, up to where the running source has emitted. The
+    /// subscriber's labels do not narrow it: it mirrors the live stream.
+    fn open_catch_up(
+        &self,
+        query: &ComponentId,
+        progress: SourceProgressView,
+        _labels: Option<&BootstrapLabels>,
+        after: &SourceCatchUp,
+    ) -> Result<Arc<dyn DurableBootstrapProvider>> {
+        anyhow::ensure!(
+            self.owner.serves(&self.request.id, query, &progress),
+            "PostgreSQL catch-up requires the actual progress of a subscriber of the source"
+        );
+        Ok(Arc::new(PostgresCatchUp::new(
+            self.request.id.clone(),
+            self.stream()?,
+            self.config.settings.clone(),
+            progress,
+            self.activation()?,
+            self.shared.clone(),
+            self.source_view(),
+            self.mode == Mode::Rows,
+            after.clone(),
+        )?))
     }
 
     /// Providers own their snapshot runs and are stopped individually; the

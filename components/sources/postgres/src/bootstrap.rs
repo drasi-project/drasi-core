@@ -9,6 +9,7 @@
 //! configuration; the graph pairs them with this source through the
 //! declared coordination protocol.
 
+pub(crate) mod catch_up;
 pub(crate) mod coordinator;
 pub(crate) mod snapshot;
 
@@ -28,12 +29,13 @@ pub fn protocol(mode: Mode) -> BootstrapProtocol {
 
 /// The source's coordination offer, if any. A source offers it only with
 /// `coordinatedSnapshot: true`, and then requires it: it starts from the
-/// slot its paired provider hands over.
+/// slot its paired provider hands over. Its paired providers also catch a
+/// returning subscriber up, from a temporary copy of that slot.
 pub fn offer(mode: Mode, coordinated_snapshot: bool) -> Option<BootstrapCoordination> {
     coordinated_snapshot.then(|| BootstrapCoordination {
         protocol: protocol(mode),
         required: true,
-        catch_up: false,
+        catch_up: true,
     })
 }
 
@@ -50,6 +52,7 @@ mod tests {
                 offered.required,
                 "a coordinated source requires its provider"
             );
+            assert!(offered.catch_up, "its provider catches subscribers up");
             assert_eq!(offered.protocol, protocol(mode));
         }
         assert_ne!(

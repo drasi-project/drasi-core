@@ -99,11 +99,19 @@ Host-side ownership checks compare the actual query owner, not names or paths.
 ## Snapshot and WAL boundary
 
 This mode requires PostgreSQL 15+.
-The provider persists initialization intent in the query's atomic storage before
-creating its dedicated UUID-suffixed persistent slot. It exports a PostgreSQL
-snapshot, imports it on a directly owned second connection, and reads bounded
-cursor rows while the slot retains concurrent WAL. Shared decoding and key
-mapping make initial and live rows identical.
+The first snapshot of a source persists initialization intent in its query's
+atomic storage before creating the source's main slot (UUID-suffixed and
+persistent). Every later snapshot, of another subscriber or of a reset one,
+exports from a **temporary** slot while the source keeps streaming, and hands
+over the main slot at that temporary slot's consistent point, which is exact:
+it never waits for the source to stop, and every subscriber's positions name
+the one slot. The provider exports a PostgreSQL snapshot, imports it on a
+directly owned second connection, and reads bounded cursor rows while the slot
+retains concurrent WAL. Shared decoding and key mapping make initial and live
+rows identical. A memory subscriber keeps no handover state; it reads from a
+temporary slot each time it starts (if it is a source's first subscriber, its
+snapshot creates the main slot, which the source owns and erasing removal
+drops).
 
 Only successful stream exhaustion yields completed ownership state and a
 watermark. The host commits these with the query's initial state and completed
@@ -113,10 +121,36 @@ checkpoint, fabricated transaction or cross-library Rust pointer is used.
 
 Healthy restart reuses the completed snapshot and slot. Interrupted initialization
 fails under strict recovery. Explicit `AutoReset` can replace only the unfinished
-slot named in that query's retained ownership record. Existing external slots are
-never adopted or deleted. Missing completed history, changed bindings and missing
-ownership state fail rather than silently resnapshotting. Completed-slot
-retirement remains an explicit operator action before removing ownership state.
+slot named in that query's retained ownership record; a reset subscriber whose
+snapshot completed takes a new snapshot from a temporary slot and replaces no
+slot. Existing external slots are never adopted or deleted. Changed bindings and
+missing ownership state fail rather than silently resnapshotting.
+
+## Catch-up of a returning subscriber
+
+A persistent subscriber that returns behind the running source (it was
+stopped, failed, or recovers after a crash) asks for the changes after its
+saved position. The coordinated providers answer from a temporary copy of the
+source's main slot (`pg_copy_logical_replication_slot`), in their own
+replication session, so the live stream and the other subscribers are not
+delayed:
+
+- The copy decodes only commits after its confirmed position. When the main
+  slot has already confirmed past the subscriber's position, the history is
+  gone: only that subscriber resets (`AutoReset`) or fails (`Strict`). A
+  stopped subscriber does not hold the slot, so this happens once its running
+  siblings have moved on.
+- The read uses the source's decoder, publication and limits and stops at the
+  source's furthest emission when the session started. The subscriber's
+  input was switched on before then, so every later change reaches it live.
+  Its replayed rows are numbered between its saved number and the source's
+  own number for that position, which its last record carries, so no number
+  repeats or goes back.
+- Before the source has started, the read stops where the source will
+  resume (its port view's oldest position) and numbers below the view's
+  reserved floor.
+- The temporary copy ends with the session. Copying needs the `REPLICATION`
+  attribute the source already uses.
 
 Pre-migration completed positions without the managed-slot ownership field are
 not silently upgraded. They fail explicitly; this is not a state-transparent

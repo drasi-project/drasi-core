@@ -4,7 +4,7 @@
 use super::*;
 use std::cmp::Ordering;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RowPosition {
     pub version: u32,
@@ -146,6 +146,19 @@ impl RowPosition {
             self.commit_lsn
         } else {
             self.previous_lsn
+        }
+    }
+
+    /// The furthest slot confirmation from which decoding still delivers
+    /// what this position has not handled: its commit when complete, just
+    /// below it while that commit is partial. Several subscribers confirm
+    /// the slot in turn, so it may have confirmed beyond this position's own
+    /// [`Self::feedback_lsn`] and still resume it.
+    pub fn resume_floor(&self) -> u64 {
+        if self.complete() {
+            self.commit_lsn
+        } else {
+            self.commit_lsn.saturating_sub(1)
         }
     }
 }

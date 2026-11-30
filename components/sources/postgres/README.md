@@ -6,8 +6,13 @@ factories, each at implementation and configuration version `1`:
 
 | Factory | Output |
 |---|---|
-| `drasi/postgres-transactions` | Whole committed transactions, for one atomic persistent query |
-| `drasi.postgres/changes` | One envelope per row change, for one query |
+| `drasi/postgres-transactions` | Whole committed transactions, for any number of atomic persistent subscribers |
+| `drasi.postgres/changes` | One envelope per row change, for any number of memory or persistent subscribers |
+
+Subscribers subscribe, stop, return and unsubscribe while the source streams;
+none of these restarts the walsender or affects the other subscribers. With
+`coordinatedSnapshot`, a later subscriber's snapshot and a returning
+subscriber's catch-up use temporary slots.
 
 ```sh
 cargo build -p drasi-source-postgres --features dynamic-plugin

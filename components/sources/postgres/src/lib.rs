@@ -14,6 +14,7 @@
 pub mod bootstrap;
 mod component;
 pub mod config;
+mod live;
 mod management;
 mod rows;
 mod whole;

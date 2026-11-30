@@ -149,14 +149,13 @@ impl Worker {
         } else {
             None
         };
-        // The source's port view confirms the oldest position its active
-        // subscribers saved. A slot's confirmation never moves back, so a
-        // lower view keeps the feedback where it is.
+        // Feedback follows the port view's confirmation only: the oldest
+        // position its active subscribers saved, so a stopped subscriber
+        // holds no WAL. It can be beyond what this run emitted (a sibling's
+        // position saved before a restart), which every active subscriber
+        // has handled. A slot's confirmation never moves back, so a lower
+        // view keeps the feedback where it is.
         if let Some(next) = next.filter(|next| *next > self.confirmed) {
-            anyhow::ensure!(
-                next <= self.admitted_lsn(),
-                "PostgreSQL committed cursor moved beyond the admitted range"
-            );
             self.confirmed = next;
         }
         let io_deadline = Instant::now() + self.config.timeout();
@@ -181,14 +180,6 @@ impl Worker {
         result.context("PostgreSQL feedback timed out")??;
         self.next_feedback = Instant::now() + self.config.feedback_interval();
         Ok(())
-    }
-
-    fn admitted_lsn(&self) -> u64 {
-        match &self.emission {
-            Emission::Rows(rows) => rows.admitted_lsn(),
-            // The decoder's handled position.
-            Emission::Whole(_) => self.transactions.resume,
-        }
     }
 
     /// Streams until a permanent failure. A transport failure reconnects at
@@ -262,19 +253,19 @@ impl Worker {
                 && progress.reset_generation == self.progress.generation,
             "PostgreSQL progress owner is not ready for safe reconnection"
         );
-        let (resume, confirmed, position) = if matches!(self.emission, Emission::Rows(_)) {
+        let (resume, floor, position) = if matches!(self.emission, Emission::Rows(_)) {
             let position = row_checkpoint(
                 &progress,
                 &self.transactions.source,
                 self.transactions.binding,
             )?;
-            let confirmed = position
+            let floor = position
                 .as_ref()
-                .map_or(self.confirmed, RowPosition::feedback_lsn);
+                .map_or(self.confirmed, RowPosition::resume_floor);
             let resume = position
                 .as_ref()
-                .map_or(confirmed, |position| position.commit_lsn);
-            (resume, confirmed, position)
+                .map_or(floor, |position| position.commit_lsn);
+            (resume, floor, position)
         } else {
             let committed = checkpoint(
                 &progress,
@@ -284,8 +275,9 @@ impl Worker {
             .unwrap_or(self.confirmed);
             (committed, committed, None)
         };
+        // The view's oldest position is never before what it confirmed.
         anyhow::ensure!(
-            confirmed >= self.confirmed,
+            floor >= self.confirmed,
             "PostgreSQL committed cursor moved backwards"
         );
         let mut connection = connect(&self.config).await?;
@@ -299,7 +291,7 @@ impl Worker {
         .await?;
         ensure_binding(self.transactions.binding, binding)?;
         let (retained, slot_confirmed) = slot_positions(&mut connection, &self.config).await?;
-        ensure_retained(retained, slot_confirmed, resume, confirmed)?;
+        ensure_retained(retained, slot_confirmed, resume, floor)?;
         start_streaming(&mut connection, &self.config, resume).await?;
         let decoder = PgOutputDecoder::strict(self.config.max_protocol_bytes);
         self.queue.clear();
@@ -310,7 +302,14 @@ impl Worker {
                     .is_some_and(|position| !position.complete());
                 self.transactions
                     .restart(decoder, keys, decoder_resume(resume, partial)?);
-                rows.rewind(position, confirmed);
+                // Replayed partial rows report at least what the slot
+                // already confirmed, below their commit.
+                let previous = position
+                    .as_ref()
+                    .map_or(floor, RowPosition::feedback_lsn)
+                    .max(slot_confirmed.min(floor))
+                    .max(self.confirmed.min(floor));
+                rows.rewind(position, previous);
             }
             Emission::Whole(whole) => {
                 self.transactions.restart(decoder, keys, resume);
@@ -318,7 +317,6 @@ impl Worker {
             }
         }
         self.connection = Some(connection);
-        self.confirmed = confirmed;
         self.next_feedback = Instant::now();
         Ok(())
     }
