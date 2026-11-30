@@ -5,7 +5,7 @@
 # RUSTFLAGS just ensures warnings are errors.
 RUSTFLAGS := -Dwarnings
 
-.PHONY: test clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-plugin-dependencies \
+.PHONY: test test-doc test-libtest test-serial clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-plugin-dependencies \
        build-context-fixtures test-plugin-context observability-demo observability-demo-smoke observability-demo-suite-smoke \
        observability-demo-controls observability-demo-latency observability-demo-postgres observability-demo-postgres-smoke \
        observability-demo-incoming-trace \
@@ -20,10 +20,13 @@ RUSTFLAGS := -Dwarnings
 # Default target
 help:
 	@echo "Available targets:"
-	@echo "  test                      - Run foundation, workspace and Host SDK tests (same as CI)"
+	@echo "  test                      - Run foundation, workspace and Host SDK tests in parallel with cargo-nextest, then doctests (same as CI)"
+	@echo "  test-doc                  - Run the workspace and Host SDK doctests (cargo test --doc)"
+	@echo "  test-libtest              - Run binaries whose tests still need one shared process (libtest)"
+	@echo "  test-serial               - Previous serial libtest run of the same tests (--test-threads=1, one binary at a time)"
 	@echo "  clippy                    - Run cargo clippy with same configuration as CI"
 	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
-	@echo "  test-host-sdk             - Build test plugins and run host-sdk integration tests"
+	@echo "  test-host-sdk             - Build test plugins and run host-sdk tests with cargo-nextest"
 	@echo "  test-dynamic-plugins      - Run each plugin's unit tests with its dynamic-plugin exports"
 	@echo "  test-plugin-context       - Build SDK-only context fixtures and qualify the plugin context ABI"
 	@echo "  test-plugin-telemetry     - Build real SDK libraries and qualify shared telemetry"
@@ -81,13 +84,45 @@ MSSQL_PACKAGES := drasi-source-mssql \
 SQLITE_PACKAGES := drasi-bootstrap-sqlite drasi-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
 
+# Tests run under cargo-nextest (https://nexte.st): one process per test, in
+# parallel. Serial groups, slow-test timeouts and the CI retry profile live in
+# .config/nextest.toml; set NEXTEST_PROFILE=ci to use the CI profile. Nextest
+# does not run doctests, so `test-doc` runs them with `cargo test --doc`.
+NEXTEST := cargo nextest run --locked --no-fail-fast
+HOST_OTEL_TESTS := --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability
+HOST_NO_DEFAULT_TESTS := --test metrics_telemetry --test plugin_handled_branch_latency
+
 test:
+	$(NEXTEST) -p drasi-core-types -p drasi-contracts -p drasi-plugin-abi -p drasi-plugin-sdk --lib
+	$(MAKE) build-test-plugins
+	$(NEXTEST) --workspace --exclude drasi-host-sdk
+	$(NEXTEST) -p drasi-host-sdk --features $(HOST_TEST_FEATURES)
+	$(NEXTEST) -p drasi-host-sdk --features otel-context $(HOST_OTEL_TESTS)
+	$(NEXTEST) -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS)
+	$(MAKE) test-libtest
+	$(MAKE) test-doc
+
+# Binaries with a test that still depends on an earlier test in the same
+# process. The nextest default profile excludes that test (see
+# .config/nextest.toml); this runs the whole binary serially under libtest.
+test-libtest:
+	cargo test --locked -p drasi-reaction-log --lib -- --test-threads=1
+
+# Doctests for the same crates and features as `test`.
+test-doc:
+	cargo test --locked --workspace --exclude drasi-host-sdk --doc --no-fail-fast
+	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
+
+# Fallback: the previous serial run with libtest, one test at a time and one
+# test binary after another. Use it to rule out parallelism when a test fails
+# only under `make test`.
+test-serial:
 	cargo test --locked -p drasi-core-types -p drasi-contracts -p drasi-plugin-abi -p drasi-plugin-sdk --lib
 	$(MAKE) build-test-plugins
 	cargo test --locked --workspace --exclude drasi-host-sdk --no-fail-fast -- --test-threads=1
 	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features otel-context --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --features otel-context $(HOST_OTEL_TESTS) -- --test-threads=1
+	cargo test --locked -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS) -- --test-threads=1
 
 build-test-plugins: build-telemetry-fixtures
 	bash .github/scripts/build-test-plugins.sh
@@ -95,9 +130,10 @@ build-test-plugins: build-telemetry-fixtures
 # Build test plugins, then run host-sdk integration tests.
 test-host-sdk: build-test-plugins
 	@echo "=== Running host-sdk integration tests ==="
-	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features otel-context --test plugin_execution_context --test plugin_telemetry --test plugin_handled_branch_latency --test query_observability -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency -- --test-threads=1
+	$(NEXTEST) -p drasi-host-sdk --features $(HOST_TEST_FEATURES)
+	$(NEXTEST) -p drasi-host-sdk --features otel-context $(HOST_OTEL_TESTS)
+	$(NEXTEST) -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS)
+	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
 	@echo "=== host-sdk integration tests passed ==="
 
 # Run each plugin's unit tests with its dynamic-library exports enabled. One
@@ -107,7 +143,7 @@ test-dynamic-plugins:
 	test -n "$$plugins"; \
 	for plugin in $$plugins; do \
 		echo "=== $$plugin [dynamic-plugin]"; \
-		cargo test --locked -p $$plugin --features $$plugin/dynamic-plugin --lib -- --test-threads=1; \
+		$(NEXTEST) --no-tests=warn -p $$plugin --features $$plugin/dynamic-plugin --lib; \
 	done
 
 check-plugin-dependencies:
@@ -122,18 +158,18 @@ build-context-fixtures:
 	cargo build -p drasi-plugin-sdk --example execution_context_fixture --example execution_context_base_fixture --features otel-context --locked
 
 test-plugin-context: build-context-fixtures
-	cargo test -p drasi-host-sdk --features otel-context --test plugin_execution_context --locked -- --test-threads=1
+	$(NEXTEST) -p drasi-host-sdk --features otel-context --test plugin_execution_context
 
 build-telemetry-fixtures: build-context-fixtures
 	cargo build -p drasi-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
 
 test-plugin-telemetry: build-telemetry-fixtures test-query-observability
-	cargo test -p drasi-host-sdk --features otel-context --test plugin_telemetry --test plugin_execution_context --test plugin_handled_branch_latency --locked -- --test-threads=1
-	cargo test -p drasi-host-sdk --no-default-features --test metrics_telemetry --test plugin_handled_branch_latency --locked -- --test-threads=1
+	$(NEXTEST) -p drasi-host-sdk --features otel-context --test plugin_telemetry --test plugin_execution_context --test plugin_handled_branch_latency
+	$(NEXTEST) -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS)
 
 test-query-observability: build-test-plugins
-	cargo test -p drasi-host-sdk --features otel-context --test query_observability --locked -- --test-threads=1
-	cargo test -p drasi-host-sdk --no-default-features --test query_observability --locked -- --test-threads=1
+	$(NEXTEST) -p drasi-host-sdk --features otel-context --test query_observability
+	$(NEXTEST) -p drasi-host-sdk --no-default-features --test query_observability
 
 .PHONY: test-handled-branch-ownership
 test-handled-branch-ownership:
@@ -165,15 +201,16 @@ observability-demo-suite-smoke:
 	bash lib/examples/observability/demo.sh --suite-smoke
 
 test-mssql-plugins: build-test-plugins
-	cargo test --locked $(foreach package,$(MSSQL_PACKAGES),-p $(package)) --lib
+	$(NEXTEST) $(foreach package,$(MSSQL_PACKAGES),-p $(package)) --lib
 	cargo test --locked -p drasi-host-sdk --test mssql_components -- --include-ignored --test-threads=1
 
 test-network-plugins: build-test-plugins
-	cargo test --locked -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel
-	cargo test --locked -p drasi-host-sdk --test network_loopback --test network_wire --test otel_loopback
+	$(NEXTEST) -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel
+	cargo test --locked -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel --doc
+	$(NEXTEST) -p drasi-host-sdk --test network_loopback --test network_wire --test otel_loopback
 
 test-mysql-plugins: build-test-plugins
-	cargo test --locked $(foreach package,$(MYSQL_PACKAGES),-p $(package)) --lib
+	$(NEXTEST) $(foreach package,$(MYSQL_PACKAGES),-p $(package)) --lib
 	cargo test --locked -p drasi-host-sdk --test mysql_components -- --include-ignored --test-threads=1
 
 test-storedproc-crash: build-test-plugins
@@ -183,8 +220,8 @@ test-paired-crash: build-test-plugins
 	cargo test --locked -p drasi-host-sdk --test paired_crash -- --include-ignored --test-threads=1
 
 test-sqlite-plugins: build-test-plugins
-	cargo test --locked $(foreach package,$(SQLITE_PACKAGES),-p $(package)) --lib
-	cargo test --locked -p drasi-host-sdk --test sqlite_components -- --test-threads=1
+	$(NEXTEST) $(foreach package,$(SQLITE_PACKAGES),-p $(package)) --lib
+	$(NEXTEST) -p drasi-host-sdk --test sqlite_components
 
 # === Plugin Build & Publish (via xtask) ===
 

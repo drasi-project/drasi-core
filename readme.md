@@ -378,6 +378,8 @@ The compatibility-named `PACKAGES_ADMIN_TOKEN` secret only needs a classic PAT w
 | `make list-plugins` | List all discovered plugin crates |
 | `make build-plugins` | Build all plugins (debug) |
 | `make build-plugins-release` | Build all plugins (release) |
+| `make test` | Run the full test gate with cargo-nextest, then doctests (same as CI) |
+| `make test-serial` | Run the same tests serially with libtest (previous behaviour) |
 | `make test-host-sdk` | Build test plugins and run host-sdk integration tests |
 | `make publish-plugins` | Publish plugins (debug build) |
 | `make publish-plugins-release` | Publish plugins (release build) |

@@ -14,5 +14,8 @@ sudo apt-get install -y \
     flex \
     bison
 
+echo "Installing cargo-nextest (used by make test)..."
+.github/scripts/install-nextest.sh
+
 echo "Development environment setup complete!"
 echo "protoc version: $(protoc --version)"

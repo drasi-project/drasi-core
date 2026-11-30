@@ -73,6 +73,11 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.1
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: Cache Cargo registry
         uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
@@ -106,6 +111,7 @@ jobs:
       - name: Generate core coverage
         env:
           REDIS_URL: redis://localhost:6379
+          NEXTEST_PROFILE: ci
         run: |
           set -euo pipefail
           make build-test-plugins
@@ -113,12 +119,12 @@ jobs:
           export DRASI_INSTANCE_HOST_FIXTURE="$DRASI_PLUGIN_DIR/examples/libinstance_host_fixture.so"
           test -s "$DRASI_INSTANCE_HOST_FIXTURE"
           cargo llvm-cov clean --profraw-only
-          cargo llvm-cov --locked --workspace \
+          cargo llvm-cov nextest --locked --workspace \
             --exclude drasi-host-sdk \
             --exclude drasi-index-rocksdb --exclude drasi-index-garnet \
             --exclude drasi-mssql-common \
             --exclude xtask --exclude query-perf --exclude query-example \
-            --no-report -- --test-threads=1
+            --no-report
           cargo llvm-cov --locked --no-report -p drasi-index-rocksdb \
             --test computation_result_transactions --test outbox_live_results_tests
           cargo llvm-cov --locked --no-report -p drasi-index-garnet \
@@ -172,6 +178,11 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.1
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: Cache Cargo registry
         uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
@@ -205,6 +216,7 @@ jobs:
       - name: Generate plugin coverage (tier 1)
         env:
           REDIS_URL: redis://localhost:6379
+          NEXTEST_PROFILE: ci
         run: |
           set -euo pipefail
           plugin_packages="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '
@@ -226,8 +238,8 @@ jobs:
           cargo llvm-cov --locked \
             "${package_args[@]}" \
             --no-report
-          cargo llvm-cov --locked --no-report -p drasi-host-sdk \
-            --features test-support,registry,fetcher,watcher -- --test-threads=1
+          cargo llvm-cov nextest --locked --no-report -p drasi-host-sdk \
+            --features test-support,registry,fetcher,watcher
           cargo llvm-cov report --lcov --output-path plugins-lcov.info
           test -s plugins-lcov.info
           grep -Eq '^SF:.*components/(sources|bootstrappers|reactions|transformers)/' plugins-lcov.info

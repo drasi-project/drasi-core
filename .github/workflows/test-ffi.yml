@@ -75,6 +75,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-cargo-ffi-${{ hashFiles('ci/install_protoc.py') }}-
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: Build and verify test plugins (cdylib)
         shell: bash
         run: |
@@ -84,4 +89,7 @@ jobs:
         shell: bash
         env:
           RUST_BACKTRACE: full
-        run: cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher --no-fail-fast -- --test-threads=1 --nocapture
+          NEXTEST_PROFILE: ci
+        run: |
+          cargo nextest run --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher --no-fail-fast
+          cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher --doc --no-fail-fast

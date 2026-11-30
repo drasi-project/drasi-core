@@ -38,7 +38,8 @@ jobs:
         make check-code-names
         make check-plugin-dependencies
         cargo run --locked -p xtask -- check-publish-dependency-cycles
-        make test
+        .github/scripts/install-nextest.sh
+        NEXTEST_PROFILE=ci make test
         python3 lib/docs/developer-guide/check_book.py --test --network
 
   # Supported feature configurations that `make test` does not build.
@@ -48,34 +49,38 @@ jobs:
       fail-fast: false
       matrix:
         command:
-          - cargo test --locked -p drasi-core --features parallel_solver -- --test-threads=1
+          - >-
+            cargo nextest run --locked -p drasi-core --features parallel_solver
+            && cargo test --locked -p drasi-core --features parallel_solver --doc
           # OpenTelemetry integration in the contracts and DrasiLib.
           - >-
-            cargo test --locked -p drasi-contracts -p drasi-lib
+            cargo nextest run --locked -p drasi-contracts -p drasi-lib
             --features drasi-lib/otel-context --lib --test asynchronous_observability
-            -- --test-threads=1
           # jq middleware against the system libjq (bundled-jq stays unbuilt: flaky source build).
           - >-
-            cargo test --locked -p drasi-middleware -p drasi-transformer-query
+            cargo nextest run --locked -p drasi-middleware -p drasi-transformer-query
             --features drasi-middleware/all,drasi-transformer-query/middleware-jq
-            -- --test-threads=1
+            && cargo test --locked -p drasi-middleware -p drasi-transformer-query
+            --features drasi-middleware/all,drasi-transformer-query/middleware-jq --doc
           # SQL Server plugins with the rustls TLS backend instead of the default native-tls.
           - >-
-            cargo test --locked -p drasi-mssql-common -p drasi-source-mssql
+            cargo nextest run --locked -p drasi-mssql-common -p drasi-source-mssql
             -p drasi-bootstrap-mssql -p drasi-reaction-storedproc-mssql
             --no-default-features
             --features drasi-mssql-common/rustls,drasi-source-mssql/rustls,drasi-bootstrap-mssql/rustls,drasi-reaction-storedproc-mssql/rustls
-            --lib -- --test-threads=1
+            --lib
           # Plugin unit tests with the dynamic-library exports compiled in.
           - make test-dynamic-plugins
           # Host SDK without registry, fetcher or watcher (polling watcher fallback).
-          - make build-test-plugins && cargo test --locked -p drasi-host-sdk --lib -- --test-threads=1
+          - make build-test-plugins && cargo nextest run --locked -p drasi-host-sdk --lib
           # Host-side HTTP delivery receiver of the HTTP sink.
           - >-
-            cargo test --locked -p drasi-reaction-http --features delivery-receiver
-            -- --test-threads=1
+            cargo nextest run --locked -p drasi-reaction-http --features delivery-receiver
+            && cargo test --locked -p drasi-reaction-http --features delivery-receiver --doc
     uses: drasi-project/.github/.github/workflows/rust-unit-test.yaml@main
     with:
       runner: ubuntu-24.04
       test-command: |
+        .github/scripts/install-nextest.sh
+        export NEXTEST_PROFILE=ci
         ${{ matrix.command }}

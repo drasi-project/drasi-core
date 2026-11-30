@@ -1559,15 +1559,20 @@ make test
 ```
 
 This is the primary CI command too: foundational crate tests, shared plugin
-preparation, workspace tests and all Host SDK targets. Cargo discovers the
-tests; no separate profile runner or test-name ledger is required.
+preparation, workspace tests and all Host SDK targets, then the doctests. It
+runs the tests in parallel with [cargo-nextest](https://nexte.st)
+(`cargo install cargo-nextest --locked`), one process per test; the serial
+test groups, timeouts and CI retries are in
+[`.config/nextest.toml`](../.config/nextest.toml), and `make test-serial` is
+the previous serial run. Cargo discovers the tests; no test-name ledger is
+required.
 
 For focused library or loaded-plugin development:
 
 ```bash
-cargo test --locked -p drasi-lib --lib --tests
+cargo nextest run --locked -p drasi-lib --lib --tests
 make build-test-plugins
-cargo test --locked -p drasi-host-sdk --test query_plugin -- --test-threads=1
+cargo nextest run --locked -p drasi-host-sdk --test query_plugin
 ```
 
 The shared preparation script stages matched plugin libraries under Cargo's

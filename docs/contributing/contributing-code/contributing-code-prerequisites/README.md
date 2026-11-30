@@ -35,6 +35,7 @@ This is the list of core dependencies to install for the most common tasks. In g
 
 - [Git](https://git-scm.com/downloads)
 - [Rust](https://www.rust-lang.org/tools/install)
+- [cargo-nextest](https://nexte.st/docs/installation/pre-built-binaries/), the test runner used by `make test`: `cargo install cargo-nextest --locked`
 - libjq development libraries (required for the middleware component)
   - On Ubuntu/Debian: `sudo apt-get install libjq-dev libonig-dev`
   - On macOS: `brew install jq`

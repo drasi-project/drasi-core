@@ -4964,20 +4964,28 @@ tests still pass.
 **Kind:** Test-infrastructure improvement. **Area:** Core and CI.
 **Priority:** Medium. **Effort:** Medium to large.
 
-Core runs its whole test suite single-threaded (`--test-threads=1` in
-`make test`, the features job and the FFI job) because some tests share ports,
-files or global state, and many tests wait with fixed sleeps rather than on
-completion signals. This makes CI slow, hides which tests actually conflict,
-and lets timing-dependent tests pass or fail depending on machine load.
+`make test`, the features job, the FFI job and coverage now run under
+cargo-nextest: one process per test, in parallel
+([`.config/nextest.toml`](../../.config/nextest.toml)). Process isolation removed
+the process-global conflicts (environment variables, the `log` logger, plugin
+callbacks) that the earlier `--test-threads=1` run guarded against. Two
+groups remain: the Garnet tests that start Redis containers, and the
+wall-clock-bound responsiveness tests, each run one at a time. Running in
+parallel exposed tests that fail under heavy machine load; they are retried in
+the `ci` profile, which reports them as FLAKY. Many tests still wait with fixed sleeps or wall-clock bounds rather
+than on completion signals.
 
 **What remains:**
 
-- Identify the tests that genuinely need isolation (shared ports, files,
-  process-global plugin callbacks, crash workers, resource probes) and isolate
-  them with `serial_test` or a dedicated target. Then add a normal parallel CI
-  run, keeping serialized execution only where it is still needed. This is the
-  deferred
-  [PR #988 parallel-testing follow-up](https://github.com/drasi-project/drasi-core/pull/988#pullrequestreview-5591575864).
+- Fix the tests the `ci` profile retries (each override in
+  `.config/nextest.toml` names its symptom), then remove their retries. The
+  SQLite subscriber crash test has lost or duplicated the last envelope when
+  the crash child exits right after its query converged; decide whether the
+  test must wait for the recorder or exactly-once recovery is broken in that
+  window.
+- Make `drasi-reaction-log`'s `handle_while_paused_is_refused` install its
+  capture logger, then drop it from the profile's `default-filter` and remove
+  `make test-libtest`.
 - Replace fixed sleeps that stand in for "processing finished" with explicit
   completion signals. The existing `QueryTestControl`
   (`drasi-core/lib/src/test_support.rs`) and its use in
@@ -4994,9 +5002,9 @@ Example: `grep -rn "tokio::time::sleep\|thread::sleep"` over
 classified as either a completion wait (replace) or a deliberate negative
 window/watchdog (keep).
 
-**Evidence:** `drasi-core/Makefile:66-70`;
-`drasi-core/.github/workflows/test.yml:40-55`;
-`drasi-core/.github/workflows/test-ffi.yml:85`.
+**Evidence:** `drasi-core/.config/nextest.toml`; `drasi-core/Makefile`
+(`test`, `test-libtest`, `test-serial`);
+`drasi-core/.github/workflows/test.yml`.
 
 **Done when:** a parallel CI run passes reliably on both Tokio runtime flavors,
 serialized execution is limited to tests with a documented shared resource, and
