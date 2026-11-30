@@ -269,14 +269,6 @@ pub(crate) unsafe fn decode_open(
     Ok(open)
 }
 
-pub(crate) unsafe fn decode_query(bytes: abi::BorrowedBytes) -> Result<ComponentId, Failure> {
-    let value = std::str::from_utf8(unsafe {
-        transport::borrowed_bytes(bytes, abi::bootstrap::MAX_CONTROL_BYTES)?
-    })
-    .map_err(|_| Failure::protocol("invalid bootstrap query identifier"))?;
-    ComponentId::try_new(value).map_err(|error| Failure::from(anyhow::Error::from(error)))
-}
-
 pub(crate) fn require_context(context: *mut c_void) -> Result<(), Failure> {
     if context.is_null() {
         Err(Failure::protocol("null bootstrap coordinator"))

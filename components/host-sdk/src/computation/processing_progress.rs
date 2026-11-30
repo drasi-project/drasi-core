@@ -203,10 +203,6 @@ impl Drop for Call {
 }
 
 impl Progress {
-    pub(super) fn new(graph: String, component: ComponentId, port: PortId) -> Result<Self> {
-        Self::with_reader(graph, component, port, None, false, false, false)
-    }
-
     pub(super) fn with_reader(
         graph: String,
         component: ComponentId,

@@ -7,7 +7,7 @@
 use crate::{
     abi::{
         self,
-        providers::{operation, PluginProvidersV1, ProviderHandle},
+        providers::{operation, ProviderHandle},
         BorrowedBytes, OperationHandle, PluginHandle,
     },
     identity::{CredentialRequest, Credentials},
@@ -23,7 +23,6 @@ use serde_json::Value;
 pub struct ProviderUnderTest {
     _export: ExportedPlugin,
     plugin: PluginHandle,
-    table: PluginProvidersV1,
     handle: ProviderHandle,
     metadata: ProviderFactoryMetadata,
 }
@@ -77,7 +76,6 @@ impl ProviderUnderTest {
         Ok(Self {
             _export: export,
             plugin,
-            table,
             handle,
             metadata,
         })
