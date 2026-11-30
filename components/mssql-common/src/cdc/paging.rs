@@ -256,6 +256,26 @@ impl Poller {
         Ok(())
     }
 
+    /// Checks that every change after `cursor` is still retained: the same
+    /// binding, not ahead of CDC and not behind any capture instance's
+    /// retained minimum. A failure is typed (`SchemaChanged` or
+    /// `PositionUnavailable`).
+    pub async fn check_retained(
+        &mut self,
+        session: &mut dyn CdcSession,
+        settings: &CdcSettings,
+        cursor: &Cursor,
+    ) -> Result<()> {
+        self.refresh(session, settings, false).await?;
+        self.check_binding(cursor)?;
+        self.retained(session, Some(cursor)).await.map(|_| ())
+    }
+
+    /// The current maximum LSN, which a catch-up reads up to.
+    pub async fn max_lsn(&self, session: &mut dyn CdcSession) -> Result<[u8; 10]> {
+        max_lsn(session).await
+    }
+
     /// Reads one page after `cursor` (`None`: from each capture instance's
     /// retained minimum).
     pub async fn poll(
@@ -263,6 +283,32 @@ impl Poller {
         session: &mut dyn CdcSession,
         settings: &CdcSettings,
         cursor: Option<&Cursor>,
+    ) -> Result<Poll> {
+        self.poll_bounded(session, settings, cursor, None).await
+    }
+
+    /// Reads one page after `cursor`, reading nothing committed after LSN
+    /// `through`: a page that exhausts the interval ends at
+    /// `Cursor::boundary(binding, through)` (or at the current maximum LSN,
+    /// when that is lower). A catch-up reads from a saved position up to the
+    /// head it took at its start this way, on its own session.
+    pub async fn poll_through(
+        &mut self,
+        session: &mut dyn CdcSession,
+        settings: &CdcSettings,
+        cursor: &Cursor,
+        through: [u8; 10],
+    ) -> Result<Poll> {
+        self.poll_bounded(session, settings, Some(cursor), Some(through))
+            .await
+    }
+
+    async fn poll_bounded(
+        &mut self,
+        session: &mut dyn CdcSession,
+        settings: &CdcSettings,
+        cursor: Option<&Cursor>,
+        through: Option<[u8; 10]>,
     ) -> Result<Poll> {
         self.refresh(session, settings, false).await?;
         if let Some(cursor) = cursor {
@@ -275,7 +321,7 @@ impl Poller {
         let mut attempt = 0;
         loop {
             attempt += 1;
-            match self.read_page(session, limits, cursor).await {
+            match self.read_page(session, limits, cursor, through).await {
                 Err(error) if cursor.is_none() && attempt < 3 && is_retention_move(&error) => {
                     log::debug!("SQL Server CDC retention moved during an initial page; rereading");
                 }
@@ -289,9 +335,11 @@ impl Poller {
         session: &mut dyn CdcSession,
         limits: PageLimits,
         cursor: Option<&Cursor>,
+        through: Option<[u8; 10]>,
     ) -> Result<Poll> {
         let catalog = &self.catalog;
         let (max, mins) = self.retained(session, cursor).await?;
+        let max = through.map_or(max, |through| through.min(max));
         let starts: Vec<[u8; 10]> = match cursor {
             Some(cursor) => vec![cursor.lsn; mins.len()],
             None => mins.clone(),

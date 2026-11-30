@@ -57,10 +57,23 @@ one oversized individual record fails rather than being truncated. A worker may
 also hold the currently decoded row and driver/catalog state.
 
 Both modes use a session-owned forward-only SQL cursor and bounded FETCH batches.
-Cancellation requests cleanup without dropping a pending SQL future; stop can
-time out while that owned work remains. Cleanup closes/deallocates the cursor,
-rolls back any unfinished transaction and, in coordinated mode, deletes only the
-owned marker. Unconfirmed cleanup remains an error on subsequent stop attempts.
+Stop abandons a statement in flight at once: a query blocked on an
+unresponsive server is dropped with its connection, and SQL Server ends that
+session's transaction, cursor and table locks when it reads the closed
+connection. A reader still in step closes/deallocates its cursor and rolls
+back. In coordinated mode the owned marker is then deleted, on the marker
+session or a fresh connection, each attempt bounded by the I/O timeout
+(`connectTimeoutMs` + `commandTimeoutMs`). Transport failures and timeouts are
+retried with backoff until the server answers; each stop abandons the attempt
+in flight and starts a fresh one at once. A coordinated stop waits twice the
+I/O timeout plus 100 ms (`stopTimeoutMs` for the read-only snapshot); past it
+the stop fails with the cleanup still owned, and a later stop succeeds once
+the server answers again. Any other cleanup failure stays an error on later
+stop attempts; erasing removal of the source deletes an orphaned marker.
+
+The paired provider also answers catch-up requests: a returning subscriber
+reads the CDC change tables from its saved position up to the head, on its own
+session (see the source's DESIGN.md, "Subscribers and catch-up").
 Streams are generation-fenced. **No watermark is returned at stream startup**:
 only `complete_snapshot`, after EOF, successful commit and confirmed cleanup,
 returns the real CDC cut. Standalone mode never returns a CDC cut.

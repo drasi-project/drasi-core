@@ -5,11 +5,14 @@
 //!
 //! One worker per activation polls the selected tables' CDC change tables
 //! over one reused connection, in bounded pages, and emits one envelope per
-//! row change, replaying from the committed cursor of its single progress
-//! owner (`source_progress`). It pauses at page boundaries, reconnects after transport failures, fails
-//! with typed errors on schema or retention problems, supports managed
-//! updates, and deletes its own orphaned snapshot markers on erasing
-//! removal.
+//! row change, replaying from the oldest position its subscribers saved (its
+//! port view, `source_progress`) under its CDC ordering rule. Any number of
+//! subscribers may come and go; with a `barrierTable`, a returning one
+//! catches up from the change tables on its own session through the paired
+//! provider. It pauses at page boundaries, abandons a blocked query on stop,
+//! reconnects after transport failures, fails with typed errors on schema or
+//! retention problems, supports managed updates, and deletes its own
+//! orphaned snapshot markers on erasing removal.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate. Live SQL Server
 //! qualification is deferred (CW-78).

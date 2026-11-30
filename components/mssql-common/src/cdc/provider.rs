@@ -20,7 +20,9 @@ use std::sync::{
 };
 use tokio::sync::Mutex;
 
-/// How long `stop` waits for snapshot cleanup by default.
+/// How long a read-only snapshot's `stop` waits for cleanup by default
+/// (`stopTimeoutMs`). A coordinated snapshot waits
+/// [`super::snapshot::stop_deadline`] of its source's I/O timeouts.
 pub const DEFAULT_STOP_TIMEOUT_MS: u64 = 30_000;
 
 /// Supplies the credentials a snapshot connects with: the paired source's
@@ -36,7 +38,9 @@ pub struct SnapshotProvider {
     labels: Vec<String>,
     /// The query's declared labels (`None`: unrestricted).
     requested: Option<BootstrapLabels>,
-    stop_timeout_ms: u64,
+    /// How long `stop` waits for cleanup; `None` waits the settings'
+    /// [`super::snapshot::stop_deadline`].
+    stop_timeout: Option<std::time::Duration>,
     credentials: CredentialSource,
     progress: Option<SourceProgressView>,
     run: Mutex<Option<Arc<SnapshotRun>>>,
@@ -107,7 +111,7 @@ impl SnapshotProvider {
             settings,
             labels,
             requested: None,
-            stop_timeout_ms: DEFAULT_STOP_TIMEOUT_MS,
+            stop_timeout: None,
             credentials,
             progress,
             run: Mutex::new(None),
@@ -123,7 +127,7 @@ impl SnapshotProvider {
 
     /// How long `stop` waits for snapshot cleanup.
     pub fn with_stop_timeout_ms(mut self, stop_timeout_ms: u64) -> Self {
-        self.stop_timeout_ms = stop_timeout_ms;
+        self.stop_timeout = Some(std::time::Duration::from_millis(stop_timeout_ms));
         self
     }
 
@@ -274,8 +278,11 @@ impl SnapshotProvider {
         self.generation.fetch_add(1, Ordering::AcqRel);
         let run = self.run.lock().await.clone();
         if let Some(run) = run {
-            run.stop(std::time::Duration::from_millis(self.stop_timeout_ms))
-                .await?;
+            run.stop(
+                self.stop_timeout
+                    .unwrap_or_else(|| super::snapshot::stop_deadline(&self.settings)),
+            )
+            .await?;
             let mut current = self.run.lock().await;
             if current
                 .as_ref()

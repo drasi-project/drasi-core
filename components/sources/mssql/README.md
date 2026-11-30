@@ -4,7 +4,10 @@
 ComputationGraph (plugin ABI 0.1). It exports one factory,
 `drasi.mssql/changes`, at implementation and configuration version `1`: one
 envelope per row change, replayed from the oldest committed cursor of its
-subscribers, through its port view (`source_progress`).
+subscribers, through its port view (`source_progress`). Any number of
+subscribers may subscribe, stop and return at any time; with `barrierTable`
+a returning subscriber catches up from the CDC change tables on its own
+session, without delaying the others.
 
 ```sh
 cargo build -p drasi-source-mssql --features dynamic-plugin

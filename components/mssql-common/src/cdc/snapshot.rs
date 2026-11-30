@@ -22,7 +22,43 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{mpsc, watch, Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{mpsc, watch, Mutex, Notify, OwnedSemaphorePermit, Semaphore};
+
+/// The pause between cleanup attempts against a server that did not answer;
+/// it doubles per failed attempt, up to one I/O timeout.
+const CLEANUP_BACKOFF: Duration = Duration::from_millis(100);
+
+/// One SQL Server I/O step: a connection, then one bounded round trip.
+pub fn io_timeout(settings: &CdcSettings) -> Duration {
+    settings
+        .connect_timeout()
+        .saturating_add(settings.command_timeout())
+}
+
+/// How long a stop waits for snapshot cleanup by default: for the cleanup
+/// attempt in flight when the server stopped answering to time out, then for
+/// a fresh attempt. A stop past this keeps the cleanup owned for a later
+/// stop, which abandons the attempt in flight and starts a fresh one at once.
+pub fn stop_deadline(settings: &CdcSettings) -> Duration {
+    io_timeout(settings)
+        .saturating_mul(2)
+        .saturating_add(CLEANUP_BACKOFF)
+}
+
+/// Runs `work` unless `retry` is notified first, which returns `None`.
+async fn unless_retried<T>(retry: &Notify, work: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = retry.notified() => None,
+        value = work => Some(value),
+    }
+}
+
+/// Resolves once the run is cancelled or retired.
+async fn cancelled(cancel: &watch::Receiver<bool>) {
+    let mut cancel = cancel.clone();
+    let _ = cancel.wait_for(|stopped| *stopped).await;
+}
 
 struct BufferedRow {
     change: SourceChange,
@@ -70,6 +106,8 @@ struct Worker {
 pub struct SnapshotRun {
     worker: Mutex<Worker>,
     cancel: watch::Sender<bool>,
+    /// Notified by every stop: the cleanup abandons its attempt in flight.
+    retry: Arc<Notify>,
     drained: AtomicBool,
     timeout: Duration,
 }
@@ -81,11 +119,12 @@ impl SnapshotRun {
         job: F,
     ) -> Result<(Arc<Self>, SnapshotRows)>
     where
-        F: FnOnce(Sender, watch::Receiver<bool>) -> Fut + Send + 'static,
+        F: FnOnce(Sender, watch::Receiver<bool>, Arc<Notify>) -> Fut + Send + 'static,
         Fut: Future<Output = Completion> + Send + 'static,
     {
         let (tx, rx) = mpsc::channel(rows.min(64));
         let (cancel, stop) = watch::channel(false);
+        let retry = Arc::new(Notify::new());
         let sender = Sender {
             rows: tx,
             bytes: Arc::new(Semaphore::new(bytes)),
@@ -93,8 +132,9 @@ impl SnapshotRun {
             cancel: stop.clone(),
         };
         let mut work = Work::default();
+        let notified = retry.clone();
         work.start(async move {
-            let result = job(sender, stop).await;
+            let result = job(sender, stop, notified).await;
             if let Some(error) = &result.cleanup_error {
                 log::error!("SQL Server snapshot cleanup not confirmed: {error}");
             }
@@ -106,6 +146,7 @@ impl SnapshotRun {
                 completed: None,
             }),
             cancel,
+            retry,
             drained: AtomicBool::new(false),
             timeout,
         });
@@ -156,8 +197,14 @@ impl SnapshotRun {
         ensure_success(&result)?;
         Ok(result.boundary.clone())
     }
+    /// Abandons the read at once (a query blocked on an unresponsive server
+    /// is dropped with its connection) and waits up to `timeout` for the
+    /// owned cleanup. Each stop also makes a cleanup attempt in flight start
+    /// afresh, so a later stop succeeds within one attempt once the server
+    /// answers again.
     pub async fn stop(&self, timeout: Duration) -> Result<()> {
         self.cancel();
+        self.retry.notify_waiters();
         let result = self.result(timeout).await?;
         if let Some(error) = &result.cleanup_error {
             anyhow::bail!("{error}");
@@ -278,7 +325,7 @@ pub fn start_snapshot(
         settings.max_rows,
         settings.max_bytes,
         settings.command_timeout(),
-        move |sender, cancel| {
+        move |sender, cancel, retry| {
             database_snapshot(
                 settings,
                 authentication,
@@ -290,6 +337,7 @@ pub fn start_snapshot(
                 marker_prefix,
                 sender,
                 cancel,
+                retry,
             )
         },
     )
@@ -324,6 +372,7 @@ fn check_cancel(cancel: &watch::Receiver<bool>) -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn database_snapshot(
     settings: CdcSettings,
     authentication: Authentication,
@@ -332,6 +381,7 @@ async fn database_snapshot(
     marker_prefix: Option<String>,
     sender: Sender,
     cancel: watch::Receiver<bool>,
+    retry: Arc<Notify>,
 ) -> Completion {
     let failed = |error: anyhow::Error| Completion {
         operation_error: Some(format!("{error:#}")),
@@ -357,7 +407,13 @@ async fn database_snapshot(
     };
     let mut marker_table: Option<String> = None;
     let mut marker_attempted = false;
-    let result = async {
+    // A cancelled run abandons the statement in flight at once: a query
+    // blocked on an unresponsive server is dropped, and its connection with
+    // it, instead of being waited for. SQL Server ends a dropped session's
+    // transaction (and its cursor and table locks) when it reads the closed
+    // connection.
+    let mut abandoned = false;
+    let operation = async {
         check_cancel(&cancel)?;
         ensure_snapshot_isolation(&mut session).await?;
         let catalog = if coordinated {
@@ -518,60 +574,64 @@ async fn database_snapshot(
             .into_results()
             .await?;
         Ok::<_, anyhow::Error>(boundary)
-    }
-    .await;
-    // No SQL future is abandoned on cancellation. An in-flight FETCH contains
-    // at most the configured bounded batch; cleanup drains it before rollback.
-    let rollback = async {
-        session
-            .client_mut()
-            .simple_query(
-                "IF CURSOR_STATUS('global','drasi_cdc_snapshot')>=0 CLOSE drasi_cdc_snapshot;
+    };
+    let result = match unless_cancelled(&cancel, operation).await {
+        Some(result) => result,
+        None => {
+            abandoned = true;
+            Err(anyhow::anyhow!("SQL Server snapshot cancelled"))
+        }
+    };
+    let io = io_timeout(&settings);
+    // The reader holds no persistent state: its transaction and cursor end
+    // with its session. Roll back on a connection that is still in step;
+    // otherwise (or when that does not answer within one I/O timeout, or a
+    // stop arrives) drop the connection, which ends the session.
+    if abandoned {
+        drop(session);
+    } else {
+        release(
+            session,
+            "IF CURSOR_STATUS('global','drasi_cdc_snapshot')>=0 CLOSE drasi_cdc_snapshot;
             IF CURSOR_STATUS('global','drasi_cdc_snapshot')>=-1 DEALLOCATE drasi_cdc_snapshot;
             IF @@TRANCOUNT>0 ROLLBACK TRANSACTION",
-            )
-            .await?
-            .into_results()
-            .await?;
-        Ok::<_, anyhow::Error>(())
+            io,
+            &retry,
+        )
+        .await;
     }
-    .await;
-    let cleanup = async {
-        // A failure inside the cut leaves the marker session's table locks
-        // held; release them before anything else.
-        if let Some(marker) = marker.as_mut() {
-            marker
-                .client_mut()
-                .simple_query("IF @@TRANCOUNT>0 ROLLBACK TRANSACTION")
-                .await?
-                .into_results()
-                .await?;
-        }
-        if marker_attempted {
-            marker
-                .as_mut()
-                .context("owned marker connection lost")?
-                .client_mut()
-                .execute(
-                    format!(
-                        "DELETE FROM {} WHERE token = CONVERT(uniqueidentifier, @P1)",
-                        marker_table.as_ref().context("owned marker table lost")?
-                    ),
-                    &[&token],
-                )
-                .await?;
-        }
-        Ok::<_, anyhow::Error>(())
-    }
-    .await;
-    let cleanup_error = if rollback.is_err() || cleanup.is_err() {
-        Some(format!(
-            "SQL Server snapshot cleanup not confirmed for marker {token:?}: rollback={rollback:?}, \
-             marker={cleanup:?}; the source's erasing removal deletes orphaned markers"
-        ))
-    } else {
-        None
+    // A failure inside the cut leaves the marker session's table locks held;
+    // release them before anything else. An abandoned marker session is
+    // dropped: SQL Server rolls its transaction back and frees the locks.
+    let marker = match marker {
+        Some(session) if !abandoned => release_locks(session, io, &retry).await,
+        _ => None,
     };
+    // The marker is the snapshot's only persistent state. Delete it,
+    // retrying on fresh connections until the server answers.
+    let cleanup = match (marker_attempted, marker_table.as_deref()) {
+        (true, Some(table)) => match i32::try_from(settings.command_timeout_ms) {
+            Ok(lock_timeout) => {
+                let mut cleanup = MarkerCleanup {
+                    connector: &connector,
+                    marker,
+                    table,
+                    token: token.as_deref().unwrap_or_default(),
+                    lock_timeout,
+                };
+                retry_cleanup(&mut cleanup, io, &retry, &cancel).await
+            }
+            Err(error) => Err(error.into()),
+        },
+        (true, None) => Err(anyhow::anyhow!("owned marker table lost")),
+        (false, _) => Ok(()),
+    };
+    let cleanup_error = cleanup.err().map(|error| {
+        format!(
+            "SQL Server snapshot cleanup not confirmed for marker {token:?}: {error:#}; the \
+             source's erasing removal deletes orphaned markers"
+        )
+    });
     match result {
         Ok(boundary) => Completion {
             boundary,
@@ -583,6 +643,163 @@ async fn database_snapshot(
             operation_error: Some(format!("{error:#}")),
             cleanup_error,
         },
+    }
+}
+
+/// Runs `statement` on `session` within one I/O timeout, unless a stop
+/// arrives first, then drops the connection. A session that did not answer
+/// is simply dropped, which ends it on the server.
+async fn release(mut session: TiberiusSession, statement: &str, io: Duration, retry: &Notify) {
+    let attempt = async {
+        session
+            .client_mut()
+            .simple_query(statement)
+            .await?
+            .into_results()
+            .await?;
+        Ok::<_, anyhow::Error>(())
+    };
+    match unless_retried(retry, tokio::time::timeout(io, attempt)).await {
+        Some(Ok(Ok(()))) => {}
+        Some(Ok(Err(error))) => {
+            log::debug!("SQL Server snapshot session release failed; dropping it: {error:#}")
+        }
+        Some(Err(_)) => log::debug!("SQL Server snapshot session release timed out; dropping it"),
+        None => log::debug!("SQL Server snapshot session release abandoned by a stop"),
+    }
+}
+
+/// Rolls back the marker session's open transaction, releasing its table
+/// locks. Returns the session when it is still in step, or `None` after
+/// dropping a session that did not answer.
+async fn release_locks(
+    mut session: TiberiusSession,
+    io: Duration,
+    retry: &Notify,
+) -> Option<TiberiusSession> {
+    let attempt = async {
+        session
+            .client_mut()
+            .simple_query("IF @@TRANCOUNT>0 ROLLBACK TRANSACTION")
+            .await?
+            .into_results()
+            .await?;
+        Ok::<_, anyhow::Error>(())
+    };
+    match unless_retried(retry, tokio::time::timeout(io, attempt)).await {
+        Some(Ok(Ok(()))) => Some(session),
+        outcome => {
+            log::warn!(
+                "SQL Server snapshot marker session did not release its locks ({}); dropping it",
+                match outcome {
+                    Some(Ok(Err(error))) => format!("{error:#}"),
+                    Some(Err(_)) => "timed out".into(),
+                    _ => "abandoned by a stop".into(),
+                }
+            );
+            None
+        }
+    }
+}
+
+/// One owned cleanup, retried until the server answers.
+#[async_trait::async_trait]
+trait Cleanup: Send {
+    /// One attempt. It may reuse a connection that is still in step.
+    async fn attempt(&mut self) -> Result<()>;
+    /// Drops the connection an abandoned or failed attempt used.
+    fn abandon(&mut self);
+}
+
+/// Runs `cleanup` until it succeeds. Each attempt is bounded by `io`, and a
+/// stop (`retry`) abandons the attempt in flight and starts a fresh one at
+/// once. Transport failures and timeouts are logged and retried with backoff;
+/// any other failure, or the run's retirement, is returned.
+async fn retry_cleanup(
+    cleanup: &mut dyn Cleanup,
+    io: Duration,
+    retry: &Notify,
+    cancel: &watch::Receiver<bool>,
+) -> Result<()> {
+    let mut backoff = CLEANUP_BACKOFF;
+    loop {
+        let failure = match unless_retried(retry, tokio::time::timeout(io, cleanup.attempt())).await
+        {
+            Some(Ok(Ok(()))) => return Ok(()),
+            None => {
+                log::info!("SQL Server snapshot cleanup restarted by a stop");
+                cleanup.abandon();
+                continue;
+            }
+            Some(Ok(Err(error))) if !super::error::is_transient(&error) => return Err(error),
+            Some(Ok(Err(error))) => error,
+            Some(Err(elapsed)) => anyhow::Error::from(elapsed)
+                .context("the SQL Server cleanup did not answer within one I/O timeout"),
+        };
+        log::error!("SQL Server snapshot cleanup pending: {failure:#}");
+        cleanup.abandon();
+        anyhow::ensure!(
+            cancel.has_changed().is_ok(),
+            "the SQL Server snapshot was retired before its cleanup finished: {failure:#}"
+        );
+        unless_retried(retry, tokio::time::sleep(backoff)).await;
+        backoff = backoff.saturating_mul(2).min(io);
+    }
+}
+
+/// Deletes the snapshot's barrier marker: on the marker session while it is
+/// in step, else on a fresh connection.
+struct MarkerCleanup<'a> {
+    connector: &'a TiberiusConnector,
+    marker: Option<TiberiusSession>,
+    table: &'a str,
+    token: &'a str,
+    lock_timeout: i32,
+}
+
+#[async_trait::async_trait]
+impl Cleanup for MarkerCleanup<'_> {
+    async fn attempt(&mut self) -> Result<()> {
+        let session = match &mut self.marker {
+            Some(session) => session,
+            None => {
+                let mut session = TiberiusSession::new(self.connector.client().await?);
+                session
+                    .client_mut()
+                    .simple_query(format!("SET LOCK_TIMEOUT {}", self.lock_timeout))
+                    .await?
+                    .into_results()
+                    .await?;
+                self.marker.insert(session)
+            }
+        };
+        session
+            .client_mut()
+            .execute(
+                format!(
+                    "DELETE FROM {} WHERE token = CONVERT(uniqueidentifier, @P1)",
+                    self.table
+                ),
+                &[&self.token],
+            )
+            .await?;
+        Ok(())
+    }
+    fn abandon(&mut self) {
+        self.marker = None;
+    }
+}
+
+/// Runs `operation` unless the run is cancelled first, which drops it (and
+/// any connection it holds) and returns `None`.
+async fn unless_cancelled<T>(
+    cancel: &watch::Receiver<bool>,
+    operation: impl Future<Output = Result<T>>,
+) -> Option<Result<T>> {
+    tokio::select! {
+        biased;
+        () = cancelled(cancel) => None,
+        result = operation => Some(result),
     }
 }
 
@@ -698,7 +915,7 @@ mod tests {
             1,
             size,
             Duration::from_secs(2),
-            move |sender, _| async move {
+            move |sender, _, _| async move {
                 for _ in 0..1000 {
                     if let Err(error) = sender.send(row()).await {
                         return Completion {
@@ -741,15 +958,19 @@ mod tests {
             panic!("row")
         };
         let bytes = element_size(&element)? - 1;
-        let (run, mut rows) =
-            SnapshotRun::spawn(1, bytes, Duration::from_secs(1), |sender, _| async move {
+        let (run, mut rows) = SnapshotRun::spawn(
+            1,
+            bytes,
+            Duration::from_secs(1),
+            |sender, _, _| async move {
                 let error = sender.send(row()).await.expect_err("oversized row");
                 Completion {
                     operation_error: Some(error.to_string()),
                     cleanup_error: Some("rollback not confirmed".into()),
                     boundary: None,
                 }
-            })?;
+            },
+        )?;
         assert!(rows.next().await.is_err());
         assert!(run.complete().await.is_err());
         assert!(run.stop(Duration::from_secs(1)).await.is_err());
@@ -761,7 +982,7 @@ mod tests {
     ) -> Result<()> {
         let (release, cleanup) = tokio::sync::oneshot::channel::<()>();
         let (run, rows) =
-            SnapshotRun::spawn(1, 4096, Duration::from_secs(1), |sender, _| async move {
+            SnapshotRun::spawn(1, 4096, Duration::from_secs(1), |sender, _, _| async move {
                 sender.send(row()).await.expect("first");
                 let failed = sender.send(row()).await.is_err();
                 cleanup.await.expect("cleanup release");
@@ -782,7 +1003,7 @@ mod tests {
     async fn cancelling_an_eof_wait_never_publishes_a_cut_before_cleanup() -> Result<()> {
         let (release, cleanup) = tokio::sync::oneshot::channel::<()>();
         let (run, mut rows) =
-            SnapshotRun::spawn(1, 4096, Duration::from_secs(2), |sender, _| async move {
+            SnapshotRun::spawn(1, 4096, Duration::from_secs(2), |sender, _, _| async move {
                 drop(sender);
                 cleanup.await.expect("cleanup gate");
                 Completion {
@@ -808,7 +1029,7 @@ mod tests {
     async fn stop_timeout_includes_waiting_for_an_owned_eof_reader() -> Result<()> {
         let (release, cleanup) = tokio::sync::oneshot::channel::<()>();
         let (run, mut rows) =
-            SnapshotRun::spawn(1, 4096, Duration::from_secs(2), |sender, _| async move {
+            SnapshotRun::spawn(1, 4096, Duration::from_secs(2), |sender, _, _| async move {
                 drop(sender);
                 cleanup.await.expect("cleanup gate");
                 Completion::default()
@@ -828,6 +1049,161 @@ mod tests {
         assert!(pending.await.is_err());
         run.stop(Duration::from_secs(1)).await?;
         assert!(run.complete().await.is_err());
+        Ok(())
+    }
+
+    /// A stop abandons a query blocked on an unresponsive server at once and
+    /// drops the connection it holds, instead of waiting for the query.
+    async fn abandons_a_blocked_query() -> Result<()> {
+        let connection = Arc::new(());
+        let held = connection.clone();
+        let (run, _rows) = SnapshotRun::spawn(
+            1,
+            4096,
+            Duration::from_secs(3600),
+            move |_sender, cancel, _retry| async move {
+                let outcome = unless_cancelled(&cancel, async move {
+                    let _connection = held;
+                    std::future::pending::<Result<()>>().await
+                })
+                .await;
+                Completion {
+                    operation_error: outcome.is_none().then(|| "cancelled".into()),
+                    ..Default::default()
+                }
+            },
+        )?;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(Arc::strong_count(&connection), 2, "the query holds it");
+        tokio::time::timeout(Duration::from_secs(1), run.stop(Duration::from_secs(3600)))
+            .await
+            .expect("the stop does not wait for the blocked query")?;
+        assert_eq!(
+            Arc::strong_count(&connection),
+            1,
+            "the connection is dropped"
+        );
+        assert!(run.complete().await.is_err());
+        Ok(())
+    }
+    #[tokio::test]
+    async fn a_stop_abandons_a_blocked_query_at_once_current_thread() -> Result<()> {
+        abandons_a_blocked_query().await
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stop_abandons_a_blocked_query_at_once_multi_thread() -> Result<()> {
+        abandons_a_blocked_query().await
+    }
+
+    /// A cleanup whose attempts stall while the server does not answer, and
+    /// keep stalling after it answers again (the request was lost), as the
+    /// MySQL `standalone_cleanup` case showed.
+    struct Stalling {
+        answering: Arc<AtomicBool>,
+        attempts: Arc<std::sync::atomic::AtomicUsize>,
+        abandoned: Arc<std::sync::atomic::AtomicUsize>,
+        transient_failures: usize,
+    }
+    #[async_trait::async_trait]
+    impl Cleanup for Stalling {
+        async fn attempt(&mut self) -> Result<()> {
+            self.attempts.fetch_add(1, Ordering::AcqRel);
+            if self.transient_failures > 0 {
+                self.transient_failures -= 1;
+                return Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into());
+            }
+            if !self.answering.load(Ordering::Acquire) {
+                std::future::pending::<()>().await;
+            }
+            Ok(())
+        }
+        fn abandon(&mut self) {
+            self.abandoned.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_later_stop_restarts_cleanup_that_stalled_on_an_unresponsive_server() -> Result<()> {
+        let answering = Arc::new(AtomicBool::new(false));
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let abandoned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut cleanup = Stalling {
+            answering: answering.clone(),
+            attempts: attempts.clone(),
+            abandoned: abandoned.clone(),
+            transient_failures: 0,
+        };
+        let (run, _rows) = SnapshotRun::spawn(
+            1,
+            4096,
+            Duration::from_secs(3600),
+            move |_sender, cancel, retry| async move {
+                // An I/O timeout longer than the test: only a stop restarts
+                // a stalled attempt.
+                let cleanup =
+                    retry_cleanup(&mut cleanup, Duration::from_secs(3600), &retry, &cancel).await;
+                Completion {
+                    cleanup_error: cleanup.err().map(|error| format!("{error:#}")),
+                    ..Default::default()
+                }
+            },
+        )?;
+        while attempts.load(Ordering::Acquire) == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        // The server does not answer: the stop gives up, keeping the cleanup
+        // owned. It restarted the stalled attempt, which stalls again.
+        assert!(run.stop(Duration::from_millis(50)).await.is_err());
+        assert_eq!(attempts.load(Ordering::Acquire), 2);
+        answering.store(true, Ordering::Release);
+        // The server answers again, but the attempt in flight never will: a
+        // later stop starts a fresh one at once and succeeds.
+        tokio::time::timeout(Duration::from_secs(1), run.stop(Duration::from_secs(3600)))
+            .await
+            .expect("a fresh attempt runs at once")?;
+        assert_eq!(attempts.load(Ordering::Acquire), 3);
+        assert_eq!(abandoned.load(Ordering::Acquire), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cleanup_retries_transport_failures_and_reports_other_failures() -> Result<()> {
+        let (_cancel, stop) = watch::channel(false);
+        let retry = Notify::new();
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut flaky = Stalling {
+            answering: Arc::new(AtomicBool::new(true)),
+            attempts: attempts.clone(),
+            abandoned: Arc::default(),
+            transient_failures: 2,
+        };
+        retry_cleanup(&mut flaky, Duration::from_secs(5), &retry, &stop).await?;
+        assert_eq!(attempts.load(Ordering::Acquire), 3);
+        struct Denied;
+        #[async_trait::async_trait]
+        impl Cleanup for Denied {
+            async fn attempt(&mut self) -> Result<()> {
+                anyhow::bail!("DELETE permission denied")
+            }
+            fn abandon(&mut self) {}
+        }
+        let error = retry_cleanup(&mut Denied, Duration::from_secs(5), &retry, &stop)
+            .await
+            .expect_err("a permanent failure is not retried");
+        assert!(format!("{error:#}").contains("permission"));
+        // A retired run stops retrying and reports the pending cleanup.
+        let (cancel, retired) = watch::channel(false);
+        drop(cancel);
+        let mut failing = Stalling {
+            answering: Arc::new(AtomicBool::new(true)),
+            attempts: Arc::default(),
+            abandoned: Arc::default(),
+            transient_failures: usize::MAX,
+        };
+        let error = retry_cleanup(&mut failing, Duration::from_secs(5), &retry, &retired)
+            .await
+            .expect_err("a retired run gives up");
+        assert!(format!("{error:#}").contains("retired"), "{error:#}");
         Ok(())
     }
 }

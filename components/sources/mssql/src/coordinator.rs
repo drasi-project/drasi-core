@@ -2,20 +2,31 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Pairs a SQL Server source that owns a barrier table with its coordinated
-//! bootstrap provider. The coordinator constructs the source and opens its
-//! progress owner's provider from the same request, so both use one identity,
+//! bootstrap provider. The coordinator constructs the source and opens each
+//! subscriber's provider from the same request, so both use one identity,
 //! stream, table selection, keys and barrier table: the source owns and
 //! declares `barrierTable`, and erases the markers its providers write there.
+//!
+//! The coordinator also answers catch-up requests: a returning subscriber's
+//! provider reads the CDC change tables from the subscriber's saved position
+//! up to the head on its own session
+//! ([`drasi_mssql_common::cdc::catch_up`]), so the live source and its other
+//! subscribers are never delayed or restarted.
 
-use crate::{component::MsSqlSource, config::SourceConfig, tiberius_connectors};
+use crate::{
+    component::{ConnectorFactory, MsSqlSource},
+    config::SourceConfig,
+    tiberius_connectors,
+};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
     BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
-    BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot,
+    BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot, SourceCatchUp,
     SourceProgressView, StreamId,
 };
 use drasi_mssql_common::cdc::{
+    catch_up::CatchUp,
     coordination,
     provider::{CredentialSource, SnapshotProvider},
 };
@@ -26,8 +37,9 @@ use drasi_plugin_sdk::{
 use std::sync::{Arc, Mutex};
 
 /// The source's coordination offer: a source with a barrier table can hand
-/// over gap-free to its paired providers, and still accepts an unpaired
-/// snapshot.
+/// over gap-free to its paired providers, still accepts an unpaired
+/// snapshot, and catches returning subscribers up from CDC history through
+/// those providers.
 pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
     config
         .settings
@@ -36,7 +48,7 @@ pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
         .map(|_| BootstrapCoordination {
             protocol: coordination::protocol(),
             required: false,
-            catch_up: false,
+            catch_up: true,
         })
 }
 
@@ -60,6 +72,7 @@ pub(crate) struct Coordinator {
     owner: SourceProgressView,
     /// The constructed source's credentials, once constructed.
     credentials: Mutex<Option<CredentialSource>>,
+    connectors: ConnectorFactory,
 }
 
 impl Coordinator {
@@ -86,6 +99,37 @@ impl Coordinator {
             config,
             owner,
             credentials: Mutex::new(None),
+            connectors: tiberius_connectors(),
+        })
+    }
+
+    /// Uses `connectors` for the source and its catch-ups (tests inject an
+    /// in-memory database).
+    #[cfg(test)]
+    pub(crate) fn with_connectors(mut self, connectors: ConnectorFactory) -> Self {
+        self.connectors = connectors;
+        self
+    }
+
+    /// The constructed source's activation credentials, or its literal login
+    /// before construction when no identity is bound.
+    fn credential_source(&self) -> Result<CredentialSource> {
+        let constructed = self
+            .credentials
+            .lock()
+            .map_err(|_| anyhow::anyhow!("SQL Server coordinator credentials poisoned"))?
+            .clone();
+        Ok(match constructed {
+            Some(credentials) => credentials,
+            None => {
+                anyhow::ensure!(
+                    !self.request.activation_credentials_bound,
+                    "SQL Server paired bootstrap authenticates with its source's activation \
+                     identity, which exists only once the source is constructed"
+                );
+                let literal = self.config.settings.literal_authentication();
+                Arc::new(move || Ok(literal.clone()))
+            }
         })
     }
 
@@ -138,7 +182,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.config.clone(),
             reader,
             request.activation_credentials_bound,
-            tiberius_connectors(),
+            self.connectors.clone(),
         )?;
         *self
             .credentials
@@ -158,25 +202,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQL Server bootstrap requires the actual progress of a subscriber of the source"
         );
-        // The constructed source's activation credentials, or its literal
-        // login before construction when no identity is bound.
-        let constructed = self
-            .credentials
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQL Server coordinator credentials poisoned"))?
-            .clone();
-        let credentials: CredentialSource = match constructed {
-            Some(credentials) => credentials,
-            None => {
-                anyhow::ensure!(
-                    !self.request.activation_credentials_bound,
-                    "SQL Server paired bootstrap authenticates with its source's activation \
-                     identity, which exists only once the source is constructed"
-                );
-                let literal = self.config.settings.literal_authentication();
-                Arc::new(move || Ok(literal.clone()))
-            }
-        };
+        let credentials = self.credential_source()?;
         let inner = SnapshotProvider::coordinated(
             self.request.id.clone(),
             StreamId::try_new(self.config.stream.clone())?,
@@ -188,7 +214,37 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         Ok(Arc::new(Provider { inner }))
     }
 
-    /// The provider owns its snapshot runs and is stopped individually.
+    fn catches_up(&self) -> bool {
+        true
+    }
+
+    /// A provider that reads the subscriber's missed changes from the CDC
+    /// change tables, on its own session, from its saved position up to the
+    /// head; `ResetRequired` when that history is gone.
+    fn open_catch_up(
+        &self,
+        query: &ComponentId,
+        progress: SourceProgressView,
+        _labels: Option<&BootstrapLabels>,
+        after: &SourceCatchUp,
+    ) -> Result<Arc<dyn DurableBootstrapProvider>> {
+        anyhow::ensure!(
+            self.owner.serves(&self.request.id, query, &progress),
+            "SQL Server catch-up requires the actual progress of a subscriber of the source"
+        );
+        Ok(Arc::new(CatchUp::new(
+            self.request.id.clone(),
+            StreamId::try_new(self.config.stream.clone())?,
+            self.config.settings.clone(),
+            self.connectors.clone(),
+            self.credential_source()?,
+            progress,
+            after.clone(),
+        )?))
+    }
+
+    /// The providers own their snapshot runs and catch-up reads and are
+    /// stopped individually.
     async fn stop(&self) -> Result<()> {
         Ok(())
     }
@@ -251,6 +307,7 @@ mod tests {
         let offered = offer(&SourceConfig::from_value(&barrier)?).context("offered")?;
         assert_eq!(offered.protocol, coordination::protocol());
         assert!(!offered.required);
+        assert!(offered.catch_up, "returning subscribers catch up from CDC");
         Ok(())
     }
 

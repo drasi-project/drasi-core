@@ -175,8 +175,45 @@ keeps the view; it declares exactly the durability that resource declares.
 Either binding is accepted (requirement `any`); an undeclared binding leaves
 the source's progress undeclared, which satisfies no downstream requirement.
 The source does not check durability at start. It numbers its changes above
-the floor it read at start, and serves any number of subscribers; catch-up for
-a subscriber returning behind the view comes later.
+the floor it read at start, and serves any number of subscribers.
+
+The source declares its **ordering rule** (`input_position_policy`): its CDC
+cursors in `(lsn, seqval, table, image)` order, with a commit boundary after
+every row of its LSN. Each subscriber's edge and input progress drop changes
+at or before its saved position by that rule, so a restart from the oldest
+subscriber's position repeats nothing for the others, and a late subscriber
+skips what its snapshot or catch-up covered.
+
+### Subscribers and catch-up
+
+A subscriber may subscribe, unsubscribe, stop or restart at any time; the
+source and its other subscribers are not restarted, delayed or renumbered.
+
+- **Stopping.** A stopped or failed subscriber leaves the view, so it never
+  holds the source. The source never holds CDC history either: the CDC
+  cleanup job purges change rows by age, whatever the subscribers saved.
+- **Returning.** With a `barrierTable` (the coordination offer), the offer
+  declares `catch_up`. A returning subscriber's paired provider is opened by
+  `open_catch_up` (`drasi_mssql_common::cdc::catch_up`): on **its own
+  session**, it checks that the saved position `P` is still retained under
+  the same binding, takes the head `H = sys.fn_cdc_get_max_lsn()`, and reads
+  the change tables from `P` through `H` in bounded pages. Each change is
+  encoded exactly as the live worker encodes it; its number continues from
+  the subscriber's saved sequence, one per change, so it never passes the
+  live stream's number for the same position. It completes with the watermark
+  `Cursor::boundary(binding, H)`, and the subscriber's edge takes only the
+  live changes after it. The live worker never waits for it.
+- **History gone.** When cleanup passed `P`, the database was restored, or a
+  capture instance or key changed, `prepare` returns `ResetRequired`: only
+  that subscriber resets or fails, as its recovery policy says. Cleanup that
+  overtakes a catch-up mid-read fails that session; its retry resets.
+- Without a `barrierTable` there is no coordinator and no catch-up: a
+  returning subscriber that missed changes resets or fails at its first live
+  change. A committed-progress subscriber of a source with a `barrierTable`
+  must reach the paired `drasi.mssql/bootstrap` provider on its bootstrap
+  lane, or the graph refuses its edge (`CatchUpUnavailable`).
+- Catch-up replays every selected table's changes, as the live stream does;
+  the subscriber ignores labels it does not read.
 
 ### Replay
 
@@ -252,13 +289,13 @@ after a process restart erases its markers without starting first.
 | `start` | Takes activation credentials, waits for the progress owner to be ready, connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
 | `pause` | Asks the worker to stop at the next page boundary: an in-flight query finishes, queued changes are held, nothing more is read or emitted. Returns once the worker acknowledges; on timeout or cancellation the pause is withdrawn and the source keeps running. A reconnecting worker counts as paused. |
 | `resume` | Lifts the gate; held changes are emitted. |
-| `stop` | `Drain`: the in-flight query finishes, then the session closes gracefully. `Abort`: the worker task is cancelled, which drops the connection. Both honour the host deadline and keep the worker owned on timeout (retryable), so a later stop completes it. A polling failure already reported through `next` does not make stop fail. |
+| `stop` | Abandons a query in flight at once, in both modes, and drops its connection, so a read blocked on an unresponsive server never holds the stop; the read cursor has not moved, so nothing is lost. `Drain` closes an idle session gracefully (bounded by `commandTimeoutMs`, at most 5 s); `Abort` cancels the worker task. Both honour the host deadline (without one, twice `commandTimeoutMs`) and keep the worker owned on timeout (retryable), so a later stop completes it. A polling failure already reported through `next` does not make stop fail. |
 | `dispose` | Requires a stopped source. `Preserve` does nothing; `Erase` deletes this source's orphaned markers (above). |
 
 **Tiberius cannot send a TDS ATTENTION**, so no query can be cancelled in
-place. Pause and Drain therefore wait for the in-flight query (bounded by
-`commandTimeoutMs`); Abort drops the connection, and SQL Server ends the
-request when it notices the closed connection.
+place. Pause therefore waits for the in-flight query (each round trip is
+bounded by `commandTimeoutMs`); Stop drops the connection, and SQL Server ends
+the request when it notices the closed connection.
 
 ### Reconnection (MS-05)
 
@@ -339,5 +376,5 @@ worker failure. Errors keep their causes and typed `SourceFailure` variants.
 | Decimals and money as floats | Exact decimal text above 15 digits |
 | Unsupported column types NULL with a warning | Converted to text where possible; schema type `None` |
 | Commit times not converted | UTC with the historical offset |
-| Dynamic subscribers | One progress owner with replay from its committed cursor |
+| Dynamic subscribers | Any number of subscribers through the port view; a returning subscriber catches up from the CDC change tables on its own session |
 | SQL authentication only | SQL authentication and Entra ID access tokens via activation credentials |

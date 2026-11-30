@@ -9,10 +9,12 @@
 //! - **Pause** is honoured at a page boundary: never while a query is in
 //!   flight. The worker then acknowledges, holds any queued changes and reads
 //!   nothing until Resume. A reconnecting worker counts as paused.
-//! - **Stop** is observed at the same boundaries: `Drain` lets the in-flight
-//!   query finish, then closes the session; `Abort` cancels the task, which
-//!   drops the connection (Tiberius cannot send a TDS ATTENTION, so SQL
-//!   Server ends the request when it notices the closed connection).
+//! - **Stop** abandons a query in flight at once, in both modes, and drops
+//!   its connection: a read blocked on an unresponsive server never holds
+//!   the stop (Tiberius cannot send a TDS ATTENTION, so SQL Server ends the
+//!   request when it notices the closed connection). The read cursor has not
+//!   moved, so nothing is lost. An idle `Drain` closes the session
+//!   gracefully; `Abort` cancels the task.
 //! - **Reconnect:** a transport failure (by type or SQL Server error number)
 //!   drops the session and reconnects with full-jitter backoff until
 //!   `reconnectBudgetMs` is spent, revalidating the binding, then resumes at
@@ -25,7 +27,8 @@
 //!   above the view's reserved floor; the worker follows the confirmation
 //!   through its subscription, and a failed, reset or regressed view fails
 //!   the source. A stopped or restarting subscriber neither fails nor holds
-//!   the source.
+//!   the source; a returning one catches up on its own session
+//!   (`drasi_mssql_common::cdc::catch_up`), never through this worker.
 //! - **Progress records:** a start whose owner has no cursor and that
 //!   resolves an origin (`startPosition: current`) first emits a
 //!   progress-only record there and holds every change until the owner has
@@ -39,9 +42,7 @@ use crate::progress::Owner;
 use anyhow::{Context, Result};
 use drasi_contracts::pause::{PauseGate, PauseState};
 use drasi_contracts::{
-    exchange::{SourceEvent, SourceEventWrapper},
-    reconnect::BackoffPolicy,
-    ChangeOperation, ChangeSet, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
+    reconnect::BackoffPolicy, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
     SourceProgressUpdates, StreamId,
 };
 use drasi_mssql_common::cdc::{
@@ -167,7 +168,12 @@ impl Worker {
                 self.holding = false;
                 log::info!("SQL Server progress owner committed the origin; streaming changes");
             }
-            match self.poll(&settings).await {
+            let Some(polled) = self.until_stopped(|worker| worker.poll(&settings)).await else {
+                // The abandoned query's connection is out of step: drop it.
+                self.session = None;
+                return Ok(());
+            };
+            match polled {
                 Ok(page) => {
                     if page.changes.is_empty() {
                         if self.idle_progress_due(&page.boundary)? {
@@ -185,6 +191,23 @@ impl Worker {
                 Err(error) if is_transient(&error) => self.reconnect(error).await?,
                 Err(error) => return Err(error),
             }
+        }
+    }
+
+    /// Runs `work` unless Stop arrives first, which drops it (and any query
+    /// it has in flight) and returns `None`.
+    async fn until_stopped<'a, T, F>(
+        &'a mut self,
+        work: impl FnOnce(&'a mut Self) -> F,
+    ) -> Option<T>
+    where
+        F: std::future::Future<Output = T> + 'a,
+    {
+        let mut shutdown = self.shutdown.clone();
+        tokio::select! {
+            biased;
+            _ = shutdown.wait_for(|mode| *mode != Shutdown::Running) => None,
+            value = work(self) => Some(value),
         }
     }
 
@@ -246,7 +269,10 @@ impl Worker {
             if self.stopping() {
                 return Ok(());
             }
-            match self.reopen().await {
+            let Some(reopened) = self.until_stopped(|worker| worker.reopen()).await else {
+                return Ok(());
+            };
+            match reopened {
                 Ok(()) => {
                     log::info!("SQL Server source reconnected after {attempt} attempt(s)");
                     return Ok(());
@@ -345,50 +371,9 @@ pub(crate) fn envelope(
     sequence: u64,
     change: Change,
 ) -> Result<OutputEnvelope> {
-    let event = SourceEventWrapper::new(
-        source.clone(),
-        SourceEvent::Change(change.change),
-        chrono::Utc::now(),
-        sequence,
-    )
-    .with_source_position(change.position.encode()?.into());
-    let mut envelope = GraphChangeCodec::encode_source_event(
-        Arc::new(event),
-        source,
-        stream.clone(),
-        sequence,
-        None,
-    )?;
-    if let Some(before) = change.before {
-        let before = GraphChangeCodec::encode_change(
-            drasi_core_types::models::SourceChange::Insert { element: before },
-            stream.clone(),
-            sequence,
-            None,
-        )?;
-        let ChangeOperation::Added { after: before, .. } = &before.changes().operations()[0] else {
-            anyhow::bail!("invalid SQL Server before image");
-        };
-        let mut operation = envelope.changes().operations()[0].clone();
-        match &mut operation {
-            ChangeOperation::Updated { before: image, .. }
-            | ChangeOperation::Deleted { before: image, .. } => *image = Some(before.clone()),
-            _ => anyhow::bail!("unexpected SQL Server before-image operation"),
-        }
-        let changes = ChangeSet::try_new(
-            envelope.changes().id().clone(),
-            envelope.changes().schema().clone(),
-            vec![operation],
-        )?;
-        envelope = envelope.derive(
-            envelope.id().clone(),
-            changes,
-            envelope.system().as_ref().clone(),
-        );
-    }
     Ok(OutputEnvelope {
         execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
         port: port.clone(),
-        envelope,
+        envelope: change.encode(source, stream, sequence)?,
     })
 }

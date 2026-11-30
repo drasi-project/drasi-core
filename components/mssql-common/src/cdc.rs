@@ -7,6 +7,7 @@
 //! markers.
 
 pub mod catalog;
+pub mod catch_up;
 mod cursor;
 pub mod definition;
 mod engine;
@@ -31,7 +32,9 @@ pub use identifiers::{quoted, TableName};
 pub use paging::{PageLimits, Poller};
 pub use session::{CdcConnector, CdcSession};
 pub use settings::{CdcSettings, StartPosition, TableKey};
-pub use snapshot::{start_snapshot, table_selected, SnapshotRows, SnapshotRun};
+pub use snapshot::{
+    io_timeout, start_snapshot, stop_deadline, table_selected, SnapshotRows, SnapshotRun,
+};
 pub use sql_session::{TiberiusConnector, TiberiusSession};
 pub use work::Work;
 

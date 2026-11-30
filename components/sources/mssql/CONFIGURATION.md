@@ -42,7 +42,7 @@ credentials then replace `user` and `password` for each activation.
 | `trustedCaPem` | string | none | Extra trusted CA certificates (PEM, ≤ 256 KiB). | | Restart |
 | `hostNameInCertificate` | string | `host` | Expected certificate name when it differs from `host`. | | Restart |
 | `connectTimeoutMs` | integer | `15000` | 1..=3600000. TCP, TLS and login of one attempt. | | Restart |
-| `commandTimeoutMs` | integer | `30000` | 1..=3600000. Each server round trip. Pause and Drain stop wait up to this long for an in-flight query. | | Restart |
+| `commandTimeoutMs` | integer | `30000` | 1..=3600000. Each server round trip. Pause waits up to this long for an in-flight query; Stop abandons it at once. With `connectTimeoutMs`, it is the I/O timeout that bounds a snapshot's cleanup attempts. | | Restart |
 | `serverTimeZone` | string | detected | A `sys.time_zone_info` name (`UTC`, `Pacific Standard Time`) for converting commit times to UTC. Detected with `CURRENT_TIMEZONE_ID()` on SQL Server 2022 and Azure SQL; **required on older servers**. | | Restart |
 | `tables` | array of strings | `[]` | `table` (in `dbo`) or `schema.table`; bracket-quote other names (`[Sales Ops].[Order Lines]`). At most 256, no duplicates, not `barrierTable`. Empty selects every CDC-enabled table except `barrierTable`; a capture instance on a new table then stops the source with `SchemaChanged`. | | unsupported |
 | `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a primary key, or to override one. Columns nonempty, unique and captured. | | unsupported |
@@ -157,15 +157,19 @@ and the host stops it.
   committed cursor; `sys.dm_cdc_log_scan_sessions` shows capture latency.
 - **Pause** stops at a page boundary; an in-flight query finishes first
   (at most `commandTimeoutMs`). Queued changes are held.
-- **Stop** with `Drain` finishes the in-flight query and closes the session;
-  `Abort` drops the connection (Tiberius cannot send a TDS ATTENTION, so
-  SQL Server ends the request when it notices). An expired stop keeps the
-  worker owned; retry the stop.
+- **Stop** abandons the in-flight query at once and drops its connection
+  (Tiberius cannot send a TDS ATTENTION, so SQL Server ends the request when
+  it notices); `Drain` closes an idle session gracefully. An expired stop
+  keeps the worker owned; retry the stop.
 - **Throughput.** One connection per activation; each page costs a
   fingerprint query, an LSN-bounds query, one key query, one range query per
   table with changes in the page, and a retention recheck. Raise `maxRows`
   for large backlogs.
-- **A restarting progress owner** neither holds nor fails the source.
+- **A stopped or restarting subscriber** neither holds nor fails the source,
+  and never holds CDC history. With `barrierTable`, a returning subscriber
+  catches up from the change tables on its own connection; if CDC cleanup
+  already removed changes after its saved position, only that subscriber
+  resets or fails, as its recovery policy says.
 - **Schema discovery** describes the selected tables with the labels and
   property types the source emits.
 

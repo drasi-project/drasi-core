@@ -284,29 +284,41 @@ async fn pause_waits_for_the_in_flight_page_then_reads_nothing_until_resume() {
         .unwrap();
 }
 
+/// A query blocked on an unresponsive server never holds a stop: `Drain`
+/// abandons it at once and drops its connection, well within the deadline,
+/// and the source restarts at its read cursor without losing a change.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn drain_stop_times_out_while_a_query_is_in_flight_and_a_retry_completes_it() {
+async fn a_drain_stop_abandons_a_blocked_query_and_releases_its_connection() {
     let mut f = fixture();
-    let _origin = start_streaming(&mut f).await;
+    let origin = start_streaming(&mut f).await;
+    f.db.change(7, 11, 1, 2, 1, 0);
     f.db.block();
     step(f.db.wait_blocked()).await;
-    let error = step(
-        f.source
-            .stop(&stop_ctx(StopMode::Drain, Duration::from_millis(50))),
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
-    assert!(
-        f.source.worker.get_mut().is_some(),
-        "the worker stays owned"
-    );
-    f.db.release();
+    let started = Instant::now();
     step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
         .await
         .unwrap();
-    assert!(f.source.worker.get_mut().is_none());
-    assert_eq!(f.db.with(|s| s.open_sessions), 0);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the stop did not wait for the blocked query"
+    );
+    assert!(f.source.worker.get_mut().is_none(), "nothing stays owned");
+    assert_eq!(
+        f.db.with(|s| (s.open_sessions, s.waiting)),
+        (0, 0),
+        "the blocked query and its connection are dropped"
+    );
+    f.db.release();
+    commit(&f, Some(origin));
+    step(f.source.start(&mut start_ctx())).await.unwrap();
+    assert_eq!(
+        lsn_of(&next(&mut f.source).await),
+        lsn(11),
+        "nothing is lost"
+    );
+    step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -874,3 +886,6 @@ async fn idle_selected_tables_commit_progress_so_a_restart_survives_cdc_cleanup(
     assert!(error.contains("CDC cleanup"), "{error}");
     let _ = step(stranded.stop(&stop_ctx(StopMode::Abort, STEP))).await;
 }
+
+#[path = "subscriber_tests.rs"]
+mod subscribers;

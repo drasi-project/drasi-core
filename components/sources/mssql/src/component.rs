@@ -18,13 +18,15 @@ use drasi_contracts::{
         cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully, spawn_owned_worker,
         WorkerCleanupError, WorkerCompletion,
     },
-    ComponentDescriptor, ComponentId, GraphChangeCodec, OutputEnvelope, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, SourceProgressView, SourceSchemaReader, StreamId,
+    ComponentDescriptor, ComponentId, GraphChangeCodec, InputPositionPolicy, OutputEnvelope,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressKey, SourceProgressView,
+    SourceSchemaReader, StreamId,
 };
 use drasi_core_types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_mssql_common::{
     cdc::{
-        self, error::is_transient, markers, CdcConnector, CdcSettings, Poller, TiberiusConnector,
+        self, error::is_transient, markers, CdcConnector, CdcSettings, CursorComparator, Poller,
+        TiberiusConnector,
     },
     client::Authentication,
 };
@@ -51,8 +53,7 @@ use tokio::{
 
 /// Opens connectors for a configuration and authentication. Production uses
 /// Tiberius; tests inject an in-memory database.
-pub type ConnectorFactory =
-    Arc<dyn Fn(&CdcSettings, &Authentication) -> Arc<dyn CdcConnector> + Send + Sync>;
+pub type ConnectorFactory = drasi_mssql_common::cdc::catch_up::ConnectorFactory;
 
 /// The production connector factory.
 pub fn tiberius_connectors() -> ConnectorFactory {
@@ -101,6 +102,9 @@ pub struct MsSqlSource {
     progress: SourceProgressView,
     state: Arc<ReaderState>,
     schema_reader: Arc<SchemaReader>,
+    /// The source's ordering rule over its CDC positions: subscribers drop
+    /// repeats and skip changes a snapshot or catch-up covered by it.
+    positions: Arc<InputPositionPolicy>,
     /// Least time between idle progress records.
     idle_progress: Duration,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
@@ -143,7 +147,12 @@ impl MsSqlSource {
             authentication: Mutex::new(None),
             identity_bound,
         });
+        let positions = Arc::new(InputPositionPolicy::new(
+            SourceProgressKey::Source(id.clone()),
+            Arc::new(CursorComparator),
+        )?);
         Ok(Self {
+            positions,
             descriptor: Self::describe(id)?,
             stream: StreamId::try_new(config.stream)?,
             graph: progress.graph_id().to_owned(),
@@ -509,6 +518,9 @@ impl PluginComponent for MsSqlSource {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.source_config()?.to_value()
     }
+    fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
+        Some(self.positions.clone())
+    }
     /// Validates the configuration. No connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         self.settings()?.validate()?;
@@ -530,9 +542,10 @@ impl PluginComponent for MsSqlSource {
         self.pause.resume();
         Ok(())
     }
-    /// `Drain` finishes the in-flight query and closes the session; `Abort`
-    /// drops the connection. Both honour the deadline and keep ownership of
-    /// an unfinished worker, so a later stop completes it.
+    /// Abandons a query in flight at once and drops its connection; `Drain`
+    /// closes an idle session gracefully, `Abort` cancels the worker. Both
+    /// honour the deadline and keep ownership of an unfinished worker, so a
+    /// later stop completes it.
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         self.stop_activation(ctx).await
     }

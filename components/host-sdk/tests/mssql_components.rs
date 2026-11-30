@@ -19,6 +19,8 @@ mod database;
 mod hooks;
 #[path = "fixtures/sink_inputs.rs"]
 mod sink_inputs;
+#[path = "fixtures/mssql/subscribers.rs"]
+mod subscribers;
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
@@ -276,6 +278,31 @@ impl QueryRows {
                         (None, _) => return,
                         (Some(_), Err(_)) => {}
                     }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        Self(rows)
+    }
+
+    /// The committed rows of query `name` in `core`, read again in the
+    /// background while `core` exists.
+    fn results(core: &Arc<DrasiLib>, name: &str) -> Self {
+        let rows = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let current = Arc::downgrade(&rows);
+        let core = Arc::downgrade(core);
+        let name = drasi_core_types::ComponentName::try_new(name).expect("fixture component name");
+        tokio::spawn(async move {
+            while current.strong_count() > 0 {
+                let Some(owner) = core.upgrade() else {
+                    return;
+                };
+                let values = owner.get_query_results_by_name(&name).await;
+                drop(owner);
+                match (current.upgrade(), values) {
+                    (Some(rows), Ok(values)) => *rows.lock().expect("query rows") = values,
+                    (None, _) => return,
+                    (Some(_), Err(_)) => {}
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -556,87 +583,126 @@ fn static_flat_configuration_with_one_secret() -> Result<()> {
 fn dynamic_flat_configuration_with_one_secret() -> Result<()> {
     flat_configuration(true)
 }
-/// Without a database: the source reads its own port view, and its
-/// subscriber's coordinated bootstrap is served with the subscriber's
-/// progress. The graph accepts the wiring, and the source starts at once,
-/// never waiting for its subscriber: both fail on the (unresolvable) server
-/// themselves, not with a topology refusal.
-async fn subscribed_graph(dynamic: bool) -> Result<()> {
-    let plugins = plugins(dynamic)?;
-    let settings = json!({
+/// Settings for a server that does not resolve.
+fn unreachable_settings() -> Value {
+    json!({
         "host": "no-io.invalid", "database": "d", "user": "u", "password": "p",
         "tables": ["dbo.Items"], "barrierTable": "dbo.DrasiBarrier",
-    });
+    })
+}
+
+/// Without a database: two subscribers on one source, each bootstrapped
+/// through the source's paired provider. The graph accepts the wiring (the
+/// source declares catch-up and both can use it), and the source starts at
+/// once, never waiting for its subscribers: every component fails on the
+/// (unresolvable) server itself, not with a topology or binding refusal.
+async fn subscribed_graph(dynamic: bool) -> Result<()> {
+    use subscribers::Subscriber;
+    let graph = subscribers::graph(
+        dynamic,
+        "plugin-mssql-no-io",
+        &unreachable_settings(),
+        Arc::new(InMemoryComputationProvider),
+        &[
+            Subscriber::new("all", "MATCH (n:Items) RETURN n.id AS id,n.value AS value"),
+            Subscriber::new(
+                "high",
+                "MATCH (n:Items) WHERE n.value >= 20 RETURN n.id AS id,n.value AS value",
+            ),
+        ],
+        Ok,
+    )
+    .await?;
+    let core = graph.core.clone();
+    let proof = async {
+        let started = tokio::time::timeout(Duration::from_secs(25), core.start()).await?;
+        ensure!(started.is_err(), "nothing starts without a database");
+        let source = subscribers::failure(&core, "items")?;
+        ensure!(
+            source.contains("connecting to SQL Server")
+                && !source.contains("Topology")
+                && !source.contains("CatchUpUnavailable"),
+            "the source did not start on its own: {source}"
+        );
+        for name in ["all", "high"] {
+            let query = subscribers::failure(&core, name)?;
+            ensure!(
+                !query.contains("CatchUpUnavailable") && !query.contains("Binding"),
+                "subscriber {name} was refused: {query}"
+            );
+        }
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    let stopped = core.shutdown().await;
+    proof?;
+    stopped?;
+    Ok(())
+}
+
+/// Without a database: a subscriber that commits its progress cannot catch
+/// up when it returns if no paired provider feeds its source's bootstrap
+/// input (here it bootstraps from a provider bound to itself). The graph
+/// refuses its edge at bind, typed and alone: the source proceeds, and fails
+/// only on the unresolvable server.
+async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
+    let plugins = plugins(dynamic)?;
+    let settings = unreachable_settings();
     let scope = drasi_plugin_sdk::Scope {
-        instance_id: "plugin-mssql-no-io".into(),
+        instance_id: "plugin-mssql-unpaired".into(),
         graph_id: ComponentBatch::GRAPH_ID.into(),
         generation: 1,
     };
     let owner = Arc::new(QuerySourceProgress::new(
         ComponentBatch::GRAPH_ID,
-        id("all"),
+        id("direct"),
     )?);
     let bootstrap = bootstrap_provider(
         &plugins[1].bootstrap_factories()[0],
-        id("all"),
+        id("direct"),
         provider_config(&settings, json!({"labels":["Items"]})),
         scope.clone(),
         Some(owner.clone()),
     )?;
-    let mut query = indexed_query_factory()?.create_component_with_processing_owner(
-        id("all"),
+    let mut direct = indexed_query_factory()?.create_component_with_processing_owner(
+        id("direct"),
         json!({
             "query": "MATCH (n:Items) RETURN n.id AS id,n.value AS value",
-            "stream": stream("all"), "outboxCapacity": 32,
+            "stream": stream("direct"), "outboxCapacity": 32,
             "volatile": true, "bootstrap": true,
         }),
         scope,
         Arc::new(InMemoryComputationProvider),
-        Some(owner.clone()),
+        Some(owner),
     )?;
-    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
+    direct.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
     let source_factory = plugins[0].factories()[0].clone();
-    let (mut source, secrets) = source_specification(&source_factory, &settings)?;
-    let mut builder = ComponentBatch::builder();
-    {
-        let (name, role, handle) = (
-            "settings",
-            ResourceRole::SecretStore,
+    let (source, secrets) = source_specification(&source_factory, &settings)?;
+    let builder = ComponentBatch::builder()
+        .declare_resource(ResourceSpecification {
+            id: resource("settings"),
+            role: ResourceRole::SecretStore,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "settings".into(),
+        })?
+        .provide_resource(
+            resource("settings"),
             ResourceHandle::new(
                 ResourceRole::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(secrets)))),
             ),
-        );
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: resource(name),
-                role,
-                ownership: ResourceOwnership::Borrowed,
-                binding: name.into(),
-            })?
-            .provide_resource(resource(name), handle)?;
-    }
-    let builder = builder
-        .component(
-            drasi_lib::computation::v1::ComponentName::try_new("items")
-                .expect("fixture component name"),
-            source,
-            source_factory,
-        )
+        )?
+        .component(subscribers::component_name("items"), source, source_factory)
         .bind_stream(endpoint("items", "out"), stream("items"))
-        .transformer(
-            drasi_lib::computation::v1::ComponentName::try_new("all")
-                .expect("fixture component name"),
-            Box::new(query),
-        )
-        .bind_stream(endpoint("all", "out"), stream("all"))
+        .transformer(subscribers::component_name("direct"), Box::new(direct))
+        .bind_stream(endpoint("direct", "out"), stream("direct"))
         .connect(
-            EdgeDefinition::new(endpoint("items", "out"), endpoint("all", "in")),
+            EdgeDefinition::new(endpoint("items", "out"), endpoint("direct", "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
     let core = DrasiLib::builder()
         .with_query_factory(query_factory())
-        .with_id("plugin-mssql-no-io")
+        .with_id("plugin-mssql-unpaired")
         .with_allow_external_component_ids(true)
         .with_components(builder.build()?)
         .build()
@@ -644,19 +710,21 @@ async fn subscribed_graph(dynamic: bool) -> Result<()> {
     let proof = async {
         let started = tokio::time::timeout(Duration::from_secs(25), core.start()).await?;
         ensure!(started.is_err(), "nothing starts without a database");
-        let failure = |name: &str| -> Result<String> {
-            let name = drasi_core_types::ComponentName::try_new(name)?;
-            Ok(format!(
-                "{:?}",
-                core.component_by_name(&name)?.observed()?.failure
-            ))
-        };
-        let query = failure("all")?;
-        ensure!(query.contains("connecting to SQL Server"), "{query}");
-        let source = failure("items")?;
+        let refused = subscribers::failure(&core, "direct")?;
         ensure!(
-            source.contains("connecting to SQL Server") && !source.contains("Topology"),
-            "the source did not start on its own: {source}"
+            refused.contains("CatchUpUnavailable") && refused.contains("Binding"),
+            "the unpaired subscriber was not refused at bind: {refused}"
+        );
+        let observed = core
+            .component_by_name(&drasi_core_types::ComponentName::try_new("items")?)?
+            .observed()?;
+        ensure!(
+            observed.failure.as_ref().is_none_or(|failure| {
+                let failure = format!("{failure:?}");
+                failure.contains("connecting to SQL Server") && !failure.contains("Binding")
+            }),
+            "the source was refused with its subscriber: {:?}",
+            observed.failure
         );
         Ok::<_, anyhow::Error>(())
     }
@@ -673,6 +741,14 @@ async fn static_subscribed_source_starts_at_once_without_a_database() -> Result<
 #[tokio::test]
 async fn dynamic_subscribed_source_starts_at_once_without_a_database() -> Result<()> {
     subscribed_graph(true).await
+}
+#[tokio::test]
+async fn static_unpaired_subscriber_is_refused_alone_without_a_database() -> Result<()> {
+    unpaired_subscriber_is_refused_alone(false).await
+}
+#[tokio::test]
+async fn dynamic_unpaired_subscriber_is_refused_alone_without_a_database() -> Result<()> {
+    unpaired_subscriber_is_refused_alone(true).await
 }
 #[tokio::test]
 #[ignore = "requires an explicitly configured isolated SQL Server fixture"]

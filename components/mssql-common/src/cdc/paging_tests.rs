@@ -423,3 +423,55 @@ async fn values_reach_the_element_unchanged() {
     assert_eq!(metadata.reference.element_id.as_ref(), "dbo.Items:5");
     assert_eq!(metadata.labels[0].as_ref(), "Items");
 }
+
+/// A catch-up reads from a saved position up to the head it took at its
+/// start, in bounded pages, and never past it; a position behind retention is
+/// typed `PositionUnavailable`.
+#[tokio::test]
+async fn reading_through_a_head_stops_there_and_checks_retention() {
+    let db = MemoryDatabase::new();
+    db.add_table("Items", 7);
+    for n in 1..=5 {
+        db.change(7, 10 + n, 1, 2, n as i64, 0);
+    }
+    let settings = settings(2);
+    let (mut session, mut poller) = open(&db, &settings).await;
+    let start = Cursor::boundary(poller.catalog.binding, lsn(11));
+    poller
+        .check_retained(session.as_mut(), &settings, &start)
+        .await
+        .expect("retained");
+    let head = Cursor::boundary(poller.catalog.binding, lsn(14));
+    let mut cursor = start.clone();
+    let mut read = Vec::new();
+    while cursor.compare(&head).unwrap() == Ordering::Less {
+        let page = poller
+            .poll_through(session.as_mut(), &settings, &cursor, lsn(14))
+            .await
+            .expect("page");
+        assert!(page.changes.len() <= 2, "pages stay bounded");
+        read.extend(page.changes.iter().map(|change| change.position.lsn));
+        cursor = page.boundary;
+    }
+    assert_eq!(read, [lsn(12), lsn(13), lsn(14)]);
+    assert_eq!(cursor, head, "the read ends exactly at the head");
+    db.cleanup(13);
+    let error = poller
+        .check_retained(session.as_mut(), &settings, &start)
+        .await
+        .expect_err("cleanup removed changes after the position");
+    assert!(
+        matches!(failure(&error), Some(SourceFailure::PositionUnavailable(_))),
+        "{error:#}"
+    );
+    let mut foreign = head.clone();
+    foreign.binding = [9; 32];
+    let error = poller
+        .check_retained(session.as_mut(), &settings, &foreign)
+        .await
+        .expect_err("another binding");
+    assert!(
+        matches!(failure(&error), Some(SourceFailure::SchemaChanged(_))),
+        "{error:#}"
+    );
+}

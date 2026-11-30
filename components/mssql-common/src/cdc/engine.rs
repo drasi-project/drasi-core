@@ -4,7 +4,10 @@
 use super::{error::unsupported, Cursor, Table};
 use crate::{decoder::CdcOperation, value_to_string};
 use anyhow::{ensure, Context, Result};
-use drasi_contracts::{ChangeOperation, GraphChangeCodec, StreamId};
+use drasi_contracts::{
+    exchange::{SourceEvent, SourceEventWrapper},
+    ChangeEnvelope, ChangeOperation, ChangeSet, ComponentId, GraphChangeCodec, StreamId,
+};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
@@ -47,6 +50,59 @@ impl Change {
         after
             .checked_add(before)
             .context("SQL Server record byte count overflow")
+    }
+
+    /// The change as `source` publishes it on `stream`: one envelope with
+    /// its CDC position and, for updates and deletes, its full before image.
+    /// The live source and its catch-up encode changes only through this.
+    pub fn encode(
+        self,
+        source: &ComponentId,
+        stream: &StreamId,
+        sequence: u64,
+    ) -> Result<ChangeEnvelope> {
+        let event = SourceEventWrapper::new(
+            source.clone(),
+            SourceEvent::Change(self.change),
+            chrono::Utc::now(),
+            sequence,
+        )
+        .with_source_position(self.position.encode()?.into());
+        let envelope = GraphChangeCodec::encode_source_event(
+            Arc::new(event),
+            source,
+            stream.clone(),
+            sequence,
+            None,
+        )?;
+        let Some(before) = self.before else {
+            return Ok(envelope);
+        };
+        let before = GraphChangeCodec::encode_change(
+            SourceChange::Insert { element: before },
+            stream.clone(),
+            sequence,
+            None,
+        )?;
+        let ChangeOperation::Added { after: before, .. } = &before.changes().operations()[0] else {
+            anyhow::bail!("invalid SQL Server before image");
+        };
+        let mut operation = envelope.changes().operations()[0].clone();
+        match &mut operation {
+            ChangeOperation::Updated { before: image, .. }
+            | ChangeOperation::Deleted { before: image, .. } => *image = Some(before.clone()),
+            _ => anyhow::bail!("unexpected SQL Server before-image operation"),
+        }
+        let changes = ChangeSet::try_new(
+            envelope.changes().id().clone(),
+            envelope.changes().schema().clone(),
+            vec![operation],
+        )?;
+        Ok(envelope.derive(
+            envelope.id().clone(),
+            changes,
+            envelope.system().as_ref().clone(),
+        ))
     }
 }
 /// One page of changes and the cursor that covers it.
