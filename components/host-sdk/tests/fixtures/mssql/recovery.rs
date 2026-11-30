@@ -137,6 +137,10 @@ pub(super) async fn partial_persistent(dynamic: bool) -> Result<()> {
         ensure!(count>2 && count<502,"failed to stop with an actual partially consumed CDC transaction: {count}");
         let cursor:Value=serde_json::from_slice(&position(&harness.owner)?)?;
         ensure!(cursor["row"].is_array(),"partial row checkpoint was replaced with a transaction boundary");
+        // The second subscriber was never gated: the two committed different
+        // positions, and the gated one held neither the source nor it.
+        ensure!(position(&harness.second_owner)? != position(&harness.owner)?,
+            "both subscribers committed the same position");
         Ok::<_,anyhow::Error>(())
     }.await;
     let cleanup = harness.shutdown().await;
@@ -162,6 +166,18 @@ pub(super) async fn partial_persistent(dynamic: bool) -> Result<()> {
             .into_iter()
             .chain((10..510).filter(|id| *id != 11 && *id != 12))
             .collect();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if rows(&restored.second)
+                    .is_ok_and(|rows| rows == crate::rows(&restored.result).unwrap_or_default())
+                {
+                    return Ok::<_, anyhow::Error>(());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .context("each subscriber resumes at its own committed position and converges")??;
         let rows = rows(&restored.result)?;
         let actual = rows
             .iter()
@@ -282,4 +298,114 @@ pub(super) async fn catalog_changes(dynamic: bool) -> Result<()> {
         db.remove()?;
     }
     Ok(())
+}
+
+/// Rebuilds the deleted consumer-group cases as subscribers: two durable
+/// queries on one running source, through a stop and catch-up, a crash, and
+/// a subscriber whose history CDC cleanup removed. Stopping, restarting or
+/// resetting one subscriber never restarts the source or changes the other.
+pub(super) async fn subscribers(dynamic: bool) -> Result<()> {
+    use crate::subscribers::{activation, start_query, stop_query, wait_started, Subscriber};
+    let mut db = Database::new().await?;
+    let mut state = OwnedState::new(&db)?;
+    let queries = [
+        Subscriber::new("a", super::ITEMS),
+        Subscriber::new(
+            "b",
+            "MATCH (n:Items) WHERE n.value >= 20 RETURN n.id AS id,n.value AS value",
+        )
+        .auto_reset(),
+    ];
+    let first = crate::subscribers::graph(
+        dynamic,
+        "mssql-subscribers",
+        &db.settings(),
+        state.provider()?,
+        &queries,
+        Ok,
+    )
+    .await?;
+    let (a, b) = (first.rows("a"), first.rows("b"));
+    let proof = async {
+        first.core.start().await?;
+        for name in ["a", "b"] {
+            wait_started(&first.core, name).await?;
+        }
+        wait_rows(&a, json!([{"id":1,"value":10},{"id":2,"value":20}])).await?;
+        wait_rows(&b, json!([{"id":2,"value":20}])).await?;
+        let running = activation(&first.core)?;
+        // A stopped subscriber holds neither the source nor its sibling.
+        stop_query(&first.core, "b").await?;
+        db.sql("INSERT INTO {{schema}}.Items VALUES(3,30,N'while-stopped'); UPDATE {{schema}}.Items SET value=25 WHERE id=1;")?;
+        let both = json!([{"id":1,"value":25},{"id":2,"value":20},{"id":3,"value":30}]);
+        wait_rows(&a, both.clone()).await?;
+        ensure!(activation(&first.core)? == running, "stopping a subscriber restarted the source");
+        // It returns and catches up from CDC history on its own session.
+        start_query(&first.core, "b").await?;
+        wait_rows(&b, both.clone()).await?;
+        ensure!(activation(&first.core)? == running, "a returning subscriber restarted the source");
+        ensure!(json!(rows(&a)?) == both, "the sibling changed while the subscriber caught up");
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    let stopped = first.core.shutdown().await;
+    proof?;
+    stopped?;
+    drop(first);
+    // A crash: changes made while the process is down reach both
+    // subscribers, each from its own committed position.
+    db.sql("UPDATE {{schema}}.Items SET value=45 WHERE id=3;")?;
+    let second = crate::subscribers::graph(
+        dynamic,
+        "mssql-subscribers",
+        &db.settings(),
+        state.provider()?,
+        &queries,
+        Ok,
+    )
+    .await?;
+    let (a, b) = (second.rows("a"), second.rows("b"));
+    let proof = async {
+        second.core.start().await?;
+        for name in ["a", "b"] {
+            wait_started(&second.core, name).await?;
+        }
+        let both = json!([{"id":1,"value":25},{"id":2,"value":20},{"id":3,"value":45}]);
+        wait_rows(&a, both.clone()).await?;
+        wait_rows(&b, both).await?;
+        let running = activation(&second.core)?;
+        // History gone: CDC cleanup passes the stopped subscriber's position.
+        // Only it resets (auto_reset takes a new snapshot); the source and
+        // its sibling are untouched.
+        stop_query(&second.core, "b").await?;
+        db.sql("UPDATE {{schema}}.Items SET value=50 WHERE id=2;")?;
+        let after = json!([{"id":1,"value":25},{"id":2,"value":50},{"id":3,"value":45}]);
+        wait_rows(&a, after.clone()).await?;
+        db.wait_sql(
+            &format!(
+                "SET NOCOUNT ON; SELECT COUNT(*) FROM cdc.[{}_Items_CT] WHERE id=2 AND value=50 AND __$operation=4",
+                db.schema
+            ),
+            "1",
+        )
+        .await?;
+        db.sql("DECLARE @low binary(10)=sys.fn_cdc_get_max_lsn();
+            EXEC sys.sp_cdc_cleanup_change_table @capture_instance=N'{{schema_name}}_Items',@low_water_mark=@low,@threshold=5000;")?;
+        start_query(&second.core, "b").await?;
+        wait_rows(&b, after.clone()).await?;
+        ensure!(activation(&second.core)? == running, "resetting a subscriber restarted the source");
+        ensure!(json!(rows(&a)?) == after, "the sibling changed when the subscriber reset");
+        db.sql("INSERT INTO {{schema}}.Items VALUES(4,40,N'after-reset');")?;
+        let last = json!([{"id":1,"value":25},{"id":2,"value":50},{"id":3,"value":45},{"id":4,"value":40}]);
+        wait_rows(&a, last.clone()).await?;
+        wait_rows(&b, last).await?;
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    let stopped = second.core.shutdown().await;
+    proof?;
+    stopped?;
+    drop(second);
+    state.remove()?;
+    db.remove()
 }

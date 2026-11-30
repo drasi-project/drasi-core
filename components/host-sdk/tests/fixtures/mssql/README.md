@@ -91,6 +91,13 @@ database reset/drop or schema wildcard deletion is attempted.
 
 ## Authored assertions
 
+Graph scenarios wire their queries as the graph wires subscribers
+(`subscribers.rs`): the paired `drasi.mssql/bootstrap` provider node feeds the
+source's `bootstrap` input and every query bootstraps through the source, so
+a returning query catches up from CDC history. A query that commits its
+progress and bootstraps any other way is refused at bind
+(`CatchUpUnavailable`); a database-free test checks that.
+
 `mssql_components::coverage` runs each scenario with static and rebuilt
 dynamic libraries under both current-thread and multi-thread Tokio runtimes:
 
@@ -111,19 +118,26 @@ dynamic libraries under both current-thread and multi-thread Tokio runtimes:
 * **Tiny limits / large data:** stream hundreds of standalone/coordinated snapshot
   rows with `max_rows=1`, defer the cut until final completion, then consume a
   larger interleaved two-table CDC backlog with one-row pages, update pairs,
-  rekey and delete, through the source's single subscriber. Row/page bounds
+  rekey and delete, through two subscribers, one per table. Row/page bounds
   must never become a total dataset cap.
 * **Activation identity:** real provider credentials must override deliberately
   wrong literals and refresh on restart without changing declared configuration.
   Token-as-SQL-auth-pair behavior is tested separately from any unsupported
   Azure token claim. Database-free Host tests cover binding, provider errors,
   endpoint context and certificate rejection; those are not SQL runtime proof.
-* **Persistent partial replay:** use a real RocksDB query provider and the
-  source's single subscriber, which owns its progress; stop the source while a
-  large transaction is partially
-  consumed under bounded output backpressure; record actual persistent row
-  cursors, destroy/rebuild the runtime, and verify complete replay plus offline
-  update/delete/rekey/rollback effects with no missing/duplicate IDs.
+* **Persistent partial replay:** use a real RocksDB query provider and two
+  subscribers, each with its own committed progress; stop the source while a
+  large transaction is partially consumed by the gated one under bounded
+  output backpressure (the other runs ahead, at a different position); record
+  actual persistent row cursors, destroy/rebuild the runtime, and verify that
+  each subscriber resumes at its own position, with complete replay plus
+  offline update/delete/rekey/rollback effects and no missing/duplicate IDs.
+* **Subscribers:** two durable queries on one source: stop one while changes
+  commit, restart it and require that it catches up from CDC history while
+  the source keeps running and its sibling is unchanged; crash and rebuild
+  with changes made while down; run CDC cleanup past a stopped subscriber's
+  position and require that only it resets (`auto_reset`), with the source
+  and its sibling untouched.
 * **Catalog/recovery failure:** preserve stored cursors and require explicit
   failure after captured-column type changes, capture recreation, configured
   key changes, or controlled cleanup beyond an actual retained checkpoint.

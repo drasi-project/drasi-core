@@ -250,41 +250,12 @@ impl ConfigurationResolver for Settings {
         Ok(self.0[key].clone())
     }
 }
-/// A plugin query's committed result set, read again in the background so
-/// that the scenarios can inspect it synchronously. A failed read keeps the
-/// last committed rows.
+/// A query's committed result set, read again in the background so that the
+/// scenarios can inspect it synchronously. A failed read keeps the last
+/// committed rows.
 pub(crate) struct QueryRows(Arc<std::sync::Mutex<Vec<Value>>>);
 
 impl QueryRows {
-    fn new(reader: Arc<dyn SnapshotProvider>) -> Self {
-        let rows = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let current = Arc::downgrade(&rows);
-        tokio::spawn(async move {
-            while current.strong_count() > 0 {
-                if let Ok(snapshot) = reader.snapshot().await {
-                    let values = snapshot
-                        .records()
-                        .values()
-                        .map(|record| {
-                            Ok(QueryChangeCodec::row_values_to_json(
-                                &QueryChangeCodec::decode_row(record)?.values,
-                            ))
-                        })
-                        .collect::<Result<Vec<_>>>();
-                    match (current.upgrade(), values) {
-                        (Some(rows), Ok(values)) => {
-                            *rows.lock().expect("query rows") = values;
-                        }
-                        (None, _) => return,
-                        (Some(_), Err(_)) => {}
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        });
-        Self(rows)
-    }
-
     /// The committed rows of query `name` in `core`, read again in the
     /// background while `core` exists.
     fn results(core: &Arc<DrasiLib>, name: &str) -> Self {
@@ -339,18 +310,6 @@ fn indexed_query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
         .context("indexed query factory")
 }
 
-fn result_reader(query: &computation::PluginComponentProxy) -> Result<QueryRows> {
-    Ok(QueryRows::new(
-        query
-            .output_readers()
-            .ports()
-            .get(&PortId::try_new("out")?)
-            .and_then(|readers| readers.snapshot())
-            .cloned()
-            .context("query result snapshot reader")?,
-    ))
-}
-
 fn rows(result: &QueryRows) -> Result<Vec<Value>> {
     let mut rows = result
         .0
@@ -373,45 +332,13 @@ async fn wait_rows(result: &QueryRows, expected: Value) -> Result<()> {
     .with_context(|| format!("SQL Server rows deadline: actual {:?}", rows(result)))?
 }
 
+/// Two subscribers with different filters on one source, both bootstrapped
+/// through its paired provider, with the procedure sink on `all`. Stopping
+/// and restarting `high` never restarts the source or changes `all`.
 async fn exercise(dynamic: bool) -> Result<()> {
+    use subscribers::{activation, start_query, stop_query, wait_started, Subscriber};
     let mut db = Database::new().await?;
     let plugins = plugins(dynamic)?;
-    // The query's own progress; the source reads its own port view.
-    let owner = Arc::new(QuerySourceProgress::new(
-        ComponentBatch::GRAPH_ID,
-        id("all"),
-    )?);
-    let bootstrap_factory = &plugins[1].bootstrap_factories()[0];
-    let bootstrap = crate::bootstrap_provider(
-        bootstrap_factory,
-        id("all"),
-        provider_config(&db.settings(), json!({"labels":["Items"]})),
-        drasi_plugin_sdk::Scope {
-            instance_id: "plugin-mssql".into(),
-            graph_id: ComponentBatch::GRAPH_ID.into(),
-            generation: 1,
-        },
-        Some(owner.clone()),
-    )?;
-    let mut query = indexed_query_factory()?.create_component_with_processing_owner(
-        id("all"),
-        json!({
-            "query": "MATCH (n:Items) RETURN n.id AS id,n.value AS value",
-            "stream": stream("all"), "outboxCapacity": 32,
-            "volatile": true, "bootstrap": true,
-        }),
-        drasi_plugin_sdk::Scope {
-            instance_id: "plugin-mssql".into(),
-            graph_id: ComponentBatch::GRAPH_ID.into(),
-            generation: 1,
-        },
-        Arc::new(InMemoryComputationProvider),
-        Some(owner.clone()),
-    )?;
-    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
-    let results = [result_reader(&query)?];
-    let source_factory = plugins[0].factories()[0].clone();
-    let (mut source, secrets) = source_specification(&source_factory, &db.settings())?;
     let (sink, _sink_state) = create_sink(
         &plugins[2].factories()[0],
         id("effect"),
@@ -425,84 +352,64 @@ async fn exercise(dynamic: bool) -> Result<()> {
         })),
     )
     .await?;
-    let mut builder = ComponentBatch::builder();
-    {
-        let (name, role, handle) = (
-            "settings",
-            ResourceRole::SecretStore,
-            ResourceHandle::new(
-                ResourceRole::SecretStore,
-                Arc::new(ConfigurationResolverResource(Arc::new(Settings(
-                    secrets.clone(),
-                )))),
+    let graph = subscribers::graph(
+        dynamic,
+        "plugin-mssql",
+        &db.settings(),
+        Arc::new(InMemoryComputationProvider),
+        &[
+            Subscriber::new("all", "MATCH (n:Items) RETURN n.id AS id,n.value AS value"),
+            Subscriber::new(
+                "high",
+                "MATCH (n:Items) WHERE n.value >= 20 RETURN n.id AS id,n.value AS value",
             ),
-        );
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: resource(name),
-                role,
-                ownership: ResourceOwnership::Borrowed,
-                binding: name.into(),
-            })?
-            .provide_resource(resource(name), handle)?;
-    }
-    builder = builder
-        .component(
-            drasi_lib::computation::v1::ComponentName::try_new("items")
-                .expect("fixture component name"),
-            source,
-            source_factory,
-        )
-        .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("effect")
-                .expect("fixture component name"),
-            Box::new(sink),
-        )
-        .bind_stream(endpoint("items", "out"), stream("items"))
-        .transformer(
-            drasi_lib::computation::v1::ComponentName::try_new("all")
-                .expect("fixture component name"),
-            Box::new(query),
-        )
-        .bind_stream(endpoint("all", "out"), stream("all"))
-        .connect(
-            EdgeDefinition::new(endpoint("items", "out"), endpoint("all", "in")),
-            Box::new(BoundedPipeConfig { capacity: 1 }),
-        );
-    builder = builder.connect(
-        EdgeDefinition::new(endpoint("all", "out"), endpoint("effect", "in")),
-        Box::new(BoundedPipeConfig { capacity: 1 }),
-    );
-    let core = DrasiLib::builder()
-        .with_query_factory(query_factory())
-        .with_id("plugin-mssql")
-        .with_allow_external_component_ids(true)
-        .with_components(builder.build()?)
-        .build()
-        .await?;
+        ],
+        |builder| {
+            Ok(builder
+                .sink(subscribers::component_name("effect"), Box::new(sink))
+                .connect(
+                    EdgeDefinition::new(endpoint("all", "out"), endpoint("effect", "in")),
+                    Box::new(BoundedPipeConfig { capacity: 1 }),
+                ))
+        },
+    )
+    .await?;
+    let core = graph.core.clone();
+    let (all, high) = (graph.rows("all"), graph.rows("high"));
     let proof = async {
         core.start().await?;
-        tokio::time::timeout(
-            Duration::from_secs(25),
-            core.component_by_name(&drasi_core_types::ComponentName::try_new("all")?)?.wait_started(),
-        )
-        .await??;
-        wait_rows(&results[0],json!([{"id":1,"value":10},{"id":2,"value":20}])).await?;
+        for name in ["all", "high"] {
+            wait_started(&core, name).await?;
+        }
+        wait_rows(&all,json!([{"id":1,"value":10},{"id":2,"value":20}])).await?;
+        wait_rows(&high,json!([{"id":2,"value":20}])).await?;
         let schema = tokio::time::timeout(Duration::from_secs(5),core.get_source_schema_by_name(&drasi_core_types::ComponentName::try_new("items").expect("fixture component name"))).await??
             .context("Host did not retain SQL Server schema capability at factory creation")?;
         ensure!(schema.nodes.iter().any(|node| node.label == "Items" &&
             node.properties.iter().any(|property| property.name == "value")),"public inspection did not return SQL Server catalog");
         db.sql("INSERT INTO {{schema}}.Items VALUES(3,30,N'live'); UPDATE {{schema}}.Items SET value=25 WHERE id=1;")?;
-        wait_rows(&results[0],json!([{"id":1,"value":25},{"id":2,"value":20},{"id":3,"value":30}])).await?;
+        wait_rows(&all,json!([{"id":1,"value":25},{"id":2,"value":20},{"id":3,"value":30}])).await?;
+        wait_rows(&high,json!([{"id":1,"value":25},{"id":2,"value":20},{"id":3,"value":30}])).await?;
+        let running = activation(&core)?;
+        // One subscriber stops; the source and its sibling run on.
+        stop_query(&core, "high").await?;
         db.sql("BEGIN TRANSACTION; UPDATE {{schema}}.Items SET value=999 WHERE id=1; ROLLBACK; UPDATE {{schema}}.Items SET id=4 WHERE id=1; DELETE FROM {{schema}}.Items WHERE id=2;")?;
-        wait_rows(&results[0],json!([{"id":3,"value":30},{"id":4,"value":25}])).await?;
-        ensure!(owner.snapshot().checkpoints.contains_key(&SourceProgressKey::Source(id("items"))),"actual query checkpoint missing");
+        wait_rows(&all,json!([{"id":3,"value":30},{"id":4,"value":25}])).await?;
+        ensure!(activation(&core)? == running, "stopping a subscriber restarted the source");
+        start_query(&core, "high").await?;
+        wait_rows(&high,json!([{"id":3,"value":30},{"id":4,"value":25}])).await?;
+        ensure!(activation(&core)? == running, "restarting a subscriber restarted the source");
+        ensure!(json!(rows(&all)?) == json!([{"id":3,"value":30},{"id":4,"value":25}]), "the sibling changed");
+        ensure!(graph.owner("all")?.snapshot().checkpoints.contains_key(&SourceProgressKey::Source(id("items"))),"actual query checkpoint missing");
         core.stop().await?;
         ensure!(!db.sql("SET NOCOUNT ON; SELECT COUNT(*) FROM {{schema}}.Effects WHERE operation=N'UPDATE' AND id=1 AND value=25")?.starts_with('0'),"procedure update was not executed");
-        db.sql("UPDATE {{schema}}.Items SET value=45 WHERE id=4;")?;
+        db.sql("UPDATE {{schema}}.Items SET value=45 WHERE id=4; UPDATE {{schema}}.Items SET value=15 WHERE id=3;")?;
         core.start().await?;
-        core.component_by_name(&drasi_core_types::ComponentName::try_new("all")?)?.wait_started().await?;
-        wait_rows(&results[0],json!([{"id":3,"value":30},{"id":4,"value":45}])).await?;
+        for name in ["all", "high"] {
+            wait_started(&core, name).await?;
+        }
+        wait_rows(&all,json!([{"id":3,"value":15},{"id":4,"value":45}])).await?;
+        wait_rows(&high,json!([{"id":4,"value":45}])).await?;
         Ok::<_,anyhow::Error>(())
     }.await;
     let stopped = core.shutdown().await;

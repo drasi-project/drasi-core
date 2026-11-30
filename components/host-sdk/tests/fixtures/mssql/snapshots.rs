@@ -375,9 +375,15 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
         format!("{}.Items", db.schema),
         format!("{}.Companion", db.schema)
     ]);
-    // The source pages through both selected tables; its single subscriber
-    // reads only Items.
-    let harness = Harness::new(dynamic, settings, Arc::new(InMemoryComputationProvider)).await?;
+    // The source pages through both selected tables, one row per page; each
+    // of its two subscribers reads its own table.
+    let harness = Harness::with_second(
+        dynamic,
+        settings,
+        Arc::new(InMemoryComputationProvider),
+        "MATCH (n:Companion) RETURN n.id AS id,n.value AS value",
+    )
+    .await?;
     let proof = async {
         harness.start().await?;
         db.sql(
@@ -391,7 +397,8 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
         tokio::time::timeout(Duration::from_secs(90), async {
             loop {
                 let a = rows(&harness.result)?;
-                if a.len() == 399 {
+                let b = rows(&harness.second)?;
+                if a.len() == 399 && b.len() == 400 {
                     ensure!(
                         !a.iter().any(|row| row["id"] == 1 || row["id"] == 3),
                         "rekey/delete old keys survived"

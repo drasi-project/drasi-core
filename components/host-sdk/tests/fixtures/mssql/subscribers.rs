@@ -239,16 +239,22 @@ pub(crate) fn failure(core: &DrasiLib, name: &str) -> Result<String> {
     ))
 }
 
-/// Starts query `name` and waits until it runs.
-pub(crate) async fn start_query(core: &DrasiLib, name: &str) -> Result<()> {
+/// Waits until query `name` runs.
+pub(crate) async fn wait_started(core: &DrasiLib, name: &str) -> Result<()> {
     let name = drasi_core_types::ComponentName::try_new(name)?;
-    core.start_query_by_name(&name).await?;
     tokio::time::timeout(
         Duration::from_secs(30),
         core.component_by_name(&name)?.wait_started(),
     )
     .await??;
     Ok(())
+}
+
+/// Starts query `name` and waits until it runs.
+pub(crate) async fn start_query(core: &DrasiLib, name: &str) -> Result<()> {
+    core.start_query_by_name(&drasi_core_types::ComponentName::try_new(name)?)
+        .await?;
+    wait_started(core, name).await
 }
 
 /// Stops query `name`.
