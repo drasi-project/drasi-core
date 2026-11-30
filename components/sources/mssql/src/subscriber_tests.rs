@@ -370,3 +370,51 @@ async fn catch_up_serves_only_the_subscriber_and_source_it_names() {
         .unwrap();
     assert_eq!(f.db.with(|s| s.connects), 0, "opening performs no I/O");
 }
+
+/// Subscribing and unsubscribing only move the source's view: when the
+/// oldest subscriber unsubscribes, the confirmation jumps ahead to the next
+/// one; a new subscriber is held by the graph where the view stood. The
+/// running source never restarts, fails, waits or renumbers for either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn subscribing_and_unsubscribing_never_disturb_the_running_source() {
+    let mut f = fixture();
+    let _origin = start_streaming(&mut f).await;
+    let mut emitted = Vec::new();
+    for n in 1..=3 {
+        f.db.change(7, 10 + n, 1, 2, n as i64, n as i64);
+        emitted.push(next(&mut f.source).await);
+    }
+    let floor = emitted[2].envelope.system().sequence();
+    // Two subscribers: the oldest saved the first change.
+    publish(&f, view(&checkpoint(&emitted[0]), floor));
+    f.db.change(7, 14, 1, 2, 4, 4);
+    emitted.push(next(&mut f.source).await);
+    // The oldest unsubscribes: the view confirms the other's position.
+    publish(&f, view(&checkpoint(&emitted[2]), floor));
+    f.db.change(7, 15, 1, 2, 5, 5);
+    emitted.push(next(&mut f.source).await);
+    // A new subscriber joins; the graph holds the view where it stood.
+    publish(&f, view(&checkpoint(&emitted[2]), floor));
+    f.db.change(7, 16, 1, 2, 6, 6);
+    emitted.push(next(&mut f.source).await);
+    let sequences: Vec<_> = emitted
+        .iter()
+        .map(|envelope| envelope.envelope.system().sequence())
+        .collect();
+    assert!(
+        sequences.windows(2).all(|pair| pair[1] == pair[0] + 1),
+        "one activation, numbered without a gap: {sequences:?}"
+    );
+    assert_eq!(
+        emitted.iter().map(lsn_of).collect::<Vec<_>>(),
+        (11..=16).map(lsn).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        f.db.with(|s| s.connects),
+        1,
+        "never reconnected or restarted"
+    );
+    step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
+        .await
+        .unwrap();
+}
