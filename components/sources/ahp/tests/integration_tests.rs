@@ -75,16 +75,12 @@ async fn build_core_with(
     queries: &[(&str, &str)],
     customize: impl FnOnce(AhpSourceBuilder) -> AhpSourceBuilder,
 ) -> Result<Arc<DrasiLib>> {
-    let bootstrap = AhpBootstrapProvider::builder()
-        .with_url(host.url())
-        .build()?;
     let source = customize(
         AhpSource::builder(SOURCE_ID)
             .with_url(host.url())
             .with_keepalive_interval(Duration::from_millis(500))
             .with_reconnect_delay(Duration::from_millis(100), Duration::from_millis(500)),
     )
-    .with_bootstrap_provider(bootstrap)
     .build()?;
     let mut builder = DrasiLib::builder().with_id("ahp-test").with_source(source);
     for (id, cypher) in queries {
@@ -324,33 +320,6 @@ async fn mirrors_automation_runs() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn emits_initial_snapshot_without_bootstrap_when_not_waiting() -> Result<()> {
-    let host = start_host().await?;
-    let source = AhpSource::builder(SOURCE_ID)
-        .with_url(host.url())
-        .with_startup_sync_timeout(Duration::ZERO)
-        .build()?;
-    let core = Arc::new(
-        DrasiLib::builder()
-            .with_id("ahp-nobootstrap-test")
-            .with_source(source)
-            .with_query(
-                Query::cypher("sessions")
-                    .query(SESSIONS_QUERY)
-                    .from_source(SOURCE_ID)
-                    .auto_start(true)
-                    .build(),
-            )
-            .build()
-            .await?,
-    );
-    core.start().await?;
-    wait_for(&core, "sessions", |r| r.len() == 2).await?;
-    core.stop().await?;
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn rejected_bearer_token_fails_start() -> Result<()> {
     let host = start_host().await?;
     host.require_bearer_token(Some("right".into()));
@@ -387,12 +356,6 @@ async fn excludes_archived_sessions_when_configured() -> Result<()> {
     let source = AhpSource::builder(SOURCE_ID)
         .with_url(host.url())
         .with_include_archived(false)
-        .with_bootstrap_provider(
-            AhpBootstrapProvider::builder()
-                .with_url(host.url())
-                .with_include_archived(false)
-                .build()?,
-        )
         .build()?;
     let core = Arc::new(
         DrasiLib::builder()
@@ -457,6 +420,13 @@ async fn event_queue_overflow_closes_connection() -> Result<()> {
             action(json!({"type": "session/titleChanged", "title": format!("t{i}")})),
         )?;
     }
+    // Nothing has been drained yet, so the bounded queue must overflow and the
+    // client must close the connection. Observe that from the host side before
+    // draining so the outcome does not depend on scheduling.
+    wait_until("client to close the overflowing connection", || {
+        host.connection_count() == 0
+    })
+    .await?;
     let mut delivered = 0;
     let reason = loop {
         match tokio::time::timeout(Duration::from_secs(5), session.next_event()).await? {
@@ -465,11 +435,13 @@ async fn event_queue_overflow_closes_connection() -> Result<()> {
         }
     };
     assert!(reason.contains("overflow"), "{reason}");
-    assert!(delivered <= 4, "delivered {delivered}");
-    wait_until("host to drop the connection", || {
-        host.connection_count() == 0
-    })
-    .await
+    // Each title change emits two notifications; the 4 queued ones are all
+    // delivered before Closed.
+    assert_eq!(
+        delivered, 4,
+        "every queued event is delivered before Closed"
+    );
+    Ok(())
 }
 
 /// After an overflow the source reconnects and resynchronises, so the final
@@ -571,40 +543,6 @@ async fn stop_after_cancelled_start_cleans_up() -> Result<()> {
     .await
 }
 
-/// Without a startup wait and without bootstrap, the initial snapshot must
-/// be held until a query subscribes instead of being dispatched to nobody.
-#[tokio::test(flavor = "multi_thread")]
-async fn initial_snapshot_waits_for_first_subscriber() -> Result<()> {
-    let host = start_host().await?;
-    let source = AhpSource::builder(SOURCE_ID)
-        .with_url(host.url())
-        .with_startup_sync_timeout(Duration::ZERO)
-        .build()?;
-    let core = Arc::new(
-        DrasiLib::builder()
-            .with_id("ahp-late-subscriber")
-            .with_source(source)
-            .build()
-            .await?,
-    );
-    core.start().await?;
-    wait_until("source to connect", || host.connection_count() == 1).await?;
-    // Give the source ample time to load its initial snapshot.
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    core.add_query(
-        Query::cypher("sessions")
-            .query(SESSIONS_QUERY)
-            .from_source(SOURCE_ID)
-            .auto_start(true)
-            .enable_bootstrap(false)
-            .build(),
-    )
-    .await?;
-    wait_for(&core, "sessions", |r| r.len() == 2).await?;
-    core.stop().await?;
-    Ok(())
-}
-
 /// Subscription failures fail open() (no partial snapshot) and the bootstrap
 /// provider; a session that no longer exists is skipped.
 #[tokio::test(flavor = "multi_thread")]
@@ -681,6 +619,156 @@ async fn keepalive_does_not_cancel_event_processing() -> Result<()> {
     assert!(results.iter().any(|r| r["id"] == json!("s3")));
     // No reconnect was needed: the original streaming connection is intact.
     assert_eq!(host.connection_count(), 1);
+    core.stop().await?;
+    Ok(())
+}
+
+// ── Bootstrap / stream hand-off ─────────────────────────────────────────────
+
+const COUNT_QUERY: &str = "MATCH (s:Session) RETURN count(s) AS total";
+
+fn total_is(expected: i64) -> impl Fn(&[Value]) -> bool {
+    move |r: &[Value]| r.len() == 1 && r[0]["total"] == json!(expected)
+}
+
+/// The count must reach `initial` and then move by exactly one when a session
+/// is added. Duplicated (or missing) initial inserts make it overshoot (or
+/// undershoot) and never match.
+async fn assert_counts_exactly(core: &DrasiLib, host: &MockAhpHost, query: &str) -> Result<()> {
+    wait_for(core, query, total_is(2)).await?;
+    host.add_session("ahp-session:/s3", session_state("Refactor", 1));
+    wait_for(core, query, total_is(3)).await?;
+    Ok(())
+}
+
+/// startupSyncTimeoutMs=0: queries subscribe right away, possibly before
+/// the first sync; existing sessions must still be counted exactly once.
+#[tokio::test(flavor = "multi_thread")]
+async fn zero_startup_wait_counts_existing_sessions_once() -> Result<()> {
+    let host = start_host().await?;
+    let core = build_core_with(&host, &[("total", COUNT_QUERY)], |b| {
+        b.with_startup_sync_timeout(Duration::ZERO)
+    })
+    .await?;
+    assert_counts_exactly(&core, &host, "total").await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// Default startup wait and no external bootstrap provider: bootstrapping
+/// queries get the existing sessions from the source itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn default_startup_bootstraps_existing_sessions() -> Result<()> {
+    let host = start_host().await?;
+    let core = build_core(&host, &[("total", COUNT_QUERY)]).await?;
+    assert_counts_exactly(&core, &host, "total").await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// A query that subscribes while the first sync is still in flight (session
+/// subscribes are delayed) gets an empty bootstrap and the existing sessions
+/// as stream inserts, each exactly once.
+#[tokio::test(flavor = "multi_thread")]
+async fn query_subscribing_before_first_sync_counts_once() -> Result<()> {
+    let host = start_host().await?;
+    host.delay_subscribes(Duration::from_millis(300));
+    let core = build_core_with(&host, &[("total", COUNT_QUERY)], |b| {
+        b.with_startup_sync_timeout(Duration::ZERO)
+    })
+    .await?;
+    assert_counts_exactly(&core, &host, "total").await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// Queries added after the source has synchronised: a bootstrapping query
+/// counts existing sessions once; a streaming-only query (enable_bootstrap
+/// false) sees only later changes, without disturbing the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn late_queries_with_and_without_bootstrap() -> Result<()> {
+    let host = start_host().await?;
+    let core = build_core(&host, &[]).await?;
+    core.add_query(
+        Query::cypher("with-bootstrap")
+            .query(COUNT_QUERY)
+            .from_source(SOURCE_ID)
+            .auto_start(true)
+            .build(),
+    )
+    .await?;
+    core.add_query(
+        Query::cypher("streaming-only")
+            .query("MATCH (s:Session) RETURN s.id AS id")
+            .from_source(SOURCE_ID)
+            .auto_start(true)
+            .enable_bootstrap(false)
+            .build(),
+    )
+    .await?;
+    wait_for(&core, "with-bootstrap", total_is(2)).await?;
+    wait_for(&core, "streaming-only", |r| r.is_empty()).await?;
+
+    host.add_session("ahp-session:/s3", session_state("Refactor", 1));
+    wait_for(&core, "with-bootstrap", total_is(3)).await?;
+    let results = wait_for(&core, "streaming-only", |r| r.len() == 1).await?;
+    assert_eq!(results[0]["id"], json!("s3"));
+    core.stop().await?;
+    Ok(())
+}
+
+/// A configured external bootstrap provider is ignored: it would read a
+/// separate snapshot that cannot be aligned with the stream.
+#[tokio::test(flavor = "multi_thread")]
+async fn external_bootstrap_provider_is_ignored() -> Result<()> {
+    let host = start_host().await?;
+    let source = AhpSource::builder(SOURCE_ID)
+        .with_url(host.url())
+        .with_startup_sync_timeout(Duration::ZERO)
+        .build()?;
+    drasi_lib::Source::set_bootstrap_provider(
+        &source,
+        Box::new(
+            AhpBootstrapProvider::builder()
+                .with_url(host.url())
+                .build()?,
+        ),
+    )
+    .await;
+    let core = Arc::new(
+        DrasiLib::builder()
+            .with_id("ahp-external-bootstrap")
+            .with_source(source)
+            .with_query(
+                Query::cypher("total")
+                    .query(COUNT_QUERY)
+                    .from_source(SOURCE_ID)
+                    .auto_start(true)
+                    .build(),
+            )
+            .build()
+            .await?,
+    );
+    core.start().await?;
+    assert_counts_exactly(&core, &host, "total").await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// Bootstrap snapshots honour the query's label filter.
+#[tokio::test(flavor = "multi_thread")]
+async fn bootstrap_honours_label_filter() -> Result<()> {
+    let host = start_host().await?;
+    let core = build_core(
+        &host,
+        &[
+            ("agent-count", "MATCH (a:Agent) RETURN count(a) AS total"),
+            ("chats", CHATS_QUERY),
+        ],
+    )
+    .await?;
+    wait_for(&core, "agent-count", total_is(1)).await?;
+    wait_for(&core, "chats", |r| r.len() == 2).await?;
     core.stop().await?;
     Ok(())
 }

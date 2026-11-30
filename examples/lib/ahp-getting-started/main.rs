@@ -20,7 +20,6 @@
 mod demo_host;
 
 use anyhow::Result;
-use drasi_bootstrap_ahp::AhpBootstrapProvider;
 use drasi_lib::{DrasiLib, Query};
 use drasi_reaction_log::{LogReaction, QueryConfig, TemplateSpec};
 use drasi_source_ahp::AhpSource;
@@ -40,14 +39,12 @@ async fn main() -> Result<()> {
     let token = std::env::var("AHP_TOKEN").ok();
     println!("Watching AHP host at {url}");
 
-    // 2. The AHP source streams sessions; the bootstrap provider loads what exists now.
-    let mut bootstrap = AhpBootstrapProvider::builder().with_url(&url);
+    // 2. The AHP source streams sessions; queries also get what exists now from it.
     let mut source = AhpSource::builder("agents").with_url(&url);
     if let Some(token) = token {
-        bootstrap = bootstrap.with_bearer_token(&token);
         source = source.with_bearer_token(token);
     }
-    let source = source.with_bootstrap_provider(bootstrap.build()?).build()?;
+    let source = source.build()?;
 
     // 3. Continuous queries over the agent graph.
     let waiting_on_me = Query::cypher("waiting-on-me")

@@ -2,7 +2,8 @@
 
 Shared building blocks for the Drasi
 [Agent Host Protocol (AHP)](https://github.com/microsoft/agent-host-protocol)
-source (`drasi-source-ahp`) and bootstrap provider (`drasi-bootstrap-ahp`).
+source (`drasi-source-ahp`) and the standalone bootstrap provider
+(`drasi-bootstrap-ahp`).
 
 - `model` — graph labels, relation types, element-ID generation, and the
   projected element type. Both plugins MUST build elements only through this

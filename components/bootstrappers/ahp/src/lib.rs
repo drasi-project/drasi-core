@@ -17,9 +17,12 @@
 //!
 //! Connects to an AHP host, reads the root state, the session catalogue,
 //! each selected session, and the automation catalogue, and emits the
-//! resulting graph as inserts. It shares its graph mapping with
-//! `drasi-source-ahp` through `drasi-ahp-common`, so element IDs and
-//! properties match what the source streams afterwards.
+//! resulting graph as inserts, using the same graph mapping as
+//! `drasi-source-ahp` (via `drasi-ahp-common`).
+//!
+//! `drasi-source-ahp` does not use this provider: it bootstraps queries from
+//! its own synchronised state, which is the only snapshot that can be aligned
+//! exactly with its stream, and ignores a configured provider.
 //!
 //! # Example
 //!
