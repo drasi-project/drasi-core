@@ -20,6 +20,7 @@ pub mod progress;
 pub mod runtime;
 pub mod schema;
 pub mod snapshot;
+pub mod subscribers;
 pub mod worker;
 pub use crate::SqliteParam;
 pub use error::{SqlitePaused, SqliteStopping};

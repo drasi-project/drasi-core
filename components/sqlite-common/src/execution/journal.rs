@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// One subscriber's snapshot, kept in its bootstrap state: the journal it
+/// was taken against and the journal position (`position`) it covers.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Handover {
@@ -22,6 +24,132 @@ pub struct Handover {
     pub epoch: Uuid,
     pub binding: String,
     pub completed: bool,
+    #[serde(default)]
+    pub position: u64,
+}
+
+/// How a journal relates to coordinated snapshots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Coordination {
+    /// The journal admits no coordinated snapshot.
+    None,
+    /// A coordinated snapshot. The first one creates the journal with this
+    /// epoch; later ones adopt the existing journal at its head.
+    Snapshot(Uuid),
+    /// The coordinated live worker. Its journal is created by the first
+    /// snapshot, and it starts at once from the port view's position or the
+    /// oldest record still retained, whichever is later.
+    Live,
+}
+
+impl Coordination {
+    fn coordinated(self) -> bool {
+        self != Self::None
+    }
+}
+
+/// One retained journal record.
+pub struct JournalRecord {
+    pub sequence: u64,
+    pub timestamp: DateTime<Utc>,
+    pub transaction: SourceTransaction,
+}
+
+/// The most records one catch-up page reads.
+pub const PAGE_RECORDS: usize = 32;
+
+/// The journal epoch and the retained range `(retired, head]` recorded in a
+/// coordinated journal file, read by a direct connection while no live worker
+/// owns the file. `None` when the file has no coordinated journal.
+pub fn retained(connection: &Connection) -> Result<Option<(Uuid, u64, u64)>> {
+    let coordinated: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_bootstrap_v1')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !coordinated {
+        return Ok(None);
+    }
+    let (epoch, retired, head): (String, u64, u64) = connection.query_row(
+        "SELECT epoch,retired,head FROM __drasi_journal_state_v1 WHERE singleton=1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok(Some((Uuid::parse_str(&epoch)?, retired, head)))
+}
+
+/// Up to [`PAGE_RECORDS`] retained records after `after`, up to and
+/// including `through`, in journal order. A record the reader needs that is
+/// no longer retained is an error.
+pub fn page(
+    connection: &Connection,
+    source: &ComponentId,
+    epoch: Uuid,
+    after: u64,
+    through: u64,
+    limits: SourceTransactionLimits,
+) -> Result<Vec<JournalRecord>> {
+    let mut statement = connection.prepare(
+        "SELECT sequence,timestamp,payload FROM __drasi_journal_outbox_v1 WHERE sequence>?1 AND sequence<=?2 ORDER BY sequence LIMIT ?3",
+    )?;
+    let rows = statement
+        .query_map(params![after, through, PAGE_RECORDS as u64], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<(u64, i64, Vec<u8>)>>>()?;
+    let mut expected = after;
+    let mut records = Vec::with_capacity(rows.len());
+    for (sequence, timestamp, payload) in rows {
+        expected += 1;
+        anyhow::ensure!(
+            sequence == expected,
+            "SQLite journal no longer retains record {expected}"
+        );
+        records.push(record(
+            source, epoch, sequence, timestamp, &payload, limits,
+        )?);
+    }
+    anyhow::ensure!(
+        !records.is_empty() || after >= through,
+        "SQLite journal no longer retains record {}",
+        after + 1
+    );
+    Ok(records)
+}
+
+fn record(
+    source: &ComponentId,
+    epoch: Uuid,
+    sequence: u64,
+    timestamp: i64,
+    payload: &[u8],
+    limits: SourceTransactionLimits,
+) -> Result<JournalRecord> {
+    let transaction = SourceTransactionCodec::decode_committed(payload, limits)?;
+    let identity = identity(epoch, sequence)?;
+    anyhow::ensure!(
+        transaction.source_id() == source
+            && transaction.transaction_id() == identity.as_ref()
+            && transaction.position() == identity.as_ref(),
+        "SQLite replay record identity is damaged"
+    );
+    Ok(JournalRecord {
+        sequence,
+        timestamp: DateTime::from_timestamp_millis(timestamp)
+            .context("invalid SQLite journal timestamp")?,
+        transaction,
+    })
+}
+
+/// The journal position `(epoch, sequence)` of a subscriber's saved
+/// checkpoint for the source.
+pub fn position_of(position: &[u8]) -> Result<(Uuid, u64)> {
+    let position: Position = serde_json::from_slice(position)?;
+    anyhow::ensure!(
+        position.version == 1,
+        "SQLite cursor has an unknown version"
+    );
+    Ok((position.epoch, position.sequence))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -135,14 +263,14 @@ impl Journal {
         stream: &StreamId,
         progress: (&SourceProgressView, &SourceProgressSnapshot),
         schema: String,
-        bootstrap: Option<Uuid>,
+        coordination: Coordination,
     ) -> Result<Self> {
         let (owner, snapshot) = progress;
         let limits = config
             .replay
             .clone()
             .context("SQLite journal settings missing")?;
-        let binding = binding(config, &source, stream, owner, bootstrap.is_some())?;
+        let binding = binding(config, &source, stream, owner, coordination.coordinated())?;
         let existing: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='__drasi_journal_state_v1')",
             [],
@@ -156,6 +284,14 @@ impl Journal {
                     .contains_key(&SourceProgressKey::Source(source.clone())),
                 "SQLite journal is missing for an existing consumer cursor"
             );
+            anyhow::ensure!(
+                coordination != Coordination::Live,
+                "SQLite coordinated journal requires its paired snapshot; initialization mode cannot change"
+            );
+            let bootstrap = match coordination {
+                Coordination::Snapshot(epoch) => Some(epoch),
+                Coordination::None | Coordination::Live => None,
+            };
             let mut listing = transaction.prepare("SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND lower(substr(name,1,7)) != 'sqlite_'")?;
             let mut rows = listing.query([])?;
             while let Some(row) = rows.next()? {
@@ -212,20 +348,19 @@ impl Journal {
             |row| row.get(0),
         )?;
         anyhow::ensure!(
-            coordinated == bootstrap.is_some(),
+            coordinated == coordination.coordinated(),
             "SQLite coordinated journal requires its paired snapshot; initialization mode cannot change"
         );
-        if let Some(expected) = bootstrap {
+        let marker = if coordinated {
             let epoch: String = transaction.query_row(
                 "SELECT epoch FROM __drasi_journal_bootstrap_v1 WHERE singleton=1",
                 [],
                 |row| row.get(0),
             )?;
-            anyhow::ensure!(
-                Uuid::parse_str(&epoch)? == expected,
-                "SQLite bootstrap journal identity changed"
-            );
-        }
+            Some(Uuid::parse_str(&epoch)?)
+        } else {
+            None
+        };
         let (stored, epoch, head, retired, bytes): (String, String, u64, u64, u64) = transaction.query_row(
             "SELECT binding,epoch,head,retired,bytes FROM __drasi_journal_state_v1 WHERE singleton=1", [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
@@ -266,7 +401,7 @@ impl Journal {
         );
         let epoch = Uuid::parse_str(&epoch)?;
         anyhow::ensure!(
-            bootstrap.is_none_or(|expected| expected == epoch),
+            marker.is_none_or(|marker| marker == epoch),
             "SQLite bootstrap and journal identities disagree"
         );
         let mut journal = Self {
@@ -280,29 +415,44 @@ impl Journal {
             limits,
             schema,
         };
-        let resume = journal.position(snapshot)?;
-        anyhow::ensure!(
-            resume >= retired && resume <= head,
-            "SQLite consumer cursor is outside retained history"
-        );
+        let resume = match (journal.position(snapshot)?, coordination) {
+            (Some(position), _) if position > head => {
+                anyhow::bail!("SQLite consumer cursor is outside retained history")
+            }
+            // Each subscriber of a coordinated journal catches up, or resets,
+            // on its own: one whose position is no longer retained never
+            // stops the source or its siblings.
+            (Some(position), Coordination::Live | Coordination::Snapshot(_)) => {
+                position.max(retired)
+            }
+            (None, Coordination::Live | Coordination::Snapshot(_)) => retired,
+            (Some(position), Coordination::None) => {
+                anyhow::ensure!(
+                    position >= retired,
+                    "SQLite consumer cursor is outside retained history"
+                );
+                position
+            }
+            (None, Coordination::None) => {
+                anyhow::ensure!(
+                    retired == 0,
+                    "SQLite consumer has no cursor for already retired history"
+                );
+                0
+            }
+        };
         journal.sent = resume;
         transaction.commit()?;
         Ok(journal)
     }
 
-    pub fn position(&self, snapshot: &SourceProgressSnapshot) -> Result<u64> {
+    /// The port view's confirmed position in this journal, if it has one.
+    pub fn position(&self, snapshot: &SourceProgressSnapshot) -> Result<Option<u64>> {
         anyhow::ensure!(
             snapshot.failure.is_none() && snapshot.reset_generation == self.generation,
             "SQLite consumer progress is fenced or reset"
         );
-        let Some(position) = checkpoint(snapshot, &self.source, self.epoch)? else {
-            anyhow::ensure!(
-                self.retired == 0,
-                "SQLite consumer has no cursor for already retired history"
-            );
-            return Ok(0);
-        };
-        Ok(position)
+        checkpoint(snapshot, &self.source, self.epoch)
     }
 
     pub fn identity(&self, sequence: u64) -> Result<Bytes> {
@@ -338,17 +488,25 @@ impl Journal {
         Ok((head, bytes))
     }
 
+    /// Retire what the port view confirmed, but never a record the live
+    /// replay has not sent yet or one a catch-up still reads (`floor`). A
+    /// view behind the retired records changes nothing: its subscribers
+    /// catch up or reset on their own.
     pub fn feedback(
         &mut self,
         connection: &Connection,
         snapshot: &SourceProgressSnapshot,
+        floor: Option<u64>,
     ) -> Result<()> {
-        let position = self.position(snapshot)?;
+        let Some(confirmed) = self.position(snapshot)? else {
+            return Ok(());
+        };
         anyhow::ensure!(
-            position >= self.retired && position <= self.sent,
+            confirmed <= self.head,
             "SQLite consumer progress moved outside emitted history"
         );
-        if !snapshot.ready || position == self.retired {
+        let position = confirmed.min(self.sent).min(floor.unwrap_or(u64::MAX));
+        if !snapshot.ready || position <= self.retired {
             return Ok(());
         }
         let transaction = connection.unchecked_transaction()?;
@@ -392,18 +550,32 @@ impl Journal {
             sequence == self.sent + 1,
             "SQLite replay sequence has a gap"
         );
-        let transaction = SourceTransactionCodec::decode_committed(&payload, limits)?;
-        let identity = self.identity(sequence)?;
-        anyhow::ensure!(
-            transaction.source_id() == &self.source
-                && transaction.transaction_id() == identity.as_ref()
-                && transaction.position() == identity.as_ref(),
-            "SQLite replay record identity is damaged"
-        );
-        let timestamp = DateTime::from_timestamp_millis(timestamp)
-            .context("invalid SQLite journal timestamp")?;
+        let record = record(
+            &self.source,
+            self.epoch,
+            sequence,
+            timestamp,
+            &payload,
+            limits,
+        )?;
         self.sent = sequence;
-        Ok(Some((sequence, timestamp, transaction)))
+        Ok(Some((sequence, record.timestamp, record.transaction)))
+    }
+
+    /// Up to [`PAGE_RECORDS`] retained records after `after`, through
+    /// `through`, for a subscriber catching up. The live replay is untouched.
+    pub fn page(
+        &self,
+        connection: &Connection,
+        after: u64,
+        through: u64,
+        limits: SourceTransactionLimits,
+    ) -> Result<Vec<JournalRecord>> {
+        anyhow::ensure!(
+            after >= self.retired && through <= self.head,
+            "SQLite journal no longer retains the requested records"
+        );
+        page(connection, &self.source, self.epoch, after, through, limits)
     }
 }
 

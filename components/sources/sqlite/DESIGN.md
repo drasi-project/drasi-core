@@ -198,18 +198,53 @@ The journal mode declares an ordering rule (`position_policy_v1`) over these
 positions, within one journal epoch, which DrasiLib gives to each subscriber
 when its edge is installed.
 On start the worker validates the binding, the recorded capture identity, the journal
-accounting and the consumer cursor, then replays from the cursor. Feedback
+accounting and the port view's position, then replays from it. Feedback
 from the port view (the oldest position its running subscribers saved)
-retires handled records. The journal is bounded by
+retires handled records, but never a record the live replay has not sent
+yet or one a running catch-up still reads. A stopped subscriber is not in
+the view, so it holds no history. The journal is bounded by
 `maxJournalTransactions` and `maxJournalBytes`; writes fail while it is full.
 
+### Subscribers
+
 Coordinated initialization (`coordinatedSnapshot: true`) pairs the source with
-`drasi.sqlite/coordinated-bootstrap` through
-the source's `PluginSourceBootstrapCoordinator`: each query's provider reads a
-consistent snapshot before the live worker admits writes, and the snapshot
-and live workers share one exclusive lease. The coordinator holds the
-validated configuration of its source; a source whose request differs from
-its coordinator's is refused.
+`drasi.sqlite/coordinated-bootstrap` through the source's
+`PluginSourceBootstrapCoordinator`, which serves any number of subscribers,
+each through its own provider session. The coordinator holds the validated
+configuration of its source; a source whose request differs from its
+coordinator's is refused.
+
+- **First snapshot.** The first subscriber's snapshot creates the journal
+  (its epoch) before the live worker admits writes; the source waits for it
+  only on its first start.
+- **Later snapshots.** A subscriber that subscribes later gets a snapshot at
+  the journal head, whose position is its handover. While the source runs,
+  the live worker reads the tables on its own connection; otherwise a
+  snapshot worker reads the file directly and the source's start waits for
+  it.
+- **Catch-up.** The coordinator declares catch-up (`BootstrapCoordination`
+  `catch_up: true`). A returning subscriber's provider reads the journal
+  records after its saved position, up to the head when the catch-up began,
+  as replay records, and hands over at that head. The live replay never
+  moves. While the source runs, the records are read through the worker's
+  subscriber lane, one bounded page (32 records) per request, between the
+  worker's other work; otherwise directly from the file.
+- **History gone.** When the journal no longer holds every record after the
+  subscriber's position (another epoch, or retired because the active
+  subscribers confirmed past it), the provider answers `ResetRequired`: only
+  that subscriber resets (AutoReset, then a new snapshot) or fails (Strict).
+- **Restart.** The source starts from the later of its port view's position
+  and the oldest retained record. A subscriber behind that catches up or
+  resets on its own; it never stops the source or its siblings.
+
+The exclusive file lock (see above) is why subscriber reads go through the
+live worker: no second connection can read the file while the source runs.
+Catch-up pages are interleaved with live work, so a catch-up never delays
+the other subscribers. A later snapshot is one read transaction on the
+worker's connection: while it reads, writes wait (they cannot commit, so no
+new changes exist) and journaled changes not yet sent wait. That pause is
+bounded by `maxTransactionDurationMs` (the snapshot's deadline) and by how
+fast the subscriber consumes the snapshot.
 
 ## Lifecycle
 

@@ -31,7 +31,7 @@ use drasi_plugin_sdk::{
 use drasi_sqlite_common::{
     execution::{
         handle::Command,
-        journal::{self, Erased},
+        journal::{self, Coordination, Erased},
         progress,
         runtime::{SqliteRuntime, StartContext},
         SqliteConfig, SqliteHandle, SqliteOutput,
@@ -225,15 +225,14 @@ impl SqliteSource {
         let progress = match prepared {
             None => None,
             Some((reader, observed)) => {
-                let epoch = match &self.coordinator {
+                let coordination = match &self.coordinator {
                     Some(binding) => {
-                        let (epoch, exclusive) = binding.live_boundary(&observed)?;
-                        lease = Some(exclusive);
-                        Some(epoch)
+                        lease = Some(binding.live_boundary().await?);
+                        Coordination::Live
                     }
-                    None => None,
+                    None => Coordination::None,
                 };
-                Some((reader, observed, epoch))
+                Some((reader, observed, coordination))
             }
         };
         let owner = self
@@ -252,6 +251,7 @@ impl SqliteSource {
                     sequence: self.sequence.clone(),
                     rest,
                     progress,
+                    journal: self.coordinator.as_ref().map(|binding| binding.live()),
                 },
                 Arc::new((owner, lease)),
             )

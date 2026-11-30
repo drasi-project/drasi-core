@@ -36,8 +36,11 @@ With `coordinatedSnapshot: true` a journal factory declares, and requires, the c
 | `maxJournalBytes` | integer | `268435456` (256 MiB) | ≥ 1 | restart, increase only |
 
 `coordinatedSnapshot: true` initializes each query from a snapshot taken by
-the paired provider (`drasi.sqlite/coordinated-bootstrap`) before live writes
-are admitted.
+the paired provider (`drasi.sqlite/coordinated-bootstrap`): the first one
+before live writes are admitted, later ones at the journal head while the
+source runs. A returning query catches up from the journal after its saved
+position; if the journal no longer holds it, only that query resets or fails,
+as its recovery policy says. See [DESIGN.md](DESIGN.md#subscribers).
 It is required when the selected tables already contain rows: a journal
 source refuses to adopt existing rows silently.
 

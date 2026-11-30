@@ -1,9 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Pairs a journal source with its coordinated bootstrap providers: the
-//! providers snapshot the file before the source admits live writes, and the
-//! source/provider binding is retired together.
+//! Pairs a journal source with its subscribers' coordinated bootstrap
+//! providers, and retires the source/provider binding together.
+//!
+//! - The first subscriber's snapshot creates the journal before the source
+//!   admits live writes.
+//! - A later subscriber's snapshot is read at the journal head: by the
+//!   running source's worker, or directly from the file while the source is
+//!   not running. Siblings are untouched.
+//! - A returning subscriber catches up from the journal after its saved
+//!   position, separately from the live replay. When those changes are no
+//!   longer retained, only that subscriber resets or fails, as its recovery
+//!   policy says. A stopped subscriber holds no history.
 
 use crate::{
     component::{Progress, SqliteSource},
@@ -12,16 +21,16 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_contracts::SourceProgressSnapshot;
 use drasi_contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapProtocol, BootstrapState, BootstrapWatermark,
-    ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, SourceProgressView, StreamId,
+    ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, SourceCatchUp, SourceProgressView,
+    StreamId,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
 };
-use drasi_sqlite_common::execution::snapshot::SqliteSnapshot;
+use drasi_sqlite_common::execution::{snapshot::SqliteSnapshot, subscribers::LiveJournal};
 use std::{
     pin::Pin,
     sync::{
@@ -30,7 +39,6 @@ use std::{
     },
 };
 use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
-use uuid::Uuid;
 
 /// Set once the coordinator stops; every member then refuses work.
 #[derive(Clone, Default)]
@@ -61,12 +69,17 @@ impl SourceBinding {
         self.retired.ensure_active()
     }
 
-    pub fn live_boundary(
-        &self,
-        progress: &SourceProgressSnapshot,
-    ) -> Result<(Uuid, OwnedMutexGuard<()>)> {
+    /// The live source's exclusive lease on the database file.
+    pub async fn live_boundary(&self) -> Result<OwnedMutexGuard<()>> {
         self.ensure_active()?;
-        self.snapshot.live_boundary(progress)
+        let lease = self.snapshot.live_boundary().await?;
+        self.ensure_active()?;
+        Ok(lease)
+    }
+
+    /// The lane the live source publishes for its subscribers' reads.
+    pub fn live(&self) -> Arc<LiveJournal> {
+        self.snapshot.live()
     }
 }
 
@@ -78,6 +91,8 @@ pub(crate) struct Coordinator {
     source_owner: Arc<Semaphore>,
     current_source: Arc<Mutex<Weak<OwnedSemaphorePermit>>>,
     retired: Retired,
+    /// Every subscriber's session, stopped with the coordinator.
+    sessions: Mutex<Vec<Weak<SqliteSnapshot>>>,
 }
 
 impl Coordinator {
@@ -122,11 +137,92 @@ impl Coordinator {
             source_owner: Arc::new(Semaphore::new(1)),
             current_source: Arc::new(Mutex::new(Weak::new())),
             retired: Retired::default(),
+            sessions: Mutex::new(Vec::new()),
         })
+    }
+
+    /// One subscriber's provider: a snapshot, or with `after` a catch-up.
+    fn provider(
+        &self,
+        query: &ComponentId,
+        progress: SourceProgressView,
+        labels: Option<&BootstrapLabels>,
+        after: Option<SourceCatchUp>,
+    ) -> Result<Arc<dyn DurableBootstrapProvider>> {
+        self.ensure_active()?;
+        anyhow::ensure!(
+            self.owner.serves(&self.request.id, query, &progress),
+            "SQLite bootstrap requires the actual progress of a subscriber of the source"
+        );
+        let session = Arc::new(self.snapshot.session());
+        {
+            let mut sessions = self
+                .sessions
+                .lock()
+                .map_err(|_| anyhow::anyhow!("SQLite subscriber sessions poisoned"))?;
+            sessions.retain(|session| session.strong_count() > 0);
+            sessions.push(Arc::downgrade(&session));
+        }
+        self.ensure_active()?;
+        Ok(Arc::new(Provider {
+            snapshot: session,
+            labels: labels.cloned(),
+            progress,
+            after,
+            retired: self.retired.clone(),
+            instance: self
+                .request
+                .scope
+                .as_ref()
+                .context("SQLite scope is missing")?
+                .instance_id
+                .clone(),
+            source: self.current_source.clone(),
+        }))
     }
 
     fn ensure_active(&self) -> Result<()> {
         self.retired.ensure_active()
+    }
+
+    /// The coordinated source, bound to this coordinator.
+    pub(crate) fn source(
+        &self,
+        request: &CreateRequest,
+        control: ControlSender,
+        live: SourceBootstrapLiveProgress,
+    ) -> Result<SqliteSource> {
+        self.validate_request(request)?;
+        let scope = request
+            .scope
+            .as_ref()
+            .context("SQLite source scope is missing")?;
+        let SourceBootstrapLiveProgress::Single(reader) = live;
+        anyhow::ensure!(
+            reader.graph_id() == scope.graph_id
+                && reader.component_id() == self.owner.component_id(),
+            "SQLite live progress does not match the coordinator owner"
+        );
+        let progress = Progress::Single(reader);
+        self.snapshot.ensure_idle()?;
+        let owner =
+            Arc::new(self.source_owner.clone().try_acquire_owned().context(
+                "SQLite coordinator still belongs to another source or unfinished worker",
+            )?);
+        self.snapshot.bind_client(&owner)?;
+        *self
+            .current_source
+            .lock()
+            .map_err(|_| anyhow::anyhow!("SQLite source lease poisoned"))? = Arc::downgrade(&owner);
+        let source = SqliteSource::build(request.id.clone(), self.config.clone(), progress)?
+            .with_control(control)
+            .with_coordinator(SourceBinding {
+                snapshot: self.snapshot.clone(),
+                owner,
+                retired: self.retired.clone(),
+            });
+        self.ensure_active()?;
+        Ok(source)
     }
 
     fn validate_request(&self, request: &CreateRequest) -> Result<()> {
@@ -165,36 +261,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         control: ControlSender,
         live: SourceBootstrapLiveProgress,
     ) -> Result<CreatedComponent> {
-        self.validate_request(request)?;
-        let scope = request
-            .scope
-            .as_ref()
-            .context("SQLite source scope is missing")?;
-        let SourceBootstrapLiveProgress::Single(reader) = live;
-        anyhow::ensure!(
-            reader.graph_id() == scope.graph_id
-                && reader.component_id() == self.owner.component_id(),
-            "SQLite live progress does not match the coordinator owner"
-        );
-        let progress = Progress::Single(reader);
-        self.snapshot.ensure_idle()?;
-        let owner =
-            Arc::new(self.source_owner.clone().try_acquire_owned().context(
-                "SQLite coordinator still belongs to another source or unfinished worker",
-            )?);
-        self.snapshot.bind_client(&owner)?;
-        *self
-            .current_source
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite source lease poisoned"))? = Arc::downgrade(&owner);
-        let source = SqliteSource::build(request.id.clone(), self.config.clone(), progress)?
-            .with_control(control)
-            .with_coordinator(SourceBinding {
-                snapshot: self.snapshot.clone(),
-                owner,
-                retired: self.retired.clone(),
-            });
-        self.ensure_active()?;
+        let source = self.source(request, control, live)?;
         Ok(Component::Source(Box::new(source)).into())
     }
 
@@ -204,31 +271,35 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         progress: SourceProgressView,
         labels: Option<&BootstrapLabels>,
     ) -> Result<Arc<dyn DurableBootstrapProvider>> {
-        self.ensure_active()?;
-        anyhow::ensure!(
-            self.owner.serves(&self.request.id, query, &progress),
-            "SQLite bootstrap requires the actual progress of a subscriber of the source"
-        );
-        self.snapshot.ensure_bindable()?;
-        self.ensure_active()?;
-        Ok(Arc::new(Provider {
-            snapshot: self.snapshot.clone(),
-            labels: labels.cloned(),
-            progress,
-            retired: self.retired.clone(),
-            instance: self
-                .request
-                .scope
-                .as_ref()
-                .context("SQLite scope is missing")?
-                .instance_id
-                .clone(),
-            source: self.current_source.clone(),
-        }))
+        self.provider(query, progress, labels, None)
+    }
+
+    fn catches_up(&self) -> bool {
+        true
+    }
+
+    fn open_catch_up(
+        &self,
+        query: &ComponentId,
+        progress: SourceProgressView,
+        labels: Option<&BootstrapLabels>,
+        after: &SourceCatchUp,
+    ) -> Result<Arc<dyn DurableBootstrapProvider>> {
+        self.provider(query, progress, labels, Some(after.clone()))
     }
 
     async fn stop(&self) -> Result<()> {
         self.retired.retire();
+        let sessions: Vec<_> = self
+            .sessions
+            .lock()
+            .map_err(|_| anyhow::anyhow!("SQLite subscriber sessions poisoned"))?
+            .drain(..)
+            .filter_map(|session| session.upgrade())
+            .collect();
+        for session in sessions {
+            session.stop().await?;
+        }
         self.snapshot.stop().await?;
         self.snapshot.ensure_idle()
     }
@@ -240,6 +311,9 @@ struct Provider {
     /// snapshotted.
     labels: Option<BootstrapLabels>,
     progress: SourceProgressView,
+    /// A returning subscriber's saved position: this provider answers its
+    /// catch-up instead of a snapshot.
+    after: Option<SourceCatchUp>,
     retired: Retired,
     instance: String,
     source: Arc<Mutex<Weak<OwnedSemaphorePermit>>>,
@@ -283,7 +357,14 @@ impl DurableBootstrapProvider for Provider {
         self.ensure_active()?;
         let state =
             state.context("SQLite paired bootstrap requires its actual query-owned state")?;
-        self.snapshot.prepare_for(state, &self.progress).await
+        match &self.after {
+            Some(after) => {
+                self.snapshot
+                    .prepare_catch_up(state, &self.progress, after)
+                    .await
+            }
+            None => self.snapshot.prepare_for(state, &self.progress).await,
+        }
     }
     fn has_pending_snapshot(&self) -> Result<bool> {
         Ok(false)
@@ -295,6 +376,18 @@ impl DurableBootstrapProvider for Provider {
         let state =
             state.context("SQLite paired bootstrap requires its actual query-owned state")?;
         self.ensure_source_owner()?;
+        if self.after.is_some() {
+            let reader = self.snapshot.catch_up();
+            let changes: Pin<Box<dyn futures::Stream<Item = Result<ChangeEnvelope>> + Send>> =
+                Box::pin(futures::stream::try_unfold(
+                    reader,
+                    |mut reader| async move { Ok(reader.next().await?.map(|change| (change, reader))) },
+                ));
+            return Ok(ComputationBootstrapSnapshot {
+                changes,
+                watermarks: Vec::new(),
+            });
+        }
         let labels = self.labels.clone();
         let reader = self.snapshot.snapshot_with_labels(state, labels).await?;
         let changes: Pin<Box<dyn futures::Stream<Item = Result<ChangeEnvelope>> + Send>> = Box::pin(

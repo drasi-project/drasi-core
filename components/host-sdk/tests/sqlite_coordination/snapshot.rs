@@ -375,10 +375,70 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
     Ok(())
 }
 
+/// A subscriber whose state was erased subscribes again: it takes a new
+/// snapshot at the existing journal's head, and the source starts from that
+/// journal.
+#[tokio::test(flavor = "current_thread")]
+async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let port = port()?;
+    let sql = Sql::new(port)?;
+    seed(directory.path(), "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO items VALUES(1,'initial');")?;
+    let owner = progress();
+    let (mut producer, snapshot) =
+        paired(coordinated(directory.path(), port), owner.clone()).await?;
+    let mut consumer = query(directory.path(), owner.clone())
+        .await?
+        .with_bootstrap(snapshot);
+    consumer.start(&lifecycle_ctx::start()).await?;
+    producer.start(&lifecycle_ctx::start()).await?;
+    sql.execute(&["INSERT INTO items VALUES(2,'live')"]).await?;
+    apply(&mut consumer, next(&mut producer).await?).await?;
+    producer.stop(&lifecycle_ctx::stop()).await?;
+    consumer.stop(&lifecycle_ctx::stop()).await?;
+    consumer.dispose(&lifecycle_ctx::erase()).await?;
+    drop(producer);
+    drop(consumer);
+
+    let owner = progress();
+    let (mut producer, snapshot) =
+        paired(coordinated(directory.path(), port), owner.clone()).await?;
+    let mut consumer = query(directory.path(), owner.clone())
+        .await?
+        .with_bootstrap(snapshot);
+    consumer.start(&lifecycle_ctx::start()).await?;
+    assert_eq!(
+        rows(&consumer),
+        [
+            serde_json::json!({"id":1,"value":"initial"}),
+            serde_json::json!({"id":2,"value":"live"}),
+        ]
+    );
+    assert_eq!(
+        owner.snapshot().checkpoints[&SourceProgressKey::Source(id(SOURCE_ID))].sequence,
+        1,
+        "the new snapshot covers the journal head"
+    );
+    producer.start(&lifecycle_ctx::start()).await?;
+    sql.execute(&["UPDATE items SET value='resumed' WHERE id=1"])
+        .await?;
+    apply(&mut consumer, next(&mut producer).await?).await?;
+    assert_eq!(
+        rows(&consumer),
+        [
+            serde_json::json!({"id":1,"value":"resumed"}),
+            serde_json::json!({"id":2,"value":"live"}),
+        ]
+    );
+    producer.stop(&lifecycle_ctx::stop()).await?;
+    consumer.stop(&lifecycle_ctx::stop()).await?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn coordinated_journals_reject_mode_changes_and_missing_initialization_identity() -> Result<()>
 {
-    for fault in ["plain", "marker", "journal", "binding", "reset"] {
+    for fault in ["plain", "marker", "journal", "binding"] {
         let directory = tempfile::tempdir()?;
         let port = port()?;
         seed(directory.path(), "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO items VALUES(1,'initial');")?;
@@ -390,9 +450,6 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
             .with_bootstrap(snapshot);
         consumer.start(&lifecycle_ctx::start()).await?;
         consumer.stop(&lifecycle_ctx::stop()).await?;
-        if fault == "reset" {
-            consumer.dispose(&lifecycle_ctx::erase()).await?;
-        }
         drop(producer);
         drop(consumer);
         match fault {
@@ -409,7 +466,7 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
         let mut consumer = query(directory.path(), owner.clone())
             .await?
             .with_bootstrap(snapshot);
-        let error = if fault == "binding" || fault == "reset" {
+        let error = if fault == "binding" {
             consumer
                 .start(&lifecycle_ctx::start())
                 .await
@@ -427,8 +484,7 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
         let expected = match fault {
             "plain" | "marker" => "initialization mode cannot change",
             "journal" => "journal is missing for an existing consumer cursor",
-            "binding" => "snapshot binding changed",
-            _ => "bootstrap journal identity changed",
+            _ => "snapshot binding changed",
         };
         assert!(
             format!("{error:#}").contains(expected),

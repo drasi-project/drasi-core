@@ -4,7 +4,8 @@
 use super::{
     error::{SqlitePaused, SqliteStopping},
     handle::{Command, TransactionCommand},
-    journal::Handover,
+    journal::{Coordination, Handover},
+    subscribers::{Held, JournalRead},
     SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteParam, SqliteRow,
 };
 use crate::{row_element as element, value_to_json as json, TableSchema as Table};
@@ -858,7 +859,7 @@ impl Database {
             .transpose()
     }
 
-    fn feedback(&mut self, snapshot: &SourceProgressSnapshot) -> Result<()> {
+    fn feedback(&mut self, snapshot: &SourceProgressSnapshot, floor: Option<u64>) -> Result<()> {
         let Some(journal) = self.journal.as_mut() else {
             return Ok(());
         };
@@ -866,7 +867,7 @@ impl Database {
             .lock()
             .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
             .internal = true;
-        let result = journal.feedback(&self.connection, snapshot);
+        let result = journal.feedback(&self.connection, snapshot, floor);
         self.authorization
             .lock()
             .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
@@ -1066,13 +1067,14 @@ pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
             &work.stream,
             (&work.owner, work.progress.as_ref()),
             schema,
-            Some(work.handover.epoch),
+            Coordination::Snapshot(work.handover.epoch),
         )
     })?;
-    anyhow::ensure!(
-        journal.head == 0 && journal.retired == 0,
-        "SQLite cannot replace an initialized source with a fresh snapshot"
-    );
+    // No live worker writes while this snapshot holds the file: the rows it
+    // reads are the state at the journal head, which a later subscriber
+    // adopts.
+    work.handover.epoch = journal.epoch;
+    work.handover.position = journal.head;
     if !snapshot_rows(
         &database,
         &work.source,
@@ -1228,25 +1230,26 @@ pub fn run(
     progress: Option<(
         SourceProgressView,
         Arc<SourceProgressSnapshot>,
-        Option<uuid::Uuid>,
+        Coordination,
     )>,
+    mut reads: Option<mpsc::UnboundedReceiver<JournalRead>>,
 ) -> Result<WorkerOutcome> {
     let mut updates = progress
         .as_ref()
         .map(|(owner, _, _)| owner.subscribe())
         .transpose()?;
     let mut database = Database::open(config, &options, source.clone(), control.abort.clone())?;
-    if let Some((owner, snapshot, bootstrap)) = progress {
+    if let Some((owner, snapshot, coordination)) = progress {
         let schema = database.identity.encode()?;
         database.journal = Some(database.internal(|connection| {
             super::journal::Journal::open(
                 connection,
                 &database.config,
-                source,
+                source.clone(),
                 &stream,
                 (&owner, snapshot.as_ref()),
                 schema,
-                bootstrap,
+                coordination,
             )
         })?);
     }
@@ -1254,9 +1257,10 @@ pub fn run(
     let _ = ready.send(());
     let mut pending = None;
     let mut lost = 0usize;
+    let mut holds = Holds::default();
     loop {
         if let Some(progress) = &mut updates {
-            database.feedback(progress.snapshot()?.as_ref())?;
+            database.feedback(progress.snapshot()?.as_ref(), holds.floor())?;
         }
         // The loop top is always a transaction boundary: acknowledge Pause
         // and Resume here, so a paused worker never holds an open write.
@@ -1294,6 +1298,13 @@ pub fn run(
                 // buffered memory). A paused worker still answers reads and
                 // refuses writes, and a draining worker never holds output,
                 // so callers never wait on held output.
+                // Subscribers' reads never wait on held output.
+                read = async {
+                    match &mut reads {
+                        Some(reads) => reads.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => Wake::Read(read),
                 command = commands.recv(), if pending.is_none() || pausing || draining => Wake::Command(command),
             }
         });
@@ -1328,6 +1339,14 @@ pub fn run(
                 result
                     .context("SQLite output closed")?
                     .send(pending.take().context("SQLite pending output missing")?);
+                continue;
+            }
+            Wake::Read(None) => {
+                reads = None;
+                continue;
+            }
+            Wake::Read(Some(read)) => {
+                holds.serve(&database, &source, &stream, &control, draining, read)?;
                 continue;
             }
             Wake::Command(Some(command)) => command,
@@ -1466,7 +1485,148 @@ enum Wake<'a> {
     Pause,
     Progress(Result<()>),
     Output(std::result::Result<mpsc::Permit<'a, OutputEnvelope>, mpsc::error::SendError<()>>),
+    Read(Option<JournalRead>),
     Command(Option<Command>),
+}
+
+/// The retirement holds of the subscribers catching up from this worker's
+/// journal. They end with the worker: a hold never outlives its activation.
+#[derive(Default)]
+struct Holds {
+    next: u64,
+    held: BTreeMap<u64, u64>,
+}
+
+impl Holds {
+    fn floor(&self) -> Option<u64> {
+        self.held.values().min().copied()
+    }
+
+    /// Serve one subscriber read. Only a failure of the database itself
+    /// fails the worker; a failed read is that subscriber's alone.
+    fn serve(
+        &mut self,
+        database: &Database,
+        source: &ComponentId,
+        stream: &StreamId,
+        control: &WorkerControl,
+        draining: bool,
+        read: JournalRead,
+    ) -> Result<()> {
+        let stopping = || anyhow::Error::new(SqliteStopping);
+        match read {
+            JournalRead::Release { hold } => {
+                self.held.remove(&hold);
+            }
+            JournalRead::Snapshot { response, .. } if draining => {
+                let _ = response.send(Err(stopping()));
+            }
+            JournalRead::Hold { response, .. } if draining => {
+                let _ = response.send(Err(stopping()));
+            }
+            JournalRead::Page { response, .. } if draining => {
+                let _ = response.send(Err(stopping()));
+            }
+            JournalRead::Hold {
+                epoch,
+                after,
+                response,
+            } => {
+                let result = (|| {
+                    let journal = database
+                        .journal
+                        .as_ref()
+                        .context("SQLite source has no journal")?;
+                    anyhow::ensure!(
+                        epoch != journal.epoch || after <= journal.head,
+                        "SQLite subscriber position is past the journal head"
+                    );
+                    if epoch != journal.epoch || after < journal.retired {
+                        return Ok(None);
+                    }
+                    self.next += 1;
+                    self.held.insert(self.next, after);
+                    Ok(Some(Held {
+                        id: self.next,
+                        head: journal.head,
+                    }))
+                })();
+                let _ = response.send(result);
+            }
+            JournalRead::Page {
+                after,
+                through,
+                response,
+            } => {
+                let result = database.journal.as_ref().map_or_else(
+                    || Err(anyhow::anyhow!("SQLite source has no journal")),
+                    |journal| {
+                        database.internal(|connection| {
+                            journal.page(connection, after, through, database.config.transactions)
+                        })
+                    },
+                );
+                let _ = response.send(result);
+            }
+            JournalRead::Snapshot {
+                labels,
+                outputs,
+                shutdown,
+                response,
+            } => {
+                let result =
+                    live_snapshot(database, source, stream, control, labels, outputs, shutdown);
+                let rolled_back = database.rollback();
+                let _ = response.send(result);
+                rolled_back?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A late subscriber's snapshot on the running worker's connection. No
+/// write runs while it reads, so the rows are the state at the journal head.
+fn live_snapshot(
+    database: &Database,
+    source: &ComponentId,
+    stream: &StreamId,
+    control: &WorkerControl,
+    labels: Option<drasi_contracts::BootstrapLabels>,
+    outputs: mpsc::Sender<ChangeEnvelope>,
+    mut cancelled: watch::Receiver<bool>,
+) -> Result<(uuid::Uuid, u64)> {
+    let journal = database
+        .journal
+        .as_ref()
+        .context("SQLite source has no journal")?;
+    let (epoch, head) = (journal.epoch, journal.head);
+    let (signal, mut shutdown) = watch::channel(false);
+    let (mut stop, mut abort, mut draining) = (
+        control.stop.clone(),
+        control.abort.clone(),
+        control.draining.clone(),
+    );
+    let watcher = tokio::runtime::Handle::current().spawn(async move {
+        tokio::select! {
+            _ = cancelled.wait_for(|stopped| *stopped) => {}
+            _ = stop.wait_for(|stopped| *stopped) => {}
+            _ = abort.wait_for(|stopped| *stopped) => {}
+            _ = draining.wait_for(|stopped| *stopped) => {}
+        }
+        signal.send_replace(true);
+    });
+    let completed = snapshot_rows(
+        database,
+        source,
+        stream,
+        &outputs,
+        &mut shutdown,
+        labels.as_ref(),
+    );
+    watcher.abort();
+    anyhow::ensure!(completed?, "SQLite snapshot was cancelled");
+    Ok((epoch, head))
 }
 
 fn next_sequence(sequence: &AtomicU64) -> Result<u64> {

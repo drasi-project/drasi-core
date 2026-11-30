@@ -10,6 +10,9 @@ use futures_util::StreamExt;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[path = "subscribers.rs"]
+mod subscribers;
+
 struct SnapshotGate {
     permits: Arc<tokio::sync::Semaphore>,
     requests: AtomicUsize,
@@ -88,10 +91,14 @@ struct Options {
     supersede_stopped: bool,
 }
 
+/// One subscriber, then two subscribers of the same source, each with its
+/// own paired provider session.
+const SUBSCRIBERS: [&[&str]; 2] = [&["first"], &["first", "second"]];
+
 impl Options {
-    fn new() -> Self {
+    fn new(names: &[&'static str]) -> Self {
         Self {
-            names: vec!["first"],
+            names: names.to_vec(),
             max_bytes: 1 << 20,
             recovery: QueryRecoveryPolicy::Strict,
             gates: None,
@@ -254,8 +261,14 @@ fn provide(
         .provide_resource(id, value)?)
 }
 
-async fn graph(plugins: &Plugins, path: &Path, indexes: &Path, port: u16) -> Result<Graph> {
-    graph_with_options(plugins, path, indexes, port, Options::new()).await
+async fn graph(
+    plugins: &Plugins,
+    path: &Path,
+    indexes: &Path,
+    port: u16,
+    names: &[&'static str],
+) -> Result<Graph> {
+    graph_with_options(plugins, path, indexes, port, Options::new(names)).await
 }
 
 async fn graph_with_options(
@@ -491,7 +504,10 @@ async fn wait_rows(graph: &Graph, expected: &[Value]) -> Result<()> {
 }
 
 async fn snapshot_live_restart() -> Result<()> {
-    for dynamic in [false, true] {
+    for (dynamic, names) in [false, true]
+        .into_iter()
+        .flat_map(|dynamic| SUBSCRIBERS.map(|names| (dynamic, names)))
+    {
         let plugins = plugins(dynamic)?;
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("source.db");
@@ -501,7 +517,14 @@ async fn snapshot_live_restart() -> Result<()> {
         )?;
         let port = port()?;
         let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
-        let opened = graph(&plugins, &path, &directory.path().join("indexes"), port).await?;
+        let opened = graph(
+            &plugins,
+            &path,
+            &directory.path().join("indexes"),
+            port,
+            names,
+        )
+        .await?;
         let result = async {
             opened.core.start().await?;
             tokio::time::timeout(
@@ -578,7 +601,14 @@ async fn snapshot_live_restart() -> Result<()> {
         result?;
         cleanup?;
         drop(opened);
-        let restarted = graph(&plugins, &path, &directory.path().join("indexes"), port).await?;
+        let restarted = graph(
+            &plugins,
+            &path,
+            &directory.path().join("indexes"),
+            port,
+            names,
+        )
+        .await?;
         let result = async {
             restarted.core.start().await?;
             tokio::time::timeout(
@@ -902,7 +932,10 @@ async fn wait_partial(gates: &[Arc<SnapshotGate>]) -> Result<usize> {
 }
 
 async fn retained_provider_replacement() -> Result<()> {
-    for dynamic in [false, true] {
+    for (dynamic, names) in [false, true]
+        .into_iter()
+        .flat_map(|dynamic| SUBSCRIBERS.map(|names| (dynamic, names)))
+    {
         let plugins = plugins(dynamic)?;
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("source.db");
@@ -910,7 +943,7 @@ async fn retained_provider_replacement() -> Result<()> {
             "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
              INSERT INTO items VALUES(1,'first'),(2,'second'),(3,'third');",
         )?;
-        let mut options = Options::new();
+        let mut options = Options::new(names);
         let gates = gates(options.names.len());
         options.gates = Some(gates.clone());
         options.supersede_stopped = true;
@@ -1048,7 +1081,10 @@ async fn expect_failed_initialization(graph: &Graph, partial: usize) -> Result<(
 }
 
 async fn incomplete_initialization(cancel: bool) -> Result<()> {
-    for dynamic in [false, true] {
+    for (dynamic, names) in [false, true]
+        .into_iter()
+        .flat_map(|dynamic| SUBSCRIBERS.map(|names| (dynamic, names)))
+    {
         let plugins = plugins(dynamic)?;
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("source.db");
@@ -1068,7 +1104,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
             )?;
         }
         drop(database);
-        let mut options = Options::new();
+        let mut options = Options::new(names);
         if !cancel {
             options.max_bytes = 1024;
         }
@@ -1099,7 +1135,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
         result?;
         cleanup?;
         drop(opened);
-        let mut options = Options::new();
+        let mut options = Options::new(names);
         if !cancel {
             options.max_bytes = 1024;
         }
@@ -1119,7 +1155,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
         result??;
         cleanup?;
         drop(strict);
-        let mut options = Options::new();
+        let mut options = Options::new(names);
         options.recovery = QueryRecoveryPolicy::AutoReset;
         let recovered = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
         let result = async {

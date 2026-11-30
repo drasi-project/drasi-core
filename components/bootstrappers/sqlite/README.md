@@ -124,7 +124,7 @@ The source declares its coordination protocol
 the provider's edge to any other source, and refuses an unpaired provider on a
 coordinated source, when the edge binds. Connected to the source's `bootstrap`
 input, the paired provider node uses the coordinator the source created from
-its actual factory, immutable settings and single owner. Each query snapshots only the captured tables whose label it declares. The node binds
+its actual factory, immutable settings and port view. Each query snapshots only the captured tables whose label it declares. The node binds
 each query's actual progress under `source_progress`.
 Each query bootstraps through the source's `snapshot` output.
 The source and query also retain their normal progress bindings. Actual owner
@@ -136,8 +136,20 @@ bootstrap library checks the typed pairing (source, protocol, query, labels),
 then opens that handle; it never reads the source's configuration or plugin
 identity. It neither duplicates the engine nor starts a forwarding
 worker. Existing bounded snapshot queues, journal positions, query-owned intent
-and atomic completion state are reused. Live admission waits for the required
-snapshot; snapshots and live work cannot overlap.
+and atomic completion state are reused. Live admission waits for the first
+snapshot, which creates the source's journal.
+
+Any number of queries subscribe, each with its own provider session:
+
+- a query that subscribes later gets a snapshot at the journal head, read
+  by the running source's own worker (or directly from the file while the
+  source is stopped);
+- a returning query catches up from the journal after its saved position,
+  in bounded pages that never hold up the other queries;
+- when the journal no longer holds that position, only that query resets
+  or fails, as its recovery policy says. A stopped query holds no history.
+
+See the source's [DESIGN.md](../../sources/sqlite/DESIGN.md#subscribers).
 
 Stopped providers may be superseded while an old handle is retained, but the
 retired handle cannot affect its replacement. The SDK owns export-instance leases

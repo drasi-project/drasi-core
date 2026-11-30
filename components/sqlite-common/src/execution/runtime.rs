@@ -4,6 +4,7 @@
 use super::{
     handle::{Command, SqliteHandle},
     schema::SqliteSchemaReader,
+    subscribers::LiveJournal,
     worker::{self, WorkerControl, WorkerOutcome},
     SqliteConfig, SqliteConnectionOptions,
 };
@@ -102,8 +103,11 @@ pub struct StartContext {
     pub progress: Option<(
         drasi_contracts::SourceProgressView,
         Arc<drasi_contracts::SourceProgressSnapshot>,
-        Option<uuid::Uuid>,
+        super::journal::Coordination,
     )>,
+    /// The lane a coordinated journal source's subscribers read through
+    /// while this activation runs.
+    pub journal: Option<Arc<LiveJournal>>,
 }
 
 /// How a Stop ended.
@@ -133,6 +137,7 @@ pub struct SqliteRuntime {
     schema: Arc<SqliteSchemaReader>,
     outcome: StopOutcome,
     drain_transactions: bool,
+    journal: Option<Arc<LiveJournal>>,
 }
 
 fn timed_out(error: &anyhow::Error) -> bool {
@@ -166,6 +171,7 @@ impl SqliteRuntime {
             schema: Arc::new(SqliteSchemaReader::new()),
             outcome: StopOutcome::default(),
             drain_transactions: false,
+            journal: None,
         }
     }
 
@@ -219,11 +225,18 @@ impl SqliteRuntime {
     /// Signals every activation worker to stop now, without waiting. Used when
     /// a start is cancelled or fails part-way; a later [`Self::stop`] joins.
     pub fn request_abort(&self) {
+        self.withdraw_journal();
         self.schema.deactivate();
         self.rest_shutdown.send_replace(true);
         self.draining.send_replace(true);
         self.abort.send_replace(true);
         self.stop.send_replace(true);
+    }
+
+    fn withdraw_journal(&self) {
+        if let Some(journal) = &self.journal {
+            journal.withdraw();
+        }
     }
 
     pub async fn start<L: Send + Sync + 'static>(
@@ -261,6 +274,14 @@ impl SqliteRuntime {
             None => None,
         };
         let (commands, receiver) = mpsc::channel(context.config.command_capacity.get());
+        let (reads, read_receiver) = match context.journal.is_some() {
+            true => {
+                let (reads, receiver) = mpsc::unbounded_channel();
+                (Some(reads), Some(receiver))
+            }
+            false => (None, None),
+        };
+        self.journal = context.journal.clone();
         let (outputs, output_rx) = mpsc::channel(context.config.output_capacity.get());
         let (ready, readiness) = oneshot::channel();
         let rest_config = context.config.clone();
@@ -286,6 +307,7 @@ impl SqliteRuntime {
                 control,
                 ready,
                 context.progress,
+                read_receiver,
             );
             if let Err(error) = &result {
                 log::error!("SQLite worker failed: {error:#}");
@@ -298,6 +320,9 @@ impl SqliteRuntime {
             anyhow::bail!("SQLite worker exited before readiness");
         }
         *self.commands.write().await = Some(commands);
+        if let (Some(journal), Some(reads)) = (&self.journal, reads) {
+            journal.publish(reads);
+        }
         let schema_handle = SqliteHandle::new(self.commands.clone(), &rest_config)
             .bind_to_current_worker()
             .await?;
@@ -415,6 +440,7 @@ impl SqliteRuntime {
     /// is kept and a later call completes the join. An earlier worker
     /// failure, already reported through [`Self::next`], does not fail Stop.
     pub async fn stop(&mut self, mode: StopMode, deadline: Option<Instant>) -> Result<StopOutcome> {
+        self.withdraw_journal();
         self.schema.deactivate();
         self.commands.write().await.take();
         self.rest_shutdown.send_replace(true);
@@ -542,6 +568,7 @@ mod tests {
                     port: 0,
                 })),
                 progress: None,
+                journal: None,
             })
         };
         let mut runtime = SqliteRuntime::new(Arc::new(RwLock::new(None)), Duration::from_secs(5));

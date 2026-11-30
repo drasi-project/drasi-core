@@ -148,7 +148,7 @@ pub fn describe_configuration(
         description.with_coordination(drasi_plugin_sdk::BootstrapCoordination {
             protocol: drasi_sqlite_common::execution::coordination_protocol(),
             required: true,
-            catch_up: false,
+            catch_up: true,
         })
     } else {
         description
@@ -274,5 +274,7 @@ drasi_plugin_sdk::export_computation_plugin!(plugin());
 
 #[cfg(test)]
 mod engine_tests;
+#[cfg(test)]
+mod subscriber_tests;
 #[cfg(test)]
 mod tests;
