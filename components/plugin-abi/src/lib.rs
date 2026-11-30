@@ -452,6 +452,12 @@ pub mod operation {
     /// Offer a same-epoch rebuild without resetting the installed output view.
     /// The payload is the installed input cursor, or none for a first input.
     pub const BOOTSTRAP_REBUILD: u32 = 30;
+    /// Independent of data and lifecycle calls, like CONTROL: whether a
+    /// running source can still re-read its live stream after a returning
+    /// subscriber's saved position. The payload is a MessagePack
+    /// `SourceCatchUp`; the reply is a MessagePack bool. Available only when
+    /// the source declares the re-read check capability.
+    pub const REREAD_CHECK: u32 = 31;
 }
 
 pub const POLL_PENDING: u32 = 0;

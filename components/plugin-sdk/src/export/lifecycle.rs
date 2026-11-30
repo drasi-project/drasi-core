@@ -321,6 +321,11 @@ impl StateAdministration {
                     return Err(Failure::failed("bootstrap requires successful activation"));
                 }
             }
+            REREAD_CHECK => {
+                if state.activation != Activation::Started {
+                    return Err(Failure::failed("a re-read check requires a running source"));
+                }
+            }
             TRANSACT => {
                 if state.initialization == Initialization::Incomplete
                     || state.activation != Activation::Stopped

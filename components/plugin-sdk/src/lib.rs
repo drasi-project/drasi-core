@@ -79,7 +79,7 @@ pub use bounded_bootstrap::BoundedBootstrapCuts;
 pub use component::{
     BootstrapInput, PluginBootstrapInput, PluginComponent, PluginDurableBootstrapInput,
     PluginDurableOutput, PluginInputBindings, PluginManagement, PluginService, PluginSink,
-    PluginSource, PluginTransformer,
+    PluginSource, PluginTransformer, SourceRereadCheck,
 };
 pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};
 pub use configuration::{ConfigDefinition, ConfigDetails, ConfigOption};

@@ -1441,6 +1441,7 @@ struct Instance {
     codec: Arc<BinaryEnvelopeCodec>,
     control: ControlSender,
     control_handler: Option<Arc<dyn PluginControlHandler>>,
+    reread_check: Option<Arc<dyn crate::SourceRereadCheck>>,
     wakeup: Option<Arc<dyn WakeupSource>>,
     busy: AtomicBool,
     running: AtomicBool,
@@ -1799,6 +1800,14 @@ unsafe extern "C" fn create_component(
                     .map(source_schema::SchemaState::new),
                 _ => None,
             };
+            let reread_check = match &component {
+                Component::Source(source) => source.reread_check(),
+                _ => None,
+            };
+            anyhow::ensure!(
+                reread_check.is_some() == metadata.capabilities.reread_check,
+                "re-read check does not match its declared capability"
+            );
             Ok(Arc::new(Instance {
                 execution_scope: execution_scope
                     .with_context(crate::telemetry::ExecutionContext::default()),
@@ -1820,6 +1829,7 @@ unsafe extern "C" fn create_component(
                 codec: state.plugin.codec.clone(),
                 control,
                 control_handler: created.control_handler,
+                reread_check,
                 wakeup,
                 busy: AtomicBool::new(false),
                 running: AtomicBool::new(false),
@@ -2191,6 +2201,7 @@ fn start_contextual_operation(
         WAKE_WAIT | WAKE_PENDING | ON_WAKEUP => c.wakeups,
         SNAPSHOT => !c.snapshot_inputs.is_empty(),
         CONTROL => c.control,
+        REREAD_CHECK => c.reread_check,
         TRANSACT => c.transactional,
         APPLY => c.management,
         BIND_INPUTS => c.input_binding_updates,
@@ -2216,7 +2227,10 @@ fn start_contextual_operation(
     } else {
         None
     };
-    let guard = if matches!(code, CONTROL | WAKE_WAIT | WAKE_PENDING | WORKER_FAILURE) {
+    let guard = if matches!(
+        code,
+        CONTROL | REREAD_CHECK | WAKE_WAIT | WAKE_PENDING | WORKER_FAILURE
+    ) {
         None
     } else {
         instance
@@ -2234,7 +2248,10 @@ fn start_contextual_operation(
     let acknowledged = instance
         .administration
         .prepare(&instance, code, context.as_ref())?;
-    let independent = if matches!(code, CONTROL | WAKE_WAIT | WAKE_PENDING | WORKER_FAILURE) {
+    let independent = if matches!(
+        code,
+        CONTROL | REREAD_CHECK | WAKE_WAIT | WAKE_PENDING | WORKER_FAILURE
+    ) {
         Some(
             instance
                 .administration
@@ -2444,6 +2461,16 @@ async fn execute_payload(
             .on_message(wire::decode(input)?, instance.control.clone())
             .await?;
         return Ok(Vec::new());
+    }
+    if code == REREAD_CHECK {
+        let after: drasi_contracts::SourceCatchUp = wire::decode(input)?;
+        let retained = instance
+            .reread_check
+            .as_ref()
+            .expect("validated")
+            .can_reread(&after)
+            .await?;
+        return wire::encode(&retained);
     }
     if code == WAKE_WAIT {
         instance.wakeup.as_ref().expect("validated").wait().await?;

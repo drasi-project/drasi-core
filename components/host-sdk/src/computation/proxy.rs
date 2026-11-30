@@ -1798,6 +1798,22 @@ impl ComputationComponent for PluginComponentProxy {
                     .get_or_insert_with(|| BootstrapRelay::new(Arc::new(|_| Ok(Vec::new()))));
                 relay.end_activation();
                 relay.bind(ports);
+                // The plugin source answers whether a returning subscriber's
+                // position can still be re-read, so a lost position resets
+                // or fails only that subscriber at its start.
+                if self.metadata.capabilities.reread_check {
+                    let remote = self.inner.clone();
+                    relay.bind_reread(Arc::new(move |after| {
+                        let remote = remote.clone();
+                        Box::pin(async move {
+                            wire::decode(
+                                &remote
+                                    .call(abi::operation::REREAD_CHECK, &wire::encode(&after)?)
+                                    .await?,
+                            )
+                        })
+                    }));
+                }
             }
             ComponentRole::Transformer => {
                 if let Some((snapshot, replay)) = self
@@ -2309,6 +2325,12 @@ impl ComputationComponent for PluginComponentProxy {
 }
 
 impl PluginComponentProxy {
+    /// The bootstrap relay a source serves its subscribers' sessions with.
+    #[cfg(test)]
+    pub(super) fn bootstrap_relay(&self) -> Option<Arc<BootstrapRelay>> {
+        self.bootstrap_relay.clone()
+    }
+
     /// Retain an accepted DISPOSE across caller cancellation; a retry polls it.
     async fn run_dispose(&mut self, request: &LifecycleRequest) -> anyhow::Result<()> {
         let state = self.disposal.get_mut();

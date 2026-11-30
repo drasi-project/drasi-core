@@ -407,6 +407,12 @@ pub struct Capabilities {
     /// start and processing, without requiring construction-time bindings.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub input_binding_updates: bool,
+    /// The source answers whether it can still re-read its live stream after
+    /// a returning subscriber's position (`PluginSource::reread_check`). The
+    /// Host asks before it pins the source's port view back for that
+    /// subscriber; declare it with `ComponentDescription::rereads`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reread_check: bool,
     /// Dispose honours `StateIntent::Erase` by permanently erasing owned
     /// state/resources. Never implies permission to erase borrowed/shared state.
     /// Without it the host only requests `StateIntent::Preserve`.
@@ -937,6 +943,10 @@ impl FactoryMetadata {
             !c.input_binding_updates
                 || matches!(self.role, ComponentRole::Sink | ComponentRole::Transformer),
             "input-binding updates require a sink or transformer"
+        );
+        anyhow::ensure!(
+            !c.reread_check || self.role == ComponentRole::Source,
+            "a re-read check requires a source"
         );
         let mut update_modes = BTreeSet::new();
         for mode in &c.update_modes {

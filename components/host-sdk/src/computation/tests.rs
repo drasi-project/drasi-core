@@ -376,6 +376,142 @@ impl sdk::TransactionalComponent for TestComponent {
         context.derive(&input, input.changes().clone()).await
     }
 }
+/// A source that re-reads its live stream and keeps it from
+/// `retained_after` on. Its data stays pending.
+struct RereadingFactory;
+impl sdk::Factory for RereadingFactory {
+    fn configuration_details(&self) -> sdk::ConfigDetails {
+        sdk::ConfigDetails {
+            fields: BTreeMap::from([(
+                "retained_after".into(),
+                sdk::configuration::ConfigFieldDetails {
+                    description: "Fixture field retained_after.".into(),
+                    ..Default::default()
+                },
+            )]),
+        }
+    }
+    fn describe(
+        &self,
+        _request: &drasi_plugin_sdk::wire::DescribeRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+        Ok(drasi_plugin_sdk::ComponentDescription::undeclared().with_rereads())
+    }
+    fn metadata(&self) -> FactoryMetadata {
+        FactoryMetadata {
+            implementation: ImplementationIdentity::try_new("test/rereading", "1").unwrap(),
+            role: ComponentRole::Source,
+            configuration_version: 1,
+            configuration: ConfigSchema {
+                fields: BTreeMap::from([(
+                    "retained_after".into(),
+                    ConfigField {
+                        constraint: None,
+                        properties: None,
+                        items: None,
+                        value_type: ConfigType::Integer,
+                        required: true,
+                        secret: false,
+                    },
+                )]),
+                allow_additional: false,
+                conditions: Vec::new(),
+            },
+            ports: vec![port(PortDirection::Output)],
+            completion: None,
+            capabilities: Capabilities {
+                reread_check: true,
+                ..Capabilities::default()
+            },
+        }
+    }
+    fn create(
+        &self,
+        request: &sdk::CreateRequest,
+        _: sdk::ControlSender,
+        _services: sdk::ServiceBindings,
+    ) -> anyhow::Result<sdk::CreatedComponent> {
+        Ok(sdk::Component::Source(Box::new(RereadingSource {
+            descriptor: ComponentDescriptor::try_new(
+                request.id.clone(),
+                vec![port(PortDirection::Output)],
+            )?,
+            configuration: request.configuration.clone(),
+            check: Arc::new(RetainedAfter(
+                request.configuration["retained_after"]
+                    .as_u64()
+                    .ok_or_else(|| anyhow::anyhow!("retained_after is required"))?,
+            )),
+        }))
+        .into())
+    }
+}
+struct RereadingSource {
+    descriptor: ComponentDescriptor,
+    configuration: Value,
+    check: Arc<RetainedAfter>,
+}
+struct RetainedAfter(u64);
+#[async_trait]
+impl sdk::SourceRereadCheck for RetainedAfter {
+    async fn can_reread(&self, after: &drasi_contracts::SourceCatchUp) -> anyhow::Result<bool> {
+        Ok(after.sequence >= self.0)
+    }
+}
+#[async_trait]
+impl sdk::PluginComponent for RereadingSource {
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    fn configuration(&self) -> anyhow::Result<Value> {
+        Ok(self.configuration.clone())
+    }
+    async fn start(
+        &mut self,
+        _ctx: &mut drasi_plugin_sdk::lifecycle::StartContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
+        Ok(())
+    }
+    async fn stop(
+        &mut self,
+        _: &drasi_plugin_sdk::lifecycle::StopContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
+        Ok(())
+    }
+    async fn initialize(
+        &mut self,
+        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
+        Ok(())
+    }
+    async fn pause(
+        &mut self,
+        _: &drasi_plugin_sdk::lifecycle::PauseContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
+        Ok(())
+    }
+    async fn resume(
+        &mut self,
+        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
+        Ok(())
+    }
+    async fn dispose(
+        &mut self,
+        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
+    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
+        Ok(())
+    }
+}
+#[async_trait]
+impl sdk::PluginSource for RereadingSource {
+    fn reread_check(&self) -> Option<Arc<dyn sdk::SourceRereadCheck>> {
+        Some(self.check.clone())
+    }
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        std::future::pending().await
+    }
+}
 struct ReleaseHandler(Arc<tokio::sync::Notify>);
 #[async_trait]
 impl sdk::PluginControlHandler for ReleaseHandler {
@@ -435,6 +571,7 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
             }),
             Arc::new(consumer_fixture::Factory(sdk::ConsumerMode::External)),
             Arc::new(consumer_fixture::Factory(sdk::ConsumerMode::Transactional)),
+            Arc::new(RereadingFactory),
         ],
         vec![GraphChangeCodec::schema()],
     )?
@@ -467,7 +604,7 @@ fn plugin() -> Arc<PluginLibrary> {
 async fn statically_linked_components_retain_their_definition_after_registration(
 ) -> anyhow::Result<()> {
     let plugin = PluginLibrary::from_definition(definition()?)?;
-    assert_eq!(plugin.factories().len(), 8);
+    assert_eq!(plugin.factories().len(), 9);
     assert_eq!(plugin.bootstrap_factories().len(), 2);
     let factory = plugin.factories()[0].clone();
     drop(plugin);
@@ -603,6 +740,71 @@ async fn start_data_and_configuration_panics_require_a_new_instance() {
             .await
             .unwrap();
     }
+}
+
+/// A plugin source that re-reads answers, through its source's bootstrap
+/// relay, whether a returning subscriber's position is still retained, while
+/// its data operation is pending. A source without the capability binds no
+/// answer, so its relay reports the catch-up unsupported as before.
+#[tokio::test(flavor = "current_thread")]
+async fn a_rereading_plugin_source_tells_its_relay_whether_a_position_is_retained() {
+    let plugin = plugin();
+    let source_id = ComponentId::try_new("5c0fa1b4-3f0e-5a1c-9d3e-7b0e2f6c4a11").unwrap();
+    let mut source = initialized_component(
+        plugin.factories()[8]
+            .create_component(source_id.clone(), json!({"retained_after": 5}))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    source.bind_bootstrap(BootstrapPorts::default());
+    source
+        .start(&crate::computation::test_hooks::start_ctx())
+        .await
+        .unwrap();
+    let relay = source.bootstrap_relay().expect("a source's relay");
+    let mut pending = Box::pin(source.next());
+    std::future::poll_fn(|cx| {
+        use std::future::Future;
+        assert!(pending.as_mut().poll(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    let after = |sequence| drasi_contracts::SourceCatchUp {
+        source: source_id.clone(),
+        sequence,
+        position: None,
+    };
+    assert_eq!(relay.rereads_after(&after(4)).await.unwrap(), Some(false));
+    assert_eq!(relay.rereads_after(&after(5)).await.unwrap(), Some(true));
+    drop(pending);
+
+    let mut plain = initialized_component(
+        plugin.factories()[0]
+            .create_component(
+                ComponentId::try_new("0d6b7e2a-8c41-5f37-a9e2-4b1c6d3f5e70").unwrap(),
+                json!({"blocked": true}),
+            )
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    plain.bind_bootstrap(BootstrapPorts::default());
+    plain
+        .start(&crate::computation::test_hooks::start_ctx())
+        .await
+        .unwrap();
+    let relay = plain.bootstrap_relay().expect("a source's relay");
+    assert_eq!(relay.rereads_after(&after(5)).await.unwrap(), None);
+    let error = plain
+        .inner
+        .call(
+            abi::operation::REREAD_CHECK,
+            &sdk::wire::encode(&after(5)).unwrap(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(panic_code(&error), abi::status::UNSUPPORTED);
 }
 
 #[tokio::test(flavor = "current_thread")]

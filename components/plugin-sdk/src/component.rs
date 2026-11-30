@@ -8,7 +8,8 @@ use async_trait::async_trait;
 use drasi_contracts::{
     BootstrapCompletion, BootstrapStatus, ComponentDescriptor, ComponentId, InputBinding,
     InputEnvelope, InputPositionPolicy, OutputEnvelope, OutputReaders, PortId, SinkBatching,
-    SinkCompletion, SnapshotConsumer, SourceProgressView, SourceSchemaReader, WakeupSource,
+    SinkCompletion, SnapshotConsumer, SourceCatchUp, SourceProgressView, SourceSchemaReader,
+    WakeupSource,
 };
 use drasi_core_types::interface::StorageDurability;
 use std::sync::Arc;
@@ -210,8 +211,31 @@ pub trait PluginSource: PluginComponent {
     fn replay_retention(&self) -> Option<(StorageDurability, ComponentId)> {
         None
     }
+    /// The source's answer to whether it can still re-read its live stream
+    /// after a returning subscriber's saved position. Present exactly when
+    /// the factory declares `Capabilities::reread_check`; obtaining it
+    /// performs no I/O and must not acquire the source processing lock.
+    fn reread_check(&self) -> Option<Arc<dyn SourceRereadCheck>> {
+        None
+    }
     /// None means permanently exhausted, not temporarily idle.
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>>;
+}
+
+/// A source that declares `ComponentDescription::rereads` re-reads its live
+/// stream when its port view moves back for a returning subscriber. Before
+/// the graph asks for that re-read, the source's bootstrap relay asks this
+/// check whether the subscriber's position is still available. `false` fails
+/// only that subscriber's catch-up with `CatchUpFailure::PositionUnavailable`,
+/// so it resets or fails as its recovery policy says, at its start.
+///
+/// The Host calls it while the source runs, independently of `next` and of
+/// lifecycle operations, so it must not wait on the source's processing.
+#[async_trait]
+pub trait SourceRereadCheck: Send + Sync {
+    /// Whether every change after `after` (the subscriber's saved position
+    /// and logical sequence for this source) can still be re-read.
+    async fn can_reread(&self, after: &SourceCatchUp) -> anyhow::Result<bool>;
 }
 
 #[async_trait]
