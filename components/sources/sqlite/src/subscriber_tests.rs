@@ -99,6 +99,19 @@ impl PortView {
         self.state.send_replace(Arc::new(snapshot));
         Ok(())
     }
+
+    /// Every subscriber stopped, the oldest of them at `sequence`: nobody
+    /// holds the journal's history.
+    fn unheld(&self, epoch: Uuid, sequence: u64) -> Result<()> {
+        let mut snapshot = recovered();
+        snapshot.bootstrap_complete = true;
+        snapshot.history_unheld = true;
+        snapshot
+            .checkpoints
+            .insert(key(), checkpoint(epoch, sequence)?);
+        self.state.send_replace(Arc::new(snapshot));
+        Ok(())
+    }
 }
 
 fn id(value: &str) -> ComponentId {
@@ -676,6 +689,133 @@ async fn stopped_subscriber_holds_nothing() -> Result<()> {
 both_runtimes!(stopped_subscriber_holds_nothing:
     a_stopped_subscriber_holds_no_journal_history_current_thread,
     a_stopped_subscriber_holds_no_journal_history_multi_thread);
+
+/// While a subscriber runs and holds the journal's history, a full journal
+/// refuses writes. Once every subscriber is stopped, the journal keeps
+/// history only up to its limit: a full journal retires its oldest records
+/// instead of failing a write, and `stoppedHistoryLimitBytes` retires the
+/// oldest beyond it. The retired position records the loss: a subscriber
+/// that returns behind it resets, one within it catches up, and a source
+/// started again resumes after it.
+async fn stopped_subscribers_keep_history_only_to_the_limit() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("source.db");
+    seed(&path)?;
+    let request = request(&path, 5000);
+    let (port, view) = PortView::new();
+    let coordinator = coordinator(&request, &view)?;
+    let mut source = create(&coordinator, &request, &view).await?;
+    let first = State::default();
+    let (_, watermark) = snapshot(&coordinator, FIRST, subscriber(FIRST, None)?, &first).await?;
+    let (epoch, _) = handover(&watermark)?;
+    port.confirm(epoch, 0)?;
+    start(&mut source).await?;
+    let result = async {
+        let handle = source.handle();
+        for value in 1..=4u64 {
+            handle
+                .execute(format!("INSERT INTO items VALUES({},'v')", value + 2))
+                .await?;
+            assert_eq!(live(&mut source).await?, value);
+        }
+        let full = handle.execute("INSERT INTO items VALUES(7,'v')").await;
+        assert!(
+            full.is_err(),
+            "a running subscriber holds the full journal: {full:?}"
+        );
+        port.unheld(epoch, 0)?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        for value in 5..=8u64 {
+            handle
+                .execute(format!("INSERT INTO items VALUES({},'v')", value + 2))
+                .await?;
+            assert_eq!(live(&mut source).await?, value);
+        }
+        assert_eq!(
+            catch_up(&coordinator, FIRST, &first, epoch, 0).await?,
+            None,
+            "history before the retained records is gone"
+        );
+        assert_eq!(
+            catch_up(&coordinator, FIRST, &first, epoch, 4).await?,
+            Some((vec![5, 6, 7, 8], 8)),
+            "the newest history is kept"
+        );
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    stop(&mut source).await?;
+    result?;
+    // The view is still behind the released records: the source starts after
+    // them, and nothing before them is sent again.
+    start(&mut source).await?;
+    let result = async {
+        assert_eq!(live(&mut source).await?, 5);
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    stop(&mut source).await?;
+    result?;
+    PluginSourceBootstrapCoordinator::stop(&coordinator).await
+}
+
+both_runtimes!(stopped_subscribers_keep_history_only_to_the_limit:
+    every_subscriber_stopped_the_journal_keeps_history_only_to_its_limit_current_thread,
+    every_subscriber_stopped_the_journal_keeps_history_only_to_its_limit_multi_thread);
+
+/// `stoppedHistoryLimitBytes` retires history beyond it while every
+/// subscriber is stopped, even when the journal is not full.
+async fn stopped_history_byte_limit() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("source.db");
+    seed(&path)?;
+    let mut request = request(&path, 5000);
+    request.configuration["stoppedHistoryLimitBytes"] = json!(0);
+    let (port, view) = PortView::new();
+    let coordinator = coordinator(&request, &view)?;
+    let mut source = create(&coordinator, &request, &view).await?;
+    let first = State::default();
+    let (_, watermark) = snapshot(&coordinator, FIRST, subscriber(FIRST, None)?, &first).await?;
+    let (epoch, _) = handover(&watermark)?;
+    port.confirm(epoch, 0)?;
+    start(&mut source).await?;
+    let result = async {
+        let handle = source.handle();
+        for value in 1..=2u64 {
+            handle
+                .execute(format!("INSERT INTO items VALUES({},'v')", value + 2))
+                .await?;
+            assert_eq!(live(&mut source).await?, value);
+        }
+        assert!(
+            catch_up(&coordinator, FIRST, &first, epoch, 0)
+                .await?
+                .is_some(),
+            "a running subscriber's history is kept"
+        );
+        port.unheld(epoch, 0)?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while catch_up(&coordinator, FIRST, &first, epoch, 0)
+                .await?
+                .is_some()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .context("the stopped subscribers' history was not released")??;
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    stop(&mut source).await?;
+    result?;
+    PluginSourceBootstrapCoordinator::stop(&coordinator).await
+}
+
+both_runtimes!(stopped_history_byte_limit:
+    every_subscriber_stopped_a_byte_limit_retires_older_history_current_thread,
+    every_subscriber_stopped_a_byte_limit_retires_older_history_multi_thread);
 
 /// A large catch-up is read in bounded pages between the worker's other
 /// work: while one subscriber's catch-up of 100 transactions is open, and

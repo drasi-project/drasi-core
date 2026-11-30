@@ -1696,7 +1696,14 @@ none), the snapshot sets `history_unheld`. Keep history beyond the confirmed
 position only up to the source's configured limit, release the oldest beyond
 it and record the loss, so a subscriber that returns behind it takes a new
 snapshot or fails. Never fail writes because of retained history.
-<!-- TODO: name the history-limit setting of each database source. -->
+The limit is each source's own: PostgreSQL
+[`stoppedHistoryLimitBytes`](../sources/postgres/CONFIGURATION.md) (WAL behind
+the server's WAL end, 1 GiB by default), SQLite
+[`stoppedHistoryLimitBytes`](../sources/sqlite/CONFIGURATION.md) (journal bytes,
+by default up to `maxJournalBytes`; a full journal retires its oldest
+transactions), MySQL the server's binlog expiry
+([`binlog_expire_logs_seconds`](../sources/mysql/CONFIGURATION.md)) and SQL
+Server its [CDC cleanup retention](../sources/mssql/CONFIGURATION.md).
 
 Only the host proxy supplies local owner evidence to the graph. Recovery assertions
 still compare the actual transaction owner's resource by pointer identity.

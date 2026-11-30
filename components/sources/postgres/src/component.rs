@@ -326,6 +326,8 @@ impl PostgresTransactionSource {
             pause: self.pause_gate(),
             reconnect_budget_ms: self.reconnect_budget_ms.clone(),
             config,
+            wal_end: 0,
+            released: 0,
         }
     }
 
@@ -386,6 +388,25 @@ impl PostgresTransactionSource {
         let floor = row_resume
             .as_ref()
             .map_or(resume, |position| position.resume_floor());
+        // A slot confirmed beyond the port view released that history while
+        // every subscriber was stopped. The slot records the release: the
+        // source resumes there, and each subscriber that returns behind it
+        // learns its history is gone when its catch-up opens a copy of the
+        // slot, so only that subscriber takes a new snapshot or fails.
+        let (row_resume, resume, floor) =
+            if self.coordinated_snapshot && confirmed > floor && retained <= confirmed {
+                log::warn!(
+                    "PostgreSQL source {}: the slot confirmed {} beyond the port view's {}; \
+                     that history was released while every subscriber was stopped, and \
+                     replication resumes there",
+                    self.descriptor.id(),
+                    drasi_postgres_common::connection::format_lsn(confirmed),
+                    drasi_postgres_common::connection::format_lsn(floor)
+                );
+                (None, confirmed, confirmed)
+            } else {
+                (row_resume, resume, floor)
+            };
         ensure_retained(retained, confirmed, resume, floor)?;
         // Partial rows replayed from here report at least what the slot
         // already confirmed, below their commit.

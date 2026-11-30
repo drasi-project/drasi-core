@@ -1344,6 +1344,7 @@ mod tests {
                 persistent: true,
                 reset_generation: 7,
                 reread_generation: 0,
+                history_unheld: false,
                 checkpoints: BTreeMap::from([
                     (
                         SourceProgressKey::Source(

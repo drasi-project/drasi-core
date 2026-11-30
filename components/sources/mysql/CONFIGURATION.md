@@ -36,8 +36,11 @@ With `startFrom: snapshot`, each subscriber takes its own coordinated
 snapshot, also while the source streams, and a returning subscriber catches
 up from the position it saved through a second binlog reader. A stopped
 subscriber does not hold the server's binlog: keep the binlogs long enough
-for the longest planned stop (`binlog_expire_logs_seconds`), or the returning
-subscriber resets (`recovery: auto_reset`) or fails (`strict`) alone. With
+for the longest planned stop (`binlog_expire_logs_seconds`, 30 days by
+default), or the returning subscriber resets (`recovery: auto_reset`) or fails
+(`strict`) alone. The server's expiry is also the limit while every
+subscriber is stopped: the source has no history-limit setting of its own and
+never purges logs. With
 `startFrom: position` the source has no paired provider, so a subscriber that
 returns behind the source is not caught up: it fails typed
 (`SourceResetRequired`) at its first change.

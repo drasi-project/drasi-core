@@ -72,7 +72,14 @@ A source whose only work is network admission refuses new input while paused
   source's configured limit, release the oldest beyond it and record the
   loss, so a subscriber that returns behind it takes a new snapshot or fails.
   Never fail writes because of retained history.
-  <!-- TODO: name the history-limit setting of each database source. -->
+  The limit is each source's own: PostgreSQL
+  [`stoppedHistoryLimitBytes`](postgres/CONFIGURATION.md) (WAL behind the
+  server's WAL end, 1 GiB by default), SQLite
+  [`stoppedHistoryLimitBytes`](sqlite/CONFIGURATION.md) (journal bytes, by
+  default up to `maxJournalBytes`; a full journal retires its oldest
+  transactions), MySQL the server's binlog expiry
+  ([`binlog_expire_logs_seconds`](mysql/CONFIGURATION.md)) and SQL Server its
+  [CDC cleanup retention](mssql/CONFIGURATION.md).
 - A returning subscriber catches up in one of two ways. A coordinator that
   declares `BootstrapCoordination::catch_up` (and `catches_up()`) answers
   `open_catch_up` with a provider whose snapshot is the source's own changes

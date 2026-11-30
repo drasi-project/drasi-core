@@ -139,6 +139,9 @@ pub(crate) fn flat(config: &SqliteConfig, port: Option<u16>, coordinated: bool) 
     if let Some(replay) = &config.replay {
         value["maxJournalTransactions"] = json!(replay.max_transactions);
         value["maxJournalBytes"] = json!(replay.max_bytes);
+        if let Some(limit) = replay.stopped_history_limit_bytes {
+            value["stoppedHistoryLimitBytes"] = json!(limit);
+        }
         value["coordinatedSnapshot"] = json!(coordinated);
     }
     if let Some(port) = port {
@@ -875,6 +878,7 @@ async fn transaction_graph(
     config.replay = (mode != TransactionMode::Volatile).then(|| SqliteReplayConfig {
         max_transactions: size(8),
         max_bytes: size(8 << 20),
+        stopped_history_limit_bytes: None,
     });
     let mut specification =
         factory.specification(id("source"), flat(&config, Some(port), false))?;
@@ -1142,6 +1146,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     config.replay = Some(SqliteReplayConfig {
         max_transactions: size(8),
         max_bytes: size(8 << 20),
+        stopped_history_limit_bytes: None,
     });
     let progress = || -> Result<computation::PluginServices> {
         Ok(computation::PluginServices {
@@ -1737,6 +1742,7 @@ fn factory_modes_are_explicit_and_constructors_do_not_open_sqlite() -> Result<()
                 config.replay = Some(SqliteReplayConfig {
                     max_transactions: size(4),
                     max_bytes: size(4 << 20),
+                    stopped_history_limit_bytes: None,
                 });
                 anyhow::ensure!(
                     factory

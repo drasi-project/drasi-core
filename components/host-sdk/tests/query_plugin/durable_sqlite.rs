@@ -155,6 +155,7 @@ impl Graph {
             replay: Some(SqliteReplayConfig {
                 max_transactions: NonZeroUsize::new(16).expect("positive retention bound"),
                 max_bytes: NonZeroUsize::new(8 << 20).expect("positive byte bound"),
+                stopped_history_limit_bytes: None,
             }),
             transactions: limits(),
             max_sql_bytes: NonZeroUsize::new(65536).expect("positive SQL bound"),

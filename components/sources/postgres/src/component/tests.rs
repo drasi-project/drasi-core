@@ -878,6 +878,8 @@ async fn scripted_worker(
         idle_progress: Duration::ZERO,
         pause: unpaused(),
         reconnect_budget_ms: Arc::new(AtomicU64::new(0)),
+        wal_end: 0,
+        released: 0,
     };
     Ok((worker, server?))
 }
@@ -1340,5 +1342,58 @@ async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()>
         8,
     ));
     assert!(read(&mut short).is_err());
+    Ok(())
+}
+
+/// While every subscriber is stopped, feedback releases the WAL beyond
+/// `stoppedHistoryLimitBytes` behind the server's WAL end, but only WAL this
+/// run has handled. While a subscriber runs, nothing is released.
+#[tokio::test]
+async fn stopped_subscribers_release_wal_beyond_the_limit() -> Result<()> {
+    let limits = limits(16);
+    let emission = Emission::Rows(RowEmission::new(
+        stream(),
+        None,
+        0,
+        0,
+        Arc::new(AtomicU64::new(0)),
+        limits,
+    ));
+    let (progress, watch) = ready_progress();
+    let (mut worker, _server) = scripted_worker(limits, emission, watch).await?;
+    worker.config.stopped_history_limit_bytes = 1000;
+    worker.transactions.managed_slot = Some("slot".into());
+    worker.wal_end = 5000;
+    worker.transactions.resume = 3000;
+    worker.feedback().await?;
+    assert_eq!(
+        worker.confirmed, 0,
+        "a running subscriber holds the history"
+    );
+    progress.send_replace(Arc::new(SourceProgressSnapshot {
+        ready: true,
+        persistent: true,
+        history_unheld: true,
+        ..Default::default()
+    }));
+    worker.feedback().await?;
+    assert_eq!(
+        (worker.confirmed, worker.released),
+        (3000, 3000),
+        "only WAL this run handled is released"
+    );
+    worker.transactions.resume = 4500;
+    worker.feedback().await?;
+    assert_eq!(
+        (worker.confirmed, worker.released),
+        (4000, 4000),
+        "the limit behind the WAL end is kept"
+    );
+    worker.wal_end = 4800;
+    worker.feedback().await?;
+    assert_eq!(
+        worker.confirmed, 4000,
+        "under the limit nothing more is released"
+    );
     Ok(())
 }

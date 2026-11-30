@@ -8,9 +8,10 @@
 //!
 //! - **InPlace (Pause):** `reconnectBudgetMs`, read only when a connection
 //!   fails.
-//! - **Restart (Stop):** connection, TLS, timing and protocol limits. The
-//!   next start reopens replication at the committed cursor; the binding
-//!   check refuses a server or database that is not the same system.
+//! - **Restart (Stop):** connection, TLS, timing and protocol limits, and
+//!   `stoppedHistoryLimitBytes`. The next start reopens replication at the
+//!   committed cursor; the binding check refuses a server or database that
+//!   is not the same system.
 //!   Transaction limits may only grow, so a retained transaction can never
 //!   become unpublishable.
 //! - **Unsupported:** anything the committed cursor is bound to (stream,
@@ -128,6 +129,11 @@ pub(crate) fn plan(
     planner.field(
         "feedbackIntervalMs",
         c.feedback_interval_ms != p.feedback_interval_ms,
+        Stop,
+    );
+    planner.field(
+        "stoppedHistoryLimitBytes",
+        c.stopped_history_limit_bytes != p.stopped_history_limit_bytes,
         Stop,
     );
     let start_changed = c.start_lsn != p.start_lsn;

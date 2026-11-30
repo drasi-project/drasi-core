@@ -58,6 +58,13 @@ pub struct JournalRecord {
 /// The most records one catch-up page reads.
 pub const PAGE_RECORDS: usize = 32;
 
+/// The journal after one appended record, applied once the write commits.
+pub struct Appended {
+    pub head: u64,
+    pub bytes: u64,
+    pub retired: u64,
+}
+
 /// The journal epoch and the retained range `(retired, head]` recorded in a
 /// coordinated journal file, read by a direct connection while no live worker
 /// owns the file. `None` when the file has no coordinated journal.
@@ -253,6 +260,13 @@ pub(super) struct Journal {
     pub schema: String,
     generation: u64,
     limits: SqliteReplayConfig,
+    /// The journal may release history while every subscriber is stopped:
+    /// each returning subscriber then catches up or resets on its own.
+    releases: bool,
+    /// The port view says no running subscriber holds the history.
+    unheld: bool,
+    /// The oldest record a catch-up still reads.
+    floor: Option<u64>,
 }
 
 impl Journal {
@@ -414,6 +428,9 @@ impl Journal {
             generation: snapshot.reset_generation,
             limits,
             schema,
+            releases: coordination.coordinated(),
+            unheld: false,
+            floor: None,
         };
         let resume = match (journal.position(snapshot)?, coordination) {
             (Some(position), _) if position > head => {
@@ -459,24 +476,44 @@ impl Journal {
         identity(self.epoch, sequence)
     }
 
+    /// Append one record in the caller's write transaction. A full journal
+    /// fails the write while a running subscriber holds its history; while
+    /// every subscriber is stopped it retires its oldest records instead.
+    /// Returns the new head, byte count and retired position, which the
+    /// caller applies once the write committed.
     pub fn append(
         &self,
         connection: &Connection,
         payload: &[u8],
         timestamp: DateTime<Utc>,
-    ) -> Result<(u64, u64)> {
+    ) -> Result<Appended> {
         let head = self
             .head
             .checked_add(1)
             .filter(|head| *head <= i64::MAX as u64)
             .context("SQLite journal sequence exhausted")?;
-        let bytes = self
+        let mut bytes = self
             .bytes
             .checked_add(payload.len() as u64)
             .context("SQLite journal byte count overflow")?;
+        let mut retired = self.retired;
+        let mut prior = self.bytes;
+        let max_transactions = self.limits.max_transactions.get() as u64;
+        let max_bytes = self.limits.max_bytes.get() as u64;
+        if head - retired > max_transactions || bytes > max_bytes {
+            if let Some((through, removed)) = self.releasable(
+                connection,
+                (head - retired).saturating_sub(max_transactions),
+                bytes.saturating_sub(max_bytes),
+            )? {
+                bytes -= removed;
+                prior -= removed;
+                self.release_in(connection, through, removed)?;
+                retired = through;
+            }
+        }
         anyhow::ensure!(
-            head - self.retired <= self.limits.max_transactions.get() as u64
-                && bytes <= self.limits.max_bytes.get() as u64,
+            head - retired <= max_transactions && bytes <= max_bytes,
             "SQLite journal is full; transaction was not committed"
         );
         connection.execute(
@@ -484,31 +521,142 @@ impl Journal {
             params![head, timestamp.timestamp_millis(), payload],
         )?;
         anyhow::ensure!(connection.execute("UPDATE __drasi_journal_state_v1 SET head=?1,bytes=?2 WHERE singleton=1 AND head=?3 AND bytes=?4",
-            params![head, bytes, self.head, self.bytes])? == 1, "SQLite journal head changed unexpectedly");
-        Ok((head, bytes))
+            params![head, bytes, self.head, prior])? == 1, "SQLite journal head changed unexpectedly");
+        Ok(Appended {
+            head,
+            bytes,
+            retired,
+        })
+    }
+
+    /// While every subscriber is stopped, the oldest records whose release
+    /// frees at least `count` records and `bytes` bytes: through which
+    /// sequence, and how many bytes they hold. Only records the live replay
+    /// has sent and no catch-up reads are released. `None` when nothing may
+    /// be released or not enough.
+    fn releasable(
+        &self,
+        connection: &Connection,
+        count: u64,
+        bytes: u64,
+    ) -> Result<Option<(u64, u64)>> {
+        if !self.releases || !self.unheld || (count == 0 && bytes == 0) {
+            return Ok(None);
+        }
+        let cap = self.sent.min(self.floor.unwrap_or(u64::MAX));
+        let mut statement = connection.prepare(
+            "SELECT sequence,length(payload) FROM __drasi_journal_outbox_v1 \
+             WHERE sequence>?1 AND sequence<=?2 ORDER BY sequence",
+        )?;
+        let mut rows = statement.query(params![self.retired, cap])?;
+        let (mut released, mut freed) = (0u64, 0u64);
+        while let Some(row) = rows.next()? {
+            let (sequence, length): (u64, u64) = (row.get(0)?, row.get(1)?);
+            released += 1;
+            freed += length;
+            if released >= count && freed >= bytes {
+                return Ok(Some((sequence, freed)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Retire every record through `through`, which hold `removed` bytes, in
+    /// the caller's transaction, and record the loss.
+    fn release_in(&self, connection: &Connection, through: u64, removed: u64) -> Result<()> {
+        let deleted = connection.execute(
+            "DELETE FROM __drasi_journal_outbox_v1 WHERE sequence<=?1",
+            [through],
+        )?;
+        anyhow::ensure!(
+            deleted as u64 == through - self.retired,
+            "SQLite retirement has missing records"
+        );
+        let bytes = self
+            .bytes
+            .checked_sub(removed)
+            .context("SQLite journal byte accounting damaged")?;
+        anyhow::ensure!(connection.execute("UPDATE __drasi_journal_state_v1 SET retired=?1,bytes=?2 WHERE singleton=1 AND retired=?3 AND bytes=?4",
+            params![through, bytes, self.retired, self.bytes])? == 1, "SQLite retirement changed unexpectedly");
+        log::warn!(
+            "SQLite source {}: every subscriber is stopped and the journal reached its limit; \
+             released transactions {} through {}. A subscriber that returns behind them takes a \
+             new snapshot or fails",
+            self.source,
+            self.retired + 1,
+            through
+        );
+        Ok(())
     }
 
     /// Retire what the port view confirmed, but never a record the live
     /// replay has not sent yet or one a catch-up still reads (`floor`). A
     /// view behind the retired records changes nothing: its subscribers
     /// catch up or reset on their own.
+    ///
+    /// While every subscriber is stopped, the journal also keeps at most
+    /// `stopped_history_limit_bytes` (or `max_bytes`) and retires its oldest
+    /// records beyond it.
     pub fn feedback(
         &mut self,
         connection: &Connection,
         snapshot: &SourceProgressSnapshot,
         floor: Option<u64>,
     ) -> Result<()> {
-        let Some(confirmed) = self.position(snapshot)? else {
-            return Ok(());
-        };
-        anyhow::ensure!(
-            confirmed <= self.head,
-            "SQLite consumer progress moved outside emitted history"
-        );
-        let position = confirmed.min(self.sent).min(floor.unwrap_or(u64::MAX));
-        if !snapshot.ready || position <= self.retired {
-            return Ok(());
+        let confirmed = self.position(snapshot)?;
+        self.unheld = snapshot.ready && snapshot.history_unheld;
+        self.floor = floor;
+        if let Some(confirmed) = confirmed {
+            anyhow::ensure!(
+                confirmed <= self.head,
+                "SQLite consumer progress moved outside emitted history"
+            );
+            let position = confirmed.min(self.sent).min(floor.unwrap_or(u64::MAX));
+            if snapshot.ready && position > self.retired {
+                self.retire(connection, position)?;
+            }
         }
+        let limit = self
+            .limits
+            .stopped_history_limit_bytes
+            .unwrap_or(self.limits.max_bytes.get() as u64);
+        if self.bytes > limit {
+            let release = match self.releasable(connection, 0, self.bytes - limit)? {
+                Some(release) => Some(release),
+                None => self.releasable_all(connection)?,
+            };
+            if let Some((through, removed)) = release {
+                let transaction = connection.unchecked_transaction()?;
+                self.release_in(&transaction, through, removed)?;
+                transaction.commit()?;
+                self.retired = through;
+                self.bytes -= removed;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every record that may be released now, when not enough can be to
+    /// reach the limit.
+    fn releasable_all(&self, connection: &Connection) -> Result<Option<(u64, u64)>> {
+        if !self.releases || !self.unheld {
+            return Ok(None);
+        }
+        let cap = self.sent.min(self.floor.unwrap_or(u64::MAX));
+        if cap <= self.retired {
+            return Ok(None);
+        }
+        let removed: u64 = connection.query_row(
+            "SELECT coalesce(sum(length(payload)),0) FROM __drasi_journal_outbox_v1 WHERE sequence>?1 AND sequence<=?2",
+            params![self.retired, cap],
+            |row| row.get(0),
+        )?;
+        Ok(Some((cap, removed)))
+    }
+
+    /// Retire every record through `position`, which every subscriber that
+    /// holds the history has handled.
+    fn retire(&mut self, connection: &Connection, position: u64) -> Result<()> {
         let transaction = connection.unchecked_transaction()?;
         let removed: u64 = transaction.query_row(
             "SELECT coalesce(sum(length(payload)),0) FROM __drasi_journal_outbox_v1 WHERE sequence<=?1", [position], |row| row.get(0),

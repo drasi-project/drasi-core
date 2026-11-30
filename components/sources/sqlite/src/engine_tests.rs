@@ -227,6 +227,7 @@ fn cursor_order_validates_journal_epochs_and_logical_positions() -> Result<()> {
     journal.replay = Some(drasi_sqlite_common::execution::SqliteReplayConfig {
         max_transactions: NonZeroUsize::new(4).unwrap(),
         max_bytes: NonZeroUsize::new(1 << 16).unwrap(),
+        stopped_history_limit_bytes: None,
     });
     let stream = StreamId::try_new("changes")?;
     let replay = SqliteSource::build(

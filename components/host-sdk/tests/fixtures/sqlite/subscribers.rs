@@ -720,6 +720,7 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
     config.replay = Some(SqliteReplayConfig {
         max_transactions: size(JOURNAL),
         max_bytes: size(8 << 20),
+        stopped_history_limit_bytes: None,
     });
     let mut builder = offer(
         ComponentBatch::builder(),

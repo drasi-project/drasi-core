@@ -54,6 +54,14 @@ pub struct SourceProgressSnapshot {
     /// returning subscriber. A producer that declares it re-reads does so
     /// whenever this increases; any other reader ignores it.
     pub reread_generation: u64,
+    /// For a producer's port view: no running subscriber holds the
+    /// producer's history. Every subscriber is stopped or failed, or there is
+    /// none; a durable pipe always holds. While this is set, a producer keeps
+    /// history beyond `checkpoints` only up to its configured limit and may
+    /// release the oldest beyond it, recording the loss so that a returning
+    /// subscriber that needed it takes a new snapshot or fails. Any other
+    /// reader ignores it.
+    pub history_unheld: bool,
     pub checkpoints: BTreeMap<SourceProgressKey, SourceCheckpoint>,
     /// Consumed transport positions are not source resume cursors. Replayed
     /// logical input can advance these without advancing `checkpoints`.

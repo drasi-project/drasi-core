@@ -203,7 +203,24 @@ from the port view (the oldest position its running subscribers saved)
 retires handled records, but never a record the live replay has not sent
 yet or one a running catch-up still reads. A stopped subscriber is not in
 the view, so it holds no history. The journal is bounded by
-`maxJournalTransactions` and `maxJournalBytes`; writes fail while it is full.
+`maxJournalTransactions` and `maxJournalBytes`; while a subscriber runs,
+writes fail while it is full.
+
+While every subscriber is stopped (the view sets `history_unheld`), the
+coordinated journal keeps history only up to its limit and never fails a
+write because of it:
+
+- it keeps at most `stoppedHistoryLimitBytes` of transactions (by default up
+  to `maxJournalBytes`) and retires the oldest beyond it;
+- a full journal retires its oldest transactions in the write's own SQLite
+  transaction instead of refusing the write.
+
+Only records the live replay has sent and no catch-up still reads are
+retired. The journal's retired position records the loss, and the source logs
+it: a returning subscriber whose position is before it gets `ResetRequired`
+from its catch-up, so only it takes a new snapshot (AutoReset) or fails
+(Strict), and a source started again resumes after it. A journal without
+`coordinatedSnapshot` keeps refusing writes while it is full.
 
 ### Subscribers
 
@@ -322,7 +339,7 @@ field by the weakest safe boundary; the strongest wins.
 | Boundary | Fields |
 |---|---|
 | InPlace (Pause) | `authToken`, `authTokenSecondary` (token rotation; the listener reads the token store per request) |
-| Restart (Stop) | `maxTransactionDurationMs`, `maxSqlBytes`, `commandCapacity`, `outputCapacity`, `shutdownTimeoutMs`, `walMode`, `initSql`, `restApi`, `restHost`, `restPort`, `allowUnauthenticated`, `tlsCertificatePem`, `tlsPrivateKeyPem`, `tlsClientCaPem`, `maxRequestBytes`, `requestTimeoutMs`, `maxConnections`, `pageSize`, `sqlApi`; adding or removing `authToken`; `maxTransactionChanges` and `maxTransactionBytes` (journal factories: increase only); `maxJournalTransactions`, `maxJournalBytes` (increase only) |
+| Restart (Stop) | `maxTransactionDurationMs`, `maxSqlBytes`, `commandCapacity`, `outputCapacity`, `shutdownTimeoutMs`, `walMode`, `initSql`, `restApi`, `restHost`, `restPort`, `allowUnauthenticated`, `tlsCertificatePem`, `tlsPrivateKeyPem`, `tlsClientCaPem`, `maxRequestBytes`, `requestTimeoutMs`, `maxConnections`, `pageSize`, `sqlApi`; adding or removing `authToken`; `maxTransactionChanges` and `maxTransactionBytes` (journal factories: increase only); `maxJournalTransactions`, `maxJournalBytes` (increase only), `stoppedHistoryLimitBytes` |
 | Unsupported | `stream`, `path`, `tables`, `tableKeys`, `coordinatedSnapshot`; decreasing a journal limit; any change to a coordinated source |
 
 Unsupported changes need removal (with erase for a journal factory) and a new
@@ -399,7 +416,7 @@ refuse `walMode`: they keep `DELETE` mode with an exclusive lock.
 | Listener or worker ends after start | Reported once through `next()`; the source withdraws readiness (`ControlSender::not_ready`). Stop, then start again. |
 | Commit outcome uncertain | The worker stops (fenced) rather than guess; the failure surfaces through `next()`. |
 | A write exceeds a limit | That transaction rolls back; the caller gets an error; the source keeps running. |
-| Journal full | Writes fail until consumers handle retained records. |
+| Journal full | While a subscriber runs, writes fail until it handles retained records; while every subscriber is stopped, a coordinated journal retires its oldest records instead. |
 | Stop deadline expires | Retryable error; workers stay owned. |
 | Erase while locked | Retryable error; nothing dropped. |
 

@@ -5,9 +5,10 @@
 //!
 //! The database, capture, limit and REST fields are shared by the three
 //! factories. Each factory adds its mode fields at the same level: `stream`
-//! for all of them, and `coordinatedSnapshot`, `maxJournalTransactions` and
-//! `maxJournalBytes` for the two journal (replay) factories. Fields that do
-//! not belong to the factory's mode are rejected.
+//! for all of them, and `coordinatedSnapshot`, `maxJournalTransactions`,
+//! `maxJournalBytes` and `stoppedHistoryLimitBytes` for the two journal
+//! (replay) factories. Fields that do not belong to the factory's mode are
+//! rejected.
 
 use anyhow::{Context, Result};
 use drasi_contracts::{SourceTransactionLimits, StreamId};
@@ -261,6 +262,9 @@ pub struct SourceConfig {
     pub max_journal_transactions: NonZeroUsize,
     /// Journal factories: retained bytes.
     pub max_journal_bytes: NonZeroUsize,
+    /// Journal factories: the bytes kept while every subscriber is stopped;
+    /// `None` keeps up to `max_journal_bytes`.
+    pub stopped_history_limit_bytes: Option<u64>,
     /// The fields every factory shares.
     pub settings: Settings,
 }
@@ -269,6 +273,7 @@ const STREAM: &str = "stream";
 const COORDINATED: &str = "coordinatedSnapshot";
 const JOURNAL_TRANSACTIONS: &str = "maxJournalTransactions";
 const JOURNAL_BYTES: &str = "maxJournalBytes";
+const STOPPED_HISTORY: &str = "stoppedHistoryLimitBytes";
 
 impl SourceConfig {
     /// Parses and statically validates `value` for `mode`. Unknown fields,
@@ -306,6 +311,14 @@ impl SourceConfig {
         let max_journal_transactions =
             bound(JOURNAL_TRANSACTIONS, default_max_journal_transactions())?;
         let max_journal_bytes = bound(JOURNAL_BYTES, default_max_journal_bytes())?;
+        let stopped_history_limit_bytes = match object.remove(STOPPED_HISTORY) {
+            None | Some(Value::Null) => None,
+            Some(_) if !mode.journal() => anyhow::bail!(journal_only(STOPPED_HISTORY)),
+            Some(value) => Some(
+                serde_json::from_value(value)
+                    .with_context(|| format!("{STOPPED_HISTORY} must be a non-negative integer"))?,
+            ),
+        };
         let settings: Settings =
             serde_json::from_value(Value::Object(object)).context("invalid SQLite settings")?;
         let config = Self {
@@ -314,6 +327,7 @@ impl SourceConfig {
             coordinated_snapshot,
             max_journal_transactions,
             max_journal_bytes,
+            stopped_history_limit_bytes,
             settings,
         };
         config.validate()?;
@@ -374,6 +388,10 @@ impl SourceConfig {
                 .replay
                 .as_ref()
                 .map_or_else(default_max_journal_bytes, |replay| replay.max_bytes),
+            stopped_history_limit_bytes: engine
+                .replay
+                .as_ref()
+                .and_then(|replay| replay.stopped_history_limit_bytes),
             settings,
         };
         config.validate()?;
@@ -393,6 +411,9 @@ impl SourceConfig {
                 json!(self.max_journal_transactions.get()),
             );
             object.insert(JOURNAL_BYTES.into(), json!(self.max_journal_bytes.get()));
+            if let Some(limit) = self.stopped_history_limit_bytes {
+                object.insert(STOPPED_HISTORY.into(), json!(limit));
+            }
         }
         Ok(Value::Object(object))
     }
@@ -505,6 +526,7 @@ impl SourceConfig {
             replay: self.mode.journal().then_some(SqliteReplayConfig {
                 max_transactions: self.max_journal_transactions,
                 max_bytes: self.max_journal_bytes,
+                stopped_history_limit_bytes: self.stopped_history_limit_bytes,
             }),
             transactions: SourceTransactionLimits {
                 max_changes: settings.max_transaction_changes,
@@ -588,13 +610,17 @@ pub fn options(mode: Mode) -> Vec<ConfigOption> {
     ];
     if mode.journal() {
         options.push(boolean(COORDINATED, "Initialize each query from a snapshot taken by the paired drasi.sqlite coordinated bootstrap provider, before live writes are admitted. Required when the tables already contain rows."));
-        options.push(integer(JOURNAL_TRANSACTIONS, "Largest number of committed transactions retained in the journal until every consumer has handled them. Writes fail while it is full.", DEFAULT_MAX_JOURNAL_TRANSACTIONS as u64, 1));
+        options.push(integer(JOURNAL_TRANSACTIONS, "Largest number of committed transactions retained in the journal until every running subscriber has handled them. While a subscriber runs, writes fail while it is full; while every subscriber is stopped, a full journal retires its oldest transactions instead.", DEFAULT_MAX_JOURNAL_TRANSACTIONS as u64, 1));
         options.push(integer(
             JOURNAL_BYTES,
             "Largest total size of retained journal transactions, in bytes.",
             DEFAULT_MAX_JOURNAL_BYTES as u64,
             1,
         ));
+        options.push(
+            ConfigOption::new(STOPPED_HISTORY, ConfigType::Integer, false, "While every subscriber is stopped, the journal keeps at most this many bytes of transactions and retires the oldest beyond it; a subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). Absent keeps up to maxJournalBytes. While any subscriber runs, its position bounds the journal instead.")
+                .minimum(0),
+        );
     }
     options
 }

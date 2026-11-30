@@ -313,6 +313,7 @@ async fn graph_with_options(
     settings.replay = Some(SqliteReplayConfig {
         max_transactions: size(16),
         max_bytes: size(8 << 20),
+        stopped_history_limit_bytes: None,
     });
     let configuration = super::flat(&settings, Some(port), true);
     let mut builder = ComponentBatch::builder();
@@ -670,6 +671,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
         config.replay = Some(SqliteReplayConfig {
             max_transactions: size(8),
             max_bytes: size(4 << 20),
+            stopped_history_limit_bytes: None,
         });
         let configuration = super::flat(&config, None, true);
         let owner = Arc::new(QuerySourceProgress::new(

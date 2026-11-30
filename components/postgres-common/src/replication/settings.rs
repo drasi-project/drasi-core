@@ -31,6 +31,9 @@ pub const DEFAULT_MAX_TRANSACTION_BYTES: usize = 64 * 1024 * 1024;
 pub const DEFAULT_MAX_TRANSACTION_DURATION_MS: u64 = 300_000;
 /// Default total time allowed for reconnecting after a transport failure.
 pub const DEFAULT_RECONNECT_BUDGET_MS: u64 = 300_000;
+/// WAL a source keeps behind the server's WAL end while every subscriber is
+/// stopped: 1 GiB.
+pub const DEFAULT_STOPPED_HISTORY_LIMIT_BYTES: u64 = 1 << 30;
 /// Upper bound on a configured reconnect budget.
 pub const MAX_RECONNECT_BUDGET_MS: u64 = 86_400_000;
 /// Longest PostgreSQL identifier (`NAMEDATALEN - 1`).
@@ -160,6 +163,13 @@ pub struct PostgresTransactionConfig {
     /// disables reconnection.
     #[serde(default = "default_reconnect_budget_ms")]
     pub reconnect_budget_ms: u64,
+    /// While every subscriber is stopped, the WAL the slot keeps behind the
+    /// server's WAL end, in bytes. Beyond it the source confirms the oldest
+    /// WAL as released; a subscriber that returns behind it takes a new
+    /// snapshot or fails. While any subscriber runs, its position bounds the
+    /// slot instead.
+    #[serde(default = "default_stopped_history_limit_bytes")]
+    pub stopped_history_limit_bytes: u64,
     #[serde(skip)]
     runtime: RuntimeSlot,
 }
@@ -209,6 +219,9 @@ fn default_feedback_interval_ms() -> NonZeroU64 {
 fn default_reconnect_budget_ms() -> u64 {
     DEFAULT_RECONNECT_BUDGET_MS
 }
+fn default_stopped_history_limit_bytes() -> u64 {
+    DEFAULT_STOPPED_HISTORY_LIMIT_BYTES
+}
 
 impl PostgresTransactionConfig {
     /// A configuration with every operational default, for the given
@@ -241,6 +254,7 @@ impl PostgresTransactionConfig {
             io_timeout_ms: default_io_timeout_ms(),
             feedback_interval_ms: default_feedback_interval_ms(),
             reconnect_budget_ms: default_reconnect_budget_ms(),
+            stopped_history_limit_bytes: default_stopped_history_limit_bytes(),
             runtime: RuntimeSlot::default(),
         }
     }

@@ -54,6 +54,9 @@ pub fn options() -> Vec<ConfigOption> {
             .default(DEFAULT_RECONNECT_BUDGET_MS)
             .minimum(0)
             .maximum(MAX_RECONNECT_BUDGET_MS),
+        ConfigOption::new("stoppedHistoryLimitBytes", ConfigType::Integer, false, "While every subscriber is stopped, the WAL the slot keeps behind the server's WAL end, in bytes. Beyond it the source releases the oldest WAL, and a subscriber that returns behind the release takes a new snapshot (AutoReset) or fails (Strict). While any subscriber runs, its position bounds the slot instead.")
+            .default(DEFAULT_STOPPED_HISTORY_LIMIT_BYTES)
+            .minimum(0),
     ]
 }
 

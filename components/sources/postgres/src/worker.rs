@@ -19,6 +19,14 @@
 //! or after a keepalive's WAL end is still to be sent, and the decoder skips
 //! only commits at or below its cursor. Once the progress owner commits the
 //! record, feedback and the slot advance with it.
+//!
+//! **Stopped subscribers.** While the port view says no running subscriber
+//! holds the source's history (`history_unheld`), the slot keeps at most
+//! `stoppedHistoryLimitBytes` of WAL behind the server's WAL end. Beyond
+//! it, feedback confirms the oldest WAL this run has handled as released.
+//! The slot's confirmed position records the release: a returning
+//! subscriber behind it is told its history is gone and takes a new
+//! snapshot or fails, and the source itself resumes there.
 
 use crate::rows::RowEmission;
 use crate::whole::WholeEmission;
@@ -100,6 +108,11 @@ pub(crate) struct Worker {
     pub pause: PauseGate,
     /// Live `reconnectBudgetMs`; `0` disables reconnection.
     pub reconnect_budget_ms: Arc<AtomicU64>,
+    /// The server's WAL end, as its last message reported it.
+    pub wal_end: u64,
+    /// The WAL this run released while every subscriber was stopped: the
+    /// slot confirmed it beyond the port view.
+    pub released: u64,
 }
 
 impl Worker {
@@ -158,6 +171,11 @@ impl Worker {
         if let Some(next) = next.filter(|next| *next > self.confirmed) {
             self.confirmed = next;
         }
+        // A coordinated source's returning subscribers each learn from a
+        // copy of the slot whether their history is still retained.
+        if snapshot.ready && snapshot.history_unheld && self.transactions.managed_slot.is_some() {
+            self.release_stopped_history();
+        }
         let io_deadline = Instant::now() + self.config.timeout();
         let assembly_deadline = self.assembly_deadline();
         let deadline = assembly_deadline.map_or(io_deadline, |deadline| deadline.min(io_deadline));
@@ -180,6 +198,32 @@ impl Worker {
         result.context("PostgreSQL feedback timed out")??;
         self.next_feedback = Instant::now() + self.config.feedback_interval();
         Ok(())
+    }
+
+    /// While every subscriber is stopped, keep at most
+    /// `stoppedHistoryLimitBytes` of WAL behind the server's WAL end: confirm
+    /// the oldest handled WAL beyond it as released. Only WAL this run has
+    /// handled (every commit at or below the decoder's cursor) is released.
+    fn release_stopped_history(&mut self) {
+        let Some(keep_from) = self
+            .wal_end
+            .checked_sub(self.config.stopped_history_limit_bytes)
+        else {
+            return;
+        };
+        let target = keep_from.min(self.transactions.resume);
+        if target <= self.confirmed {
+            return;
+        }
+        log::warn!(
+            "PostgreSQL source {}: every subscriber is stopped and the slot keeps more than {} bytes of WAL; \
+             releasing WAL before {}. A subscriber that returns behind it takes a new snapshot or fails",
+            self.transactions.source,
+            self.config.stopped_history_limit_bytes,
+            drasi_postgres_common::connection::format_lsn(target)
+        );
+        self.confirmed = target;
+        self.released = target;
     }
 
     /// Streams until a permanent failure. A transport failure reconnects at
@@ -275,11 +319,18 @@ impl Worker {
             .unwrap_or(self.confirmed);
             (committed, committed, None)
         };
-        // The view's oldest position is never before what it confirmed.
-        anyhow::ensure!(
-            floor >= self.confirmed,
-            "PostgreSQL committed cursor moved backwards"
-        );
+        // The view's oldest position is never before what it confirmed,
+        // unless this run released the history before it while every
+        // subscriber was stopped: replication then resumes at the release.
+        let (resume, floor, position) = if floor < self.confirmed && self.released > floor {
+            (self.confirmed, self.confirmed, None)
+        } else {
+            anyhow::ensure!(
+                floor >= self.confirmed,
+                "PostgreSQL committed cursor moved backwards"
+            );
+            (resume, floor, position)
+        };
         let mut connection = connect(&self.config).await?;
         validate_retention(&mut connection, &self.config).await?;
         let (keys, binding) = source_binding(
@@ -467,13 +518,18 @@ impl Worker {
                         BackendMessage::CopyData(data) => match data.first() {
                             Some(b'w') => {
                                 anyhow::ensure!(data.len() > XLOG_DATA_HEADER, "truncated PostgreSQL XLogData");
+                                let mut wal_end = [0; 8];
+                                wal_end.copy_from_slice(&data[9..17]);
+                                self.wal_end = self.wal_end.max(u64::from_be_bytes(wal_end));
                                 self.handle(&data[XLOG_DATA_HEADER..])?;
                             }
                             Some(b'k') => {
                                 anyhow::ensure!(data.len() == KEEPALIVE_LEN && data[KEEPALIVE_REPLY] <= 1, "invalid PostgreSQL keepalive");
                                 let mut wal_end = [0; 8];
                                 wal_end.copy_from_slice(&data[1..9]);
-                                self.keepalive(u64::from_be_bytes(wal_end))?;
+                                let wal_end = u64::from_be_bytes(wal_end);
+                                self.wal_end = self.wal_end.max(wal_end);
+                                self.keepalive(wal_end)?;
                                 if data[KEEPALIVE_REPLY] == 1 { self.feedback().await?; }
                             }
                             _ => anyhow::bail!("unknown PostgreSQL CopyData frame"),

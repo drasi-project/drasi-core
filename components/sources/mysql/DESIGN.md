@@ -179,6 +179,13 @@ source's port view from the positions they save. With `startFrom: snapshot`:
   view, so it holds back neither the source nor the server's binlog: the
   source never purges logs, and the server's own expiry decides how long a
   stopped query can stay away and still catch up.
+- **Every subscriber stopped.** When the port view says no running
+  subscriber holds the history (`history_unheld`), the source still keeps
+  nothing itself: the server's binlog expiry (`binlog_expire_logs_seconds`,
+  30 days by default) is the limit, and writes never fail because of it.
+  The binlogs the server has purged record the loss: each returning query's
+  catch-up checks `SHOW BINARY LOGS` and answers `ResetRequired` for it
+  alone.
 - **Memory queries.** A query with volatile progress takes a new snapshot at
   every start, and its handover state may be volatile. The query plugin
   refuses transaction limits on a volatile query, so it is configured without

@@ -41,11 +41,18 @@
 //!   already delivered, so siblings see no repeats. The pin is released when
 //!   the waiting edges have received the re-read, or when the subscriber
 //!   stops. Several pins take the oldest position.
+//! - While no running subscriber holds the producer's history (every member
+//!   is stopped or failed, or there is none), the view says so
+//!   (`history_unheld`). The producer then keeps history beyond the
+//!   confirmed position only up to its own configured limit, releases the
+//!   oldest beyond it and records the loss, so a subscriber that returns
+//!   behind it takes a new snapshot or fails. Writes to the producer never
+//!   fail because of retained history.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, PoisonError,
     },
     time::Duration,
@@ -446,6 +453,8 @@ struct Inner {
     pins_changed: Notify,
     /// How many re-reads the producer was asked for (`reread_generation`).
     rereads: AtomicU64,
+    /// No running member holds the producer's history (`history_unheld`).
+    unheld: AtomicBool,
     /// A copy of the recorded confirmed positions, read by `observe`.
     confirmed: Mutex<BTreeMap<SourceProgressKey, SourceCheckpoint>>,
     /// Where each subscriber's relay path stood when it appeared without an
@@ -523,6 +532,7 @@ impl PortView {
                 pins: Mutex::new(BTreeMap::new()),
                 pins_changed: Notify::new(),
                 rereads: AtomicU64::new(0),
+                unheld: AtomicBool::new(false),
                 confirmed: Mutex::new(BTreeMap::new()),
                 path_starts: Mutex::new(BTreeMap::new()),
                 shutdown: watch::channel(false).0,
@@ -751,6 +761,7 @@ impl Inner {
             persistent: saved.persistent,
             reset_generation: 0,
             reread_generation: self.rereads.load(Ordering::Acquire),
+            history_unheld: self.unheld.load(Ordering::Acquire),
             checkpoints,
             transport_sequences: recorded.reserved.clone(),
             failure: None,
@@ -975,8 +986,13 @@ impl Inner {
         // process: it is ready once every member was found running with its
         // progress recovered, or stopped.
         let settled = !saved.settled && !states.contains(&MemberState::Recovering);
+        // Only a settled view can say nobody holds the history: a member
+        // that has not recovered yet in a new process may still return.
+        let unheld = (saved.settled || settled)
+            && states.iter().all(|state| *state == MemberState::Excluded);
+        let unheld_changed = self.unheld.swap(unheld, Ordering::AcqRel) != unheld;
         if next == saved.recorded {
-            if settled || requested {
+            if settled || requested || unheld_changed {
                 saved.settled |= settled;
                 self.publish(&saved);
             }

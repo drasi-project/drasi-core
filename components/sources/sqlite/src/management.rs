@@ -167,6 +167,10 @@ pub(crate) fn plan(current: &SourceConfig, proposed: &SourceConfig) -> Assessmen
             "maxJournalBytes",
             current.max_journal_bytes != proposed.max_journal_bytes,
         ),
+        (
+            "stoppedHistoryLimitBytes",
+            current.stopped_history_limit_bytes != proposed.stopped_history_limit_bytes,
+        ),
     ] {
         planner.field(field, changed, Stop);
     }

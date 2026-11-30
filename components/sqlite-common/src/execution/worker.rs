@@ -832,9 +832,10 @@ impl Database {
             .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
             .clear();
         if let Some(journal) = &mut self.journal {
-            if let Some((head, bytes)) = appended {
-                journal.head = head;
-                journal.bytes = bytes;
+            if let Some(appended) = appended {
+                journal.head = appended.head;
+                journal.bytes = appended.bytes;
+                journal.retired = appended.retired;
             }
             if let Some(schema) = schema {
                 journal.schema = schema;

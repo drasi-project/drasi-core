@@ -115,6 +115,8 @@ struct Snapshot {
     reset_generation: u64,
     #[serde(default)]
     reread_generation: u64,
+    #[serde(default)]
+    history_unheld: bool,
     checkpoints: Vec<Checkpoint>,
     transport_sequences: Vec<(StreamId, u64)>,
     failure: Option<String>,
@@ -166,6 +168,7 @@ pub fn encode_snapshot(snapshot: &SourceProgressSnapshot) -> anyhow::Result<Vec<
         persistent: snapshot.persistent,
         reset_generation: snapshot.reset_generation,
         reread_generation: snapshot.reread_generation,
+        history_unheld: snapshot.history_unheld,
         checkpoints: snapshot
             .checkpoints
             .iter()
@@ -230,6 +233,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> anyhow::Result<Arc<SourceProgressSnapsho
         persistent: snapshot.persistent,
         reset_generation: snapshot.reset_generation,
         reread_generation: snapshot.reread_generation,
+        history_unheld: snapshot.history_unheld,
         checkpoints,
         transport_sequences,
         failure: snapshot.failure.map(Into::into),
@@ -362,6 +366,7 @@ mod tests {
             persistent: true,
             reset_generation: u64::MAX,
             reread_generation: 3,
+            history_unheld: true,
             checkpoints: BTreeMap::from([
                 (
                     SourceProgressKey::Source(
@@ -394,6 +399,7 @@ mod tests {
         assert!(decoded.bootstrap_complete && decoded.persistent);
         assert_eq!(decoded.reset_generation, u64::MAX);
         assert_eq!(decoded.reread_generation, 3);
+        assert!(decoded.history_unheld);
         assert_eq!(decoded.failure.as_deref(), Some("fenced"));
         assert_eq!(decoded.checkpoints, original.checkpoints);
         assert_eq!(decoded.transport_sequences, original.transport_sequences);
@@ -475,6 +481,7 @@ mod tests {
             persistent: false,
             reset_generation: 0,
             reread_generation: 0,
+            history_unheld: false,
             checkpoints: vec![],
             transport_sequences: snapshot.transport_sequences.into_iter().collect(),
             failure: None,

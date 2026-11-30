@@ -107,6 +107,12 @@ pub enum SqliteOutput {
 pub struct SqliteReplayConfig {
     pub max_transactions: NonZeroUsize,
     pub max_bytes: NonZeroUsize,
+    /// While every subscriber is stopped, the journal keeps at most this many
+    /// payload bytes and retires the oldest beyond it; `None` keeps up to
+    /// `max_bytes`. A full journal then retires its oldest records instead of
+    /// failing a write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_history_limit_bytes: Option<u64>,
 }
 
 /// Explicit bounds apply to SQL admission, captured transactions and read results.

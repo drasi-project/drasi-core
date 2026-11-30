@@ -19,7 +19,7 @@ resolved by the Host.
 |---|---|
 | `drasi.sqlite/changes` | `stream` |
 | `drasi.sqlite/transactions` | `stream` |
-| `drasi.sqlite/replay-transactions` | `stream`, `coordinatedSnapshot`, `maxJournalTransactions`, `maxJournalBytes` |
+| `drasi.sqlite/replay-transactions` | `stream`, `coordinatedSnapshot`, `maxJournalTransactions`, `maxJournalBytes`, `stoppedHistoryLimitBytes` |
 
 The journal factory reads its own port view, which the graph keeps from its
 subscribers' saved progress, and needs a `path`. Its optional
@@ -34,6 +34,7 @@ it must be durable.
 With `coordinatedSnapshot: true` a journal factory declares, and requires, the coordination protocol of its paired provider (`drasi.sqlite/coordinated-snapshot`). Every factory also declares its element identities (selected tables and keys), which a connected file snapshot must equal.
 | `maxJournalTransactions` | integer | `10000` | ≥ 1 | restart, increase only |
 | `maxJournalBytes` | integer | `268435456` (256 MiB) | ≥ 1 | restart, increase only |
+| `stoppedHistoryLimitBytes` | integer | absent (up to `maxJournalBytes`) | ≥ 0. While every subscriber is stopped, the bytes of transactions a coordinated journal keeps; the oldest beyond it are retired, and a full journal retires its oldest instead of refusing a write. A subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). | restart |
 
 `coordinatedSnapshot: true` initializes each query from a snapshot taken by
 the paired provider (`drasi.sqlite/coordinated-bootstrap`): the first one
@@ -226,6 +227,7 @@ journal-owned database".
 | `retained journal exceeds configured limits` | A journal limit was lowered externally; raise it back. |
 | Writes return 503 with `Retry-After` | The source is paused; retry after resume. |
 | Writes fail with a limit error | Raise `maxTransactionChanges`/`maxTransactionBytes`, or split the write. |
+| Writes fail with "SQLite journal is full" | A running subscriber has not handled the retained transactions: let it catch up, stop it, or raise `maxJournalTransactions`/`maxJournalBytes`. While every subscriber is stopped the journal never refuses a write. |
 | Stop returns "did not drain within its deadline" | An HTTP request or open transaction is still running; Stop again (or Stop with Abort). |
 | Erase fails with "could not lock the database" | Another connection holds the file; close it and retry. |
 

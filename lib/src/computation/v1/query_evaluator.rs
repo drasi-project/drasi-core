@@ -582,6 +582,7 @@ impl ContinuousQueryTransformer {
             persistent,
             reset_generation: self.results.snapshot()?.generation,
             reread_generation: 0,
+            history_unheld: false,
             checkpoints,
             transport_sequences,
             failure: None,

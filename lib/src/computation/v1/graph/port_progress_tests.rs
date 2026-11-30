@@ -434,6 +434,119 @@ async fn the_view_keeps_each_subscribers_actual_progress_and_reports_the_oldest(
     assert_eq!(snapshot.reset_generation, 0);
 }
 
+fn members(view: &PortView, members: &[(u128, &Arc<QuerySourceProgress>, bool)], journal: bool) {
+    view.set_members(Members {
+        subscribers: members
+            .iter()
+            .map(|(component, progress, excluded)| {
+                (
+                    id(*component),
+                    Subscriber {
+                        progress: (*progress).clone(),
+                        excluded: *excluded,
+                    },
+                )
+            })
+            .collect(),
+        journals: if journal {
+            BTreeMap::from([(0, view.journal())])
+        } else {
+            BTreeMap::new()
+        },
+    });
+}
+
+#[tokio::test]
+async fn the_view_says_when_no_running_subscriber_holds_the_history() {
+    let store = Arc::new(Kept::default());
+    let view = port_view(&store);
+    let (first, second) = (subscriber(FIRST), subscriber(SECOND));
+    members(
+        &view,
+        &[(FIRST, &first, false), (SECOND, &second, false)],
+        false,
+    );
+    view.activate().await.expect("activate");
+    ready(&first, Some(at(9, 9)));
+    ready(&second, Some(at(4, 4)));
+    view_shows(&view, "the oldest saved position", |snapshot| {
+        view_position(snapshot) == Some(4) && !snapshot.history_unheld
+    })
+    .await;
+    // One running subscriber holds the history; the stopped one does not.
+    members(
+        &view,
+        &[(FIRST, &first, false), (SECOND, &second, true)],
+        false,
+    );
+    view_shows(&view, "the running subscriber's position", |snapshot| {
+        view_position(snapshot) == Some(9) && !snapshot.history_unheld
+    })
+    .await;
+    members(
+        &view,
+        &[(FIRST, &first, true), (SECOND, &second, true)],
+        false,
+    );
+    view_shows(&view, "that nobody holds the history", |snapshot| {
+        snapshot.history_unheld && view_position(snapshot) == Some(9)
+    })
+    .await;
+    // A durable pipe always holds.
+    members(
+        &view,
+        &[(FIRST, &first, true), (SECOND, &second, true)],
+        true,
+    );
+    view_shows(
+        &view,
+        "that the durable pipe holds the history",
+        |snapshot| !snapshot.history_unheld,
+    )
+    .await;
+    // So does a subscriber that is recovering, and one that returns.
+    let returning = subscriber(SECOND);
+    members(
+        &view,
+        &[(FIRST, &first, true), (SECOND, &returning, false)],
+        false,
+    );
+    view_shows(
+        &view,
+        "that the recovering subscriber holds the history",
+        |snapshot| !snapshot.history_unheld,
+    )
+    .await;
+    members(&view, &[], false);
+    view_shows(
+        &view,
+        "that a producer without subscribers holds nothing",
+        |snapshot| snapshot.history_unheld,
+    )
+    .await;
+    // A view without a store says nothing until it has settled.
+    let fresh = PortView::new(
+        id(SOURCE),
+        Arc::new(QuerySourceProgress::port_view(GRAPH, id(SOURCE), None).expect("view")),
+        ComponentRole::Source,
+        Some(rule()),
+        &BTreeMap::from([(port("out"), stream("source/out"))]),
+        Arc::new(Notify::new()),
+    );
+    let pending = subscriber(FIRST);
+    members(&fresh, &[(FIRST, &pending, false)], false);
+    fresh.activate().await.expect("activate");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!fresh.view().snapshot().history_unheld);
+    members(&fresh, &[(FIRST, &pending, true)], false);
+    view_shows(
+        &fresh,
+        "that the stopped subscriber holds nothing",
+        |snapshot| snapshot.ready && snapshot.history_unheld,
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn persisting_comes_before_publishing_so_a_crash_never_leaves_the_store_behind() {
     let store = Arc::new(Kept::default());

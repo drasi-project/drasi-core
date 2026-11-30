@@ -64,7 +64,7 @@ format (see [Migrating](#migrating-from-the-previous-configuration)).
 | `sys.sp_cdc_enable_db` on the database, `sys.sp_cdc_enable_table` on each table, with one capture instance per selected table that includes every key column | The source reads the capture instance's change table. Two capture instances on a selected table fail with `SchemaChanged`; drop the old one. |
 | A primary key, or a `tableKeys` entry, on each selected table | Stable element identity. Keys of type xml, json, spatial, hierarchyid, sql_variant or unmapped types are rejected. |
 | `serverTimeZone` on SQL Server 2016–2019 | Those servers cannot report their time zone. |
-| CDC retention (`sys.sp_cdc_change_job @job_type = 'cleanup', @retention = …`) above the longest expected downtime **and** idle period of the selected tables | Committed cursors advance only with emitted changes; a cursor older than retention is `PositionUnavailable`. |
+| CDC retention (`sys.sp_cdc_change_job @job_type = 'cleanup', @retention = …`) above the longest expected downtime **and** idle period of the selected tables | Committed cursors advance only with emitted changes; a cursor older than retention is `PositionUnavailable`. It is also the limit on history while every subscriber is stopped (three days by default): the source has no history-limit setting of its own, and a subscriber that returns behind the cleanup takes a new snapshot (AutoReset) or fails (Strict). |
 
 ### Permissions (MS-07)
 

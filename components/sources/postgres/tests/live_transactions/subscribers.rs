@@ -531,11 +531,17 @@ pub(super) struct Graph {
     stopped: Mutex<std::collections::BTreeSet<String>>,
 }
 
+/// Adjusts the source's settings before the graph is built.
+type Tune = fn(&mut PostgresTransactionConfig);
+
 fn source_specification(
     factory: &drasi_host_sdk::computation::PluginComponentFactory,
     output: Output,
     database: &Database,
+    tune: Tune,
 ) -> Result<ComponentSpecification> {
+    let mut settings = coordinated_config(&database.config);
+    tune(&mut settings);
     let mut fields = vec![
         ("stream", json!("changes")),
         ("coordinatedSnapshot", json!(true)),
@@ -546,10 +552,7 @@ fn source_specification(
     let configuration = fields
         .into_iter()
         .map(|(key, value)| (key.to_owned(), ConfigurationValue::Literal(value)))
-        .chain(settings_fields(
-            &coordinated_config(&database.config),
-            &resource("settings"),
-        ))
+        .chain(settings_fields(&settings, &resource("settings")))
         .map(|(key, value)| (key.into(), value))
         .collect();
     Ok(ComponentSpecification {
@@ -583,7 +586,17 @@ impl Graph {
         directory: &Path,
         subscribers: Vec<Subscriber>,
     ) -> Result<Self> {
-        let graph = Self::build(output, database, directory, subscribers).await?;
+        Self::open_tuned(output, database, directory, subscribers, |_| {}).await
+    }
+
+    pub async fn open_tuned(
+        output: Output,
+        database: &Database,
+        directory: &Path,
+        subscribers: Vec<Subscriber>,
+        tune: Tune,
+    ) -> Result<Self> {
+        let graph = Self::build(output, database, directory, subscribers, tune).await?;
         let inspector = graph.core.inspect_computation_graph()?;
         tokio::time::timeout(DEADLINE, graph.core.start())
             .await
@@ -601,6 +614,7 @@ impl Graph {
         database: &Database,
         directory: &Path,
         subscribers: Vec<Subscriber>,
+        tune: Tune,
     ) -> Result<Self> {
         let source = PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?;
         let factory = source
@@ -655,7 +669,7 @@ impl Graph {
             .component(name("provider"), provider_specification, provider)
             .component(
                 name("source"),
-                source_specification(&factory, output, database)?,
+                source_specification(&factory, output, database, tune)?,
                 factory,
             )
             .bind_stream(endpoint(&source_id(), "out"), StreamId::try_new("changes")?)
@@ -1267,6 +1281,152 @@ async fn catch_up(output: Output) -> Result<()> {
         assert_eq!(walsender(&database, &slot).await?, Some(pid), "no source restart");
         assert_eq!(main_slot(&database).await?, slot);
         assert_feedback_held(&database, &slot, &graph).await?;
+        Result::<()>::Ok(())
+    }
+    .await;
+    graph.shutdown().await?;
+    checked?;
+    database.shutdown().await
+}
+
+/// While every subscriber is stopped, the slot keeps WAL only up to
+/// `stoppedHistoryLimitBytes`. Under the limit nothing is released. Beyond
+/// it the source releases the oldest WAL, and writes never fail. The slot
+/// records the release: a source restarted while every subscriber is still
+/// stopped resumes there, and each returning subscriber learns its history
+/// is gone. The AutoReset subscriber takes a new snapshot and the Strict one
+/// fails, alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn stopped_subscribers_keep_history_only_up_to_the_limit() -> Result<()> {
+    const LIMIT: u64 = 1 << 20;
+    let database = seeded().await?;
+    write(&database, "CREATE TABLE filler (id INTEGER NOT NULL)").await?;
+    let directory = tempfile::tempdir()?;
+    let graph = Graph::open_tuned(
+        Output::Rows,
+        &database,
+        directory.path(),
+        vec![
+            Subscriber::new(Spec::durable("strict"))?,
+            Subscriber::new(Spec::durable("reset").auto_reset())?,
+        ],
+        |settings| {
+            settings.stopped_history_limit_bytes = LIMIT;
+            settings.feedback_interval_ms = std::num::NonZeroU64::new(200).expect("interval");
+        },
+    )
+    .await?;
+    let checked = async {
+        let all = ["strict", "reset"];
+        graph.converge(&database, &all).await?;
+        let slot = main_slot(&database).await?;
+        graph.stop("strict").await?;
+        graph.stop("reset").await?;
+        let newest = [
+            graph.subscriber("strict").position()?.context("strict")?,
+            graph.subscriber("reset").position()?.context("reset")?,
+        ]
+        .into_iter()
+        .map(|position| position.feedback_lsn())
+        .max()
+        .context("positions")?;
+        // The last subscriber to stop holds the slot where it stopped.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let held = confirmed(&database, &slot).await?;
+        assert!(held <= newest, "the slot confirmed past every subscriber");
+
+        // Under the limit, the stopped subscribers' history is kept.
+        write(&database, "UPDATE person SET name = 'kept' WHERE id = 1").await?;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let kept = confirmed(&database, &slot).await?;
+        assert_eq!(kept, held, "history under the limit was released");
+
+        // Beyond it, the oldest is released and every write succeeds.
+        write(
+            &database,
+            "INSERT INTO filler SELECT generate_series(1, 200000)",
+        )
+        .await?;
+        write(
+            &database,
+            "UPDATE person SET name = 'released' WHERE id = 2",
+        )
+        .await?;
+        let wal_end: String = database
+            .client()
+            .query_one("SELECT pg_current_wal_lsn()::text", &[])
+            .await?
+            .get(0);
+        let wal_end = lsn(&wal_end);
+        tokio::time::timeout(DEADLINE, async {
+            while confirmed(&database, &slot).await? <= newest {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Result::<()>::Ok(())
+        })
+        .await
+        .context("the slot kept history beyond the limit")??;
+        let released = confirmed(&database, &slot).await?;
+        assert!(
+            released <= wal_end,
+            "the release stays behind the WAL end: {released:X} > {wal_end:X}"
+        );
+
+        // The slot records the release: a restarted source resumes there.
+        graph.stop("source").await?;
+        graph.start("source").await?;
+        let observed = graph.core.computation_control()?.observed();
+        assert!(
+            observed.components[&source_id()].failure.is_none(),
+            "{:?}",
+            observed.components[&source_id()]
+        );
+        write(
+            &database,
+            "UPDATE person SET name = 'after restart' WHERE id = 3",
+        )
+        .await?;
+
+        // Only the returning subscribers learn their history is gone.
+        graph.start("reset").await?;
+        graph.converge(&database, &["reset"]).await?;
+        assert_eq!(
+            graph.subscriber("reset").reset_generation(),
+            1,
+            "reset took a new snapshot"
+        );
+        let strict = graph.start("strict").await;
+        let failed = match strict {
+            Err(_) => true,
+            Ok(()) => tokio::time::timeout(DEADLINE, async {
+                loop {
+                    let observed = graph.core.computation_control()?.observed();
+                    if observed.components[&graph.subscriber("strict").spec.query()]
+                        .failure
+                        .is_some()
+                    {
+                        return Result::<bool>::Ok(true);
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .context("the strict subscriber did not fail")??,
+        };
+        assert!(failed, "the strict subscriber fails");
+        assert_eq!(
+            graph.subscriber("strict").reset_generation(),
+            0,
+            "strict never reset"
+        );
+        write(
+            &database,
+            "UPDATE person SET name = 'still running' WHERE id = 4",
+        )
+        .await?;
+        graph.converge(&database, &["reset"]).await?;
+        assert_eq!(main_slot(&database).await?, slot);
         Result::<()>::Ok(())
     }
     .await;

@@ -72,6 +72,7 @@ for the process.
 | `ioTimeoutMs` | integer | `30000` | ≥ 1. Connect, catalog query, feedback write and start budget (bounded further by the host's start deadline). | | Restart |
 | `feedbackIntervalMs` | integer | `10000` | ≥ 1. Standby status interval. Keep it below the server's `wal_sender_timeout` (60 s by default); a paused source relies on it to keep its session. | | Restart |
 | `reconnectBudgetMs` | integer | `300000` | 0..=86400000. Total time to keep reconnecting with jittered exponential backoff (250 ms doubling to 30 s) after a transport failure. `0` disables reconnection. | | InPlace |
+| `stoppedHistoryLimitBytes` | integer | `1073741824` (1 GiB) | ≥ 0. While every subscriber is stopped, the WAL a coordinated source's slot keeps behind the server's WAL end. Beyond it the source releases the oldest WAL it has handled; a subscriber that returns behind the release takes a new snapshot (AutoReset) or fails (Strict). While any subscriber runs, its position bounds the slot instead. See [DESIGN.md](DESIGN.md#stopped-subscribers). | | Restart |
 
 Unknown fields are rejected, including the removed fields listed in
 [Migrating from the previous configuration](#migrating-from-the-previous-configuration).

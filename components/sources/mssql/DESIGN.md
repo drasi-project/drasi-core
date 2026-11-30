@@ -192,6 +192,13 @@ source and its other subscribers are not restarted, delayed or renumbered.
 - **Stopping.** A stopped or failed subscriber leaves the view, so it never
   holds the source. The source never holds CDC history either: the CDC
   cleanup job purges change rows by age, whatever the subscribers saved.
+- **Every subscriber stopped.** When the port view says no running
+  subscriber holds the history (`history_unheld`), the CDC cleanup retention
+  (`sys.sp_cdc_change_job @job_type = 'cleanup', @retention = …`, three days
+  by default) is the limit; the source keeps nothing itself, and writes never
+  fail because of it. Each capture instance's minimum LSN records the loss:
+  a returning subscriber's catch-up checks it and answers `ResetRequired`
+  for that subscriber alone.
 - **Returning.** With a `barrierTable` (the coordination offer), the offer
   declares `catch_up`. A returning subscriber's paired provider is opened by
   `open_catch_up` (`drasi_mssql_common::cdc::catch_up`): on **its own

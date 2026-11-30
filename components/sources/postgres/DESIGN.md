@@ -45,6 +45,28 @@ there. At start the transport and row logical numbering begin above the view's
 reserved floor, and a coordinated source waits for the first completed
 snapshot.
 
+### Stopped subscribers
+
+While every subscriber is stopped (the view sets `history_unheld`), nothing
+confirms the slot, so a coordinated source bounds the WAL it keeps itself:
+at most `stoppedHistoryLimitBytes` (1 GiB by default) behind the server's WAL
+end, as the last XLogData or keepalive reported it. Beyond it, feedback
+confirms the oldest WAL the worker has handled (commits at or below its
+decoder cursor) as released, and the source logs the release. Writes never
+fail because of it.
+
+The slot's confirmed position records the release:
+
+- a returning subscriber's catch-up copies the slot, finds it confirmed past
+  the subscriber's position and answers `ResetRequired`, so only that
+  subscriber takes a new snapshot (AutoReset) or fails (Strict);
+- a reconnect in the same run, and a source started again while the port view
+  is still behind the slot, resume replication at the release instead of
+  failing.
+
+A source without `coordinatedSnapshot` does not release WAL while every
+subscriber is stopped.
+
 - **Transactions:** the cursor is the commit LSN plus the source binding.
   Logical sequence is the commit LSN.
 - **Rows:** each row carries its commit LSN, offset and count within the
