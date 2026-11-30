@@ -1687,10 +1687,12 @@ async fn a_relay_that_derives_several_changes_from_one_passes_on_every_one() {
 /// A subscriber that commits its progress is refused at bind when neither
 /// way of catching it up reaches it: the producer answers only from history
 /// and the provider on its bootstrap input is not paired through its offer,
-/// or the producer declares neither way. A paired provider or a producer
-/// that re-reads accepts it. A subscriber that declares its progress
-/// volatile never asks to be caught up, so it is accepted whatever the
-/// producer declares.
+/// or the producer declares neither way, or the subscriber takes no state
+/// through its edge from the producer (it has a seed of its own, or declines
+/// initial state), so the paired provider never serves it. A paired provider
+/// or a producer that re-reads accepts it. A subscriber that declares its
+/// progress volatile never asks to be caught up, so it is accepted whatever
+/// the producer declares.
 #[tokio::test(flavor = "current_thread")]
 async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1700,6 +1702,8 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
         RereadUnpaired,
         UndeclaredUnpaired,
         UndeclaredVolatileSubscriber,
+        HistoryPairedOwnSeed,
+        HistoryPairedNoInitialState,
     }
     for offer in [
         Offer::HistoryUnpaired,
@@ -1707,18 +1711,29 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
         Offer::RereadUnpaired,
         Offer::UndeclaredUnpaired,
         Offer::UndeclaredVolatileSubscriber,
+        Offer::HistoryPairedOwnSeed,
+        Offer::HistoryPairedNoInitialState,
     ] {
         let undeclared = matches!(
             offer,
             Offer::UndeclaredUnpaired | Offer::UndeclaredVolatileSubscriber
         );
-        let paired = offer == Offer::HistoryPaired;
+        let paired = matches!(
+            offer,
+            Offer::HistoryPaired | Offer::HistoryPairedOwnSeed | Offer::HistoryPairedNoInitialState
+        );
         let saved = Arc::new(Saved::default());
         let mut durable = Durable::new(DURABLE, &saved, QueryRecoveryPolicy::Strict);
         durable = match offer {
             Offer::UndeclaredVolatileSubscriber => durable.declaring(|description| {
                 description.component.progress = drasi_contracts::ProgressPersistence::Volatile
             }),
+            Offer::HistoryPairedOwnSeed => {
+                durable.declaring(|description| description.local_seed = true)
+            }
+            Offer::HistoryPairedNoInitialState => {
+                durable.declaring(|description| description.upstream_initial_state = Some(false))
+            }
             _ => durable,
         };
         let log = Arc::new(ReplayLog::default());
@@ -1763,7 +1778,13 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
             let observed = control.observed();
             let binding = observed.relationships[&edge(SOURCE, DURABLE)].binding;
             let failure = observed.components[&id(DURABLE)].failure.as_ref();
-            if matches!(offer, Offer::HistoryUnpaired | Offer::UndeclaredUnpaired) {
+            if matches!(
+                offer,
+                Offer::HistoryUnpaired
+                    | Offer::UndeclaredUnpaired
+                    | Offer::HistoryPairedOwnSeed
+                    | Offer::HistoryPairedNoInitialState
+            ) {
                 assert_eq!(
                     binding,
                     crate::computation::v1::BindingState::Failed,

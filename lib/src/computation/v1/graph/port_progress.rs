@@ -1166,12 +1166,7 @@ impl ComputationGraph {
         else {
             return Ok(false);
         };
-        let bootstraps = self.edges.values().any(|edge| {
-            &edge.definition.from.component == producer
-                && &edge.definition.to.component == subscriber
-                && super::state_lane::StateLane::for_edge(&self.snapshot, edge).is_some()
-        });
-        if !bootstraps {
+        if !self.bootstraps_through_lane(producer, subscriber)? {
             return Ok(false);
         }
         for edge in self.edges.values() {
@@ -1202,6 +1197,36 @@ impl ComputationGraph {
             && component.description()?.is_none_or(|description| {
                 description.component.progress != drasi_contracts::ProgressPersistence::Volatile
             }))
+    }
+
+    /// Whether `subscriber` takes its state from `producer` through a
+    /// bootstrap lane on their data edge, as `StateLane::resolve` decides: a
+    /// subscriber with a seed of its own, or one that declines initial state
+    /// on that edge, has none.
+    fn bootstraps_through_lane(
+        &self,
+        producer: &ComponentId,
+        subscriber: &ComponentId,
+    ) -> GraphResult<bool> {
+        let consumer = match self.ids.get(subscriber) {
+            Some(&index) => self.components[index].description()?,
+            None => None,
+        };
+        if consumer
+            .as_ref()
+            .is_some_and(|consumer| consumer.local_seed)
+        {
+            return Ok(false);
+        }
+        let declined = consumer
+            .as_ref()
+            .and_then(|consumer| consumer.upstream_initial_state);
+        Ok(self.edges.values().any(|edge| {
+            &edge.definition.from.component == producer
+                && &edge.definition.to.component == subscriber
+                && edge.policy.initial_state.or(declined) != Some(false)
+                && super::state_lane::StateLane::for_edge(&self.snapshot, edge).is_some()
+        }))
     }
 
     /// The bind-time catch-up check for a data edge from `producer` to
@@ -1244,11 +1269,7 @@ impl ComputationGraph {
         else {
             return Ok(Err(drasi_contracts::Incompatibility::CatchUpUnavailable));
         };
-        let lane = self.edges.values().any(|edge| {
-            &edge.definition.from.component == producer
-                && &edge.definition.to.component == subscriber
-                && super::state_lane::StateLane::for_edge(&self.snapshot, edge).is_some()
-        });
+        let lane = self.bootstraps_through_lane(producer, subscriber)?;
         let mut paired = false;
         for edge in self.edges.values() {
             if &edge.definition.to.component != producer
