@@ -83,6 +83,71 @@ impl Database {
         Self::from_container(container).await
     }
 
+    /// A database whose host port stays the same when its container is
+    /// restarted, so a running source reconnects to it.
+    async fn with_fixed_port() -> Result<Self> {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port();
+        let container = GenericImage::new("postgres", "16-alpine")
+            .with_wait_for(WaitFor::log(
+                LogWaitStrategy::stdout_or_stderr("database system is ready to accept connections")
+                    .with_times(2),
+            ))
+            .with_mapped_port(port, ContainerPort::Tcp(5432))
+            .with_env_var("POSTGRES_PASSWORD", "postgres")
+            .with_cmd([
+                "-c",
+                "wal_level=logical",
+                "-c",
+                "wal_sender_timeout=1500",
+                "-c",
+                "fsync=on",
+                "-c",
+                "synchronous_commit=on",
+            ])
+            .with_container_name(format!("s8pg-crash-{}", uuid::Uuid::new_v4().simple()))
+            .start()
+            .await?;
+        Self::from_container(container).await
+    }
+
+    /// Kills the database server at once and starts it again on the same
+    /// data and port.
+    async fn crash_and_restart(&mut self) -> Result<()> {
+        let container = self
+            .container
+            .as_ref()
+            .context("the test's own container")?;
+        self.client.take();
+        container.stop_with_timeout(Some(0)).await?;
+        if let Some(driver) = self.driver.get_mut().take() {
+            driver.abort();
+            let _ = driver.await;
+        }
+        container.start().await?;
+        let mut settings = tokio_postgres::Config::new();
+        settings
+            .host(&self.config.host)
+            .port(self.config.port)
+            .user("postgres")
+            .password("postgres")
+            .dbname("postgres");
+        let (client, connection) = tokio::time::timeout(Duration::from_secs(60), async {
+            loop {
+                match settings.connect(NoTls).await {
+                    Ok(connected) => return connected,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+                }
+            }
+        })
+        .await
+        .context("the restarted database accepts connections")?;
+        spawn_owned_worker(&self.driver, connection).await?;
+        self.client = Some(client);
+        Ok(())
+    }
+
     /// A client of the database another process created, with its settings.
     async fn attach(config: PostgresTransactionConfig) -> Result<Self> {
         let mut settings = tokio_postgres::Config::new();

@@ -1343,6 +1343,129 @@ async fn catch_up(output: Output) -> Result<()> {
     database.shutdown().await
 }
 
+/// Ports `actual_postgres_crash_keeps_offline_query_changes_and_recovers_exact_rows`.
+/// With every subscriber stopped, changes are made, and the database server
+/// is killed and started again on the same data. The stopped durable
+/// subscriber's history is kept (nobody running holds it, and it is under
+/// the limit), the slot never confirms what it has not seen, and when it
+/// returns it catches up exactly, without a reset; the memory subscriber
+/// takes a new snapshot. After a process reopen both are still exact and
+/// the slot is still not ahead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn stopped_subscribers_keep_their_changes_through_a_database_crash() -> Result<()> {
+    let mut database = Database::with_fixed_port().await?;
+    write(
+        &database,
+        "INSERT INTO person SELECT n, 'initial-' || n FROM generate_series(1, 5) n",
+    )
+    .await?;
+    let directory = tempfile::tempdir()?;
+    let all = ["a", "m"];
+    let graph = Graph::open(
+        &database,
+        directory.path(),
+        vec![
+            Subscriber::new(Spec::durable("a"))?,
+            Subscriber::new(Spec::memory("m"))?,
+        ],
+    )
+    .await?;
+    let checked = async {
+        write(&database, "UPDATE person SET name = 'before' WHERE id = 1").await?;
+        graph.converge(&database, &all).await?;
+        let slot = main_slot(&database).await?;
+        let before = graph.rows("a").await?;
+        let delivered = graph.subscriber("a").delivered().len();
+        for label in all {
+            graph.stop(label).await?;
+        }
+        let saved = graph.subscriber("a").position()?.context("a's position")?;
+        write(
+            &database,
+            "BEGIN; UPDATE person SET name = 'offline' WHERE id = 2;              DELETE FROM person WHERE id = 3; INSERT INTO person VALUES (9, 'offline'); COMMIT;
+             UPDATE person SET name = 'offline again' WHERE id = 4; CHECKPOINT;",
+        )
+        .await?;
+        // The source reads on, but never confirms what nobody has seen.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        anyhow::ensure!(
+            confirmed(&database, &slot).await? <= saved.feedback_lsn(),
+            "the slot confirmed changes the stopped subscriber never saw"
+        );
+        assert_eq!(
+            graph.subscriber("a").position()?,
+            Some(saved.clone()),
+            "a stopped subscriber acknowledges nothing"
+        );
+        let expected = table(&database).await?;
+
+        let server = postmaster(&database).await?;
+        database.crash_and_restart().await?;
+        assert_ne!(postmaster(&database).await?, server, "the server restarted");
+        assert_eq!(table(&database).await?, expected, "the database kept its rows");
+        assert_eq!(main_slot(&database).await?, slot);
+        anyhow::ensure!(
+            confirmed(&database, &slot).await? <= saved.feedback_lsn(),
+            "the slot confirmed changes the stopped subscriber never saw"
+        );
+
+        for label in all {
+            graph.start(label).await?;
+        }
+        graph.converge(&database, &all).await?;
+        let caught_up = graph.subscriber("a").delivered();
+        assert_eq!(
+            replay("a", &before, &caught_up[delivered..])?,
+            expected,
+            "the offline changes arrived exactly once"
+        );
+        assert_contiguous("a", &caught_up);
+        assert_eq!(graph.subscriber("a").reset_generation(), 0, "no reset");
+        assert_feedback_held(&database, &slot, &graph).await?;
+        Result::<String>::Ok(slot)
+    }
+    .await;
+    graph.shutdown().await?;
+    let slot = checked?;
+
+    // A process reopen: both are exact, and the slot is still not ahead.
+    let graph = Graph::open(
+        &database,
+        directory.path(),
+        vec![
+            Subscriber::new(Spec::durable("a"))?,
+            Subscriber::new(Spec::memory("m"))?,
+        ],
+    )
+    .await?;
+    let checked = async {
+        write(
+            &database,
+            "UPDATE person SET name = 'reopened' WHERE id = 5",
+        )
+        .await?;
+        graph.converge(&database, &all).await?;
+        assert_eq!(graph.subscriber("a").reset_generation(), 0, "no reset");
+        assert_contiguous("a", &graph.subscriber("a").delivered());
+        assert_feedback_held(&database, &slot, &graph).await?;
+        Result::<()>::Ok(())
+    }
+    .await;
+    graph.shutdown().await?;
+    checked?;
+    database.shutdown().await
+}
+
+/// When the database server started.
+async fn postmaster(database: &Database) -> Result<String> {
+    Ok(database
+        .client()
+        .query_one("SELECT pg_postmaster_start_time()::text", &[])
+        .await?
+        .get(0))
+}
+
 /// A source without a coordinated snapshot (the fixture's own slot and
 /// start position) declares catch-up too: durable subscribers subscribe
 /// through its paired provider node, which starts them with the live stream.
