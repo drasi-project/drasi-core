@@ -328,6 +328,11 @@ impl Source for AhpSource {
         &self,
         settings: drasi_lib::config::SourceSubscriptionSettings,
     ) -> Result<SubscriptionResponse> {
+        // Keep sequences monotonic for a resuming query: its next event must be
+        // above the checkpointed sequence it reports.
+        if let Some(resume_sequence) = settings.resume_sequence {
+            self.base.set_next_sequence(resume_sequence);
+        }
         let bootstrap = settings.enable_bootstrap && settings.resume_from.is_none();
         let (receiver, snapshot) = {
             let projection = self.projection.lock().await;

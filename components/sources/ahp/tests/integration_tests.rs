@@ -772,3 +772,40 @@ async fn bootstrap_honours_label_filter() -> Result<()> {
     core.stop().await?;
     Ok(())
 }
+
+/// A resuming subscription's checkpointed sequence raises the source's
+/// sequence floor, so later stream events are numbered above it.
+#[tokio::test(flavor = "multi_thread")]
+async fn resume_sequence_raises_stream_sequence_floor() -> Result<()> {
+    use std::collections::HashSet;
+    let host = start_host().await?;
+    let source = AhpSource::builder(SOURCE_ID).with_url(host.url()).build()?;
+    drasi_lib::Source::start(&source).await?;
+    let response = drasi_lib::Source::subscribe(
+        &source,
+        drasi_lib::config::SourceSubscriptionSettings {
+            source_id: SOURCE_ID.into(),
+            enable_bootstrap: false,
+            query_id: "resuming".into(),
+            nodes: HashSet::new(),
+            relations: HashSet::new(),
+            resume_from: None,
+            resume_sequence: Some(500),
+            request_position_handle: false,
+        },
+    )
+    .await?;
+    let mut receiver = response.receiver;
+    host.dispatch(
+        "ahp-session:/s1",
+        action(json!({"type": "session/titleChanged", "title": "Resumed"})),
+    )?;
+    let event = tokio::time::timeout(Duration::from_secs(10), receiver.recv()).await??;
+    assert!(
+        event.sequence > 500,
+        "sequence {} must exceed 500",
+        event.sequence
+    );
+    drasi_lib::Source::stop(&source).await?;
+    Ok(())
+}
