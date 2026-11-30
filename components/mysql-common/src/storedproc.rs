@@ -16,7 +16,7 @@
 //!
 //! Commands render through the shared parameter-only template engine
 //! ([`render`]); this module selects a command's route and converts each bound
-//! JSON value to a positional `mysql_async` parameter.
+//! JSON value to a positional MySQL parameter.
 
 use anyhow::Result;
 use serde_json::Value;
@@ -68,8 +68,8 @@ pub fn validate_routes(
     Ok(())
 }
 
-pub fn parameter(value: &Value) -> mysql_async::Value {
-    use mysql_async::Value as Parameter;
+pub fn parameter(value: &Value) -> mysql_common::Value {
+    use mysql_common::Value as Parameter;
     match value {
         Value::Null => Parameter::NULL,
         Value::Bool(value) => Parameter::Int(i64::from(*value)),

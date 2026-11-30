@@ -9,8 +9,8 @@ authentication (`mysql_native_password`, `caching_sha2_password`), TLS
 decoder, key and value mapping, bounded transaction assembly, the cursor
 binding, the DDL policy and the worker. The MySQL bootstrap providers
 and the in-process wrapper in `drasi-source-mysql` use the same engine. None
-depends on `drasi-lib`, and only the stored-procedure sink (`storedproc`
-feature) compiles `mysql_async` and rustls.
+depends on `drasi-lib`, and the stored-procedure sink (`storedproc`
+feature) uses the same owned protocol; no `mysql_async` client is compiled.
 
 Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md).
 
