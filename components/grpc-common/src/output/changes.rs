@@ -28,19 +28,10 @@ use serde_json::Value;
 
 use crate::convert_json_to_proto_struct;
 use crate::output::config::{GrpcReactionConfig, OutputFormat};
-use crate::output::templates::{resolve_spec, TemplateEngine};
 use crate::reaction::{
     element_shape::Kind, Change as ProtoChange, ChangeBatch, ChangeOperation as ProtoOperation,
     ElementIdentity, ElementShape, OutputIdentity, ProcessChangesRequest,
 };
-
-/// A protobuf change plus the per-change request metadata rendered from the
-/// selected template extension.
-#[derive(Debug, Clone)]
-pub struct BuiltChange {
-    pub change: ProtoChange,
-    pub request_metadata: HashMap<String, String>,
-}
 
 fn identity(value: &Value) -> Option<ElementIdentity> {
     Some(ElementIdentity {
@@ -69,44 +60,17 @@ fn shape(notification: &ChangeNotification) -> Option<ElementShape> {
     })
 }
 
-/// Build one `ChangeService` item and its rendered request metadata.
-///
-/// Routes are keyed by the output alias; `added`, `updated` and `deleted`
-/// select the template (an update covers both a replacement and a patch, which
-/// the context's `operation` distinguishes). The body template context and the
-/// canonical payload are the same change object.
+/// Build one `ChangeService` item. The canonical payload, carried only with
+/// [`OutputFormat::CanonicalJson`], is the change notification object.
 pub fn build_proto_change(
     config: &GrpcReactionConfig,
-    engine: Option<&TemplateEngine>,
     notification: &ChangeNotification,
-) -> Result<BuiltChange> {
+) -> Result<ProtoChange> {
     let change = notification.change();
-    let body = notification.to_json()?;
-    let context = body
-        .as_object()
-        .context("change notification is an object")?;
-    let operation = match change.route() {
-        ChangeRoute::Added => OperationType::Add,
-        ChangeRoute::Updated => OperationType::Update,
-        ChangeRoute::Deleted => OperationType::Delete,
+    let payload = match config.output_format {
+        OutputFormat::CanonicalJson => Some(convert_json_to_proto_struct(&notification.to_json()?)),
+        OutputFormat::Proto => None,
     };
-    let spec = resolve_spec(config, notification.alias(), operation);
-    let label = change.operation();
-    let request_metadata = match (engine, spec) {
-        (Some(engine), Some(spec)) => {
-            engine.render_metadata_from_context(context, spec, notification.alias(), label)
-        }
-        _ => HashMap::new(),
-    };
-    let rendered = match (engine, spec) {
-        (Some(engine), Some(spec)) if !spec.template.trim().is_empty() => {
-            engine.render_body_from_context(context, spec, notification.alias(), label)
-        }
-        _ => None,
-    };
-    let payload = rendered
-        .or_else(|| (config.output_format == OutputFormat::CanonicalJson).then(|| body.clone()))
-        .map(|value| convert_json_to_proto_struct(&value));
     let operation = match change.kind() {
         GraphChangeKind::Add => ProtoOperation::Add,
         GraphChangeKind::Replace => ProtoOperation::Replace,
@@ -114,24 +78,21 @@ pub fn build_proto_change(
         GraphChangeKind::Delete => ProtoOperation::Delete,
     };
     let to_struct = |value: Option<Value>| value.map(|value| convert_json_to_proto_struct(&value));
-    Ok(BuiltChange {
-        change: ProtoChange {
-            operation: operation as i32,
-            identity: identity(&change.identity_json()),
-            element: shape(notification),
-            before: to_struct(change.before_json()?),
-            after: to_struct(change.after_json()?),
-            removed_properties: change.removed_properties().iter().cloned().collect(),
-            sequence: notification.sequence(),
-            timestamp: notification
-                .timestamp()
-                .map(|timestamp| prost_types::Timestamp {
-                    seconds: timestamp.timestamp(),
-                    nanos: timestamp.timestamp_subsec_nanos() as i32,
-                }),
-            payload,
-        },
-        request_metadata,
+    Ok(ProtoChange {
+        operation: operation as i32,
+        identity: identity(&change.identity_json()),
+        element: shape(notification),
+        before: to_struct(change.before_json()?),
+        after: to_struct(change.after_json()?),
+        removed_properties: change.removed_properties().iter().cloned().collect(),
+        sequence: notification.sequence(),
+        timestamp: notification
+            .timestamp()
+            .map(|timestamp| prost_types::Timestamp {
+                seconds: timestamp.timestamp(),
+                nanos: timestamp.timestamp_subsec_nanos() as i32,
+            }),
+        payload,
     })
 }
 
@@ -304,9 +265,9 @@ mod tests {
         let config = GrpcReactionConfig::default();
         let built: Vec<_> = notifications()
             .iter()
-            .map(|notification| build_proto_change(&config, None, notification).unwrap())
+            .map(|notification| build_proto_change(&config, notification).unwrap())
             .collect();
-        let operations: Vec<_> = built.iter().map(|built| built.change.operation).collect();
+        let operations: Vec<_> = built.iter().map(|built| built.operation).collect();
         assert_eq!(
             operations,
             [
@@ -316,7 +277,7 @@ mod tests {
             ]
         );
         for built in &built {
-            let change = &built.change;
+            let change = built;
             assert_eq!(
                 change.identity,
                 Some(ElementIdentity {
@@ -328,7 +289,7 @@ mod tests {
             assert!(change.before.is_none(), "unknown before stays absent");
             assert!(change.payload.is_some());
         }
-        let patch = &built[1].change;
+        let patch = &built[1];
         assert_eq!(patch.removed_properties, ["colour"]);
         let after = patch.after.as_ref().unwrap();
         assert!(
@@ -338,9 +299,9 @@ mod tests {
             ),
             "an explicit null is not a removal"
         );
-        assert!(built[2].change.after.is_none());
+        assert!(built[2].after.is_none());
         assert_eq!(
-            built[2].change.element.as_ref().unwrap().kind,
+            built[2].element.as_ref().unwrap().kind,
             Kind::Unspecified as i32,
             "an identity-only delete states no node/relation kind"
         );
@@ -353,9 +314,7 @@ mod tests {
         let built: Vec<_> = notifications
             .iter()
             .map(|notification| {
-                build_proto_change(&GrpcReactionConfig::default(), None, notification)
-                    .unwrap()
-                    .change
+                build_proto_change(&GrpcReactionConfig::default(), notification).unwrap()
             })
             .collect();
         let mut pending = PendingChanges::new(key.clone(), built[0].clone());

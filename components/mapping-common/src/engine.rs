@@ -15,8 +15,8 @@
 //! Source mapping engine using Handlebars templates.
 
 use crate::config::{
-    EffectiveFromConfig, ElementTemplate, ElementType, MappingCondition, OperationType,
-    SourceMapping, TimestampFormat,
+    EffectiveFromConfig, ElementTemplate, ElementType, OperationType, SourceMapping,
+    TimestampFormat,
 };
 use anyhow::{anyhow, Result};
 use drasi_core_types::models::{
@@ -26,9 +26,7 @@ use handlebars::{
     Context, Handlebars, Helper, HelperResult, Output, RenderContext, RenderErrorReason,
 };
 use ordered_float::OrderedFloat;
-use regex::Regex;
 use serde_json::Value as JsonValue;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Source mapping engine that transforms payloads into graph change events.
@@ -42,7 +40,6 @@ use std::sync::Arc;
 /// - Kafka source: `{ "payload": ..., "key": ..., "topic": ..., "partition": ..., "offset": ... }`
 pub struct SourceMappingEngine {
     handlebars: Handlebars<'static>,
-    regex_cache: std::sync::Mutex<HashMap<String, Regex>>,
 }
 
 impl SourceMappingEngine {
@@ -53,10 +50,7 @@ impl SourceMappingEngine {
 
         register_helpers(&mut handlebars);
 
-        Self {
-            handlebars,
-            regex_cache: std::sync::Mutex::new(HashMap::new()),
-        }
+        Self { handlebars }
     }
 
     /// Render a template string with the given context
@@ -123,97 +117,6 @@ impl SourceMappingEngine {
                 Ok(SourceChange::Delete { metadata })
             }
         }
-    }
-
-    /// Check if a mapping condition matches the given context.
-    ///
-    /// The `headers` parameter is optional and only used for header-based conditions.
-    pub fn condition_matches(
-        &self,
-        condition: &MappingCondition,
-        context: &JsonValue,
-        headers: Option<&std::collections::HashMap<String, String>>,
-    ) -> bool {
-        let value = if let Some(ref header_name) = condition.header {
-            // Check headers
-            headers
-                .and_then(|h| h.get(header_name))
-                .map(|v| JsonValue::String(v.clone()))
-        } else if let Some(ref field_path) = condition.field {
-            // Check context field (look in payload by default)
-            let lookup_path = if field_path.starts_with("payload.")
-                || field_path.starts_with("key")
-                || field_path.starts_with("topic")
-                || field_path.starts_with("headers.")
-                || field_path.starts_with("partition")
-                || field_path.starts_with("offset")
-                || field_path.starts_with("source_id")
-            {
-                field_path.clone()
-            } else {
-                format!("payload.{field_path}")
-            };
-            resolve_path(context, &lookup_path).cloned()
-        } else {
-            return false;
-        };
-
-        let Some(value) = value else {
-            return false;
-        };
-
-        let value_str = match &value {
-            JsonValue::String(s) => s.clone(),
-            JsonValue::Number(n) => n.to_string(),
-            JsonValue::Bool(b) => b.to_string(),
-            _ => serde_json::to_string(&value).unwrap_or_default(),
-        };
-
-        if let Some(ref equals) = condition.equals {
-            return value_str == *equals;
-        }
-
-        if let Some(ref contains) = condition.contains {
-            return value_str.contains(contains.as_str());
-        }
-
-        if let Some(ref regex_str) = condition.regex {
-            if let Ok(mut cache) = self.regex_cache.lock() {
-                let re = cache.entry(regex_str.clone()).or_insert_with(|| {
-                    regex::Regex::new(regex_str)
-                        .unwrap_or_else(|_| regex::Regex::new("(?:)").expect("infallible"))
-                });
-                return re.is_match(&value_str);
-            }
-            // Mutex poisoned — fall back to one-shot compile
-            if let Ok(re) = regex::Regex::new(regex_str) {
-                return re.is_match(&value_str);
-            }
-        }
-
-        false
-    }
-
-    /// Find the first matching mapping from a list based on conditions.
-    ///
-    /// Returns `None` if no mapping matches.
-    pub fn find_matching_mapping<'a>(
-        &self,
-        mappings: &'a [SourceMapping],
-        context: &JsonValue,
-        headers: Option<&std::collections::HashMap<String, String>>,
-    ) -> Option<&'a SourceMapping> {
-        for mapping in mappings {
-            if let Some(ref condition) = mapping.when {
-                if self.condition_matches(condition, context, headers) {
-                    return Some(mapping);
-                }
-            } else {
-                // No condition means always matches
-                return Some(mapping);
-            }
-        }
-        None
     }
 
     /// Resolve the operation type from mapping configuration
@@ -895,48 +798,6 @@ mod tests {
             },
             _ => panic!("Expected Insert"),
         }
-    }
-
-    #[test]
-    fn test_condition_matches_field_equals() {
-        let engine = SourceMappingEngine::new();
-        let context = serde_json::json!({
-            "payload": {
-                "type": "order",
-                "id": "123"
-            }
-        });
-
-        let condition = MappingCondition {
-            header: None,
-            field: Some("type".to_string()),
-            equals: Some("order".to_string()),
-            contains: None,
-            regex: None,
-        };
-
-        assert!(engine.condition_matches(&condition, &context, None));
-    }
-
-    #[test]
-    fn test_condition_matches_field_not_equals() {
-        let engine = SourceMappingEngine::new();
-        let context = serde_json::json!({
-            "payload": {
-                "type": "shipment",
-                "id": "123"
-            }
-        });
-
-        let condition = MappingCondition {
-            header: None,
-            field: Some("type".to_string()),
-            equals: Some("order".to_string()),
-            contains: None,
-            regex: None,
-        };
-
-        assert!(!engine.condition_matches(&condition, &context, None));
     }
 
     #[test]

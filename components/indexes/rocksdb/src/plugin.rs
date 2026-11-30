@@ -241,11 +241,6 @@ impl RocksDbIndexProvider {
         &self.path
     }
 
-    /// Resolve a scoped component's database directory, including bounded paths for long keys.
-    pub fn database_path(&self, scope: &StorageScope, query_id: &ComponentId) -> PathBuf {
-        storage_directory(&self.path, &scope.component_key(query_id))
-    }
-
     /// Check if archive is enabled.
     pub fn is_archive_enabled(&self) -> bool {
         self.enable_archive

@@ -77,8 +77,7 @@ pub type HttpQueryConfig = QueryConfig<HttpCallExt>;
 pub struct HttpOutputTemplates {
     /// Fallback template used when no per-query route matches.
     /// When neither this nor a matching `routes` entry exists, the
-    /// reaction posts the [`crate::reaction::output::DefaultChangeNotification`]
-    /// envelope to `POST {baseUrl}/changes/{queryId}`.
+    /// reaction posts the change context to `POST {baseUrl}/changes/{queryId}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<HttpQueryConfig>,
 
@@ -251,7 +250,7 @@ impl TemplateRouting<HttpCallExt> for HttpReactionConfig {
     /// Overrides the trait default (which only does steps 1 and 3) so the
     /// public routing API matches what the reaction uses at dispatch time.
     /// Returns `None` when no template applies — the caller then posts the
-    /// default [`crate::reaction::output::DefaultChangeNotification`] envelope.
+    /// change context.
     fn get_template_spec(&self, query_id: &str, operation: OperationType) -> Option<&HttpCallSpec> {
         let routes = self.routes();
 
@@ -329,22 +328,6 @@ fn validate_query_config(qc: &HttpQueryConfig) -> anyhow::Result<()> {
 }
 
 impl HttpReactionConfig {
-    /// Resolve the call spec for an already-resolved per-query route,
-    /// falling back to the default template for operations the route leaves
-    /// unset. Returns `None` when no template applies.
-    pub fn route_template_spec<'a>(
-        &'a self,
-        route: Option<&'a HttpQueryConfig>,
-        operation: OperationType,
-    ) -> Option<&'a HttpCallSpec> {
-        route
-            .and_then(|qc| Self::get_spec_from_config(qc, operation))
-            .or_else(|| {
-                self.default_template()
-                    .and_then(|qc| Self::get_spec_from_config(qc, operation))
-            })
-    }
-
     /// Validate the configuration against the subscribed `query_ids`:
     /// [`Self::validate_settings`] plus a check that every `routes` key
     /// matches a query id (or its last dotted segment).

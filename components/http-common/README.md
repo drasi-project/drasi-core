@@ -15,7 +15,7 @@ existing Rust imports remain valid.
 | `webhook` | Authentication, JSON/XML/YAML/text parsing, route/condition matching, mapping, CORS and the published HTTP configuration DTO boundary |
 | `adaptive` | Original ingress throughput tiers and bounded telemetry |
 | `bootstrap` | Endpoint configuration, auth/OAuth caching, pagination, response mapping and streamed REST snapshot reading |
-| `reaction` | HTTP output configuration, wire DTOs, template routing/rendering and retry classification |
+| `reaction` | HTTP output configuration, the batch envelope wire DTO and template routing |
 
 Plugin libraries consume the shared protocol logic directly. The helper
 regression suites live with their implementation.

@@ -282,7 +282,7 @@ impl GrpcSink {
         } else {
             &self.live.projection
         };
-        let mut change = build_proto_change(projection, None, notification)?.change;
+        let mut change = build_proto_change(projection, notification)?;
         if let Some(body) = &rendered.body {
             change.payload = Some(convert_json_to_proto_struct(body));
         }

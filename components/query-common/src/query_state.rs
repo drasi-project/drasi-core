@@ -131,20 +131,6 @@ impl QueryOutputState {
         Ok(())
     }
 
-    /// The adapter retains the actual host-validated producer epoch.
-    /// Its transport emission counter is not the query's result sequence.
-    pub fn apply_producer(&mut self, envelope: ChangeEnvelope) -> anyhow::Result<()> {
-        self.validate_identity(&envelope)?;
-        let progress = GraphProducerProgress::from_envelope(&envelope)?
-            .ok_or_else(|| anyhow::anyhow!("query output omitted producer progress"))?;
-        let sequence = QueryChangeCodec::query_sequence(&envelope)?;
-        anyhow::ensure!(
-            self.producer.as_ref() == Some(progress.identity()) && progress.sequence() == sequence,
-            "committed output belongs to another producer identity or position"
-        );
-        self.apply_committed(envelope.reemit(sequence)?)
-    }
-
     fn apply_committed(&mut self, envelope: ChangeEnvelope) -> anyhow::Result<()> {
         if envelope.system().sequence() != self.next_sequence()? {
             anyhow::bail!("committed output does not match the next in-memory sequence");
@@ -199,39 +185,6 @@ impl QueryOutputState {
         self.restore_projection(rows, sequence, outbox, generation)?;
         self.identity = Some(identity);
         self.producer = None;
-        Ok(())
-    }
-
-    pub fn hydrate_producer(
-        &mut self,
-        rows: im::HashMap<RecordId, Record>,
-        sequence: u64,
-        outbox: Vec<ChangeEnvelope>,
-        producer: GraphProducerIdentity,
-        identity: QueryRecoveryIdentity,
-        generation: u64,
-    ) -> anyhow::Result<()> {
-        producer.validate()?;
-        let outbox = outbox
-            .into_iter()
-            .map(|envelope| {
-                let progress = GraphProducerProgress::from_envelope(&envelope)?
-                    .ok_or_else(|| anyhow::anyhow!("retained output omitted producer progress"))?;
-                let logical = QueryChangeCodec::query_sequence(&envelope)?;
-                anyhow::ensure!(
-                    progress.identity() == &producer && progress.sequence() == logical,
-                    "retained output belongs to another query producer"
-                );
-                anyhow::ensure!(
-                    QueryRecoveryIdentity::from_envelope(&envelope)? == identity
-                        && QueryChangeCodec::query_generation(&envelope)? == generation,
-                    "retained output belongs to another query configuration or generation"
-                );
-                Ok(envelope.reemit(logical)?)
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        self.hydrate(rows, sequence, outbox, generation, identity)?;
-        self.producer = Some(producer);
         Ok(())
     }
 
@@ -473,24 +426,6 @@ impl QueryResults {
                 poisoned.into_inner()
             })
             .generation
-    }
-
-    pub async fn wait_recovery_ready(&self) -> Result<(), QueryHistoryError> {
-        loop {
-            let notified = self.notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if self
-                .state
-                .read()
-                .map_err(|_| QueryHistoryError::Poisoned)?
-                .recovery_ready
-            {
-                return Ok(());
-            }
-
-            notified.await;
-        }
     }
 
     pub async fn wait_ready(&self) -> Result<(), QueryHistoryError> {

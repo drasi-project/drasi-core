@@ -12,7 +12,6 @@
 use anyhow::Result;
 use bytes::Bytes;
 use drasi_contracts::DeliveryFailure;
-use drasi_http_common::reaction::process::is_retryable_status;
 use drasi_network_common::{
     config::{sanitize, ClientTls, DELIVERY_ID_HEADER},
     diag,
@@ -90,7 +89,12 @@ pub fn retryable(error: &anyhow::Error) -> bool {
 /// (throttled). Every other status rejects the request's content. The HTTP
 /// sink and the delivery consumer share this classification.
 pub fn transient_status(status: StatusCode) -> bool {
-    is_retryable_status(status)
+    status.is_server_error()
+        || status.as_u16() == 425
+        || matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::CONFLICT | StatusCode::TOO_MANY_REQUESTS
+        )
 }
 
 /// The delay a 429 or 503 response requests in its `Retry-After` header.
@@ -209,5 +213,26 @@ pub(crate) async fn deliver(
             sanitize(&format!("{error:#}"))
         );
         tokio::time::sleep(delay).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transient_status_classification() {
+        for code in [500u16, 502, 503, 504, 408, 409, 425, 429] {
+            assert!(
+                transient_status(StatusCode::from_u16(code).unwrap()),
+                "{code} should be transient"
+            );
+        }
+        for code in [200u16, 201, 204, 400, 401, 403, 404, 422] {
+            assert!(
+                !transient_status(StatusCode::from_u16(code).unwrap()),
+                "{code} should not be transient"
+            );
+        }
     }
 }

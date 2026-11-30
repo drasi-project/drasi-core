@@ -240,14 +240,25 @@ fn validate_query_config(qc: &GrpcQueryConfig) -> anyhow::Result<()> {
         .into_iter()
         .flatten()
     {
-        crate::output::templates::validate_template(&spec.template)?;
+        validate_template(&spec.template)?;
         for (key, value_template) in &spec.extension.metadata {
             if key.trim().is_empty() {
                 anyhow::bail!("metadata template key must not be empty");
             }
-            crate::output::templates::validate_template(value_template)?;
+            validate_template(value_template)?;
         }
     }
+    Ok(())
+}
+
+/// Compile-check a single Handlebars template string. Empty / whitespace
+/// templates are valid and mean "use the default payload for this field".
+fn validate_template(template: &str) -> anyhow::Result<()> {
+    if template.trim().is_empty() {
+        return Ok(());
+    }
+    handlebars::Template::compile(template)
+        .map_err(|e| anyhow::anyhow!("invalid Handlebars template: {e}"))?;
     Ok(())
 }
 
