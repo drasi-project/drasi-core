@@ -147,6 +147,32 @@ fn a_replacement_edge_starts_without_the_old_high_water_mark() {
 }
 
 #[test]
+fn a_replacement_edge_keeps_what_the_replaced_one_skipped() {
+    let policy = policy();
+    let mut switches = Switches::default();
+    let (subscriber, producer) = (id(9), id(1));
+    let old = Arc::new(EdgeDelivery::new());
+    switches.install_replacement(1, &subscriber, &producer, old.clone());
+    assert_eq!(offer(&old, &policy, 1, 3), Some(None));
+    switches.set(&subscriber, false);
+    // Skipped while the replaced instance stopped, before its replacement's
+    // edge is installed.
+    assert_eq!(offer(&old, &policy, 2, 4), None);
+    switches.retire(1, &producer);
+    let new = Arc::new(EdgeDelivery::new());
+    switches.install_replacement(2, &subscriber, &producer, new.clone());
+    new.await_reread_on_resume();
+    switches.set(&subscriber, true);
+    assert_eq!(
+        new.awaits_reread(),
+        Some(None),
+        "it waits for the re-read of what the replaced edge skipped"
+    );
+    assert_eq!(offer(&new, &policy, 3, 5), None, "a new change waits too");
+    assert_eq!(offer(&new, &policy, 4, 4), Some(None), "the re-read");
+}
+
+#[test]
 fn an_edge_without_an_ordering_rule_only_switches() {
     let mut switches = Switches::default();
     let subscriber = id(9);
@@ -273,24 +299,30 @@ fn an_edge_waiting_for_a_reread_skips_new_changes_until_the_reread_arrives() {
     let edge = Arc::new(EdgeDelivery::new());
     switches.install(1, &subscriber, edge.clone());
     assert_eq!(offer(&edge, &policy, 1, 3), Some(None));
+    edge.await_reread_on_resume();
     assert!(
-        edge.await_reread().is_none(),
+        edge.awaits_reread().is_none(),
         "an edge that is on waits for nothing"
     );
     switches.set(&subscriber, false);
+    edge.await_reread_on_resume();
+    switches.set(&subscriber, true);
     assert!(
-        edge.await_reread().is_none(),
+        edge.awaits_reread().is_none(),
         "nothing skipped, nothing to wait for"
     );
-    for (sequence, at) in [(2, 4), (3, 5)] {
-        assert_eq!(offer(&edge, &policy, sequence, at), None);
-    }
+    switches.set(&subscriber, false);
+    assert_eq!(offer(&edge, &policy, 2, 4), None);
+    edge.await_reread_on_resume();
+    // Skipped after the subscriber began to start, before its edge is on:
+    // waited for too.
+    assert_eq!(offer(&edge, &policy, 3, 5), None);
+    switches.set(&subscriber, true);
     assert_eq!(
-        edge.await_reread(),
+        edge.awaits_reread(),
         Some(Some(position(3))),
         "the last delivery"
     );
-    switches.set(&subscriber, true);
     assert!(edge.is_awaiting());
     // New changes are skipped while the re-read has not arrived.
     assert_eq!(offer(&edge, &policy, 4, 6), None);
@@ -307,15 +339,17 @@ fn an_edge_waiting_for_a_reread_skips_new_changes_until_the_reread_arrives() {
     switches.set(&subscriber, false);
     assert_eq!(offer(&edge, &policy, 12, 9), None);
     assert_eq!(offer(&edge, &policy, 13, 10), None);
-    assert!(edge.await_reread().is_some());
+    edge.await_reread_on_resume();
     switches.set(&subscriber, true);
+    assert!(edge.awaits_reread().is_some());
     assert_eq!(offer(&edge, &policy, 14, 11), None);
     assert_eq!(offer(&edge, &policy, 15, 10), Some(Some(10)));
     // Waiting ends when nothing will be re-read; the next change decides.
     switches.set(&subscriber, false);
     assert_eq!(offer(&edge, &policy, 16, 12), None);
-    assert!(edge.await_reread().is_some());
+    edge.await_reread_on_resume();
     switches.set(&subscriber, true);
+    assert!(edge.awaits_reread().is_some());
     edge.abandon_reread();
     assert_eq!(offer(&edge, &policy, 17, 13), Some(Some(12)));
 }

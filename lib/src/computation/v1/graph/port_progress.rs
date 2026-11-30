@@ -317,8 +317,12 @@ fn confirm(
 /// A re-read the graph asked a producer for, on behalf of a returning
 /// subscriber or a stateless relay whose edges skipped changes.
 struct Pin {
+    /// The component the re-read is for.
+    switched: ComponentId,
     /// The edges waiting for the re-read.
     edges: Vec<Arc<EdgeDelivery>>,
+    /// The edges into running stateless relays that pass the re-read on.
+    upstream: Vec<Arc<EdgeDelivery>>,
     /// The subscribers whose saved positions bound the re-read.
     owners: Vec<Arc<QuerySourceProgress>>,
     /// The last position each waiting edge delivered, if any.
@@ -332,6 +336,9 @@ impl Pin {
         for edge in &self.edges {
             edge.abandon_reread();
         }
+        for edge in &self.upstream {
+            edge.close_replay(&self.switched);
+        }
     }
 
     /// Settle the target once every owner has recovered: the oldest of their
@@ -342,6 +349,7 @@ impl Pin {
         &self,
         producer: &ComponentId,
         policy: &InputPositionPolicy,
+        started_after: Option<&SourceCheckpoint>,
     ) -> Option<Option<SourceCheckpoint>> {
         let mut oldest: Option<SourceCheckpoint> = None;
         let mut older = |candidate: SourceCheckpoint| {
@@ -370,8 +378,17 @@ impl Pin {
                 older(saved);
             }
         }
-        for delivered in self.delivered.iter().flatten() {
-            older(SourceCheckpoint::new(0, Some(delivered.clone())));
+        for delivered in &self.delivered {
+            match delivered {
+                Some(delivered) => older(SourceCheckpoint::new(0, Some(delivered.clone()))),
+                // An edge that delivered nothing in this activation skipped
+                // changes from its start.
+                None => {
+                    if let Some(started_after) = started_after {
+                        older(started_after.clone());
+                    }
+                }
+            }
         }
         Some(oldest)
     }
@@ -448,6 +465,9 @@ struct Inner {
     reserved: Mutex<BTreeMap<StreamId, u64>>,
     /// The newest position sent on each port, with its logical number.
     sent: Mutex<BTreeMap<PortId, SourceCheckpoint>>,
+    /// The confirmed position this activation of the producer started
+    /// after: it sends every change after it in this activation.
+    started_after: Mutex<Option<SourceCheckpoint>>,
     /// Re-read requests, by the component whose edges wait for them.
     pins: Mutex<BTreeMap<ComponentId, Pin>>,
     pins_changed: Notify,
@@ -529,6 +549,7 @@ impl PortView {
                 }),
                 reserved: Mutex::new(BTreeMap::new()),
                 sent: Mutex::new(BTreeMap::new()),
+                started_after: Mutex::new(None),
                 pins: Mutex::new(BTreeMap::new()),
                 pins_changed: Notify::new(),
                 rereads: AtomicU64::new(0),
@@ -658,16 +679,21 @@ impl PortView {
     }
 
     /// Ask the producer to re-read for `switched`, whose `edges` wait for
-    /// it. Without an ordering rule there is nothing to re-read after.
+    /// it. The `upstream` edges into running stateless relays pass it on
+    /// after the given positions. Without an ordering rule there is nothing
+    /// to re-read after.
     pub(super) fn request_reread(
         &self,
         switched: ComponentId,
         edges: Vec<(Arc<EdgeDelivery>, Option<Bytes>)>,
+        upstream: Vec<(Arc<EdgeDelivery>, Option<Bytes>)>,
         owners: Vec<Arc<QuerySourceProgress>>,
     ) {
         let (edges, delivered): (Vec<_>, Vec<_>) = edges.into_iter().unzip();
         let pin = Pin {
+            switched: switched.clone(),
             edges,
+            upstream: upstream.iter().map(|(edge, _)| edge.clone()).collect(),
             owners,
             delivered,
             target: None,
@@ -676,8 +702,16 @@ impl PortView {
             pin.abandon();
             return;
         }
-        if let Some(previous) = self.inner.pins().insert(switched, pin) {
-            previous.abandon();
+        {
+            let mut pins = self.inner.pins();
+            if let Some(previous) = pins.remove(&switched) {
+                previous.abandon();
+            }
+            // Open before the pin can settle: the re-read may begin at once.
+            for (edge, after) in upstream {
+                edge.open_replay(&switched, after);
+            }
+            pins.insert(switched, pin);
         }
         self.inner.pins_changed.notify_one();
     }
@@ -698,6 +732,24 @@ impl PortView {
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
     }
+
+    /// Record the confirmed position the producer's new activation starts
+    /// after, once the view is loaded.
+    pub(super) fn record_start(&self) {
+        let started_after = self.inner.policy.as_ref().and_then(|policy| {
+            self.inner
+                .view
+                .snapshot()
+                .checkpoints
+                .get(policy.key())
+                .cloned()
+        });
+        *self
+            .inner
+            .started_after
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = started_after;
+    }
 }
 
 impl Inner {
@@ -716,7 +768,12 @@ impl Inner {
         let mut pins = self.pins();
         pins.retain(|switched, pin| {
             if pin.target.is_none() {
-                match pin.settle(&self.producer, policy) {
+                let started_after = self
+                    .started_after
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                match pin.settle(&self.producer, policy, started_after.as_ref()) {
                     None => return true,
                     Some(None) => {
                         log::warn!(

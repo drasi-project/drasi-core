@@ -17,6 +17,9 @@
 //! edge skips the producer's new changes too, which the re-read sends again.
 //! A stateless relay keeps no progress of its own, so a start marker it
 //! receives is passed on to the next change on each of its output edges.
+//! When a subscriber behind a running relay waits for a re-read, the edges
+//! into the relay already delivered what it missed: they pass that range of
+//! the re-read on once more, and the relay's other output edges drop it.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -32,6 +35,10 @@ use crate::computation::v1::{
     ChangeEnvelope, ComponentId, ControlMessage, Delivery, InputPositionPolicy,
     QuerySourceProgress, SourceProgressKey, StreamId,
 };
+
+/// The positions skipped while waiting for a re-read that an edge keeps
+/// individually; beyond them it keeps only their range.
+const AWAITED_POSITIONS: usize = 4096;
 
 /// Event-local control kind carried by the first change an edge delivers
 /// after it was switched back on with changes skipped. Its payload is the
@@ -62,15 +69,34 @@ struct State {
     subscriber: Option<Arc<QuerySourceProgress>>,
     /// Waiting for the producer to re-read what this edge skipped.
     awaiting: bool,
+    /// Wait for the re-read if the edge skipped changes when it is next
+    /// switched on: decided then, so no change skipped before is missed.
+    await_on_resume: bool,
     /// The first and last positions skipped while waiting for the re-read,
     /// after those skipped while the edge was off.
     awaited: Option<(Bytes, Bytes)>,
+    /// Each position skipped while waiting, up to [`AWAITED_POSITIONS`]:
+    /// the start marker then names the last one before the re-read's first
+    /// change, which the subscriber's own saved position may already cover.
+    awaited_positions: Option<Vec<Bytes>>,
     /// For a stateless relay's input: the relay's output edges, which carry
     /// a start marker this edge receives on to the relay's subscribers.
     forward: Vec<Arc<EdgeDelivery>>,
     /// A start marker passed on from a stateless relay's input, for the next
     /// change sent on this edge.
     relayed: Option<(Arc<InputPositionPolicy>, Bytes)>,
+    /// For an edge into a stateless relay: re-reads to pass on again for
+    /// subscribers behind the relay, by subscriber.
+    replays: BTreeMap<ComponentId, Replay>,
+}
+
+/// A re-read an edge into a stateless relay passes on again: the positions
+/// after `after` through `through`, the last this edge delivered before the
+/// re-read began.
+struct Replay {
+    after: Option<Bytes>,
+    through: Bytes,
+    began: bool,
 }
 
 pub(super) struct EdgeDelivery {
@@ -117,6 +143,7 @@ impl EdgeDelivery {
         let was = self.on.swap(on, Ordering::AcqRel);
         if was && !on {
             state.awaiting = false;
+            state.awaited_positions = None;
             if let Some((_, last)) = state.awaited.take() {
                 if let Some((_, through)) = &mut state.skipped {
                     *through = last;
@@ -125,20 +152,44 @@ impl EdgeDelivery {
             self.switched_off.notify_waiters();
         } else if !was && on {
             state.resumed = state.skipped.is_some();
+            if std::mem::take(&mut state.await_on_resume) && state.resumed {
+                state.awaiting = true;
+            }
         }
     }
 
     /// Before the edge is switched back on: wait for the producer's re-read
-    /// when the edge skipped changes. Returns the last position the edge
-    /// delivered (`Some(None)` when it delivered none), or `None` when
-    /// nothing was skipped.
-    pub(super) fn await_reread(&self) -> Option<Option<Bytes>> {
+    /// if the edge has skipped changes by then.
+    pub(super) fn await_reread_on_resume(&self) {
         let mut state = self.state();
-        if self.is_on() || state.skipped.is_none() {
-            return None;
+        state.await_on_resume = !self.is_on();
+    }
+
+    /// After the edge was switched back on: whether it waits for the
+    /// producer's re-read. Returns the last position the edge delivered
+    /// (`Some(None)` when it delivered none), or `None` when it skipped
+    /// nothing.
+    pub(super) fn awaits_reread(&self) -> Option<Option<Bytes>> {
+        let mut state = self.state();
+        state.await_on_resume = false;
+        state.awaiting.then(|| state.high_water.clone())
+    }
+
+    /// What the edge skipped while it was off and has not delivered since.
+    fn skipped(&self) -> Option<Skipped> {
+        let state = self.state();
+        let mut skipped = state.skipped.clone()?;
+        if let Some((_, last)) = &state.awaited {
+            skipped.1 = last.clone();
         }
-        state.awaiting = true;
-        Some(state.high_water.clone())
+        Some((state.policy.clone()?, skipped))
+    }
+
+    /// Take on what a replaced edge skipped.
+    fn inherit_skipped(&self, policy: Arc<InputPositionPolicy>, skipped: (Bytes, Bytes)) {
+        let mut state = self.state();
+        state.policy = Some(policy);
+        state.skipped = Some(skipped);
     }
 
     /// Stop waiting for a re-read that will not come; the next change decides
@@ -149,6 +200,58 @@ impl EdgeDelivery {
 
     pub(super) fn is_awaiting(&self) -> bool {
         self.state().awaiting
+    }
+
+    /// On an edge into a stateless relay, pass on again the re-read that
+    /// `subscriber` behind the relay waits for: the positions after `after`
+    /// through the last this edge delivered.
+    pub(super) fn open_replay(&self, subscriber: &ComponentId, after: Option<Bytes>) {
+        let mut state = self.state();
+        if let Some(through) = state.high_water.clone() {
+            state.replays.insert(
+                subscriber.clone(),
+                Replay {
+                    after,
+                    through,
+                    began: false,
+                },
+            );
+        }
+    }
+
+    /// The re-read for `subscriber` will not come.
+    pub(super) fn close_replay(&self, subscriber: &ComponentId) {
+        self.state().replays.remove(subscriber);
+    }
+
+    /// Whether `position` belongs to a re-read this edge passes on again.
+    /// Until the re-read begins, the producer's new changes extend it: the
+    /// waiting subscriber skipped them too. A re-read that reached the last
+    /// position it covers is complete.
+    fn replay(state: &mut State, policy: &InputPositionPolicy, position: &Bytes) -> bool {
+        if state.replays.is_empty() {
+            return false;
+        }
+        let mut covered = false;
+        state.replays.retain(|_, replay| {
+            if policy.is_after(position, &replay.through).unwrap_or(false) {
+                if !replay.began {
+                    replay.through = position.clone();
+                }
+                return true;
+            }
+            let inside = replay
+                .after
+                .as_ref()
+                .is_none_or(|after| policy.is_after(position, after).unwrap_or(false));
+            if !inside {
+                return true;
+            }
+            covered = true;
+            replay.began = true;
+            policy.is_after(&replay.through, position).unwrap_or(false)
+        });
+        covered
     }
 
     /// Pass a start marker received on a stateless relay's input to its
@@ -272,6 +375,9 @@ impl EdgeDelivery {
         let policy = &policy;
         let position = position.as_ref();
         let mut state = self.state();
+        // A switch takes the state lock: read it again under the lock, so a
+        // change is never recorded as skipped on an edge already back on.
+        let on = self.is_on();
         if !on {
             Self::record_skip(&mut state, policy, position);
             return Admission::Skip;
@@ -294,6 +400,15 @@ impl EdgeDelivery {
                 .as_ref()
                 .is_none_or(|offered| !policy.is_after(position, offered).unwrap_or(false));
             if !rewound {
+                if state.awaited.is_none() {
+                    state.awaited_positions = Some(Vec::new());
+                }
+                match &mut state.awaited_positions {
+                    Some(positions) if positions.len() < AWAITED_POSITIONS => {
+                        positions.push(position.clone());
+                    }
+                    _ => state.awaited_positions = None,
+                }
                 state.awaited = Some(match state.awaited.take() {
                     Some((first, _)) => (first, position.clone()),
                     None => (position.clone(), position.clone()),
@@ -304,7 +419,8 @@ impl EdgeDelivery {
             // The subscriber's own progress drops what it already has.
             state.high_water = None;
         }
-        match Self::decide(&state, policy, position, envelope) {
+        let replay = Self::replay(&mut state, policy, position);
+        match Self::decide(&state, policy, position, envelope, replay) {
             Ok(admission) => admission,
             // Positions the rule cannot order, such as those of a new source
             // binding after a reset, start a new history on this edge; the
@@ -330,9 +446,10 @@ impl EdgeDelivery {
         policy: &InputPositionPolicy,
         position: &Bytes,
         envelope: &ChangeEnvelope,
+        replay: bool,
     ) -> anyhow::Result<Admission> {
         if let Some(high_water) = &state.high_water {
-            if !policy.is_after(position, high_water)? {
+            if !replay && !policy.is_after(position, high_water)? {
                 return Ok(Admission::Skip);
             }
         }
@@ -350,10 +467,25 @@ impl EdgeDelivery {
         // earlier, delivers everything it skipped.
         let mut marker = policy.is_after(position, first)?.then(|| through.clone());
         // So does a re-read that starts at or before the first change
-        // skipped while waiting for it.
+        // skipped while waiting for it. Otherwise the subscriber must already
+        // hold the last change skipped before the re-read's first.
         if let Some((first, last)) = &state.awaited {
             if policy.is_after(position, first)? {
-                marker = Some(last.clone());
+                let mut before = None;
+                for skipped in state.awaited_positions.iter().flatten() {
+                    if policy.is_after(position, skipped)?
+                        && before.is_none_or(|current: &Bytes| {
+                            policy.is_after(skipped, current).unwrap_or(true)
+                        })
+                    {
+                        before = Some(skipped);
+                    }
+                }
+                let awaited = before.unwrap_or(last).clone();
+                marker = Some(match marker {
+                    Some(through) if policy.is_after(&through, &awaited)? => through,
+                    _ => awaited,
+                });
             }
         }
         Ok(Admission::Send {
@@ -379,15 +511,30 @@ impl EdgeDelivery {
         envelope: &ChangeEnvelope,
         start: bool,
     ) {
-        let Some((_, Some(position))) = self.locate(policy, envelope) else {
+        let Some((policy, Some(position))) = self.locate(policy, envelope) else {
             return;
         };
         let mut state = self.state();
-        state.high_water = Some(position);
+        // A re-read passed on again never lowers the last delivery.
+        let raised = state
+            .high_water
+            .as_ref()
+            .is_none_or(|current| policy.is_after(&position, current).unwrap_or(true));
+        if raised {
+            // A change admitted before a re-read was requested is delivered
+            // after it: the waiting subscriber skipped it too.
+            for replay in state.replays.values_mut() {
+                if !replay.began && policy.is_after(&position, &replay.through).unwrap_or(false) {
+                    replay.through = position.clone();
+                }
+            }
+            state.high_water = Some(position);
+        }
         if start {
             state.resumed = false;
             state.skipped = None;
             state.awaited = None;
+            state.awaited_positions = None;
         }
     }
 
@@ -395,6 +542,14 @@ impl EdgeDelivery {
         let Some(position) = position else {
             return;
         };
+        // A change it already delivered or skipped, sent again by a re-read
+        // for another subscriber, is not missed again.
+        let repeat = |bound: &Bytes| !policy.is_after(position, bound).unwrap_or(true);
+        if state.high_water.as_ref().is_some_and(repeat)
+            || state.skipped.as_ref().is_some_and(|(_, last)| repeat(last))
+        {
+            return;
+        }
         state.policy = Some(policy.clone());
         state.skipped = Some(match state.skipped.take() {
             Some((first, _)) => (first, position.clone()),
@@ -469,7 +624,13 @@ pub(super) fn mark(envelope: &ChangeEnvelope, marker: Bytes) -> anyhow::Result<C
 pub(super) struct Switches {
     edges: BTreeMap<usize, (ComponentId, Arc<EdgeDelivery>)>,
     off: BTreeSet<ComponentId>,
+    /// What a removed edge skipped, by subscriber and producer, for the edge
+    /// that replaces it.
+    retired: BTreeMap<(ComponentId, ComponentId), Skipped>,
 }
+
+/// The changes an edge skipped while it was off, by its ordering rule.
+type Skipped = (Arc<InputPositionPolicy>, (Bytes, Bytes));
 
 impl Switches {
     pub(super) fn install(
@@ -482,12 +643,48 @@ impl Switches {
         self.edges.insert(edge, (subscriber.clone(), delivery));
     }
 
+    #[cfg(test)]
     pub(super) fn remove(&mut self, edge: usize) {
         self.edges.remove(&edge);
     }
 
+    /// Install the edge that replaces a removed one from `producer`: it
+    /// inherits what that edge skipped, so the subscriber is still caught
+    /// up on it.
+    fn install_replacement(
+        &mut self,
+        edge: usize,
+        subscriber: &ComponentId,
+        producer: &ComponentId,
+        delivery: Arc<EdgeDelivery>,
+    ) {
+        if let Some((policy, skipped)) =
+            self.retired.remove(&(subscriber.clone(), producer.clone()))
+        {
+            delivery.inherit_skipped(policy, skipped);
+        }
+        self.install(edge, subscriber, delivery);
+    }
+
+    /// Remove an edge from `producer`, keeping what it skipped for a
+    /// replacement.
+    fn retire(&mut self, edge: usize, producer: &ComponentId) {
+        if let Some((subscriber, delivery)) = self.edges.remove(&edge) {
+            let key = (subscriber, producer.clone());
+            match delivery.skipped() {
+                Some(skipped) => {
+                    self.retired.insert(key, skipped);
+                }
+                None => {
+                    self.retired.remove(&key);
+                }
+            }
+        }
+    }
+
     pub(super) fn forget(&mut self, subscriber: &ComponentId) {
         self.off.remove(subscriber);
+        self.retired.retain(|(owner, _), _| owner != subscriber);
     }
 
     /// The progress a subscriber's current instance checks markers against.
@@ -545,13 +742,15 @@ impl super::ComputationGraph {
         &self,
         edge: usize,
         subscriber: &ComponentId,
+        producer: &ComponentId,
         delivery: Arc<EdgeDelivery>,
     ) {
-        self.edge_switches().install(edge, subscriber, delivery);
+        self.edge_switches()
+            .install_replacement(edge, subscriber, producer, delivery);
     }
 
-    pub(super) fn remove_edge_delivery(&self, edge: usize) {
-        self.edge_switches().remove(edge);
+    pub(super) fn remove_edge_delivery(&self, edge: usize, producer: &ComponentId) {
+        self.edge_switches().retire(edge, producer);
     }
 
     pub(super) fn forget_subscriber(&self, subscriber: &ComponentId) {
@@ -612,6 +811,7 @@ impl super::ComputationGraph {
         let incoming = self.edge_switches().incoming(subscriber);
         let mut waiting = BTreeSet::new();
         let mut origins = BTreeMap::new();
+        let mut relay_inputs = BTreeMap::new();
         if !owners.is_empty() {
             for (edge, delivery) in &incoming {
                 // A relay path cannot be caught up from the producer's
@@ -625,13 +825,25 @@ impl super::ComputationGraph {
                     && self.rereads(&producer)?
                     && (relay || routed || !self.catches_up(&producer, subscriber)?)
                 {
+                    if routed {
+                        // The relay keeps running: the edges into it pass
+                        // the re-read on.
+                        relay_inputs.insert(
+                            *edge,
+                            self.relay_inputs(
+                                &self.edges[edge].definition.from.component,
+                                &producer,
+                                &mut BTreeSet::new(),
+                            )?,
+                        );
+                    }
                     waiting.insert(*edge);
                     origins.insert(*edge, producer);
                 }
             }
         }
-        let mut rereads: BTreeMap<ComponentId, Vec<(Arc<EdgeDelivery>, Option<Bytes>)>> =
-            BTreeMap::new();
+        type Waiting = Vec<(Arc<EdgeDelivery>, Option<Bytes>)>;
+        let mut rereads: BTreeMap<ComponentId, (Waiting, Waiting)> = BTreeMap::new();
         {
             let mut switches = self.edge_switches();
             switches.bind_progress(subscriber, progress);
@@ -647,25 +859,65 @@ impl super::ComputationGraph {
                 }
             }
             for (edge, delivery) in &incoming {
-                if !waiting.contains(edge) {
-                    continue;
-                }
-                if let Some(delivered) = delivery.await_reread() {
-                    rereads
-                        .entry(origins[edge].clone())
-                        .or_default()
-                        .push((delivery.clone(), delivered));
+                if waiting.contains(edge) {
+                    delivery.await_reread_on_resume();
                 }
             }
             switches.set(subscriber, true);
+            for (edge, delivery) in &incoming {
+                if !waiting.contains(edge) {
+                    continue;
+                }
+                if let Some(delivered) = delivery.awaits_reread() {
+                    let (edges, upstream) = rereads.entry(origins[edge].clone()).or_default();
+                    for input in relay_inputs.get(edge).into_iter().flatten() {
+                        if let Some(input) = switches.delivery(*input) {
+                            upstream.push((input, delivered.clone()));
+                        }
+                    }
+                    edges.push((delivery.clone(), delivered));
+                }
+            }
         }
-        for (producer, edges) in rereads {
+        for (producer, (edges, upstream)) in rereads {
             match self.port_view(&producer) {
-                Some(port) => port.request_reread(subscriber.clone(), edges, owners.clone()),
+                Some(port) => {
+                    port.request_reread(subscriber.clone(), edges, upstream, owners.clone())
+                }
                 None => edges.iter().for_each(|(edge, _)| edge.abandon_reread()),
             }
         }
         self.refresh_port_views()
+    }
+
+    /// The edges from `origin` into the stateless relay `relay`, directly or
+    /// through other stateless relays.
+    fn relay_inputs(
+        &self,
+        relay: &ComponentId,
+        origin: &ComponentId,
+        seen: &mut BTreeSet<ComponentId>,
+    ) -> super::GraphResult<Vec<usize>> {
+        let mut found = Vec::new();
+        if !seen.insert(relay.clone()) {
+            return Ok(found);
+        }
+        for (index, edge) in &self.edges {
+            if &edge.definition.to.component != relay {
+                continue;
+            }
+            let from = &edge.definition.from.component;
+            if from == origin {
+                found.push(*index);
+            } else if super::position_binding::is_stateless_relay(self, from)? {
+                let above = self.relay_inputs(from, origin, seen)?;
+                if !above.is_empty() {
+                    found.push(*index);
+                    found.extend(above);
+                }
+            }
+        }
+        Ok(found)
     }
 }
 

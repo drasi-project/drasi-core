@@ -3376,7 +3376,12 @@ fn install_pipe(
             graph,
             &edge.definition,
         )?);
-        graph.install_edge_delivery(index, &edge.definition.to.component, delivery.clone());
+        graph.install_edge_delivery(
+            index,
+            &edge.definition.to.component,
+            &edge.definition.from.component,
+            delivery.clone(),
+        );
     }
     graph.refresh_port_views()?;
     if matches!(
@@ -5567,6 +5572,7 @@ impl Operations {
                             Box::pin(view.activate()).await.map_err(|source| {
                                 component_error(&node, "load port progress", source)
                             })?;
+                            view.record_start();
                         }
                         super::observe(&node, crate::observability::ObservedOperation::Start,
                             &lifecycle_parent, Default::default())?

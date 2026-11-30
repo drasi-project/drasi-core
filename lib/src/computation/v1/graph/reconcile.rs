@@ -3706,7 +3706,7 @@ fn commit_desired(
                 unsubscribed.push((config.resource.clone(), config.subscriber.clone()));
             }
         }
-        graph.remove_edge_delivery(index);
+        graph.remove_edge_delivery(index, &edge.definition.from.component);
         graph.forget_port_journal(index);
         if let Some(control) = controls.0.remove(&index) {
             cancelled_controls.push(control);
