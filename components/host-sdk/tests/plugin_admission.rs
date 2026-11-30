@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 use std::{
-    collections::BTreeMap,
     num::NonZeroUsize,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
@@ -13,7 +12,7 @@ use async_trait::async_trait;
 use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
 use drasi_host_sdk::computation::PluginLibrary;
 use drasi_lib::computation::v1::*;
-use drasi_plugin_sdk::{self as sdk, abi};
+use drasi_plugin_sdk::{self as sdk};
 
 fn captured() -> &'static Mutex<Option<sdk::HostAdmission>> {
     static HANDLE: OnceLock<Mutex<Option<sdk::HostAdmission>>> = OnceLock::new();

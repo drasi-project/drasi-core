@@ -7,10 +7,6 @@ use drasi_lib::DrasiLib;
 #[path = "provider.rs"]
 pub(crate) mod provider;
 
-pub(crate) async fn connect(core: &DrasiLib, edges: Vec<EdgeDefinition>) -> Result<()> {
-    connect_with_capacity(core, edges, 1).await
-}
-
 pub(crate) async fn connect_with_capacity(
     core: &DrasiLib,
     edges: Vec<EdgeDefinition>,

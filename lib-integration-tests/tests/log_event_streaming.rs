@@ -27,10 +27,7 @@ use drasi_lib::computation::v1::{
     InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
     QueryChangeCodec, RelationshipPolicy, SinkCompletion, StartContext, StopContext, StreamId,
 };
-use drasi_lib::{
-    computation::v1::GraphEntityId, ComponentEvent, ComponentStatus, ComponentType, DrasiLib,
-    LogLevel, Query,
-};
+use drasi_lib::{computation::v1::GraphEntityId, ComponentStatus, DrasiLib, LogLevel, Query};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use tokio::time::timeout;

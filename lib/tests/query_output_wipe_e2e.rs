@@ -30,7 +30,6 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 const SOURCE_ID: &str = "test-source";
-const QUERY_ID: &str = "q1";
 const QUERY_V1: &str = "MATCH (p:Person) RETURN p.name AS name, p.age AS age";
 const QUERY_V2: &str = "MATCH (p:Person) RETURN p.name AS name, p.age AS age, p.age AS age2";
 // The query plugin assesses valid semantic updates (QUERY_V2 is accepted and

@@ -24,8 +24,6 @@ use tokio::sync::oneshot;
 
 use super::super::ProcessingBinding;
 
-const PROCESSOR: &str = "284677c6-f7b2-5605-85ac-6843dce04152";
-
 struct Clock(AtomicU64);
 impl PhysicalClock for Clock {
     fn now(&self) -> anyhow::Result<u64> {

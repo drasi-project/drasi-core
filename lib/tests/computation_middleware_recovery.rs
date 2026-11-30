@@ -56,7 +56,6 @@ use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
     computation::v1::*,
     profiling::ProfilingMetadata,
-    StorageScope,
 };
 use serde_json::json;
 

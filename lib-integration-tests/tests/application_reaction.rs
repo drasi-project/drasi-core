@@ -9,8 +9,6 @@ use drasi_lib::computation::v1::*;
 use drasi_lib::{DrasiLib, Query};
 use tokio::sync::{Mutex, Notify};
 
-const REACTION_ID: &str = "32606929-f479-52cb-a21c-afcd2651a9bd";
-
 fn query_output() -> Endpoint {
     Endpoint::new(
         ComponentId::try_new("0b5a3a20-3de2-5515-97d6-e1a809ad423b").expect("query ID"),

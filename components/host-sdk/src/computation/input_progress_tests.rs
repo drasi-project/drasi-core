@@ -2,9 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{position_policy_fixture as fixture, *};
-use drasi_core::{computation::InMemoryComputationProvider, interface::StorageDurability};
-use futures_util::poll;
-use sdk::Factory as _;
+use drasi_core::computation::InMemoryComputationProvider;
 use std::sync::{atomic::AtomicBool, OnceLock};
 
 const GRAPH: &str = "plugin-input-progress";
@@ -86,28 +84,6 @@ fn command(kind: &str, payload: Value) -> anyhow::Result<Vec<u8>> {
         },
     })
 }
-async fn control(proxy: &PluginComponentProxy, kind: &str, payload: Value) -> anyhow::Result<()> {
-    proxy
-        .inner
-        .unit(abi::operation::CONTROL, &command(kind, payload)?)
-        .await
-}
-fn closed(error: &anyhow::Error) {
-    let code = error
-        .chain()
-        .find_map(|cause| cause.downcast_ref::<sdk::transport::Failure>())
-        .unwrap()
-        .code;
-    assert!(
-        matches!(code, abi::status::CLOSED | abi::status::CANCELLED),
-        "expected closed or cancelled capability, got {code}"
-    );
-}
-/// A plugin query on in-memory indexes whose committed input owner is `owner`.
-fn query(owner: Arc<QuerySourceProgress>) -> anyhow::Result<PluginComponentProxy> {
-    plugin_query(GRAPH, owner, "MATCH (n:Item) RETURN n.value AS value", 8)
-}
-
 fn plugin_query(
     instance: &str,
     owner: Arc<QuerySourceProgress>,

@@ -524,7 +524,7 @@ async fn tracked_graph(
             })?
             .provide_resource(resource(name), handle)?;
     }
-    let mut source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;
+    let source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;
     let sink = storedproc::sink_specification(&sink_factory, &sink_settings_value)?;
     builder = storedproc::declare_delivery(
         builder,

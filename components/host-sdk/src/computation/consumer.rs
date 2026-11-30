@@ -17,7 +17,7 @@ use drasi_lib::computation::v1::*;
 use drasi_plugin_abi::{self as abi, consumer::PluginConsumerV1};
 use drasi_plugin_sdk::{
     consumer::{BeginBatch, ConsumerMode, HandleOperation},
-    transport::{take_status, Failure, OperationFuture},
+    transport::take_status,
     wire, Scope,
 };
 use std::{num::NonZeroUsize, sync::Arc};
@@ -793,6 +793,7 @@ mod tests {
     use crate::computation::tests::consumer_tests::{
         batch, factory, id, initialized_consumer, options, plugin, provider, scope,
     };
+    use drasi_plugin_sdk::transport::Failure;
     use serde_json::json;
 
     #[tokio::test(flavor = "current_thread")]

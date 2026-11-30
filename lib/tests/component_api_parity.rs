@@ -8,73 +8,16 @@ mod query_support;
 
 use std::{sync::Arc, time::Duration};
 
-use drasi_lib::{computation::v1::*, ComponentStatus, DrasiLib, Query};
+use drasi_lib::{computation::v1::*, ComponentStatus, DrasiLib};
 use serde_json::json;
 
 const DEADLINE: Duration = Duration::from_secs(10);
-
-fn input_id() -> ComponentId {
-    fixture_support::component_id(113)
-}
 
 fn endpoint(id: u128, port: &str) -> Endpoint {
     Endpoint::new(
         fixture_support::component_id(id),
         PortId::try_new(port).expect("fixture port"),
     )
-}
-
-struct BlockingStop {
-    descriptor: ComponentDescriptor,
-    entered: Arc<tokio::sync::Notify>,
-    release: Arc<tokio::sync::Notify>,
-    hold: bool,
-}
-
-#[async_trait::async_trait]
-impl ComputationComponent for BlockingStop {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
-        if self.hold {
-            self.hold = false;
-            self.entered.notify_one();
-            self.release.notified().await;
-        }
-        Ok(())
-    }
-    drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
-    drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl ComputationService for BlockingStop {
-    async fn run(&mut self) -> anyhow::Result<()> {
-        std::future::pending().await
-    }
 }
 
 struct PluginInput {

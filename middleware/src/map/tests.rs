@@ -13,7 +13,6 @@
 // limitations under the License.
 
 mod process {
-    use std::sync::Arc;
 
     use drasi_core_types::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,

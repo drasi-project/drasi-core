@@ -79,7 +79,7 @@ fn codec() -> anyhow::Result<EnvelopeCodec> {
     Ok(codec)
 }
 
-fn channel_definition(stream: &str, subscriber: &str) -> anyhow::Result<QosChannelDefinition> {
+fn channel_definition(stream: &str) -> anyhow::Result<QosChannelDefinition> {
     Ok(QosChannelDefinition {
         stream: StreamId::try_new(stream)?,
         capacity: size(32),
@@ -246,7 +246,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     ));
     // guide:persistent-channels
     let incoming = QosChannel::persistent_with_recovery(
-        channel_definition("inventory/out", "low-stock")?,
+        channel_definition("inventory/out")?,
         provider
             .create_indexes(
                 GRAPH,
@@ -267,7 +267,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     )
     .await?;
     let outgoing = QosChannel::persistent_with_recovery(
-        channel_definition("low-stock/out", "alerts")?,
+        channel_definition("low-stock/out")?,
         provider
             .create_indexes(
                 GRAPH,

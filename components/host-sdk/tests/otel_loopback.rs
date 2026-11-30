@@ -318,7 +318,7 @@ mod durable {
     use async_trait::async_trait;
     use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
     use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
-    use std::{collections::BTreeMap, num::NonZeroUsize, sync::Mutex};
+    use std::{num::NonZeroUsize, sync::Mutex};
 
     const SINK_ID: &str = "8f0d0c1e-5a43-5b7e-9e0a-0c6b9e4a1d27";
 

@@ -207,7 +207,6 @@ async fn cycle(path: &Path, stopped: bool, replacement: bool) -> Result<()> {
             );
             if replacement {
                 for index in 0..64 {
-                    let name = format!("handles-{}", index % owners);
                     let id = component_id((index % owners) as u128 + 1);
                     let snapshot = control.desired_snapshot();
                     let mut desired = snapshot

@@ -123,6 +123,12 @@ struct RequestGuard {
     state: Arc<State>,
     completed: bool,
 }
+impl RequestGuard {
+    /// Read by `Drop`, which fails the request unless it completed.
+    fn complete(&mut self) {
+        self.completed = true;
+    }
+}
 impl Drop for RequestGuard {
     fn drop(&mut self) {
         if !self.completed {
@@ -193,7 +199,7 @@ unsafe extern "C" fn request(
                 if result.is_err() {
                     guard.state.failed.store(true, Ordering::Release);
                 }
-                guard.completed = true;
+                guard.complete();
                 result
             },
             None,

@@ -228,6 +228,7 @@ impl<'a> PluginResolver<'a> {
     }
 
     /// Check if a plugin's annotations indicate compatibility with the host.
+    #[cfg(test)]
     fn is_compatible(&self, ann: &BTreeMap<String, String>) -> bool {
         self.compatibility_mismatches(ann).is_empty()
     }

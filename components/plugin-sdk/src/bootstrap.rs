@@ -823,6 +823,12 @@ struct OperationGuard {
     instance: Arc<Instance>,
     completed: bool,
 }
+impl OperationGuard {
+    /// Read by `Drop`, which requires cleanup unless the operation completed.
+    fn set_completed(&mut self, completed: bool) {
+        self.completed = completed;
+    }
+}
 impl Drop for OperationGuard {
     fn drop(&mut self) {
         struct Reset<'a>(&'a AtomicBool);
@@ -955,7 +961,7 @@ unsafe extern "C" fn begin(
                         Ok(bytes)
                     }
                 });
-                guard.completed = result.is_ok();
+                guard.set_completed(result.is_ok());
                 result
             }),
             Some(runtime),

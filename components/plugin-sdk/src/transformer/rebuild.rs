@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use drasi_contracts::{
-    BootstrapCompletion, ChangeOperation, ComponentId, GraphChangeCodec, InputEnvelope,
-    OutputCursor, QueryRecoveryPolicy as RecoveryPolicy, RecordImage, SourceProgressKey,
+    BootstrapCompletion, ChangeOperation, ComponentId, InputEnvelope, OutputCursor,
+    QueryRecoveryPolicy as RecoveryPolicy, RecordImage, SourceProgressKey,
     BOOTSTRAP_COMPLETE_CHECKPOINT, BOOTSTRAP_STATE_CHECKPOINT,
 };
 

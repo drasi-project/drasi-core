@@ -22,7 +22,7 @@ use drasi_core::{
         variable_value::VariableValue,
         EvaluationError,
     },
-    interface::{CheckpointKey, IndexError, ResultKey, ResultOwner},
+    interface::{IndexError, ResultKey, ResultOwner},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     query::QueryBuilder,
 };

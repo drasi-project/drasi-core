@@ -4,7 +4,7 @@
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_contracts::*;
-use drasi_plugin_sdk::{self as sdk, Factory as _};
+use drasi_plugin_sdk as sdk;
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicU64, Ordering},

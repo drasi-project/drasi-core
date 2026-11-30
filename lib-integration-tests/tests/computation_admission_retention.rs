@@ -18,13 +18,7 @@ use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource,
 };
 use drasi_lib::computation::v1::*;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    num::NonZeroUsize,
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeSet, num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 
 const GRAPH: &str = "admission-retention";

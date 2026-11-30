@@ -21,7 +21,7 @@ mod query_support;
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{ComputationIndexProvider, InMemoryComputationProvider},
+    computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::computation::v1::*;

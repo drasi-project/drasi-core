@@ -4,13 +4,13 @@
 #[path = "query_support/mod.rs"]
 mod query_support;
 use async_trait::async_trait;
-use drasi_lib::{computation::v1::*, management::*, DrasiLib, Query};
+use drasi_lib::{computation::v1::*, management::*, DrasiLib};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
     time::Duration,

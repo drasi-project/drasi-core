@@ -8,7 +8,6 @@
 //! activation generation: stop, restart, release or replacement ends it.
 
 use super::*;
-use anyhow::Context as _;
 mod transfer;
 use crate::output_reads::{
     Outcome, OutputReadLimit, WireCursor, WireFrame, WireQueryHead, WireQueryReplay,

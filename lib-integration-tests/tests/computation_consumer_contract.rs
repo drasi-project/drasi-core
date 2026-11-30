@@ -23,7 +23,6 @@ use drasi_core::{
 use drasi_lib::{channels::ResultDiff, computation::v1::*};
 use std::{
     collections::BTreeMap,
-    num::NonZeroUsize,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,

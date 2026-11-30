@@ -8,7 +8,7 @@
 //! binding, and QoS pipes on every outgoing edge. The journal belongs to the
 //! source: it is removed with it, and an erasing removal deletes its data.
 
-use std::{collections::BTreeMap, num::NonZeroUsize};
+use std::num::NonZeroUsize;
 
 use anyhow::{Context, Result};
 use drasi_core::interface::FailureMode;
@@ -147,6 +147,7 @@ mod tests {
     use super::*;
     use crate::management::HostManagementResources;
     use drasi_lib::management::{DesiredInstance, ManagementResourceResolver};
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     fn id(value: u128) -> ComponentId {

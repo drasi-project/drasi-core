@@ -880,8 +880,7 @@ async fn transaction_graph(
         max_bytes: size(8 << 20),
         stopped_history_limit_bytes: None,
     });
-    let mut specification =
-        factory.specification(id("source"), flat(&config, Some(port), false))?;
+    let specification = factory.specification(id("source"), flat(&config, Some(port), false))?;
     // The source's progress is its own port view, which the graph keeps from
     // its queries' saved progress.
     let mut builder = ComponentBatch::builder();

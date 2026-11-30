@@ -16,7 +16,6 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
-use fixture_support::FixtureGraphBuilderExt as _;
 
 mod computation_support;
 

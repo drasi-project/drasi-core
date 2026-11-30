@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
 use drasi_lib::observability::ExecutionContext;
 use drasi_source_grpc::proto::admission as proto;
-use std::{collections::BTreeMap, future::Future, num::NonZeroUsize};
+use std::{future::Future, num::NonZeroUsize};
 
 const SOURCE_ID: &str = "4ac260d3-4506-5495-a1bf-d59b5c7dba85";
 const CLIENT_ID: &str = "00000000-0000-0000-0000-000000000603";

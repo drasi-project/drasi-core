@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::{PluginBootstrapProxy, PluginBootstrapResource};
+use drasi_host_sdk::computation::PluginBootstrapResource;
 use drasi_plugin_sdk::Scope;
 use std::path::Path;
 

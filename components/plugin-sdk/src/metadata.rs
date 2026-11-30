@@ -3,10 +3,7 @@
 
 //! Serializable discovery contracts. These are wire data, not ABI structs.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use drasi_contracts::{
     BootstrapAcceptance, ComponentDescriptor, ComponentId, ComponentName, ComponentRole,

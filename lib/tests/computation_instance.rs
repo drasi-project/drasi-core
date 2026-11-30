@@ -18,7 +18,6 @@
 mod fixture_support;
 #[path = "query_support/mod.rs"]
 mod query_support;
-use fixture_support::FixtureGraphBuilderExt as _;
 
 mod computation_support;
 

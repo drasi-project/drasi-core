@@ -292,59 +292,6 @@ async fn snapshot_handoff() -> Result<()> {
     Ok(())
 }
 
-async fn subscription_during_bootstrap() -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let database = directory.path().join("source.sqlite");
-    sqlite::create_database(&database)?;
-    let gate = super::super::lifecycle::Gate::new(false);
-    let graph = Graph::with_delivery(
-        &database,
-        &directory.path().join("indexes"),
-        1,
-        Some(gate.clone()),
-        json!({
-            "query": TEXT, "bootstrap": true, "sourceTransactions": crate::transaction_settings(limits()),
-            "outboxCapacity": 64,
-        }),
-        vec!["items".into()],
-        Some((DispatchMode::Channel, 1)),
-    )
-    .await?;
-    let exercise = async {
-        graph.sink.start().await?;
-        graph.outlet.as_ref().context("missing result outlet")?.start().await?;
-        let starting = graph.query.start();
-        tokio::pin!(starting);
-        tokio::select! {
-            result = &mut starting => anyhow::bail!("bootstrap did not pause: {result:?}"),
-            _ = gate.reached.notified() => {}
-        }
-        let query_name = component_name()?;
-        let subscribing = graph.core.subscribe_query_results_by_name(&query_name);
-        tokio::pin!(subscribing);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(30), &mut subscribing).await.is_err(),
-            "subscription must wait for bootstrap rather than expose partial rows or fail an inactive read"
-        );
-        gate.release();
-        starting.await?;
-        let subscription = tokio::time::timeout(DEADLINE, subscribing).await??;
-        assert_eq!(subscription.snapshot.as_of_sequence, 0);
-        assert_eq!(subscription.snapshot.to_vec(), [json!({"total": 30.0})]);
-        let mut stream = subscription.stream;
-        graph.provider.freeze_for_retirement()?.resume();
-        graph.source.start().await?;
-        update(&graph, 1).await?;
-        next(&mut stream, 1).await?;
-        Ok::<_, anyhow::Error>(())
-    }.await;
-    gate.release();
-    let stopped = graph.core.shutdown().await;
-    exercise?;
-    stopped?;
-    Ok(())
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn query_subscriptions_restart_current_thread() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(40), subscription_and_restart()).await?

@@ -807,7 +807,6 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         .await?,
     )
     .await?;
-    phase = "connecting the declared source and reaction";
     phase = "declaring a source without its factory";
     let receipt = core.create_components({
         let source = source.clone();

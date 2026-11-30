@@ -315,6 +315,7 @@ impl PluginSourceBootstrapResource {
         call(&self.raw)
     }
 
+    #[cfg(test)]
     pub(super) fn bind_query(
         self: &Arc<Self>,
         query: &ComponentId,

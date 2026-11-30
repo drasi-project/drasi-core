@@ -10,7 +10,6 @@ use drasi_core::{
     interface::{CheckpointStore, FailureMode, IndexError, IndexSet, SessionControl},
 };
 use std::{
-    collections::BTreeMap,
     num::NonZeroUsize,
     sync::atomic::{AtomicBool, Ordering},
 };

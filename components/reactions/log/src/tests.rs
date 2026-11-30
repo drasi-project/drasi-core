@@ -14,7 +14,7 @@ use drasi_core_types::models::{
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleErrorKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_sink, SinkConformance, SinkProbe};
-use drasi_plugin_sdk::{ExportedPlugin, PluginComponent, PluginSink};
+use drasi_plugin_sdk::{ExportedPlugin, PluginComponent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
 

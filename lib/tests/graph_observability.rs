@@ -1262,7 +1262,7 @@ async fn component_info_reports_current_names_and_zeroes_retired_ones() {
             )
             .await
             .unwrap();
-        control
+        let _ = control
             .reconcile(preview, TopologyBindings::default())
             .await
             .unwrap();

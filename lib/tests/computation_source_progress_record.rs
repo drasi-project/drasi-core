@@ -20,9 +20,8 @@ use std::{
 use async_trait::async_trait;
 
 use bytes::Bytes;
-use drasi_core::{
-    computation::InMemoryComputationProvider,
-    models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
+use drasi_core::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::computation::v1::*;
 

@@ -318,7 +318,7 @@ mod tests {
             .unwrap();
 
         let uri = format!("file://{}", src_file.display());
-        let result = fetch_from_file(&uri, dest_dir.path()).await.unwrap();
+        fetch_from_file(&uri, dest_dir.path()).await.unwrap();
 
         let dest_meta = dest_dir.path().join("libdrasi_source_test.metadata.json");
         assert!(dest_meta.exists(), "Sidecar metadata.json should be copied");

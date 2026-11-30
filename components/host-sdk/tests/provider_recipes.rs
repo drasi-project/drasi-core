@@ -596,7 +596,6 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()> {
-    use drasi_core::computation::ComputationIndexProvider as _;
     let directory = tempfile::tempdir()?;
     let mut registry = PluginRegistry::new();
     registry.register_computation_plugin(PluginLibrary::from_definition(

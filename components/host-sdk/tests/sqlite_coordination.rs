@@ -87,9 +87,6 @@ fn size(value: usize) -> NonZeroUsize {
 fn id(value: &str) -> ComponentId {
     ComponentId::try_new(value).expect("test component ID")
 }
-fn stream(value: &str) -> StreamId {
-    StreamId::try_new(value).expect("test stream ID")
-}
 fn limits() -> SourceTransactionLimits {
     SourceTransactionLimits {
         max_changes: size(64),
@@ -384,16 +381,6 @@ async fn apply(query: &mut Query, output: OutputEnvelope) -> Result<Vec<OutputEn
 
 fn rows(query: &Query) -> Vec<Value> {
     query.rows.clone()
-}
-
-fn journal_state(path: &Path) -> Result<(u64, u64, u64)> {
-    Ok(
-        rusqlite::Connection::open(path.join("source.db"))?.query_row(
-            "SELECT head,retired,bytes FROM __drasi_journal_state_v1 WHERE singleton=1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?,
-    )
 }
 
 /// The source's authenticated `/api/sql` route.

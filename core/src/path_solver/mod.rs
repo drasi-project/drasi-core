@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #![allow(clippy::unwrap_used)]
-#![allow(dead_code)]
 pub mod match_path;
 pub mod solution;
 
@@ -24,7 +23,7 @@ use std::{
 
 use async_stream::stream;
 use futures::{stream::StreamExt, FutureExt, Stream};
-#[allow(unused_imports)]
+#[cfg(feature = "parallel_solver")]
 use tokio::{
     sync::Semaphore,
     task::{JoinError, JoinHandle},
@@ -129,11 +128,11 @@ impl MatchPathSolver {
     }
 }
 
-#[allow(dead_code)]
 enum SolutionStreamCommand {
     Partial(MatchPathSolution),
     Complete((u64, MatchPathSolution)),
     Error(EvaluationError),
+    #[cfg(feature = "parallel_solver")]
     Panic(JoinError),
     Unsolvable,
 }
@@ -197,6 +196,7 @@ async fn create_solution_stream(
                     yield Err(e);
                     break;
                 },
+                #[cfg(feature = "parallel_solver")]
                 SolutionStreamCommand::Panic(e) => {
                     panic!("Error in solution task: {e:?}");
                 },

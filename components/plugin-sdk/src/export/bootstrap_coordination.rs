@@ -13,7 +13,7 @@ use drasi_contracts::{
     ComputationBootstrapSnapshot,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     pin::Pin,
     sync::Mutex,
     task::{Context, Poll},

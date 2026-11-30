@@ -5,19 +5,14 @@
 mod fixture_support;
 #[path = "query_support/mod.rs"]
 mod query_support;
-use std::{
-    collections::HashMap,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
 };
 
 use async_trait::async_trait;
 use drasi_lib::{
-    computation::v1::{ComponentId, FactoryRegistry, ImplementationIdentity},
-    config::ComponentReference,
-    ComponentStatus, DrasiError, DrasiLib, DrasiLibBuilder, Query,
+    computation::v1::ComponentId, ComponentStatus, DrasiError, DrasiLib, DrasiLibBuilder, Query,
 };
 
 #[derive(Default)]

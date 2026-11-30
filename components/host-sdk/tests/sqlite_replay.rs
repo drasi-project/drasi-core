@@ -44,9 +44,6 @@ fn size(value: usize) -> NonZeroUsize {
 fn id(value: &str) -> ComponentId {
     ComponentId::try_new(value).expect("test component ID")
 }
-fn stream(value: &str) -> StreamId {
-    StreamId::try_new(value).expect("test stream ID")
-}
 fn limits() -> SourceTransactionLimits {
     SourceTransactionLimits {
         max_changes: size(64),

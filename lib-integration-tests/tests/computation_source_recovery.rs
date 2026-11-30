@@ -21,7 +21,7 @@ use drasi_core::{
 };
 use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationSource};
 use drasi_lib::computation::v1::*;
-use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
+use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 
 const GRAPH: &str = "source-recovery";
 const QUERY: &str = "1b1f2a44-5c4f-5a0e-9a53-3a0e6cf4e7d1";

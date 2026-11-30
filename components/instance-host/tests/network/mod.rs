@@ -279,7 +279,7 @@ fn dependency(config: &mut HostConfig, component: &ComponentId, name: &str, reso
         .insert(name.into(), vec![resource]);
 }
 
-fn definition(stream: &str, subscriber: &str) -> Result<QosChannelDefinition> {
+fn definition(stream: &str) -> Result<QosChannelDefinition> {
     Ok(QosChannelDefinition {
         stream: StreamId::try_new(stream)?,
         capacity: NonZeroUsize::new(2).unwrap(),
@@ -510,7 +510,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             .join(filename)
             .with_extension("so");
     }
-    let journal_definition = definition("receiver/in", "arithmetic")?;
+    let journal_definition = definition("receiver/in")?;
     let journal = resource(
         &mut config,
         "journal",
@@ -636,7 +636,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         let codec =
             FactoryRegistry::standard().envelope_codec(NonZeroUsize::new(32 * 1024).unwrap())?;
         let journal = QosChannel::persistent_with_recovery(
-            definition("sender/out", "bridge-out")?,
+            definition("sender/out")?,
             indexes,
             FactoryRegistry::standard().envelope_codec(NonZeroUsize::new(32 * 1024).unwrap())?,
             "upstream",

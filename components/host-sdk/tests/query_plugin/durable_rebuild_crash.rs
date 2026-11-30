@@ -7,7 +7,7 @@ use drasi_core::{
     computation::{ComputationIndexes, ComputationTransaction},
     interface::{FailureMode, IndexError, OutboxPageLimits, StorageDurability},
 };
-use std::{collections::BTreeMap, sync::atomic::Ordering};
+use std::sync::atomic::Ordering;
 
 const ROOT: &str = "DRASI_MIDDLE_REBUILD_CRASH_ROOT";
 const PHASE: &str = "DRASI_MIDDLE_REBUILD_CRASH_PHASE";

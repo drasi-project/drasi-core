@@ -30,6 +30,7 @@
 
 #[path = "common/hooks.rs"]
 mod hooks;
+#[allow(dead_code)]
 #[path = "fixtures/mysql/database.rs"]
 mod mysql;
 #[path = "fixtures/sink_inputs.rs"]

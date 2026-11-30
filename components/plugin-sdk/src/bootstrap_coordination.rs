@@ -15,7 +15,7 @@ use drasi_contracts::{
     SourceProgressView,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, ffi::c_void, sync::Arc};
+use std::{ffi::c_void, sync::Arc};
 
 /// The reader kept active by the coordinator resource, including before source start.
 #[derive(Clone)]

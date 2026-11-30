@@ -10,9 +10,7 @@ use drasi_core::{
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource};
 use drasi_lib::computation::v1::*;
-use std::{
-    collections::BTreeMap, future::Future, num::NonZeroUsize, path::Path, sync::Arc, time::Duration,
-};
+use std::{future::Future, num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
 const GRAPH: &str = "plugin-application-admission";

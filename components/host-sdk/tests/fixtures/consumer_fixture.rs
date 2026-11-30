@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use drasi_core::models::ElementValue;
 use drasi_lib::computation::v1::*;
-use drasi_plugin_sdk::{self as sdk, Factory as _};
+use drasi_plugin_sdk as sdk;
 use std::sync::Mutex;
 
 pub struct Factory(pub sdk::ConsumerMode);

@@ -6,7 +6,6 @@ use drasi_core::{
     computation::{ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{FailureMode, IndexSet, SessionControl},
 };
-use std::collections::BTreeMap;
 
 struct CommitBarrier {
     armed: AtomicBool,

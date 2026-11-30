@@ -18,8 +18,8 @@ use crate::{
 };
 use bytes::Bytes;
 use drasi_contracts::{
-    ComponentId, OutputCapability, OutputCursor, OutputEndpoint, OutputReadError, PortId, Record,
-    RecordId, RecordImage, Schema, SchemaDescriptor,
+    ComponentId, OutputCapability, OutputCursor, OutputEndpoint, PortId, Record, RecordId,
+    RecordImage, Schema, SchemaDescriptor,
 };
 use serde::{Deserialize, Serialize};
 use std::{pin::Pin, sync::Arc};

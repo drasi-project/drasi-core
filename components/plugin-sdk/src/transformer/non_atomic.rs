@@ -13,7 +13,7 @@ use drasi_contracts::{telemetry::QueryObservationKind, InputEnvelope};
 use drasi_core_types::interface::SourceCheckpoint;
 
 use super::{
-    engine::{codec, stage_output, Engine},
+    engine::{stage_output, Engine},
     observations::Observations,
     output::TransformerOutput,
     recovery, Phase, TransformerLogic,

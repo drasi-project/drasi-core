@@ -57,6 +57,12 @@ struct CleanupAttempt {
     component: ComponentId,
     finished: bool,
 }
+impl CleanupAttempt {
+    /// Read by `Drop`, which reports an interrupted cleanup.
+    fn finish(&mut self) {
+        self.finished = true;
+    }
+}
 impl Drop for CleanupAttempt {
     fn drop(&mut self) {
         if !self.finished {
@@ -263,6 +269,7 @@ impl ProcessingBinding {
         Ok(self)
     }
 
+    #[cfg(test)]
     pub(super) fn with_committed_input_progress(
         self,
         port: Option<drasi_contracts::PortId>,
@@ -883,7 +890,7 @@ impl Drop for ProcessingBinding {
                         log::error!("processing cleanup failed: {error}");
                     }
                 }
-                attempt.finished = true;
+                attempt.finish();
             });
         } else {
             log::error!("processing was dropped without a runtime to finish cleanup");

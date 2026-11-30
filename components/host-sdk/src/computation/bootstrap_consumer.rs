@@ -130,8 +130,8 @@ impl BootstrapBinding {
         }
         // One `bootstrap.snapshot` observation per actual snapshot read, never
         // for a completed bootstrap that only resumes.
-        let mut read = None;
-        let mut cuts = Vec::new();
+        let mut read;
+        let cuts;
         let mut snapshot = if let Mode::Durable(state) = &self.mode {
             let state = state.clone();
             let mut status: BootstrapStatus =

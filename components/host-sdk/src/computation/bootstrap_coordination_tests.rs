@@ -5,7 +5,7 @@ use super::*;
 use crate::computation::PluginLibrary;
 use drasi_contracts::{SourceProgressUpdates, SourceProgressView};
 use drasi_lib::computation::v1::*;
-use drasi_plugin_sdk::{self as sdk, Factory};
+use drasi_plugin_sdk as sdk;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
