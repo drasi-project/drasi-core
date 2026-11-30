@@ -32,11 +32,13 @@ const GITHUB_RESOURCES: [&str; 2] = ["https://api.github.com", "https://api.gith
 async fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("error")).init();
 
-    // 1. The agent host: the "Local" URL printed by `code agent host`.
-    let url = std::env::var("AHP_URL")
-        .context("set AHP_URL to the Local URL printed by `code agent host`")?;
-    let github_token = std::env::var("GITHUB_TOKEN")
-        .context("set GITHUB_TOKEN, for example from `gh auth token`")?;
+    // 1. The agent host: VS Code's own (found with `code agent endpoints`),
+    //    or any AHP endpoint from AHP_URL (e.g. printed by `code agent host`).
+    let (url, socket) = match std::env::var("AHP_URL") {
+        Ok(url) => (url, std::env::var("AHP_SOCKET").ok()),
+        Err(_) => vscode_agent_host()?,
+    };
+    let github_token = std::env::var("GITHUB_TOKEN").ok();
     let provider = std::env::var("AHP_PROVIDER").unwrap_or_else(|_| "copilotcli".into());
     let approvals = std::env::var("AHP_APPROVALS").unwrap_or_else(|_| "autoApprove".into());
 
@@ -84,9 +86,16 @@ async fn main() -> Result<()> {
     let mut host = AhpSource::builder("vscode")
         .with_url(&url)
         .with_providers(vec![provider.clone()]);
-    for resource in GITHUB_RESOURCES {
-        dispatcher = dispatcher.with_resource_token(resource, &github_token);
-        host = host.with_resource_token(resource, &github_token);
+    if let Some(socket) = &socket {
+        dispatcher = dispatcher.with_socket_path(socket);
+        host = host.with_socket_path(socket);
+    }
+    // Hosts started with `code agent host` need a GitHub token for their agents.
+    if let Some(token) = &github_token {
+        for resource in GITHUB_RESOURCES {
+            dispatcher = dispatcher.with_resource_token(resource, token);
+            host = host.with_resource_token(resource, token);
+        }
     }
 
     let agent_sessions = Query::cypher("agent-sessions")
@@ -206,4 +215,33 @@ fn templates(added: &str, updated: &str, deleted: &str) -> QueryConfig {
         updated: Some(TemplateSpec::new(updated)),
         deleted: Some(TemplateSpec::new(deleted)),
     }
+}
+
+/// Find the agent host of a running VS Code window: `code agent endpoints`
+/// lists it as an `editor` entry with a local socket (a named pipe on
+/// Windows) and a connection token. Returns `(url, socket path)`.
+fn vscode_agent_host() -> Result<(String, Option<String>)> {
+    let output = if cfg!(windows) {
+        std::process::Command::new("cmd")
+            .args(["/C", "code", "agent", "endpoints"])
+            .output()
+    } else {
+        std::process::Command::new("code")
+            .args(["agent", "endpoints"])
+            .output()
+    }
+    .context("could not run `code agent endpoints`; is the VS Code CLI on PATH?")?;
+    let endpoints: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .context("unexpected output from `code agent endpoints`")?;
+    let editor = endpoints["endpoints"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["type"] == "editor" && e["endpoint"]["type"] == "socket")
+        .context("no running VS Code agent host found; open VS Code or set AHP_URL")?;
+    let token = editor["connectionToken"].as_str().unwrap_or_default();
+    let socket = editor["endpoint"]["path"].as_str().map(str::to_string);
+    let mut url = url::Url::parse("ws://localhost/")?;
+    url.query_pairs_mut().append_pair("tkn", token);
+    Ok((url.to_string(), socket))
 }

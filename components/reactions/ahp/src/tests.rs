@@ -608,6 +608,86 @@ async fn sessions_created_by_their_first_turn() {
     assert_eq!(sessions[0].turns.len(), 1);
 }
 
+/// Serve `target` (a TCP `host:port`) on a fresh local socket, the way VS
+/// Code's own agent host exposes AHP on a named pipe / Unix socket.
+fn local_socket_proxy(target: String) -> String {
+    async fn pipe(
+        mut local: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+        target: String,
+    ) {
+        if let Ok(mut tcp) = tokio::net::TcpStream::connect(target).await {
+            let _ = tokio::io::copy_bidirectional(&mut local, &mut tcp).await;
+        }
+    }
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let path = format!(
+            r"\\.\pipe\drasi-ahp-reaction-test-{}-{n}",
+            std::process::id()
+        );
+        let mut server = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&path)
+            .expect("pipe");
+        let name = path.clone();
+        tokio::spawn(async move {
+            while server.connect().await.is_ok() {
+                let Ok(next) = ServerOptions::new().create(&name) else {
+                    return;
+                };
+                let connected = std::mem::replace(&mut server, next);
+                tokio::spawn(pipe(connected, target.clone()));
+            }
+        });
+        path
+    }
+    #[cfg(unix)]
+    {
+        let path = std::env::temp_dir()
+            .join(format!(
+                "drasi-ahp-reaction-{}-{n}.sock",
+                std::process::id()
+            ))
+            .to_string_lossy()
+            .into_owned();
+        let listener = tokio::net::UnixListener::bind(&path).expect("socket");
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(pipe(stream, target.clone()));
+            }
+        });
+        path
+    }
+}
+
+#[tokio::test]
+async fn connects_over_a_local_socket() {
+    let host = MockAgentHost::start().await.expect("mock host");
+    let socket = local_socket_proxy(host.url().trim_start_matches("ws://").to_string());
+    let reaction = AhpReaction::builder("incident-agent")
+        .with_query("incidents")
+        // The endpoint only supplies the request path and query over the socket.
+        .with_endpoint("ws://localhost/?tkn=secret")
+        .with_socket_path(&socket)
+        .with_result_key_fields(["id"])
+        .with_timeout_ms(2_000)
+        .build()
+        .expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+    reaction
+        .enqueue_query_result(add("incidents", 1, json!({"id": "S"})))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s.len() == 1 && s[0].turns.len() == 1)
+        .await
+        .expect("session started over the local socket");
+    reaction.stop().await.expect("stop");
+}
+
 #[tokio::test]
 async fn authenticates_with_resource_tokens() {
     let host = MockAgentHost::builder()

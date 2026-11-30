@@ -718,6 +718,12 @@ pub(crate) fn host_settings(
 ) -> crate::host::HostSettings {
     crate::host::HostSettings {
         endpoint: config.endpoint.trim().to_string(),
+        socket_path: config
+            .socket_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string),
         token: config.token.clone(),
         resource_tokens: config
             .auth_resource

@@ -156,6 +156,31 @@ fn ensure_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
+/// Open a local stream socket: a Windows named pipe (`\\.\pipe\…`).
+#[cfg(windows)]
+pub async fn open_local_socket(
+    path: &str,
+) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut attempts = 0;
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
+            // Every pipe instance is in use; the server creates a new one shortly.
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 50 => {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Open a local stream socket: a Unix domain socket.
+#[cfg(unix)]
+pub async fn open_local_socket(path: &str) -> std::io::Result<tokio::net::UnixStream> {
+    tokio::net::UnixStream::connect(path).await
+}
+
 /// Parse an AHP endpoint, giving it an explicit `/` path when it has none.
 ///
 /// `code agent host` prints endpoints such as `ws://localhost:1234?tkn=…`.
@@ -190,10 +215,15 @@ impl AhpConnection {
     /// Open a WebSocket connection to an AHP host.
     ///
     /// `bearer_token`, when set, is sent as an `Authorization: Bearer` header
-    /// on the upgrade request. Returns the connection and the ordered stream
-    /// of server events.
+    /// on the upgrade request. When `socket_path` is set, the WebSocket
+    /// handshake runs over that local socket (a Unix domain socket, or a
+    /// Windows named pipe such as the one VS Code's own agent host listens
+    /// on) instead of TCP; `url` still supplies the request path and query
+    /// (for example `ws://localhost/?tkn=…`). Returns the connection and the
+    /// ordered stream of server events.
     pub async fn connect(
         url: &str,
+        socket_path: Option<&str>,
         bearer_token: Option<&str>,
         connect_timeout: Duration,
         request_timeout: Duration,
@@ -212,24 +242,57 @@ impl AhpConnection {
                 .context("invalid bearer token")?;
             request.headers_mut().insert("Authorization", value);
         }
-        let (socket, _) =
-            tokio::time::timeout(connect_timeout, tokio_tungstenite::connect_async(request))
+        let timed_out = || anyhow!("timed out connecting to AHP host at '{url}'");
+        let handshake_error = |e: tokio_tungstenite::tungstenite::Error| {
+            match &e {
+            tokio_tungstenite::tungstenite::Error::Http(response)
+                if response.status().as_u16() == 401 || response.status().as_u16() == 403 =>
+            {
+                anyhow::Error::new(FatalAhpError(format!(
+                    "AHP host at '{url}' rejected the connection ({}); check the bearer or connection token",
+                    response.status()
+                )))
+            }
+            _ => anyhow::Error::new(e).context(format!("failed to connect to AHP host at '{url}'")),
+        }
+        };
+        match socket_path {
+            Some(path) => {
+                let handshake = async {
+                    let io = open_local_socket(path)
+                        .await
+                        .with_context(|| format!("failed to open AHP socket '{path}'"))?;
+                    tokio_tungstenite::client_async(request, io)
+                        .await
+                        .map_err(handshake_error)
+                };
+                let (socket, _) = tokio::time::timeout(connect_timeout, handshake)
+                    .await
+                    .map_err(|_| timed_out())??;
+                Ok(Self::start(socket, request_timeout, delivery))
+            }
+            None => {
+                let (socket, _) = tokio::time::timeout(
+                    connect_timeout,
+                    tokio_tungstenite::connect_async(request),
+                )
                 .await
-                .map_err(|_| anyhow!("timed out connecting to AHP host at '{url}'"))?
-                .map_err(|e| match &e {
-                    tokio_tungstenite::tungstenite::Error::Http(response)
-                        if response.status().as_u16() == 401
-                            || response.status().as_u16() == 403 =>
-                    {
-                        anyhow::Error::new(FatalAhpError(format!(
-                            "AHP host at '{url}' rejected the connection ({}); check bearerToken",
-                            response.status()
-                        )))
-                    }
-                    _ => anyhow::Error::new(e)
-                        .context(format!("failed to connect to AHP host at '{url}'")),
-                })?;
+                .map_err(|_| timed_out())?
+                .map_err(handshake_error)?;
+                Ok(Self::start(socket, request_timeout, delivery))
+            }
+        }
+    }
 
+    /// Run the reader and writer tasks for an established WebSocket.
+    fn start<S>(
+        socket: tokio_tungstenite::WebSocketStream<S>,
+        request_timeout: Duration,
+        delivery: EventDelivery,
+    ) -> (Self, ServerEvents)
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
         let (mut sink, mut stream) = socket.split();
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<Message>();
         let capacity = match delivery {
@@ -310,7 +373,7 @@ impl AhpConnection {
             drop(event_tx);
         });
 
-        Ok((
+        (
             Self {
                 outbound: outbound_tx,
                 pending,
@@ -323,7 +386,7 @@ impl AhpConnection {
                 rx: event_rx,
                 close_reason,
             },
-        ))
+        )
     }
 
     /// Send a JSON-RPC request and await its typed result.

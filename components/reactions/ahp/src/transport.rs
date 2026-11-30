@@ -18,41 +18,93 @@
 use ahp::{Transport, TransportError, TransportMessage};
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Request;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{client_async, connect_async, MaybeTlsStream, WebSocketStream};
 
-/// AHP transport over a WebSocket connection.
-pub struct WsTransport {
-    inner: WebSocketStream<MaybeTlsStream<TcpStream>>,
+/// AHP transport over a WebSocket connection, by default over TCP.
+pub struct WsTransport<S = MaybeTlsStream<TcpStream>> {
+    inner: WebSocketStream<S>,
+}
+
+/// Build the upgrade request. The endpoint is parsed first so a URL without
+/// a path, such as `ws://localhost:1234?tkn=…` printed by `code agent host`,
+/// is requested as `/?tkn=…` rather than the invalid `?tkn=…`.
+fn upgrade_request(url: &str, bearer_token: Option<&str>) -> anyhow::Result<Request> {
+    let shown = redact_url(url);
+    let endpoint =
+        url::Url::parse(url.trim()).with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
+    let mut request = endpoint
+        .as_str()
+        .into_client_request()
+        .with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
+    if let Some(token) = bearer_token {
+        let value = HeaderValue::from_str(&format!("Bearer {token}"))
+            .context("token is not a valid header value")?;
+        request.headers_mut().insert("Authorization", value);
+    }
+    Ok(request)
 }
 
 impl WsTransport {
-    /// Connect to `url`, optionally sending `Authorization: Bearer <token>`.
-    ///
-    /// The endpoint is parsed first so a URL without a path, such as
-    /// `ws://localhost:1234?tkn=…` printed by `code agent host`, is requested
-    /// as `/?tkn=…` rather than the invalid `?tkn=…`.
+    /// Connect to `url` over TCP, optionally sending `Authorization: Bearer <token>`.
     pub async fn connect(url: &str, bearer_token: Option<&str>) -> anyhow::Result<Self> {
-        let shown = redact_url(url);
-        let endpoint = url::Url::parse(url.trim())
-            .with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
-        let mut request = endpoint
-            .as_str()
-            .into_client_request()
-            .with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
-        if let Some(token) = bearer_token {
-            let value = HeaderValue::from_str(&format!("Bearer {token}"))
-                .context("token is not a valid header value")?;
-            request.headers_mut().insert("Authorization", value);
-        }
+        let request = upgrade_request(url, bearer_token)?;
         let (inner, _response) = connect_async(request)
             .await
-            .with_context(|| format!("failed connecting to AHP host at '{shown}'"))?;
+            .with_context(|| format!("failed connecting to AHP host at '{}'", redact_url(url)))?;
         Ok(Self { inner })
     }
+}
+
+#[cfg(windows)]
+type LocalStream = tokio::net::windows::named_pipe::NamedPipeClient;
+#[cfg(unix)]
+type LocalStream = tokio::net::UnixStream;
+
+impl WsTransport<LocalStream> {
+    /// Connect over a local socket — a Unix domain socket, or a Windows named
+    /// pipe such as the one VS Code's own agent host listens on. `url`
+    /// supplies the request path and query (for example `ws://localhost/?tkn=…`).
+    pub async fn connect_local(
+        socket_path: &str,
+        url: &str,
+        bearer_token: Option<&str>,
+    ) -> anyhow::Result<Self> {
+        let request = upgrade_request(url, bearer_token)?;
+        let io = open_local_socket(socket_path)
+            .await
+            .with_context(|| format!("failed to open AHP socket '{socket_path}'"))?;
+        let (inner, _response) = client_async(request, io)
+            .await
+            .with_context(|| format!("failed connecting to AHP host over '{socket_path}'"))?;
+        Ok(Self { inner })
+    }
+}
+
+#[cfg(windows)]
+async fn open_local_socket(path: &str) -> std::io::Result<LocalStream> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut attempts = 0;
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
+            // Every pipe instance is in use; the server creates a new one shortly.
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 50 => {
+                attempts += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn open_local_socket(path: &str) -> std::io::Result<LocalStream> {
+    tokio::net::UnixStream::connect(path).await
 }
 
 /// The endpoint without credentials or query string, for logs and errors.
@@ -75,7 +127,10 @@ pub fn redact_url(url: &str) -> String {
     }
 }
 
-impl Transport for WsTransport {
+impl<S> Transport for WsTransport<S>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     async fn send(&mut self, msg: TransportMessage) -> Result<(), TransportError> {
         let frame = match msg {
             TransportMessage::Parsed(m) => Message::Text(

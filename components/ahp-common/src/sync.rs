@@ -57,6 +57,10 @@ pub struct ResourceToken {
 pub struct AhpClientConfig {
     /// WebSocket URL of the AHP host, e.g. `ws://localhost:4321`.
     pub url: String,
+    /// Local socket to run the WebSocket over instead of TCP: a Unix domain
+    /// socket path or a Windows named pipe (`\\.\pipe\…`). `url` still
+    /// supplies the request path and query.
+    pub socket_path: Option<String>,
     /// Optional bearer token sent as an `Authorization` header on connect.
     pub bearer_token: Option<String>,
     /// Client identifier sent in `initialize`.
@@ -86,6 +90,7 @@ impl AhpClientConfig {
     pub fn new(url: impl Into<String>) -> Self {
         Self {
             url: url.into(),
+            socket_path: None,
             bearer_token: None,
             client_id: "drasi".to_string(),
             resource_tokens: Vec::new(),
@@ -194,6 +199,11 @@ impl AhpSession {
         config.validate()?;
         let (connection, events) = AhpConnection::connect(
             config.url.trim(),
+            config
+                .socket_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty()),
             config.bearer_token.as_deref(),
             Duration::from_millis(config.connect_timeout_ms),
             Duration::from_millis(config.request_timeout_ms),

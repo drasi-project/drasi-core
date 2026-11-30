@@ -80,6 +80,13 @@ impl AhpBootstrapProviderBuilder {
         self
     }
 
+    /// Connect over a local socket (Unix domain socket or Windows named pipe)
+    /// instead of TCP; the URL still supplies the request path and query.
+    pub fn with_socket_path(mut self, path: impl Into<String>) -> Self {
+        self.config.socket_path = Some(path.into());
+        self
+    }
+
     /// Client ID sent in `initialize`.
     pub fn with_client_id(mut self, client_id: impl Into<String>) -> Self {
         self.config.client_id = Some(client_id.into());

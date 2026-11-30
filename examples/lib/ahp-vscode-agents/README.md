@@ -13,43 +13,47 @@ console ◀── agent-sessions / waiting-on-me (Cypher) ◀── AHP source
   session; when a task's instructions change, the agent gets a follow-up.
 - Drasi also watches the same host: you see each agent start, finish, and
   **stop to wait for your approval**.
+- The sessions live in VS Code's own agent host, so they show up in the
+  **Agents window** under **This Computer**, where you can watch and steer them.
 
 ## Run it
 
-1. Start a VS Code agent host (VS Code 1.146 or later):
+With VS Code (1.146 or later) open and signed in to GitHub Copilot:
 
-   ```bash
-   code agent host
-   ```
+```bash
+cd examples/lib/ahp-vscode-agents
+cargo run
+```
 
-   Copy the `Local:` URL it prints, for example `ws://localhost:51234?tkn=…`.
-   The `tkn` value is the host's connection token; Drasi redacts it from its
-   logs and status messages.
+The demo finds VS Code's agent host with `code agent endpoints`. That host
+listens on a local named pipe (Windows) or Unix socket, protected by a
+connection token; the AHP source and reaction connect to it with `socketPath`.
+Drasi redacts the token from its logs and status messages.
 
-2. Run the demo with that URL and a GitHub token (the host's agents use it to call Copilot):
-
-   ```bash
-   cd examples/lib/ahp-vscode-agents
-   AHP_URL='ws://localhost:51234?tkn=…' GITHUB_TOKEN=$(gh auth token) cargo run
-   ```
-
-   PowerShell:
-
-   ```powershell
-   $env:AHP_URL = 'ws://localhost:51234?tkn=…'
-   $env:GITHUB_TOKEN = gh auth token
-   cargo run
-   ```
+Open the Agents window, select **This Computer**, and pick `T1: Write a haiku`
+or `T2: Write FizzBuzz` to watch the agent work or send it a message yourself.
 
 The agents work in a throwaway folder (`<temp>/drasi-vscode-agents`). Each run
 uses real Copilot requests.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AHP_URL` | required | `Local:` URL from `code agent host` |
-| `GITHUB_TOKEN` | required | GitHub token pushed to the host with AHP `authenticate` |
 | `AHP_PROVIDER` | `copilotcli` | Agent: `copilotcli`, `claude`, or `codex` |
 | `AHP_APPROVALS` | `autoApprove` | `default` makes agents ask before editing files |
+| `AHP_URL` | VS Code's own host | Use another AHP endpoint, e.g. the `Local:` URL from `code agent host` |
+| `AHP_SOCKET` | — | With `AHP_URL`: connect over this local socket / named pipe |
+| `GITHUB_TOKEN` | — | Pushed with AHP `authenticate`; needed by hosts started with `code agent host` |
+
+To use a standalone host instead, run `code agent host` and pass its `Local:` URL:
+
+```bash
+AHP_URL='ws://localhost:51234?tkn=…' GITHUB_TOKEN=$(gh auth token) cargo run
+```
+
+Its sessions don't appear under **This Computer**. Reaching it through
+**GitHub Environments** in the Agents window can give you a read-only
+connection: GitHub's relay may grant only passive access (for example
+under device policy), and the host then rejects every message.
 
 Sample output:
 
@@ -66,7 +70,8 @@ Sample output:
 [console]     [agent] T1: Write a haiku: in-progress -> idle
 ```
 
-With `AHP_APPROVALS=default`, the agents pause before writing files:
+With `AHP_APPROVALS=default`, the agents pause before writing files. Approve
+them in the Agents window:
 
 ```
 [console]     [you]   T1: Write a haiku is waiting for you: Apply Patch
@@ -98,16 +103,15 @@ let ready_tasks = Query::cypher("ready-tasks")
 
 let dispatcher = AhpReaction::builder("dispatch-agents")
     .with_query("ready-tasks")
-    .with_endpoint(&url)
+    .with_endpoint(&url)                               // ws://localhost/?tkn=…
+    .with_socket_path(&socket)                         // VS Code's agent host pipe / socket
     .with_result_key_fields(["board", "id"])          // one session per task
     .with_provider("copilotcli")
     .with_working_directories([scratch_uri])
     .with_session_config(session_config)               // {"autoApprove": "autoApprove"}
     .with_title_template("{{after.id}}: {{after.title}}")
     .with_message_template("{{after.instructions}}")
-    .with_follow_up_template("Change of plan: {{after.instructions}}")
-    .with_resource_token("https://api.github.com", &github_token)
-    .with_resource_token("https://api.github.com/repos", &github_token);
+    .with_follow_up_template("Change of plan: {{after.instructions}}");
 ```
 
 Session ids are derived from the result key, so a replayed change reuses its
@@ -119,9 +123,8 @@ sessions.
 ```rust
 let host = AhpSource::builder("vscode")
     .with_url(&url)
-    .with_providers(vec!["copilotcli".into()])
-    .with_resource_token("https://api.github.com", &github_token)
-    .with_resource_token("https://api.github.com/repos", &github_token);
+    .with_socket_path(&socket)
+    .with_providers(vec!["copilotcli".into()]);
 
 let agent_sessions = Query::cypher("agent-sessions")
     .query(
@@ -151,8 +154,10 @@ agent on the host.
   AHP reaction starts the first turn right away rather than waiting for
   `session/ready`.
 - The host may rename sessions after the first turn.
-- Sessions stay on the host after the demo stops (`code agent ps` lists them);
-  `code agent kill` stops the host.
+- The source subscribes to every Copilot session on the host, so its first
+  sync can take a while if you have many sessions.
+- Sessions stay in VS Code after the demo stops; archive or delete them from
+  the Agents window.
 
 See the [AHP source](../../../components/sources/ahp/README.md) and
 [AHP reaction](../../../components/reactions/ahp/README.md) READMEs for every option.

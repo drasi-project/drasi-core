@@ -33,6 +33,7 @@ re-push the configured token with `authenticate` and retry once.
 ```yaml
 kind: ahp
 endpoint: wss://agent-host.example.com/ahp   # ws:// or wss://, required
+socketPath: \\.\pipe\vscode-agent-host-…     # optional: connect over a local socket / named pipe
 token: ${AHP_TOKEN}                          # optional bearer token
 authResource: https://agent-host.example.com # push token via `authenticate`
 resourceTokens:                              # more `authenticate` tokens, one per resource
@@ -64,6 +65,11 @@ recoveryPolicy: strict                       # strict | auto_skip_gap
 - `endpoint` is trusted operator configuration; loopback/private addresses are allowed.
   A query string is kept (for example the `?tkn=` connection token printed by
   `code agent host`) and redacted from logs. An endpoint without a path is requested at `/`.
+- `socketPath` runs the WebSocket over a local Unix domain socket or Windows named pipe
+  instead of TCP; `endpoint` still supplies the path and query (e.g. `ws://localhost/?tkn=…`).
+  VS Code's own agent host listens on one: `code agent endpoints` lists it as the `editor`
+  entry with its `connectionToken`. Sessions created there appear in VS Code's Agents window
+  under **This Computer**.
 - `token` is sent as `Authorization: Bearer` on the WebSocket handshake. With `authResource`
   it is also pushed with `authenticate` after `initialize`.
 - `resourceTokens` are pushed with `authenticate` after `initialize` and are never sent as a

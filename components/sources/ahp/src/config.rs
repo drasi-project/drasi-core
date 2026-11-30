@@ -37,6 +37,12 @@ pub const DEFAULT_STARTUP_SYNC_TIMEOUT_MS: u64 = 15_000;
 pub struct AhpSourceConfig {
     /// WebSocket URL of the AHP host. Example: `ws://localhost:4321`.
     pub url: String,
+    /// Run the WebSocket over this local socket instead of TCP: a Unix
+    /// domain socket path or a Windows named pipe (`\\.\pipe\…`), such as
+    /// VS Code's own agent host endpoint. `url` still supplies the request
+    /// path and query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket_path: Option<String>,
     /// Optional bearer token sent as `Authorization: Bearer <token>` on connect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bearer_token: Option<String>,
@@ -85,6 +91,7 @@ impl Default for AhpSourceConfig {
     fn default() -> Self {
         Self {
             url: "ws://localhost:4321".to_string(),
+            socket_path: None,
             bearer_token: None,
             client_id: None,
             resource_tokens: Vec::new(),
@@ -109,6 +116,7 @@ impl AhpSourceConfig {
     pub fn client_config(&self, source_id: &str) -> AhpClientConfig {
         AhpClientConfig {
             url: self.url.clone(),
+            socket_path: self.socket_path.clone(),
             bearer_token: self.bearer_token.clone(),
             client_id: self
                 .client_id

@@ -28,6 +28,7 @@ use crate::{AhpBootstrapConfig, AhpBootstrapProvider};
 /// inherited from the AHP source configuration so an empty `{}` config works.
 const INHERITED_KEYS: &[&str] = &[
     "url",
+    "socketPath",
     "bearerToken",
     "resourceTokens",
     "providers",
@@ -59,6 +60,10 @@ pub struct AhpBootstrapConfigDto {
     /// WebSocket URL of the AHP host. Inherited from the source when omitted.
     #[schema(value_type = ConfigValueString)]
     pub url: ConfigValue<String>,
+    /// Local socket (Unix domain socket or Windows named pipe) to connect over instead of TCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<ConfigValueString>)]
+    pub socket_path: Option<ConfigValue<String>>,
     /// Bearer token for the WebSocket upgrade request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<ConfigValueString>)]
@@ -176,6 +181,7 @@ impl BootstrapPluginDescriptor for AhpBootstrapDescriptor {
         }
         let config = AhpBootstrapConfig {
             url: mapper.resolve_string(&dto.url).await?,
+            socket_path: mapper.resolve_optional_string(&dto.socket_path).await?,
             bearer_token: mapper.resolve_optional_string(&dto.bearer_token).await?,
             client_id: dto.client_id,
             resource_tokens,

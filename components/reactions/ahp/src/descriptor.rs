@@ -107,6 +107,10 @@ pub struct AhpReactionConfigDto {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<ConfigValueString>)]
+    pub socket_path: Option<ConfigValue<String>>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<ConfigValueString>)]
     pub token: Option<ConfigValue<String>>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -204,6 +208,7 @@ impl From<&AhpReactionConfig> for AhpReactionConfigDto {
     fn from(config: &AhpReactionConfig) -> Self {
         Self {
             endpoint: ConfigValue::Static(config.endpoint.clone()),
+            socket_path: config.socket_path.clone().map(ConfigValue::Static),
             token: config.token.clone().map(ConfigValue::Static),
             auth_resource: config.auth_resource.clone().map(ConfigValue::Static),
             resource_tokens: config
@@ -317,14 +322,15 @@ impl ReactionPluginDescriptor for AhpReactionDescriptor {
         .field("token", |f| {
             f.group("Connection").order(2).widget("password")
         })
-        .field("authResource", |f| f.group("Connection").order(3))
-        .field("resourceTokens", |f| f.group("Connection").order(4))
-        .field("clientId", |f| f.group("Connection").order(5))
+        .field("socketPath", |f| f.group("Connection").order(3))
+        .field("authResource", |f| f.group("Connection").order(4))
+        .field("resourceTokens", |f| f.group("Connection").order(5))
+        .field("clientId", |f| f.group("Connection").order(6))
         .field("timeoutMs", |f| {
-            f.group("Connection").order(6).placeholder("10000")
+            f.group("Connection").order(7).placeholder("10000")
         })
         .field("sessionReadyTimeoutMs", |f| {
-            f.group("Connection").order(7).placeholder("60000")
+            f.group("Connection").order(8).placeholder("60000")
         })
         .field("mode", |f| f.group("Behavior").order(10))
         .field("resultKeyFields", |f| f.group("Behavior").order(11))
@@ -363,6 +369,9 @@ impl ReactionPluginDescriptor for AhpReactionDescriptor {
             .with_result_key_fields(dto.result_key_fields.clone())
             .with_working_directories(dto.working_directories.clone());
 
+        if let Some(v) = &dto.socket_path {
+            builder = builder.with_socket_path(mapper.resolve_string(v).await?);
+        }
         if let Some(v) = &dto.token {
             builder = builder.with_token(mapper.resolve_string(v).await?);
         }

@@ -47,6 +47,10 @@ pub struct AhpSourceConfigDto {
     /// WebSocket URL of the AHP host.
     #[schema(value_type = ConfigValueString)]
     pub url: ConfigValue<String>,
+    /// Local socket (Unix domain socket or Windows named pipe) to connect over instead of TCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<ConfigValueString>)]
+    pub socket_path: Option<ConfigValue<String>>,
     /// Bearer token for the WebSocket upgrade request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<ConfigValueString>)]
@@ -136,6 +140,7 @@ impl AhpSourceConfigDto {
         }
         Ok(AhpSourceConfig {
             url: mapper.resolve_string(&self.url).await?,
+            socket_path: mapper.resolve_optional_string(&self.socket_path).await?,
             bearer_token: mapper.resolve_optional_string(&self.bearer_token).await?,
             client_id: self.client_id.clone(),
             resource_tokens,
@@ -200,6 +205,7 @@ impl SourcePluginDescriptor for AhpSourceDescriptor {
             .field("bearerToken", |f| {
                 f.group("Connection").order(2).widget("password")
             })
+            .field("socketPath", |f| f.group("Connection").order(4))
             .field("clientId", |f| f.group("Connection").order(3))
             .field("resourceTokens", |f| f.group("Authentication").order(1))
             .field("providers", |f| f.group("Selection").order(1))

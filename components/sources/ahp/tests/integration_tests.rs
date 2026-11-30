@@ -319,6 +319,103 @@ async fn mirrors_automation_runs() -> Result<()> {
     Ok(())
 }
 
+/// Serve `target` (a TCP `host:port`) on a fresh local socket, the way VS
+/// Code's own agent host exposes AHP on a named pipe / Unix socket. Returns
+/// the socket path.
+fn local_socket_proxy(target: String) -> Result<String> {
+    async fn pipe(
+        mut local: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+        target: String,
+    ) {
+        if let Ok(mut tcp) = tokio::net::TcpStream::connect(target).await {
+            let _ = tokio::io::copy_bidirectional(&mut local, &mut tcp).await;
+        }
+    }
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let path = format!(
+            r"\\.\pipe\drasi-ahp-test-{}-{}",
+            std::process::id(),
+            rand_suffix()
+        );
+        let mut server = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&path)?;
+        let name = path.clone();
+        tokio::spawn(async move {
+            loop {
+                if server.connect().await.is_err() {
+                    return;
+                }
+                let Ok(next) = ServerOptions::new().create(&name) else {
+                    return;
+                };
+                let connected = std::mem::replace(&mut server, next);
+                tokio::spawn(pipe(connected, target.clone()));
+            }
+        });
+        Ok(path)
+    }
+    #[cfg(unix)]
+    {
+        let path = std::env::temp_dir()
+            .join(format!(
+                "drasi-ahp-test-{}-{}.sock",
+                std::process::id(),
+                rand_suffix()
+            ))
+            .to_string_lossy()
+            .into_owned();
+        let listener = tokio::net::UnixListener::bind(&path)?;
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(pipe(stream, target.clone()));
+            }
+        });
+        Ok(path)
+    }
+}
+
+fn rand_suffix() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connects_over_a_local_socket() -> Result<()> {
+    let host = start_host().await?;
+    let target = host.url().trim_start_matches("ws://").to_string();
+    let socket = local_socket_proxy(target)?;
+    let source = AhpSource::builder(SOURCE_ID)
+        // The URL only supplies the request path and query over the socket.
+        .with_url("ws://localhost/?tkn=secret")
+        .with_socket_path(&socket)
+        .build()?;
+    let core = Arc::new(
+        DrasiLib::builder()
+            .with_id("ahp-socket-test")
+            .with_source(source)
+            .with_query(
+                Query::cypher("sessions")
+                    .query(SESSIONS_QUERY)
+                    .from_source(SOURCE_ID)
+                    .auto_start(true)
+                    .enable_bootstrap(true)
+                    .build(),
+            )
+            .build()
+            .await?,
+    );
+    core.start().await?;
+    wait_for(&core, "sessions", |r| r.len() == 2).await?;
+    host.add_session("ahp-session:/s3", session_state("Refactor", 1));
+    wait_for(&core, "sessions", |r| r.len() == 3).await?;
+    core.stop().await?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn rejected_bearer_token_fails_start() -> Result<()> {
     let host = start_host().await?;

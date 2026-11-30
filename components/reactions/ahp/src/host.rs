@@ -44,6 +44,9 @@ pub const AUTOMATIONS_CHANNEL: &str = "ahp-automations://";
 #[derive(Debug, Clone)]
 pub(crate) struct HostSettings {
     pub endpoint: String,
+    /// Local socket (Unix domain socket or Windows named pipe) to connect
+    /// over instead of TCP; `endpoint` still supplies the path and query.
+    pub socket_path: Option<String>,
     pub token: Option<String>,
     /// `(resource, token)` pairs pushed with `authenticate` after `initialize`.
     pub resource_tokens: Vec<(String, String)>,
@@ -105,16 +108,22 @@ impl AhpHost {
         if let Some(client) = &self.client {
             return Ok(client.clone());
         }
-        let transport =
-            WsTransport::connect(&self.settings.endpoint, self.settings.token.as_deref()).await?;
-        let client = Client::connect(
-            transport,
-            ClientConfig {
-                default_request_timeout: Some(self.settings.timeout),
-                ..ClientConfig::default()
-            },
-        )
-        .await
+        let config = ClientConfig {
+            default_request_timeout: Some(self.settings.timeout),
+            ..ClientConfig::default()
+        };
+        let token = self.settings.token.as_deref();
+        let client = match self.settings.socket_path.as_deref() {
+            Some(path) => {
+                let transport =
+                    WsTransport::connect_local(path, &self.settings.endpoint, token).await?;
+                Client::connect(transport, config).await
+            }
+            None => {
+                let transport = WsTransport::connect(&self.settings.endpoint, token).await?;
+                Client::connect(transport, config).await
+            }
+        }
         .context("failed starting AHP client")?;
         client
             .initialize(

@@ -29,6 +29,10 @@ use serde::{Deserialize, Serialize};
 pub struct AhpBootstrapConfig {
     /// WebSocket URL of the AHP host.
     pub url: String,
+    /// Local socket (Unix domain socket or Windows named pipe) to connect
+    /// over instead of TCP. `url` still supplies the request path and query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket_path: Option<String>,
     /// Optional bearer token sent as `Authorization: Bearer <token>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bearer_token: Option<String>,
@@ -59,6 +63,7 @@ impl Default for AhpBootstrapConfig {
     fn default() -> Self {
         Self {
             url: "ws://localhost:4321".to_string(),
+            socket_path: None,
             bearer_token: None,
             client_id: None,
             resource_tokens: Vec::new(),
@@ -78,6 +83,7 @@ impl AhpBootstrapConfig {
     pub fn client_config(&self, source_id: &str) -> AhpClientConfig {
         AhpClientConfig {
             url: self.url.clone(),
+            socket_path: self.socket_path.clone(),
             bearer_token: self.bearer_token.clone(),
             client_id: self
                 .client_id

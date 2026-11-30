@@ -85,6 +85,11 @@ pub struct ResourceToken {
 pub struct AhpReactionConfig {
     /// AHP host WebSocket URL (`ws://` or `wss://`). Trusted operator input.
     pub endpoint: String,
+    /// Run the WebSocket over this local socket instead of TCP: a Unix domain
+    /// socket path or a Windows named pipe (`\\.\pipe\…`), such as VS Code's
+    /// own agent host endpoint. `endpoint` still supplies the request path and query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket_path: Option<String>,
     /// Optional bearer token. Sent as `Authorization: Bearer` on the
     /// WebSocket handshake and, when `authResource` is set, pushed with the
     /// AHP `authenticate` command.
@@ -152,6 +157,7 @@ impl Default for AhpReactionConfig {
     fn default() -> Self {
         Self {
             endpoint: "ws://localhost".to_string(),
+            socket_path: None,
             token: None,
             auth_resource: None,
             resource_tokens: Vec::new(),

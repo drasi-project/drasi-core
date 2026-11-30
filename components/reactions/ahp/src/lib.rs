@@ -112,6 +112,13 @@ impl AhpReactionBuilder {
         self
     }
 
+    /// Connect over a local socket (Unix domain socket or Windows named pipe)
+    /// instead of TCP; the endpoint still supplies the request path and query.
+    pub fn with_socket_path(mut self, path: impl Into<String>) -> Self {
+        self.config.socket_path = Some(path.into());
+        self
+    }
+
     /// Bearer token for the WebSocket handshake and `authenticate`.
     pub fn with_token(mut self, token: impl Into<String>) -> Self {
         self.config.token = Some(token.into());
