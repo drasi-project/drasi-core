@@ -10,11 +10,9 @@ readme = "README.md"
 
 [features]
 default = []
-adaptive = ["dep:tokio"]
+adaptive = []
 reaction = [
-    "dep:drasi-contracts", "dep:drasi-reaction-common", "dep:reqwest",
-    "dep:handlebars-reaction", "dep:utoipa", "dep:tokio",
-    "drasi-core-types/openapi",
+    "dep:drasi-reaction-common", "dep:reqwest", "dep:handlebars-reaction", "dep:utoipa",
 ]
 bootstrap = [
     "dep:reqwest", "dep:drasi-mapping-common", "dep:serde_yaml", "dep:quick-xml",
@@ -29,7 +27,6 @@ webhook = [
 [dependencies]
 drasi-core-types = { workspace = true }
 drasi-mapping-common = { workspace = true, optional = true }
-drasi-contracts = { workspace = true, optional = true }
 drasi-reaction-common = { workspace = true, optional = true }
 utoipa = { workspace = true, optional = true }
 anyhow = "1"
@@ -58,7 +55,6 @@ tokio = { version = "1", features = ["sync", "time"], optional = true }
 [dev-dependencies]
 axum = "0.7"
 tokio = { version = "1", features = ["full"] }
-wiremock = "0.6"
 
 [lints]
 workspace = true

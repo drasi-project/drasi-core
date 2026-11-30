@@ -12,17 +12,13 @@ readme = "README.md"
 
 [features]
 default = []
-sse = ["dep:anyhow", "dep:handlebars", "dep:serde_json"]
+sse = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-anyhow = { version = "1", optional = true }
 drasi-contracts = { workspace = true }
-handlebars = { version = "5.1", optional = true }
-serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
-chrono = "0.4"
 serde_json = "1"
 
 [lints]
