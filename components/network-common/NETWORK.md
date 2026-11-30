@@ -131,10 +131,9 @@ and missing replies are not completion. Remaining local operations reuse that
 one checked confirmation. Use JSON parsers that preserve unsigned 64-bit integers.
 
 The receiver owns a dedicated `DeliveryRunner` and an explicit `DeliveryHandler`.
-For once-only PostgreSQL effects, use
-[`PostgresDeliveryHandler`](../postgres-common/src/delivery.rs)
-as that handler. Ordinary nontransactional effects may repeat after failure:
-stable keys and an HTTP endpoint do not make them atomic. Retain both progress
+For once-only effects, that handler must commit each effect together with its
+own destination cursor in one transaction. Ordinary nontransactional effects
+may repeat after failure: stable keys and an HTTP endpoint do not make them atomic. Retain both progress
 stores and the destination's deduplication state across replacement. The upstream
 lossless pipe must retain input until sender completion.
 

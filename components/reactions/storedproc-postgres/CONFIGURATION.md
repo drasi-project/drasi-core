@@ -302,8 +302,9 @@ re-created with the same identity resumes exactly where it stopped.
 - **"the command ended the delivery transaction"**: the procedure ran
   `COMMIT`/`ROLLBACK`; remove the transaction control from the procedure.
 - **Sessions** use `application_name = 'drasi-native-storedproc-postgres'`.
-- **Old format**: the legacy table `public.drasi_delivery_stream_v1` is not read
-  or migrated by this sink.
+- **Old format**: this sink never reads or migrates the legacy table
+  `public.drasi_delivery_stream_v1`; see
+  [Dropping the legacy delivery table](#dropping-the-legacy-delivery-table).
 
 ## Legacy configuration mapping
 
@@ -331,3 +332,21 @@ Template context: legacy `query_id`/`query_name` are replaced by `output`
 `PATCH`; `data` is removed; `metadata` is replaced by `sequence`, `timestamp`
 and `identity`. Legacy error handling logged and skipped failed commands; the
 sink fails the input and the host replays it.
+
+### Dropping the legacy delivery table
+
+The retired reaction's opt-in transactional delivery kept its cursor in one
+database-wide table, `public.drasi_delivery_stream_v1` (format 1: one row per
+producer stream, no owner column). No Drasi component creates, reads or
+migrates it any more, and its rows cannot become this sink's progress rows.
+
+Once every legacy reaction that delivered to the database has been removed
+(the table holds the cursors of all of them, and a running one fails without
+it), drop the table as its owner or a superuser:
+
+```sql
+DROP TABLE IF EXISTS public.drasi_delivery_stream_v1;
+```
+
+This touches nothing else: this sink's progress and dead-letter tables,
+business tables and procedures are separate.

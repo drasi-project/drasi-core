@@ -4143,25 +4143,6 @@ and [CONFIGURATION.md](../../components/reactions/storedproc-postgres/CONFIGURAT
 The shared items above apply. Its credential support waits on [SP-10](#sp-10),
 its progress reporting on [SP-13](#sp-13) and its CI run on [SP-08](#sp-08).
 
-<a id="spg-06"></a>
-
-#### Remove the format-1 delivery handler (SPG-06)
-
-**Kind:** Improvement. **Priority:** Low. **Effort:** Small.
-
-`postgres-common` still has the format-1 `PostgresDeliveryHandler` and its
-database-wide `public.drasi_delivery_stream_v1` table, which only the legacy
-`drasi-reaction-storedproc-postgres` crate exposed (its public `delivery`
-module). The legacy reaction is retired, so nothing in the workspace uses it.
-
-**What remains:** remove the format-1 handler and its table creation from
-`postgres-common`, and document in the sink's `CONFIGURATION.md` how to drop
-the old table from a database the legacy reaction used.
-
-**Evidence:** `drasi-core/components/postgres-common/src/delivery.rs`.
-
-**Done when:** only the format-4 progress table remains in `postgres-common`.
-
 <a id="plugin-sink-storedproc-mysql"></a>
 
 ### MySQL stored-procedure sink
@@ -6287,3 +6268,4 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="lr-01"></a>LR-01: move application consumers and retire the legacy application reaction | The application source, reaction and bootstrap provider are DrasiLib built-in components (`drasi_lib::application`); examples and tests use them, and the legacy crates are removed. |
 | <a id="lr-12"></a>LR-12: retire the snapshot-test reaction | Removed with the legacy ABI; the capture reaction and plugin fixtures cover the snapshot-reader and initialization-failure paths. |
 | <a id="sms-08"></a>SMS-08: the injection gap in the legacy SQL Server reaction | The legacy reaction is removed. The SQL Server stored-procedure sink accepts only parameter templates (`drasi_template_common::validate_parameter_only`). |
+| <a id="spg-06"></a>SPG-06: remove the format-1 PostgreSQL delivery handler | `PostgresDeliveryHandler` and its `public.drasi_delivery_stream_v1` table creation are removed from `postgres-common`; only the format-4 progress table remains. The sink's [CONFIGURATION.md](../../components/reactions/storedproc-postgres/CONFIGURATION.md#dropping-the-legacy-delivery-table) explains how to drop the old table. |

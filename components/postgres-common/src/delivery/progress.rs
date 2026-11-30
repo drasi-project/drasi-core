@@ -12,10 +12,6 @@
 //! owner digest, so several consumers share a table without sharing a stream
 //! limit, and erasing one consumer deletes only its rows. Earlier formats are
 //! refused, not migrated.
-//!
-//! The legacy format-1 destination ([`super::PostgresDeliveryHandler`]) is a
-//! separate, opt-in Rust API used only by the legacy reaction crate's
-//! `delivery` module.
 
 use async_trait::async_trait;
 pub use drasi_storedproc_common::cursor::{
@@ -32,7 +28,7 @@ use tokio_postgres::{Client, Statement};
 
 /// The default schema of an unqualified progress table.
 pub const DEFAULT_SCHEMA: &str = "public";
-/// Advisory lock class shared with the format-1 handler.
+/// Advisory lock class of Drasi PostgreSQL delivery.
 const LOCK_CLASS: i32 = 1_146_241_363;
 /// Advisory lock object serialising progress-table creation.
 const TABLE_LOCK: i32 = 2;

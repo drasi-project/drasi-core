@@ -248,12 +248,10 @@ operation ordinal, which may be non-contiguous. A destination can retain the las
 batch's digest and completed prefix per stream rather than an ever-growing set of
 operation keys. It must reject older batches after rollover, not treat them as new.
 
-The opt-in [`PostgresDeliveryHandler`](../../components/postgres-common/src/delivery.rs)
-implements this contract by committing an effect and its cursor in one database
-transaction. Seven real database cases cover failures, partial progress,
-concurrent duplicates and database crash recovery. This is a separate Rust service;
-it does not upgrade other sinks. The stored-procedure sinks use their own
-format-4 destination cursor ([SPG-06](computation-graph-remaining-work.md#spg-06)).
+The stored-procedure sinks implement this contract: each commits an effect and
+its format-4 destination cursor in one database transaction (see the
+[PostgreSQL sink design](../../components/reactions/storedproc-postgres/DESIGN.md)).
+Other sinks are not upgraded by it.
 
 The separate [HTTP completion service](../../components/network-common/NETWORK.md#opt-in-http-completion-service)
 sends a whole batch once and confirms its exact `DeliveryBatchIdentity`, which
