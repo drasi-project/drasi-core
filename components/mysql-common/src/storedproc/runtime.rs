@@ -14,11 +14,9 @@
 
 use super::{
     config::MySqlStoredProcConfig,
-    delivery::{
-        self, CleanupPending, Effect, MySqlConnector, MySqlSession, ProgressTable, Timeouts,
-    },
+    delivery::{self, Effect, MySqlConnector, MySqlSession, ProgressTable, Timeouts},
     render::Commands,
-    session::{self, Endpoint},
+    session::Endpoint,
 };
 use crate::storedproc;
 use anyhow::{Context, Result};

@@ -12,7 +12,7 @@
 
 use super::config::MySqlStoredProcConfig;
 use crate::replication::{
-    connection::{Connection, MySqlServerError},
+    connection::Connection,
     session::{server_id, SessionCleanup},
     MySqlConnectionConfig, MySqlTlsMode,
 };
@@ -251,6 +251,7 @@ impl Sessions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::replication::connection::MySqlServerError;
 
     #[test]
     fn connect_classification_is_by_kind_and_code() {

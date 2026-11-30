@@ -25,7 +25,7 @@ use drasi_core_types::{interface::FailureMode, models::SourceChange};
 use drasi_plugin_sdk::DurableBootstrapProvider;
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_position, RowPosition};
 use drasi_postgres_common::{
-    connection::{format_lsn, parse_lsn},
+    connection::parse_lsn,
     replication::{
         checkpoint, connect, field, quote_literal, read_position, row_element, slot_exists,
         source_binding, validate_managed_slot, validate_retention, Connection, Position,
@@ -584,10 +584,6 @@ impl SnapshotReader {
             stream,
             completed: None,
         })
-    }
-
-    pub(super) fn connection(&mut self) -> &mut Connection {
-        &mut self.connection
     }
 
     pub(super) async fn next(&mut self) -> Result<Option<ChangeEnvelope>> {

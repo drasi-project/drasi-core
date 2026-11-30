@@ -58,10 +58,6 @@ impl WholeEmission {
         self
     }
 
-    pub fn at_boundary(&self) -> bool {
-        self.open.is_none()
-    }
-
     pub fn deadline(&self) -> Option<Instant> {
         self.open.as_ref().map(|(builder, _)| builder.deadline())
     }

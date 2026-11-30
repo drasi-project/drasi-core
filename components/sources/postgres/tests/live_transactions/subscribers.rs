@@ -22,7 +22,7 @@ use drasi_core::{
 use drasi_host_sdk::computation::PluginBootstrapNodeFactory;
 use drasi_lib::DrasiLib;
 use drasi_postgres_common::replication::rows::RowPosition;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::{
     path::PathBuf,
     sync::{Mutex, OnceLock},

@@ -10,7 +10,7 @@ use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, PauseContext, ResumeContext, StartContext, StopContext,
     },
-    ExportedPlugin, PluginComponent,
+    ExportedPlugin,
 };
 use serde_json::{json, Value};
 use std::time::Duration;

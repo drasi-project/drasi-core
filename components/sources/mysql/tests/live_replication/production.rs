@@ -60,7 +60,7 @@ async fn replication_threads(admin: &mut connection::Connection) -> Result<Vec<S
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Docker"]
 async fn erase_twice_and_schema_discovery() -> Result<()> {
-    let mut database = Database::new(MySqlRetention::Server).await?;
+    let database = Database::new(MySqlRetention::Server).await?;
     let mut source = untracked_source(untracked(
         database.settings.connection.port,
         MySqlOutput::Changes,

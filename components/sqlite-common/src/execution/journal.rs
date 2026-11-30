@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use drasi_contracts::{
-    ComponentId, InputPositionComparator, InputPositionPolicy, SourceFailure, SourceProgressKey,
+    ComponentId, InputPositionComparator, InputPositionPolicy, SourceProgressKey,
     SourceProgressSnapshot, SourceProgressView, SourceTransaction, SourceTransactionCodec,
     SourceTransactionLimits, StreamId,
 };

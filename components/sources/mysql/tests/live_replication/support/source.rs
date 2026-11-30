@@ -8,7 +8,7 @@ use drasi_lib::computation::v1::*;
 use drasi_mysql_common::replication::{
     description,
     source::{Activation, MySqlSource as Source},
-    MySqlConfig, MySqlOutput, MySqlProgress,
+    MySqlConfig, MySqlProgress,
 };
 use std::sync::Arc;
 
@@ -123,9 +123,6 @@ impl MySqlSource {
         };
         self.progress = Some(view);
         Ok(self)
-    }
-    pub fn describe(id: ComponentId, output: MySqlOutput) -> Result<ComponentDescriptor> {
-        Source::describe(id, output)
     }
 }
 

@@ -52,10 +52,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{
-    sync::{mpsc, watch},
-    time::Instant,
-};
+use tokio::{sync::mpsc, time::Instant};
 
 /// Offset of the WAL payload in an XLogData (`w`) message: the tag plus
 /// start, end and send-time fields.

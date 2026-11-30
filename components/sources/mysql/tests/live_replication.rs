@@ -883,10 +883,6 @@ impl LiveQuery {
         self.reconfigure(|settings| settings.graph_bootstrap = true)
     }
 
-    pub(crate) fn with_recovery_scope(self, instance: &str) -> Result<Self> {
-        self.reconfigure(|settings| settings.instance = instance.into())
-    }
-
     /// The plugin component for a graph, which initializes and starts it.
     pub(crate) fn into_component(self) -> drasi_host_sdk::computation::PluginComponentProxy {
         self.proxy.expect("configured query")
@@ -1311,7 +1307,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
             let factory = plugin::source_factory(drasi_source_mysql::MYSQL_TRANSACTIONS)?;
             let resource = ResourceId::try_new("progress")?;
             let settings = ResourceId::try_new("settings")?;
-            let mut spec =
+            let spec =
                 plugin::specification(&factory, source_id.clone(), &database.settings, "changes")?;
             let secrets = || {
                 ResourceHandle::new(

@@ -10,7 +10,7 @@ use drasi_host_sdk::computation::{PluginBootstrapFactory, PluginComponentFactory
 use drasi_lib::computation::v1::{
     ComponentFailure, ComponentId, ComponentSpecification, ComputationGraphBuilder,
     ConfigurationResolver, ConfigurationValue, GraphError, GraphRevision, GraphSelection,
-    QuerySourceProgress, ResourceId,
+    ResourceId,
 };
 use drasi_mysql_common::replication::{
     settings::StartFrom, MySqlConfig, MySqlRetention, MySqlSourceSettings, MySqlStartPosition,
@@ -155,16 +155,6 @@ impl ConfigurationResolver for Secrets {
     async fn resolve(&self, key: &str) -> Result<Value> {
         self.validate_reference(key)?;
         Ok(Value::String(self.0.clone()))
-    }
-}
-
-/// The scope of a graph whose queries use the default recovery scope (the
-/// graph ID).
-pub fn scope(graph: &str) -> drasi_plugin_sdk::Scope {
-    drasi_plugin_sdk::Scope {
-        instance_id: graph.into(),
-        graph_id: graph.into(),
-        generation: 1,
     }
 }
 

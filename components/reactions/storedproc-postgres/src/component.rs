@@ -38,17 +38,6 @@ pub struct RenderError {
     source: TemplateError,
 }
 
-impl RenderError {
-    #[cfg(test)]
-    pub(crate) fn for_test() -> Self {
-        Self {
-            alias: "people".into(),
-            operation: OperationType::Add,
-            source: TemplateError::Render("missing field".into()),
-        }
-    }
-}
-
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(

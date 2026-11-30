@@ -1155,7 +1155,7 @@ async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Re
     let saved = feed_rows(&mut transaction, &mut before, &self::transaction(), false)?;
     let (oldest, sibling) = (row_cursor(&saved[0])?, checkpoint_of(&saved[1])?);
     let floor = sibling.sequence + (1 << 20);
-    let mut resumed = RowEmission::new(
+    let resumed = RowEmission::new(
         stream(),
         Some(oldest),
         floor,

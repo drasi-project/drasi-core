@@ -226,7 +226,7 @@ impl DurableBootstrapProvider for CatchUp {
         let prepared = self.prepared.lock().await.take();
         let Prepared {
             mut session,
-            mut poller,
+            poller,
         } = match prepared {
             Some(prepared) => prepared,
             None => self
