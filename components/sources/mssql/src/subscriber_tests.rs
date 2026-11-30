@@ -88,7 +88,7 @@ fn view(oldest: &SourceCheckpoint, floor: u64) -> SourceProgressSnapshot {
 
 /// Rebuilds the deleted group-minimum and crash-between-first-commits cases
 /// as subscribers. Two subscribers saved different positions and a third
-/// joined late with a snapshot. After a crash the source resumes at the
+/// subscribed late with a snapshot. After a crash the source resumes at the
 /// oldest saved position (the view's confirmation), numbering above the
 /// reserved floor; each subscriber takes exactly the changes after its own
 /// position, so the one further ahead sees no repeat and the late one skips
@@ -393,7 +393,7 @@ async fn subscribing_and_unsubscribing_never_disturb_the_running_source() {
     publish(&f, view(&checkpoint(&emitted[2]), floor));
     f.db.change(7, 15, 1, 2, 5, 5);
     emitted.push(next(&mut f.source).await);
-    // A new subscriber joins; the graph holds the view where it stood.
+    // A new query subscribes; the graph holds the view where it stood.
     publish(&f, view(&checkpoint(&emitted[2]), floor));
     f.db.change(7, 16, 1, 2, 6, 6);
     emitted.push(next(&mut f.source).await);

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A joining subscriber's volatile suffix. Capture starts before its state
+//! A late subscriber's volatile suffix. Capture starts before its state
 //! read; the first live receive drains through the *original* pipe, after
 //! installation. Durable pipes keep their own acceptance and replay protocol.
 
@@ -26,7 +26,7 @@ enum Phase {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("joining data edge {edge}: bootstrap live suffix exceeded its {count}-envelope or {bytes}-byte limit; rebind to capture a new cut")]
+#[error("data edge {edge} while subscribing: bootstrap live suffix exceeded its {count}-envelope or {bytes}-byte limit; rebind to capture a new cut")]
 pub(super) struct WindowGap {
     edge: usize,
     count: usize,

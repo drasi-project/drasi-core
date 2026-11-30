@@ -886,7 +886,7 @@ pub enum RemovalPolicy {
     Drain,
 }
 
-/// Maximum transient suffix retained by one joining volatile subscriber.
+/// Maximum transient suffix retained for one volatile subscriber while it subscribes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapWindowLimits {

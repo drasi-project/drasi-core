@@ -1009,15 +1009,15 @@ async fn a_failing_provider_fails_the_consumer_bootstrap_with_its_reason() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_late_consumer_gets_its_own_snapshot_while_live_changes_continue() {
-    late_join_during_scan(false).await;
+    late_subscription_during_scan(false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_over_budget_join_cancels_its_scan_without_stopping_the_live_branch() {
-    late_join_during_scan(true).await;
+async fn an_over_budget_subscription_cancels_its_scan_without_stopping_the_live_branch() {
+    late_subscription_during_scan(true).await;
 }
 
-async fn late_join_during_scan(exhaust_window: bool) {
+async fn late_subscription_during_scan(exhaust_window: bool) {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
@@ -1093,12 +1093,12 @@ async fn late_join_during_scan(exhaust_window: bool) {
         let (started, ()) = tokio::join!(right_handle.start(), async {
             tokio::time::timeout(Duration::from_secs(10), pause.captured.notified())
                 .await
-                .expect("joining reader captured its seed");
+                .expect("subscribing reader captured its seed");
             for (key, name, time) in [("d", "Dan", 4), ("e", "Eve", 5), ("f", "Finn", 6)] {
                 handle.live.send(person(key, name, time)).unwrap();
             }
             eventually!(
-                "active subscriber passes the joining pipe's capacity before release",
+                "active subscriber passes the subscribing pipe's capacity before release",
                 rows(&left_results).await
                     == names(&["Alice", "Bob", "Carol", "Dan", "Eve", "Finn"])
             );
@@ -1119,7 +1119,7 @@ async fn late_join_during_scan(exhaust_window: bool) {
             let failure = right_handle
                 .wait_started()
                 .await
-                .expect_err("joining subscriber must fail");
+                .expect_err("late subscriber must fail");
             assert!(
                 format!("{failure:#}").contains("bootstrap live suffix exceeded"),
                 "{failure:#}"
@@ -1137,7 +1137,7 @@ async fn late_join_during_scan(exhaust_window: bool) {
         wait_started(&control, &["right"]).await;
 
         // The late consumer's snapshot covers the live changes emitted before
-        // it joined; its handover boundary is its own.
+        // it subscribed; its handover boundary is its own.
         let handovers = handle.handovers();
         assert_eq!(handovers.len(), 2);
         assert_eq!(handovers[0].0, id("left"));
@@ -1146,7 +1146,7 @@ async fn late_join_during_scan(exhaust_window: bool) {
         assert_eq!(handovers[1].2, 2);
         assert_eq!(seeded.sessions.lock().unwrap().len(), 2);
         eventually!(
-            "joining subscriber keeps the change made during its scan",
+            "late subscriber keeps the change made during its scan",
             rows(&right_results).await == names(&["Alice", "Dan", "Eve", "Finn"])
         );
         handle.live.send(person("g", "Gail", 7)).unwrap();

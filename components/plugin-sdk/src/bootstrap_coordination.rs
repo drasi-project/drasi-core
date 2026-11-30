@@ -43,7 +43,7 @@ pub trait PluginSourceBootstrapCoordinator: Send + Sync {
         live: SourceBootstrapLiveProgress,
     ) -> anyhow::Result<CreatedComponent>;
 
-    /// Open a provider using the SDK's captured actual member reader. The
+    /// Open a provider using the port-view reader the SDK captured. The
     /// provider uses the source's own settings and selects only the elements
     /// carrying `labels` (the query's declared labels) within the source's
     /// own selection; `None` selects everything the source captures.

@@ -132,7 +132,7 @@
 //!   instance per session; stopping it fails in-flight sessions.
 //! - [`BootstrapRelay`] lets a source serve each downstream session from its
 //!   provider, completing with the source's own handover watermarks. Every
-//!   session, including one for a consumer that joins later, gets its own
+//!   session, including one for a consumer that subscribes later, gets its own
 //!   snapshot and handover boundary; the live stream is not paused for it, and
 //!   the consumer skips live changes its snapshot covers. Only a source's very
 //!   first start, with no saved position for any consumer, holds its live
