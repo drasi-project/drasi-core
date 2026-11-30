@@ -76,6 +76,19 @@ pub enum MockHostEvent {
     AutomationRunCancelled {
         run: String,
     },
+    /// A client removed a pending message with `chat/pendingMessageRemoved`.
+    PendingMessageRemoved {
+        chat: String,
+        id: String,
+    },
+}
+
+/// A message currently pending on a mock chat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MockPending {
+    pub id: String,
+    pub kind: String,
+    pub text: String,
 }
 
 /// Outcome of a mock turn.
@@ -106,7 +119,10 @@ pub struct MockSession {
     pub archived: bool,
     pub disposed: bool,
     pub turns: Vec<MockTurn>,
+    /// Every pending message ever set on the chat: `(id, kind, text)`.
     pub pending: Vec<(String, String, String)>,
+    /// Messages currently pending on the chat (filled by [`MockAgentHost::sessions`]).
+    pub queued: Vec<MockPending>,
 }
 
 /// An automation run recorded by the mock host.
@@ -267,8 +283,40 @@ impl MockAgentHost {
         state
             .session_order
             .iter()
-            .filter_map(|uri| state.sessions.get(uri).cloned())
+            .filter_map(|uri| {
+                let mut session = state.sessions.get(uri)?.clone();
+                session.queued = state
+                    .chats
+                    .get(&session.chat)
+                    .map(|chat| {
+                        chat.queued
+                            .iter()
+                            .map(|(id, kind, text, _)| MockPending {
+                                id: id.clone(),
+                                kind: kind.clone(),
+                                text: text.clone(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(session)
+            })
             .collect()
+    }
+
+    /// Add a pending message on `chat` as another (human) client would.
+    /// `kind` is `queued` or `steering`.
+    pub fn add_user_message(&self, chat: &str, id: &str, kind: &str, text: &str) {
+        let mut state = lock(&self.inner.state);
+        upsert_pending(
+            &self.inner,
+            &mut state,
+            chat,
+            id.to_string(),
+            kind.to_string(),
+            text.to_string(),
+            Value::Null,
+        );
     }
 
     /// Automation runs in creation order.
@@ -464,6 +512,7 @@ fn handle(inner: &Arc<Inner>, conn_id: u64, msg: Value) {
                         disposed: false,
                         turns: Vec::new(),
                         pending: Vec::new(),
+                        queued: Vec::new(),
                     },
                 );
                 state.session_order.push(channel.clone());
@@ -576,6 +625,18 @@ fn handle(inner: &Arc<Inner>, conn_id: u64, msg: Value) {
     reply(&state, conn_id, &id, result);
 }
 
+fn message_json(text: &str, meta: &Value) -> Value {
+    let mut message = json!({ "text": text, "origin": { "kind": "user" } });
+    if !meta.is_null() {
+        message["_meta"] = meta.clone();
+    }
+    message
+}
+
+fn turn_json(turn: &MockTurn) -> Value {
+    json!({ "id": turn.id, "message": message_json(&turn.text, &turn.meta) })
+}
+
 fn snapshot(state: &State, channel: &str) -> Option<Value> {
     if channel == "ahp-root://" || channel == "ahp-automations://" {
         return Some(json!({}));
@@ -601,14 +662,18 @@ fn snapshot(state: &State, channel: &str) -> Option<Value> {
             .turns
             .iter()
             .filter(|t| t.state != MockTurnState::Active)
-            .map(|t| json!({ "id": t.id }))
+            .map(turn_json)
             .collect();
-        let mut snap = json!({
-            "turns": turns,
-            "queuedMessages": chat.queued.iter().map(|(id, kind, _, _)| json!({"id": id, "kind": kind})).collect::<Vec<_>>(),
-        });
+        let queued: Vec<Value> = chat
+            .queued
+            .iter()
+            .map(|(id, kind, text, meta)| {
+                json!({"id": id, "kind": kind, "message": message_json(text, meta)})
+            })
+            .collect();
+        let mut snap = json!({ "turns": turns, "queuedMessages": queued });
         if let Some(index) = chat.active {
-            snap["activeTurn"] = json!({ "id": session.turns[index].id });
+            snap["activeTurn"] = turn_json(&session.turns[index]);
         }
         return Some(snap);
     }
@@ -732,30 +797,35 @@ fn dispatch(inner: &Arc<Inner>, conn_id: u64, channel: &str, params: &Value) {
                 .cloned()
                 .unwrap_or(Value::Null);
             broadcast_action(inner, &state, channel, action, Some(origin));
-            let session_uri = state
-                .chats
-                .get(channel)
-                .map(|c| c.session.clone())
-                .unwrap_or_default();
-            if let Some(session) = state.sessions.get_mut(&session_uri) {
-                session
-                    .pending
-                    .push((id.clone(), pending_kind.clone(), text.clone()));
-            }
-            let _ = inner.events.send(MockHostEvent::FollowUpQueued {
+            upsert_pending(inner, &mut state, channel, id, pending_kind, text, meta);
+        }
+        "chat/pendingMessageRemoved" => {
+            let Some(chat) = state.chats.get_mut(channel) else {
+                return;
+            };
+            let id = action.get("id").and_then(Value::as_str).unwrap_or_default();
+            let kind = action
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("queued");
+            let Some(pos) = chat.queued.iter().position(|q| q.0 == id && q.1 == kind) else {
+                reject(
+                    inner,
+                    &state,
+                    conn_id,
+                    channel,
+                    action,
+                    origin,
+                    "no matching pending message",
+                );
+                return;
+            };
+            let (id, ..) = chat.queued.remove(pos);
+            let _ = inner.events.send(MockHostEvent::PendingMessageRemoved {
                 chat: channel.to_string(),
-                id: id.clone(),
-                kind: pending_kind.clone(),
-                text: text.clone(),
+                id,
             });
-            if let Some(chat) = state.chats.get_mut(channel) {
-                if let Some(existing) = chat.queued.iter_mut().find(|q| q.0 == id) {
-                    *existing = (id, pending_kind, text, meta);
-                } else {
-                    chat.queued.push((id, pending_kind, text, meta));
-                }
-            }
-            consume_queued(inner, &mut state, channel);
+            broadcast_action(inner, &state, channel, action, Some(origin));
         }
         "chat/turnCancelled" => {
             let Some(chat) = state.chats.get(channel) else {
@@ -789,7 +859,7 @@ fn dispatch(inner: &Arc<Inner>, conn_id: u64, channel: &str, params: &Value) {
                     turn_id: turn.id.clone(),
                 });
             }
-            consume_queued(inner, &mut state, channel);
+            consume_queued(inner, &mut state, channel, false);
         }
         "session/titleChanged" => {
             let title = action
@@ -913,28 +983,84 @@ fn start_turn(
             json!({"type": "chat/turnComplete", "turnId": turn_id, "duration": inner.turn_delay.as_millis() as u64}),
             None,
         );
-        consume_queued(&inner, &mut state, &chat_uri);
+        consume_queued(&inner, &mut state, &chat_uri, true);
     });
 }
 
-/// Start a turn from the first queued message when the chat is idle;
-/// steering messages are folded into the active turn.
-fn consume_queued(inner: &Arc<Inner>, state: &mut State, chat_uri: &str) {
+#[allow(clippy::too_many_arguments)]
+fn upsert_pending(
+    inner: &Arc<Inner>,
+    state: &mut State,
+    chat_uri: &str,
+    id: String,
+    kind: String,
+    text: String,
+    meta: Value,
+) {
+    let session_uri = state
+        .chats
+        .get(chat_uri)
+        .map(|c| c.session.clone())
+        .unwrap_or_default();
+    if let Some(session) = state.sessions.get_mut(&session_uri) {
+        session
+            .pending
+            .push((id.clone(), kind.clone(), text.clone()));
+    }
+    let _ = inner.events.send(MockHostEvent::FollowUpQueued {
+        chat: chat_uri.to_string(),
+        id: id.clone(),
+        kind: kind.clone(),
+        text: text.clone(),
+    });
+    if let Some(chat) = state.chats.get_mut(chat_uri) {
+        if let Some(existing) = chat.queued.iter_mut().find(|q| q.0 == id) {
+            *existing = (id, kind, text, meta);
+        } else {
+            chat.queued.push((id, kind, text, meta));
+        }
+    }
+    consume_queued(inner, state, chat_uri, false);
+}
+
+/// Start a turn from the first queued message when the chat is idle. When
+/// `turn_finished` is set, pending steering is treated as injected into the
+/// turn that just finished: it is removed and, as on real hosts, leaves no
+/// trace in chat state.
+fn consume_queued(inner: &Arc<Inner>, state: &mut State, chat_uri: &str, turn_finished: bool) {
     let Some(chat) = state.chats.get_mut(chat_uri) else {
         return;
     };
-    if chat.active.is_some() {
-        chat.queued.retain(|(_, kind, _, _)| kind != "steering");
-        return;
+    let mut steering = Vec::new();
+    if turn_finished {
+        chat.queued.retain(|(id, kind, _, _)| {
+            let keep = kind != "steering";
+            if !keep {
+                steering.push(id.clone());
+            }
+            keep
+        });
     }
-    let Some(pos) = chat
-        .queued
-        .iter()
-        .position(|(_, kind, _, _)| kind == "queued")
-    else {
+    let next = if chat.active.is_none() {
+        chat.queued
+            .iter()
+            .position(|(_, kind, _, _)| kind == "queued")
+            .map(|pos| chat.queued.remove(pos))
+    } else {
+        None
+    };
+    for id in steering {
+        broadcast_action(
+            inner,
+            state,
+            chat_uri,
+            json!({"type": "chat/pendingMessageRemoved", "kind": "steering", "id": id}),
+            None,
+        );
+    }
+    let Some((id, _, text, meta)) = next else {
         return;
     };
-    let (id, _, text, meta) = chat.queued.remove(pos);
     broadcast_action(
         inner,
         state,

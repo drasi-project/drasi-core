@@ -14,7 +14,7 @@ It connects to the host over JSON-RPC 2.0 on WebSocket using the
 |---|---|
 | `ADD` | `createSession` on a deterministic `ahp-session:/drasi-…` URI, wait for `session/ready`, optionally set the title (`session/titleChanged`), then start a turn on the session's default chat with `chat/turnStarted` and the rendered `added` message. |
 | `UPDATE` | `chat/pendingMessageSet` on the correlated chat with the rendered `updated` message (`followUpKind`: `queued` starts a new turn when the current one finishes; `steering` is injected into the active turn). If the chat no longer exists, a new session is started. An `UPDATE` with no correlated session starts one. |
-| `DELETE` | If a `deleted` template is configured it is sent as a closing follow-up. Then `onDelete` applies: `cancel` (default) dispatches `chat/turnCancelled` for an active turn; `archive` also dispatches `session/isArchivedChanged`; `dispose` also calls `disposeSession`; `none` leaves the session alone. The correlation is forgotten. |
+| `DELETE` | Unless `onDelete` is `none`, the reaction first withdraws every pending message it created for this row (`chat/pendingMessageRemoved`, queued and steering), then cancels the active turn only if the reaction started it (`chat/turnCancelled`), re-reading the chat until no reaction work remains. Pending input and turns from other clients are left alone. If a `deleted` template is configured (and `onDelete` is not `dispose`), it is then sent as a **queued** closing message, which starts a wrap-up turn. Finally `archive` dispatches `session/isArchivedChanged` and `dispose` calls `disposeSession`. The correlation is forgotten. |
 
 ### `automation`
 
@@ -77,7 +77,7 @@ the query id's last dotted segment → `defaultTemplate`.
 - A `deleted` template that is missing or fails to render sends no closing message.
 
 Every message also carries the canonical change envelope in `Message._meta.drasi`:
-`queryId`, `sequenceId`, `timestamp`, `operation`, `resultKey`, `before`/`after`, and
+`queryId`, `sequenceId`, `timestamp`, `operation`, `resultKey`, `workId`, `before`/`after`, and
 `metadata` (omitted when empty).
 
 ## Identity, idempotency and durability
@@ -85,11 +85,27 @@ Every message also carries the canonical change envelope in `Message._meta.drasi
 - Work ids are `drasi-<sha256(len-prefixed reactionId, queryId, resultKey)[..24 hex]>-<sequence>-<diffIndex>`.
   They name the session (`ahp-session:/<id>`), the first turn, follow-up pending-message ids,
   and the automation `requestId`.
-- Replaying an `ADD` is safe: `SessionAlreadyExists` (`-32003`) reuses the session and a turn
-  whose id already exists on the chat is not restarted. Repeated pending-message upserts reuse
-  the same id.
-- Correlations (`activation:<len-prefixed queryId, resultKey>` → session/chat or run) are kept
-  in memory and, when a state store is configured, persisted to it. Query checkpoints use
+- AHP work is dispatched before its correlation is persisted, so a retry, an unacknowledged
+  dispatch, or a restart can repeat an operation whose first attempt the host already accepted.
+  The reaction resolves that ambiguity from host state, not from local bookkeeping alone:
+  - `ADD`: `SessionAlreadyExists` (`-32003`) reuses the session, and a turn whose id (or
+    `_meta.drasi.workId`) is already on the chat is not restarted.
+  - Follow-up and closing messages: before dispatching, the chat snapshot is checked. If the
+    work id is still pending, or a retained turn (active or in `turns`) carries it in
+    `message._meta.drasi.workId` because the host already consumed the queued message, nothing
+    is re-sent.
+  - Automation runs: `runAutomation`'s `requestId` is idempotent by protocol.
+  - Within one processing attempt sequence, a work id whose dispatch was acknowledged is not
+    re-dispatched when only the correlation write failed.
+- **Limitations (at-least-once, not exactly-once):** consumed *steering* input leaves no trace in
+  AHP chat state, so if a steering follow-up's acknowledgement is lost, or the process restarts
+  after the host accepted it, the follow-up can be delivered again. Detection of consumed queued
+  messages relies on the host retaining that turn (and its `_meta`) in the chat snapshot; a host
+  that pages it out of `turns` cannot be checked.
+- Correlations (`activation:<len-prefixed queryId, resultKey>` → session/chat or run) are
+  persisted to the state store when one is configured, with a bounded read cache in front of it.
+  Without a state store they live only in memory, are never evicted (one entry per live row),
+  and misses are not cached; they are lost on restart. Query checkpoints use
   `ReactionBase::run_standard_loop`.
 - `durable: true` makes `is_durable()` return `true` so the host requires a persistent state
   store and persistent queries. It defaults to `false`.
@@ -103,7 +119,9 @@ Every message also carries the canonical change envelope in `Message._meta.drasi
 
 The `mock-host` feature exposes `drasi_reaction_ahp::mock_host::MockAgentHost`, an in-process
 AHP host for tests and demos. It implements the subset of AHP this reaction uses and simulates
-an agent that completes each turn after a delay and then consumes queued follow-ups. It is not
+an agent that completes each turn after a delay and then consumes queued follow-ups (steering is
+consumed when the active turn finishes). `add_user_message` simulates input from another client.
+It is not
 a production host.
 
 ## Example
@@ -117,4 +135,6 @@ cargo test -p drasi-reaction-ahp
 ```
 
 Tests run against the mock host and cover ADD/UPDATE/DELETE in both modes, archive/dispose,
-replay idempotency, restart with a state store, authentication, and the plugin descriptor.
+replay idempotency (including retries and restarts after the host consumed a follow-up), DELETE
+cleanup of reaction-owned queued/steering work, correlation caching with and without a state
+store, authentication, and the plugin descriptor.

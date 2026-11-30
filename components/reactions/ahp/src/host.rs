@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use ahp::ahp_types::actions::AutomationRunCancelRequestedAction;
 use ahp::ahp_types::actions::{
-    ChatPendingMessageSetAction, ChatTurnCancelledAction, ChatTurnStartedAction,
-    SessionIsArchivedChangedAction, SessionTitleChangedAction, StateAction,
+    ChatPendingMessageRemovedAction, ChatPendingMessageSetAction, ChatTurnCancelledAction,
+    ChatTurnStartedAction, SessionIsArchivedChangedAction, SessionTitleChangedAction, StateAction,
 };
 use ahp::ahp_types::commands::{
     AuthenticateParams, CreateChatParams, CreateSessionParams, DisposeSessionParams,
@@ -285,7 +285,10 @@ impl AhpHost {
         let (mut sub, snapshot) = subscribe(&client, chat_uri)
             .await?
             .ok_or_else(|| anyhow!("AHP chat '{chat_uri}' was not found"))?;
-        if chat_has_turn(snapshot.get("state"), turn_id) {
+        if chat_turns(snapshot.get("state"))
+            .iter()
+            .any(|t| t.id == turn_id || t.work_id.as_deref() == Some(turn_id))
+        {
             debug!("AHP turn '{turn_id}' already started on '{chat_uri}'");
             let _ = client.unsubscribe(chat_uri.to_string()).await;
             return Ok(());
@@ -313,15 +316,20 @@ impl AhpHost {
         Ok(())
     }
 
-    /// Upsert pending message `id` on `chat_uri`. Returns `false` when the
-    /// chat no longer exists.
+    /// Deliver follow-up `id` to `chat_uri` unless the chat already shows it.
+    ///
+    /// The chat snapshot is checked first: an entry still pending under `id`,
+    /// or a turn whose message carries `_meta.drasi.workId == id` (a consumed
+    /// queued message), means an earlier attempt was accepted and nothing is
+    /// sent. Consumed *steering* input leaves no trace in AHP chat state, so it
+    /// cannot be detected here.
     pub async fn set_pending_message(
         &mut self,
         chat_uri: &str,
         id: &str,
         kind: PendingMessageKind,
         message: OutboundMessage,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<FollowUpOutcome> {
         let result = self
             .set_pending_message_inner(chat_uri, id, kind, message)
             .await;
@@ -334,11 +342,23 @@ impl AhpHost {
         id: &str,
         kind: PendingMessageKind,
         message: OutboundMessage,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<FollowUpOutcome> {
         let client = self.client().await?;
-        let Some((mut sub, _)) = subscribe(&client, chat_uri).await? else {
-            return Ok(false);
+        let Some((mut sub, snapshot)) = subscribe(&client, chat_uri).await? else {
+            return Ok(FollowUpOutcome::ChatGone);
         };
+        let state = snapshot.get("state");
+        if pending_entries(state).iter().any(|p| p.id == id) {
+            let _ = client.unsubscribe(chat_uri.to_string()).await;
+            return Ok(FollowUpOutcome::AlreadyPending);
+        }
+        if chat_turns(state)
+            .iter()
+            .any(|t| t.work_id.as_deref() == Some(id))
+        {
+            let _ = client.unsubscribe(chat_uri.to_string()).await;
+            return Ok(FollowUpOutcome::AlreadyConsumed);
+        }
         let action = StateAction::ChatPendingMessageSet(ChatPendingMessageSetAction {
             kind,
             id: id.to_string(),
@@ -357,32 +377,73 @@ impl AhpHost {
         if let Some(reason) = rejection? {
             bail!("AHP host rejected chat/pendingMessageSet on '{chat_uri}': {reason}");
         }
-        Ok(true)
+        Ok(FollowUpOutcome::Sent)
     }
 
-    /// Cancel the active turn on `chat_uri`, if any.
-    pub async fn cancel_active_turn(&mut self, chat_uri: &str) -> anyhow::Result<()> {
-        let result = self.cancel_active_turn_inner(chat_uri).await;
+    /// Remove every pending message and cancel the active turn that this
+    /// correlation created on `chat_uri`, leaving other clients' input alone.
+    ///
+    /// Work is reaction-owned when its pending id, turn id, or message
+    /// `_meta.drasi.workId` starts with `owner_prefix`; `keep` exempts one
+    /// work id (the closing message of the DELETE being processed). Removal
+    /// runs before cancellation so the host cannot promote a reaction-queued
+    /// follow-up into a new turn, and a fresh snapshot is re-checked until no
+    /// reaction work remains.
+    pub async fn clear_reaction_work(
+        &mut self,
+        chat_uri: &str,
+        owner_prefix: &str,
+        keep: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let result = self
+            .clear_reaction_work_inner(chat_uri, owner_prefix, keep)
+            .await;
         self.guarded(result).await
     }
 
-    async fn cancel_active_turn_inner(&mut self, chat_uri: &str) -> anyhow::Result<()> {
+    async fn clear_reaction_work_inner(
+        &mut self,
+        chat_uri: &str,
+        owner_prefix: &str,
+        keep: Option<&str>,
+    ) -> anyhow::Result<()> {
+        const MAX_PASSES: usize = 5;
         let client = self.client().await?;
-        let Some((mut sub, snapshot)) = subscribe(&client, chat_uri).await? else {
-            return Ok(());
-        };
-        let active_turn = snapshot
-            .pointer("/state/activeTurn/id")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let result = match active_turn {
-            Some(turn_id) => {
-                let action = StateAction::ChatTurnCancelled(ChatTurnCancelledAction {
-                    turn_id,
+        let owned = |id: &str| id.starts_with(owner_prefix) && Some(id) != keep;
+        for _ in 0..MAX_PASSES {
+            let Some((mut sub, snapshot)) = subscribe(&client, chat_uri).await? else {
+                return Ok(());
+            };
+            let state = snapshot.get("state");
+            let pending: Vec<PendingEntry> = pending_entries(state)
+                .into_iter()
+                .filter(|p| owned(&p.id))
+                .collect();
+            let active = active_turn(state)
+                .filter(|t| owned(&t.id) || t.work_id.as_deref().is_some_and(&owned));
+            if pending.is_empty() && active.is_none() {
+                let _ = client.unsubscribe(chat_uri.to_string()).await;
+                return Ok(());
+            }
+            let mut actions: Vec<StateAction> = pending
+                .into_iter()
+                .map(|p| {
+                    StateAction::ChatPendingMessageRemoved(ChatPendingMessageRemovedAction {
+                        kind: p.kind,
+                        id: p.id,
+                    })
+                })
+                .collect();
+            if let Some(turn) = active {
+                actions.push(StateAction::ChatTurnCancelled(ChatTurnCancelledAction {
+                    turn_id: turn.id,
                     duration: 0,
                     meta: None,
-                });
-                dispatch_acked(
+                }));
+            }
+            let mut outcome = Ok(());
+            for action in actions {
+                match dispatch_acked(
                     &client,
                     &self.settings.client_id,
                     &mut sub,
@@ -391,16 +452,23 @@ impl AhpHost {
                     self.settings.timeout,
                 )
                 .await
-                .map(|rejection| {
-                    if let Some(reason) = rejection {
-                        debug!("AHP host rejected chat/turnCancelled on '{chat_uri}': {reason}");
+                {
+                    // A rejection means the entry was consumed or the turn ended
+                    // meanwhile; the next pass re-reads the chat state.
+                    Ok(Some(reason)) => {
+                        debug!("AHP host rejected cleanup action on '{chat_uri}': {reason}")
                     }
-                })
+                    Ok(None) => {}
+                    Err(error) => {
+                        outcome = Err(error);
+                        break;
+                    }
+                }
             }
-            None => Ok(()),
-        };
-        let _ = client.unsubscribe(chat_uri.to_string()).await;
-        result
+            let _ = client.unsubscribe(chat_uri.to_string()).await;
+            outcome?;
+        }
+        bail!("reaction-owned work is still pending or active on '{chat_uri}' after {MAX_PASSES} cleanup passes")
     }
 
     /// Archive `session_uri` (no-op when it no longer exists).
@@ -624,21 +692,89 @@ fn default_chat_from_state(state: Option<&Value>) -> Option<String> {
         })
 }
 
-fn chat_has_turn(state: Option<&Value>, turn_id: &str) -> bool {
+/// Result of [`AhpHost::set_pending_message`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FollowUpOutcome {
+    /// The message was dispatched and acknowledged.
+    Sent,
+    /// An entry with the same id is still pending on the chat.
+    AlreadyPending,
+    /// A turn on the chat already carries this work id.
+    AlreadyConsumed,
+    /// The chat no longer exists.
+    ChatGone,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct PendingEntry {
+    id: String,
+    kind: PendingMessageKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct TurnInfo {
+    id: String,
+    work_id: Option<String>,
+}
+
+fn turn_info(turn: &Value) -> Option<TurnInfo> {
+    Some(TurnInfo {
+        id: turn.get("id")?.as_str()?.to_string(),
+        work_id: turn
+            .pointer("/message/_meta/drasi/workId")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// Pending entries of a chat snapshot: the shared `queuedMessages` list plus
+/// the legacy `steeringMessage` singleton, deduplicated by id.
+fn pending_entries(state: Option<&Value>) -> Vec<PendingEntry> {
     let Some(state) = state else {
-        return false;
+        return Vec::new();
     };
-    if state.pointer("/activeTurn/id").and_then(Value::as_str) == Some(turn_id) {
-        return true;
+    let mut entries: Vec<PendingEntry> = Vec::new();
+    let mut push = |entry: &Value, default_kind: PendingMessageKind| {
+        let Some(id) = entry.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        if entries.iter().any(|e| e.id == id) {
+            return;
+        }
+        let kind = match entry.get("kind").and_then(Value::as_str) {
+            Some("steering") => PendingMessageKind::Steering,
+            Some("queued") => PendingMessageKind::Queued,
+            _ => default_kind,
+        };
+        entries.push(PendingEntry {
+            id: id.to_string(),
+            kind,
+        });
+    };
+    if let Some(list) = state.get("queuedMessages").and_then(Value::as_array) {
+        for entry in list {
+            push(entry, PendingMessageKind::Queued);
+        }
     }
-    state
-        .get("turns")
+    if let Some(entry) = state.get("steeringMessage").filter(|v| v.is_object()) {
+        push(entry, PendingMessageKind::Steering);
+    }
+    entries
+}
+
+fn active_turn(state: Option<&Value>) -> Option<TurnInfo> {
+    state?.get("activeTurn").and_then(turn_info)
+}
+
+/// Retained historical turns plus the active turn.
+fn chat_turns(state: Option<&Value>) -> Vec<TurnInfo> {
+    let mut turns: Vec<TurnInfo> = state
+        .and_then(|s| s.get("turns"))
         .and_then(Value::as_array)
-        .is_some_and(|turns| {
-            turns
-                .iter()
-                .any(|t| t.get("id").and_then(Value::as_str) == Some(turn_id))
-        })
+        .map(|turns| turns.iter().filter_map(turn_info).collect())
+        .unwrap_or_default();
+    turns.extend(active_turn(state));
+    turns
 }
 
 fn is_not_found(code: i32) -> bool {
